@@ -3,7 +3,6 @@
 [Tt]emp/
 [Oo]bj/
 [Bb]uild/
-[Bb]uilds/
 [Ll]ogs/
 [Uu]ser[Ss]ettings/
 [Mm]emoryCaptures/
@@ -39,11 +38,12 @@
 *.mdb.meta
 sysinfo.txt
 
-# Builds
+# Builds - the playable macOS build IS tracked (Builds/Mac/Underlord.app); other build outputs stay ignored
 *.apk
 *.aab
 *.unitypackage
 *.app
+!Builds/Mac/Underlord.app/
 
 # Crash reports
 crashlytics-build.properties
