@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Underlord.Core;
 using UnityEngine;
 
@@ -60,6 +61,13 @@ namespace Underlord.Gameplay
         [SerializeField] private string kind = StashKinds.Locker;
         [Tooltip("Product deposited by Interact. Empty = the stash's current product when it holds one, else the first catalog product with units in the city crate.")]
         [SerializeField] private string productId = "";
+        [Tooltip("When a storage screen (Underlord.UI.ContainerScreenUI) exists in the scene, Interact() opens it on this stash's mirrored container instead of auto-depositing (the screen is the transfer UI: hotbar <-> stash container, quick-move, split). No screen in the scene = legacy deposit behaviour.")]
+        [SerializeField] private bool openScreenOnInteract = true;
+
+        /// <summary>Full type name of the storage screen (UL.Gameplay cannot reference UL.UI; duck-typed like WorldTicker's AwayDigestUI).</summary>
+        private const string ContainerScreenTypeName = "Underlord.UI.ContainerScreenUI";
+        /// <summary>Public instance method on ContainerScreenUI: bool OpenForContainer(string containerId).</summary>
+        private const string ContainerScreenOpenMethod = "OpenForContainer";
 
         /// <summary>Raised when Interact created the stash: new stash id ("stash_&lt;n&gt;").</summary>
         public event Action<string> Created;
@@ -139,6 +147,11 @@ namespace Underlord.Gameplay
 
             StashState stash;
             if (!EnsureStash(manager, out stash)) return;
+
+            // Additive Phase 1 hook: when a storage screen exists in the scene, open it on the
+            // stash's mirrored container (wave D containerId) and let the screen handle transfers.
+            // No screen (or a screen that cannot open the container) -> legacy deposit below.
+            if (TryOpenContainerScreen(stash)) return;
 
             string product = ResolveDepositProduct(manager, stash);
             if (string.IsNullOrEmpty(product))
@@ -246,6 +259,40 @@ namespace Underlord.Gameplay
         }
 
         // ------------------------------------------------------------------ internals
+
+        /// <summary>
+        /// Opens the scene's storage screen (Underlord.UI.ContainerScreenUI) on the stash's mirrored
+        /// ContainerState through reflection (UL.Gameplay cannot reference UL.UI): scans
+        /// FindObjectsByType&lt;MonoBehaviour&gt; for the full type name and invokes
+        /// bool OpenForContainer(string containerId). Returns true when the screen opened (Interact
+        /// then stops; the screen is the transfer UI), false to fall through to the legacy deposit.
+        /// </summary>
+        private bool TryOpenContainerScreen(StashState stash)
+        {
+            if (!openScreenOnInteract || stash == null || string.IsNullOrEmpty(stash.containerId)) return false;
+            MonoBehaviour[] all;
+            try { all = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include); }
+            catch (Exception) { return false; }
+            if (all == null) return false;
+            for (int i = 0; i < all.Length; i++)
+            {
+                MonoBehaviour mb = all[i];
+                if (mb == null || mb.GetType().FullName != ContainerScreenTypeName) continue;
+                MethodInfo open;
+                try
+                {
+                    open = mb.GetType().GetMethod(ContainerScreenOpenMethod, BindingFlags.Instance | BindingFlags.Public,
+                        null, new Type[] { typeof(string) }, null);
+                }
+                catch (Exception) { open = null; }
+                if (open == null) continue;
+                object result;
+                try { result = open.Invoke(mb, new object[] { stash.containerId }); }
+                catch (Exception) { continue; }
+                if (result is bool && (bool)result) return true;
+            }
+            return false;
+        }
 
         /// <summary>Finds the serialized stash or creates it in ResolveCity (TryCreateStash(cityId, kind, out id)).</summary>
         private bool EnsureStash(GameManager manager, out StashState stash)

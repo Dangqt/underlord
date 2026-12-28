@@ -32,9 +32,7 @@ namespace Underlord.Core
                 if (dayRollover)
                 {
                     // L5/L6: decay + smooth_pull perk + friendly sheriff pillar; L8: beat_cops tier +bonus.
-                    int decay = cfg.heatDecayPerDay + FrontPerkRules.HeatDecayBonus(city, catalog) + CivicRules.HeatDecayBonus(city, cfg)
-                        + LawTierRules.BeatTierHeatDecayBonus(state, city, cfg);
-                    city.heat = Clamp(city.heat - decay, cfg.heatMin, cfg.heatMax);
+                    city.heat = Clamp(city.heat - HeatDecayFor(state, city, cfg, catalog), cfg.heatMin, cfg.heatMax);
                 }
 
                 if (night && city.heat >= cfg.copStopHeatThreshold)
@@ -53,6 +51,19 @@ namespace Underlord.Core
 
             // Wave E: law-enforcement / wanted escalation state machine (suspicion, arrest, wanted).
             if (state.player != null) InvestigationRules.Tick(state, cfg, catalog, tick, state.player.currentCityId);
+        }
+
+        /// <summary>
+        /// Daily Heat decay for one city at the day rollover: heatDecayPerDay + smooth_pull perk +
+        /// friendly sheriff pillar + the beat_cops law-tier bonus. The one place the decay is
+        /// computed: LawSim.Tick subtracts it and the Sleep Summary projects the overnight move
+        /// with it (GameManager.BuildSleepSummary).
+        /// </summary>
+        public static int HeatDecayFor(WorldState state, CityState city, BalanceConfig cfg, WorldCatalog catalog)
+        {
+            if (city == null || cfg == null) return 0;
+            return cfg.heatDecayPerDay + FrontPerkRules.HeatDecayBonus(city, catalog) + CivicRules.HeatDecayBonus(city, cfg)
+                + LawTierRules.BeatTierHeatDecayBonus(state, city, cfg);
         }
 
         /// <summary>Night cop stop fine on dirty cash: floor(dirty * copStopFineDirtyFraction).</summary>

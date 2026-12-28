@@ -51,6 +51,7 @@ namespace Underlord.EditorTools
             if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
             Directory.CreateDirectory(dir);
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
+            DumpLightingDiag();
 
             GameObject camGo = new GameObject("ProbeCamera");
             Camera cam = camGo.AddComponent<Camera>();
@@ -99,6 +100,71 @@ namespace Underlord.EditorTools
             UnityEngine.Object.DestroyImmediate(camGo);
             rt.Release();
             Debug.Log("[RenderProbe] captured " + ok + "/" + Views.Length + " views into " + dir);
+        }
+
+        // ---- lighting diagnostics (logged before the shots: what the probe actually renders with) ----
+        private static void DumpLightingDiag()
+        {
+            Debug.Log("[ProbeDiag] ambientMode=" + RenderSettings.ambientMode + " ambientIntensity=" + RenderSettings.ambientIntensity
+                + " sky=" + RenderSettings.ambientSkyColor + " eq=" + RenderSettings.ambientEquatorColor + " gr=" + RenderSettings.ambientGroundColor
+                + " fog=" + RenderSettings.fog + " fogColor=" + RenderSettings.fogColor + " reflIntensity=" + RenderSettings.reflectionIntensity
+                + " defaultRefl=" + RenderSettings.defaultReflectionMode + " skybox=" + (RenderSettings.skybox != null ? RenderSettings.skybox.name : "null")
+                + " sun=" + (RenderSettings.sun != null ? RenderSettings.sun.name + ":" + RenderSettings.sun.intensity.ToString("F2") + ":" + RenderSettings.sun.color : "null"));
+            Light[] lights = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+            int on = 0; float sumDir = 0f, sumDirShadow = 0f, sumLocal = 0f;
+            foreach (Light l in lights)
+            {
+                if (l == null || !l.enabled || !l.gameObject.activeInHierarchy) continue;
+                on++;
+                if (l.type == LightType.Directional) { sumDir += l.intensity; if (l.shadows != LightShadows.None) sumDirShadow += l.intensity; }
+                else sumLocal += l.intensity;
+            }
+            Debug.Log("[ProbeDiag] lights=" + lights.Length + " active=" + on + " dir=" + sumDir.ToString("F2") + " (shadowed " + sumDirShadow.ToString("F2") + ") local=" + sumLocal.ToString("F2"));
+            foreach (Light l in lights)
+            {
+                if (l == null || !l.enabled) continue;
+                if (l.type == LightType.Directional) Debug.Log("[ProbeDiag] dirLight " + l.name + " I=" + l.intensity.ToString("F2") + " col=" + l.color + " shadows=" + l.shadows + " mode=" + l.lightmapBakeType + " bakeType=" + l.bakingOutput.lightmapBakeType + " mixed=" + l.bakingOutput.mixedLightingMode);
+            }
+            foreach (UnityEngine.Rendering.Volume v in UnityEngine.Object.FindObjectsByType<UnityEngine.Rendering.Volume>(FindObjectsSortMode.None))
+            {
+                if (v == null || v.sharedProfile == null) continue;
+                v.sharedProfile.TryGet(out ColorAdjustments ca); v.sharedProfile.TryGet(out Tonemapping tm); v.sharedProfile.TryGet(out Bloom bl);
+                Debug.Log("[ProbeDiag] volume=" + v.name + " weight=" + v.weight + " profile=" + v.sharedProfile.name + " postExposure=" + (ca != null ? ca.postExposure.value.ToString("F2") : "none") + " tone=" + (tm != null ? tm.mode.value.ToString() : "none") + " bloom=" + (bl != null ? bl.intensity.value.ToString("F2") + "/" + bl.threshold.value.ToString("F2") : "none"));
+            }
+            Underlord.Gameplay.DayNightLightingRig rig = UnityEngine.Object.FindAnyObjectByType<Underlord.Gameplay.DayNightLightingRig>();
+            if (rig != null) Debug.Log("[ProbeDiag] rig=" + rig.name + " tod=" + rig.TimeOfDay01 + " enabled=" + rig.enabled + " goActive=" + rig.gameObject.activeInHierarchy);
+            int n = 0;
+            foreach (MeshRenderer r in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+            {
+                if (r == null) continue;
+                Material m = r.sharedMaterial;
+                if (m == null) continue;
+                Debug.Log("[ProbeDiag] renderer=" + r.name + " mat=" + m.name + " shader=" + m.shader.name
+                    + " baseColor=" + (m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor").ToString() : "-")
+                    + " smooth=" + (m.HasProperty("_Smoothness") ? m.GetFloat("_Smoothness").ToString("F2") : "-")
+                    + " metallic=" + (m.HasProperty("_Metallic") ? m.GetFloat("_Metallic").ToString("F2") : "-")
+                    + " baseMap=" + (m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null ? m.GetTexture("_BaseMap").name : "null")
+                    + " emission=" + (m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor").ToString() : "-")
+                    + " lightmapIndex=" + r.lightmapIndex + " scale=" + r.lightmapScaleOffset.ToString("F1")
+                    + " kw=" + string.Join(",", m.shaderKeywords));
+                if (++n >= 5) break;
+            }
+            var seen = new System.Collections.Generic.HashSet<string>();
+            foreach (MeshRenderer r in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+            {
+                if (r == null || r.sharedMaterial == null) continue;
+                Material m = r.sharedMaterial;
+                string nm = (r.name + " " + m.name).ToLowerInvariant();
+                if (!(nm.Contains("wall") || nm.Contains("sidewalk") || nm.Contains("ground") || nm.Contains("road") || nm.Contains("floor") || nm.Contains("concrete") || nm.Contains("stucco") || nm.Contains("asphalt") || nm.Contains("dust") || nm.Contains("siding") || nm.Contains("brick"))) continue;
+                if (!seen.Add(m.name)) continue;
+                Debug.Log("[ProbeDiag] surf renderer=" + r.name + " mat=" + m.name + " baseColor=" + (m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor").ToString() : "-")
+                    + " smooth=" + (m.HasProperty("_Smoothness") ? m.GetFloat("_Smoothness").ToString("F2") : "-")
+                    + " metallic=" + (m.HasProperty("_Metallic") ? m.GetFloat("_Metallic").ToString("F2") : "-")
+                    + " baseMap=" + (m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null ? m.GetTexture("_BaseMap").name : "null")
+                    + " lmIdx=" + r.lightmapIndex + " lmScale=" + r.lightmapScaleOffset.ToString("F2")
+                    + " probe=" + (r.probeAnchor != null ? "custom" : "auto") + " refl=" + r.reflectionProbeUsage + " kw=" + string.Join(",", m.shaderKeywords));
+                if (seen.Count >= 24) break;
+            }
         }
 
         // ---- L3/L4 normalized day/night contact sheet (same camera rig as Capture) ----

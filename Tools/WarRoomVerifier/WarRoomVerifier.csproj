@@ -38,8 +38,12 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/PauseMenuFormat.cs" />
     <!-- The pure corridor-map / city-view formatter (namespace Underlord.UI, UL.Gameplay assembly; BCL only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/MapScreenFormat.cs" />
-    <!-- The title screen copy (namespace Underlord.UI, UL.UI assembly; BCL only — no Core/UnityEngine types). -->
-    <Compile Include="../../Assets/_Project/Scripts/UI/TitleFormat.cs" />
+    <!-- The four-phase UI stack pure core (namespace Underlord.UI, UL.Gameplay assembly; BCL only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/UIScreenRules.cs" />
+    <!-- The pure Save/Load screen formatter (namespace Underlord.UI, UL.Gameplay assembly; BCL only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/SaveLoadFormat.cs" />
+    <!-- The title screen copy (namespace Underlord.UI, UL.Gameplay assembly after the Phase 1 move from UI/ so EditMode tests can reference it; BCL only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/TitleFormat.cs" />
     <!-- The EditMode format fixture (same source Unity's Test Runner runs). -->
     <Compile Include="../../Assets/_Project/Tests/EditMode/WarRoomFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/SyndicateFormatTests.cs" />
@@ -47,6 +51,9 @@
     <Compile Include="../../Assets/_Project/Tests/EditMode/PhoneTabsFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/PauseMenuFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/MapScreenFormatTests.cs" />
+    <Compile Include="../../Assets/_Project/Tests/EditMode/UIScreenStackTests.cs" />
+    <Compile Include="../../Assets/_Project/Tests/EditMode/SaveLoadFormatTests.cs" />
+    <Compile Include="../../Assets/_Project/Tests/EditMode/TitleFormatTests.cs" />
   </ItemGroup>
 
 </Project>

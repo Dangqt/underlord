@@ -1469,8 +1469,18 @@ namespace Underlord.EditorTools
             // Wave B phone tabs (Rocco): 5-tab strip (Messages/Products/Deliveries/Map/Dealers), runtime-built when no prefab
             // nodes are wired; auto-finds PhoneController + WorldMapController on the HUD.
             Add<PhoneTabsUI>(hud, ctx);
+            // Phase 1 UI (Theo): bottom 8-slot hotbar + prompt keycap badge, runtime-built under HUD_Canvas (zero serialized fields).
+            Add<HotbarHudUI>(hud, ctx);
             // Esc pause menu (Rocco): self-building runtime panel; pauses via Time.timeScale = 0 and WorldTicker.pauseWhileOpen (IsVisible-aware).
             PauseMenuUI pauseMenu = Add<PauseMenuUI>(hud, ctx);
+            // Phase 1 UI (Theo): Sleep / End-of-Day summary (SLEEP_Panel, IScreen Meta -> timeScale 0; ticker uses scaled deltaTime, no pauseWhileOpen needed).
+            Add<SleepSummaryUI>(hud, ctx);
+            // Phase 1 UI (Lux): tabbed Settings modal (Video / Audio / Controls), runtime-built, IScreen System layer.
+            Add<SettingsUI>(hud, ctx);
+            // Phase 1 UI (Frankie): container / storage transfer screen (split grid, Shift+Click quick-move, split). Layer 1 (time live).
+            ContainerScreenUI containerScreen = Add<ContainerScreenUI>(hud, ctx);
+            // Phase 1 UI (Rocco): runtime hooks binder - PauseMenuUI/TitleScreenUI -> SettingsUI, SaveLoadUI, Continue (zero serialized fields).
+            Add<UiHooksBinder>(hud, ctx);
             TitleScreenUI titleUi = hud.GetComponent<TitleScreenUI>();
             if (titleUi != null) SetField(titleUi, "characterSelect", characterSelect, ctx);
             else ctx.missing.Add("TitleScreenUI on HUD_Canvas (character select hook)");
@@ -1481,10 +1491,10 @@ namespace Underlord.EditorTools
             if (ctx.ticker != null && sitBlocker != null && endBlocker != null)
             {
                 WorldMapController mapUi = hud.GetComponent<WorldMapController>();
-                MonoBehaviour[] pauseList = mapUi != null
-                    ? new MonoBehaviour[] { sitBlocker, endBlocker, characterSelect, pauseMenu, mapUi }
-                    : new MonoBehaviour[] { sitBlocker, endBlocker, characterSelect, pauseMenu };
-                if (SetField(ctx.ticker, "pauseWhileOpen", pauseList, ctx))
+                System.Collections.Generic.List<MonoBehaviour> pause = new System.Collections.Generic.List<MonoBehaviour> { sitBlocker, endBlocker, characterSelect, pauseMenu };
+                if (mapUi != null) pause.Add(mapUi);
+                if (containerScreen != null) pause.Add(containerScreen);
+                if (SetField(ctx.ticker, "pauseWhileOpen", pause.ToArray(), ctx))
                     ctx.notes.Add("live clock pauseWhileOpen: SitDownUI + EndingUI + CharacterSelectUI (IsVisible-aware: pause only while the panel is open) - WorldTicker pauses while a pauseWhileOpen entry isActiveAndEnabled; SitDownUI / EndingUI live on the always-active HUD_Canvas root, so binding the scripts themselves would hold the clock paused permanently (swap to [SitDownUI, EndingUI] when WorldTicker checks their IsVisible like AwayDigestUI.IsShowing)");
             }
             else if (ctx.ticker != null)

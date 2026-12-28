@@ -4,39 +4,76 @@ using System.Globalization;
 namespace Underlord.UI
 {
     /// <summary>
-    /// Engine-free copy for the Esc pause menu (UI upgrade). No UnityEngine and no Core types, so
-    /// the strings and row rules can be format-checked on their own (Tests/EditMode/
-    /// PauseMenuFormatTests.cs + Tools/WarRoomVerifier). PauseMenuUI only renders these; nothing
-    /// is hardcoded there. Lives in Scripts/Gameplay/Economy (namespace Underlord.UI, assembly
-    /// UL.Gameplay) like the other runtime format helpers so UL.Tests.EditMode can reference it.
+    /// Engine-free copy for the Esc pause menu (UI-upgrade pass, extended to six rows for the
+    /// four-phase UI). No UnityEngine and no Core types, so the strings and row rules can be
+    /// format-checked on their own (Tests/EditMode/PauseMenuFormatTests.cs + Tools/WarRoomVerifier).
+    /// PauseMenuUI only renders these; nothing is hardcoded there. Lives in
+    /// Scripts/Gameplay/Economy (namespace Underlord.UI, assembly UL.Gameplay) like the other
+    /// runtime format helpers so UL.Tests.EditMode can reference it.
     ///
-    /// Rows (fixed order): 0 Resume, 1 Save Game, 2 Quit to Title, 3 Quit Game.
+    /// Rows (fixed order, 6):
+    ///   0 Resume               ("pause_resume")
+    ///   1 Save Game            ("pause_save")
+    ///   2 Load Game            ("pause_load")
+    ///   3 Settings             ("pause_settings")
+    ///   4 Return to Main Menu  ("pause_main_menu")
+    ///   5 Quit                 ("pause_quit")
     /// Location line: "Day 3 · 14:00 · Ashford" (city omitted when empty).
     /// Save feedback: "Saved · Day 3, 14:00" / "Save failed — &lt;SaveSystem.LastError&gt;".
+    /// Unwired-row feedback (muted): "No saves yet." (Load Game) / "Settings unavailable." (Settings).
     /// </summary>
     public static class PauseMenuFormat
     {
         public const string Kicker = "PAUSED";
         public const string Title = "Take a breath.";
         public const string Hint = "[W/S] Select · [Enter] Confirm · [Esc] Resume";
+
         public const string ResumeLabel = "Resume";
         public const string SaveLabel = "Save Game";
-        public const string QuitToTitleLabel = "Quit to Title";
-        public const string QuitGameLabel = "Quit Game";
+        public const string LoadLabel = "Load Game";
+        public const string SettingsLabel = "Settings";
+        /// <summary>Row 4 label ("Return to Main Menu"; the constant keeps its original name).</summary>
+        public const string QuitToTitleLabel = "Return to Main Menu";
+        /// <summary>Row 5 label ("Quit"; the constant keeps its original name).</summary>
+        public const string QuitGameLabel = "Quit";
 
         public const int ResumeIndex = 0;
         public const int SaveIndex = 1;
-        public const int QuitToTitleIndex = 2;
-        public const int QuitGameIndex = 3;
-        public const int RowCount = 4;
+        public const int LoadIndex = 2;
+        public const int SettingsIndex = 3;
+        public const int QuitToTitleIndex = 4;
+        public const int QuitGameIndex = 5;
 
-        private static readonly string[] RowLabels = { ResumeLabel, SaveLabel, QuitToTitleLabel, QuitGameLabel };
+        public const string ResumeRowId = "pause_resume";
+        public const string SaveRowId = "pause_save";
+        public const string LoadRowId = "pause_load";
+        public const string SettingsRowId = "pause_settings";
+        public const string MainMenuRowId = "pause_main_menu";
+        public const string QuitRowId = "pause_quit";
 
-        /// <summary>Row label for index 0..3 ("Resume", "Save Game", "Quit to Title", "Quit Game"); "" out of range.</summary>
+        /// <summary>Muted feedback for Load Game when no LoadHandler is wired.</summary>
+        public const string NoSavesLine = "No saves yet.";
+        /// <summary>Muted feedback for Settings when no SettingsHandler is wired.</summary>
+        public const string SettingsUnavailableLine = "Settings unavailable.";
+
+        private static readonly string[] RowLabels = { ResumeLabel, SaveLabel, LoadLabel, SettingsLabel, QuitToTitleLabel, QuitGameLabel };
+        private static readonly string[] RowIds = { ResumeRowId, SaveRowId, LoadRowId, SettingsRowId, MainMenuRowId, QuitRowId };
+
+        /// <summary>Number of pause rows, derived from the label table (6).</summary>
+        public static int RowCount { get { return RowLabels.Length; } }
+
+        /// <summary>Row label for index 0..5 ("Resume", "Save Game", "Load Game", "Settings", "Return to Main Menu", "Quit"); "" out of range.</summary>
         public static string RowLabel(int index)
         {
             if (index < 0 || index >= RowLabels.Length) return "";
             return RowLabels[index];
+        }
+
+        /// <summary>Row id for index 0..5 ("pause_resume", "pause_save", "pause_load", "pause_settings", "pause_main_menu", "pause_quit"); "" out of range.</summary>
+        public static string RowId(int index)
+        {
+            if (index < 0 || index >= RowIds.Length) return "";
+            return RowIds[index];
         }
 
         /// <summary>24-hour clock text: "07:00" .. "23:00" (hours wrap mod 24, clamped from below).</summary>

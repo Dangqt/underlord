@@ -1,0 +1,583 @@
+#if UNITY_EDITOR
+// UNITY_EDITOR guard (same as PauseMenuFormatTests / PhoneTabsFormatTests): SettingsFormat and
+// GameSettingsRules live in Scripts/Gameplay/Economy/SettingsFormat.cs (namespace Underlord.UI,
+// assembly UL.Gameplay, BCL only). Tools/CoreVerifier compiles Tests/EditMode/** engine-free WITHOUT
+// the gameplay assembly, so this file is compiled out there; Unity's EditMode assembly references
+// UL.Gameplay, so the fixture runs in Unity's Test Runner (and in Tools/WarRoomVerifier / the
+// Lux Settings harness via the NUnit shim).
+using NUnit.Framework;
+using Underlord.UI;
+
+namespace Underlord.Core.Tests
+{
+    /// <summary>Pure tests for the Phase 1 Settings menu rules + format (Video / Audio / Controls tabs).</summary>
+    [TestFixture]
+    public class SettingsFormatTests
+    {
+        // ------------------------------------------------------------------ tabs
+
+        [Test]
+        public void Tabs_NamesAndCount()
+        {
+            Assert.AreEqual(3, SettingsFormat.TabCount);
+            string[] names = SettingsFormat.TabNames;
+            Assert.AreEqual(3, names.Length);
+            Assert.AreEqual("Video", names[0]);
+            Assert.AreEqual("Audio", names[1]);
+            Assert.AreEqual("Controls", names[2]);
+            Assert.AreEqual("Video", SettingsFormat.TabName(SettingsTab.Video));
+            Assert.AreEqual("Audio", SettingsFormat.TabName(SettingsTab.Audio));
+            Assert.AreEqual("Controls", SettingsFormat.TabName(SettingsTab.Controls));
+            Assert.AreEqual("Video", SettingsFormat.TabName(0));
+            Assert.AreEqual("", SettingsFormat.TabName(-1));
+            Assert.AreEqual("", SettingsFormat.TabName(3));
+        }
+
+        [Test]
+        public void Tabs_NextWraps()
+        {
+            Assert.AreEqual(SettingsTab.Audio, SettingsFormat.NextTab(SettingsTab.Video, 1));
+            Assert.AreEqual(SettingsTab.Controls, SettingsFormat.NextTab(SettingsTab.Audio, 1));
+            Assert.AreEqual(SettingsTab.Video, SettingsFormat.NextTab(SettingsTab.Controls, 1));
+            Assert.AreEqual(SettingsTab.Controls, SettingsFormat.NextTab(SettingsTab.Video, -1));
+            Assert.AreEqual(SettingsTab.Video, SettingsFormat.NextTab(SettingsTab.Video, 0));
+            Assert.AreEqual(SettingsTab.Video, SettingsFormat.NextTab(SettingsTab.Video, 3));
+        }
+
+        // ------------------------------------------------------------------ rows
+
+        [Test]
+        public void Rows_CountsPerTab()
+        {
+            Assert.AreEqual(4, SettingsFormat.RowCount(SettingsTab.Video));
+            Assert.AreEqual(4, SettingsFormat.RowCount(SettingsTab.Audio));
+            Assert.AreEqual(3, SettingsFormat.RowCount(SettingsTab.Controls));
+            SettingsSnapshot s = GameSettingsRules.Defaults();
+            Assert.AreEqual(4, SettingsFormat.RowsFor(SettingsTab.Video, s).Length);
+            Assert.AreEqual(4, SettingsFormat.RowsFor(SettingsTab.Audio, s).Length);
+            Assert.AreEqual(3, SettingsFormat.RowsFor(SettingsTab.Controls, s).Length);
+        }
+
+        [Test]
+        public void Rows_KeysAndOrder()
+        {
+            Assert.AreEqual("resolution", SettingsFormat.KeysFor(SettingsTab.Video)[0]);
+            Assert.AreEqual("fullscreen", SettingsFormat.KeysFor(SettingsTab.Video)[1]);
+            Assert.AreEqual("fps_cap", SettingsFormat.KeysFor(SettingsTab.Video)[2]);
+            Assert.AreEqual("ps1_crunch", SettingsFormat.KeysFor(SettingsTab.Video)[3]);
+            Assert.AreEqual("master_volume", SettingsFormat.KeysFor(SettingsTab.Audio)[0]);
+            Assert.AreEqual("sfx_volume", SettingsFormat.KeysFor(SettingsTab.Audio)[1]);
+            Assert.AreEqual("music_volume", SettingsFormat.KeysFor(SettingsTab.Audio)[2]);
+            Assert.AreEqual("ambience_volume", SettingsFormat.KeysFor(SettingsTab.Audio)[3]);
+            Assert.AreEqual("mouse_sensitivity", SettingsFormat.KeysFor(SettingsTab.Controls)[0]);
+            Assert.AreEqual("invert_y", SettingsFormat.KeysFor(SettingsTab.Controls)[1]);
+            Assert.AreEqual("fov", SettingsFormat.KeysFor(SettingsTab.Controls)[2]);
+            Assert.AreEqual(11, SettingsFormat.AllRowKeys().Length);
+            Assert.AreEqual(0, SettingsFormat.RowIndexOf("resolution"));
+            Assert.AreEqual(2, SettingsFormat.RowIndexOf("fov"));
+            Assert.AreEqual(-1, SettingsFormat.RowIndexOf("nope"));
+        }
+
+        [Test]
+        public void Rows_LabelsAndKinds()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();
+            SettingsRow[] video = SettingsFormat.RowsFor(SettingsTab.Video, s);
+            Assert.AreEqual("Resolution", video[0].Label);
+            Assert.AreEqual(SettingsControlKind.Choice, video[0].Kind);
+            Assert.AreEqual("Fullscreen", video[1].Label);
+            Assert.AreEqual(SettingsControlKind.Toggle, video[1].Kind);
+            Assert.AreEqual("FPS Cap", video[2].Label);
+            Assert.AreEqual(SettingsControlKind.Choice, video[2].Kind);
+            Assert.AreEqual("PS1 Crunch", video[3].Label);
+            Assert.AreEqual(SettingsControlKind.Toggle, video[3].Kind);
+
+            SettingsRow[] audio = SettingsFormat.RowsFor(SettingsTab.Audio, s);
+            Assert.AreEqual("Master", audio[0].Label);
+            Assert.AreEqual("SFX", audio[1].Label);
+            Assert.AreEqual("Music", audio[2].Label);
+            Assert.AreEqual("Ambience", audio[3].Label);
+            for (int i = 0; i < audio.Length; i++)
+            {
+                Assert.AreEqual(SettingsControlKind.Slider, audio[i].Kind);
+                Assert.AreEqual(0f, audio[i].Min, 1e-6f);
+                Assert.AreEqual(1f, audio[i].Max, 1e-6f);
+                Assert.AreEqual(0.05f, audio[i].Step, 1e-6f);
+                Assert.AreEqual("%", audio[i].Unit);
+            }
+
+            SettingsRow[] controls = SettingsFormat.RowsFor(SettingsTab.Controls, s);
+            Assert.AreEqual("Mouse Sensitivity", controls[0].Label);
+            Assert.AreEqual(SettingsControlKind.Slider, controls[0].Kind);
+            Assert.AreEqual(0.2f, controls[0].Min, 1e-6f);
+            Assert.AreEqual(5f, controls[0].Max, 1e-6f);
+            Assert.AreEqual(0.05f, controls[0].Step, 1e-6f);
+            Assert.AreEqual("×", controls[0].Unit);
+            Assert.AreEqual("Invert Y", controls[1].Label);
+            Assert.AreEqual(SettingsControlKind.Toggle, controls[1].Kind);
+            Assert.AreEqual("FOV", controls[2].Label);
+            Assert.AreEqual(SettingsControlKind.Slider, controls[2].Kind);
+            Assert.AreEqual(60f, controls[2].Min, 1e-6f);
+            Assert.AreEqual(110f, controls[2].Max, 1e-6f);
+            Assert.AreEqual(5f, controls[2].Step, 1e-6f);
+            Assert.AreEqual("°", controls[2].Unit);
+        }
+
+        // ------------------------------------------------------------------ defaults + value texts
+
+        [Test]
+        public void Defaults_Values()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();
+            Assert.AreEqual(0, s.ResolutionWidth);
+            Assert.AreEqual(0, s.ResolutionHeight);
+            Assert.IsTrue(s.Fullscreen);
+            Assert.AreEqual(60, s.FpsCap);
+            Assert.IsFalse(s.Ps1Crunch);
+            Assert.AreEqual(1f, s.MasterVolume, 1e-6f);
+            Assert.AreEqual(1f, s.SfxVolume, 1e-6f);
+            Assert.AreEqual(1f, s.MusicVolume, 1e-6f);
+            Assert.AreEqual(1f, s.AmbienceVolume, 1e-6f);
+            Assert.AreEqual(1f, s.MouseSensitivity, 1e-6f);
+            Assert.IsFalse(s.InvertY);
+            Assert.AreEqual(80f, s.Fov, 1e-6f);
+        }
+
+        [Test]
+        public void ValueText_Defaults()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();
+            Assert.AreEqual("Native", SettingsFormat.ValueText(SettingsFormat.KeyResolution, s));
+            Assert.AreEqual("On", SettingsFormat.ValueText(SettingsFormat.KeyFullscreen, s));
+            Assert.AreEqual("60", SettingsFormat.ValueText(SettingsFormat.KeyFpsCap, s));
+            Assert.AreEqual("Off", SettingsFormat.ValueText(SettingsFormat.KeyPs1Crunch, s));
+            Assert.AreEqual("100%", SettingsFormat.ValueText(SettingsFormat.KeyMasterVolume, s));
+            Assert.AreEqual("100%", SettingsFormat.ValueText(SettingsFormat.KeySfxVolume, s));
+            Assert.AreEqual("100%", SettingsFormat.ValueText(SettingsFormat.KeyMusicVolume, s));
+            Assert.AreEqual("100%", SettingsFormat.ValueText(SettingsFormat.KeyAmbienceVolume, s));
+            Assert.AreEqual("1.00×", SettingsFormat.ValueText(SettingsFormat.KeyMouseSensitivity, s));
+            Assert.AreEqual("Off", SettingsFormat.ValueText(SettingsFormat.KeyInvertY, s));
+            Assert.AreEqual("80°", SettingsFormat.ValueText(SettingsFormat.KeyFov, s));
+            Assert.AreEqual("", SettingsFormat.ValueText("unknown", s));
+            Assert.AreEqual("Native", SettingsFormat.ValueText(SettingsTab.Video, 0, s));
+            Assert.AreEqual("", SettingsFormat.ValueText(SettingsTab.Video, 9, s));
+            Assert.AreEqual("80°", SettingsFormat.ValueText(SettingsTab.Controls, 2, s));
+        }
+
+        [Test]
+        public void ValueText_FormatsAndClamps()
+        {
+            Assert.AreEqual("0%", GameSettingsRules.PercentText(0f));
+            Assert.AreEqual("50%", GameSettingsRules.PercentText(0.5f));
+            Assert.AreEqual("65%", GameSettingsRules.PercentText(0.65f));
+            Assert.AreEqual("100%", GameSettingsRules.PercentText(1f));
+            Assert.AreEqual("100%", GameSettingsRules.PercentText(1.5f));
+            Assert.AreEqual("0%", GameSettingsRules.PercentText(-1f));
+            Assert.AreEqual("0%", GameSettingsRules.PercentText(float.NaN));
+            Assert.AreEqual("0.20×", GameSettingsRules.SensitivityText(0.2f));
+            Assert.AreEqual("1.25×", GameSettingsRules.SensitivityText(1.25f));
+            Assert.AreEqual("5.00×", GameSettingsRules.SensitivityText(5f));
+            Assert.AreEqual("0.20×", GameSettingsRules.SensitivityText(0f));
+            Assert.AreEqual("5.00×", GameSettingsRules.SensitivityText(99f));
+            Assert.AreEqual("1.00×", GameSettingsRules.SensitivityText(float.NaN));
+            Assert.AreEqual("60°", GameSettingsRules.FovText(60f));
+            Assert.AreEqual("80°", GameSettingsRules.FovText(80f));
+            Assert.AreEqual("110°", GameSettingsRules.FovText(110f));
+            Assert.AreEqual("110°", GameSettingsRules.FovText(500f));
+            Assert.AreEqual("60°", GameSettingsRules.FovText(1f));
+            Assert.AreEqual("On", GameSettingsRules.ToggleText(true));
+            Assert.AreEqual("Off", GameSettingsRules.ToggleText(false));
+            Assert.AreEqual("Unlimited", GameSettingsRules.FpsCapText(0));
+            Assert.AreEqual("30", GameSettingsRules.FpsCapText(30));
+            Assert.AreEqual("144", GameSettingsRules.FpsCapText(144));
+            Assert.AreEqual("Native", GameSettingsRules.ResolutionText(0, 0));
+            Assert.AreEqual("1280 × 720", GameSettingsRules.ResolutionText(1280, 720));
+            Assert.AreEqual("1920 × 1080", GameSettingsRules.ResolutionText(1920, 1080));
+            Assert.AreEqual("2560 × 1440", GameSettingsRules.ResolutionText(2560, 1440));
+        }
+
+        // ------------------------------------------------------------------ choices
+
+        [Test]
+        public void Resolution_CyclesAndWraps()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyResolution, 1);
+            Assert.AreEqual(1280, s.ResolutionWidth);
+            Assert.AreEqual(720, s.ResolutionHeight);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyResolution, 1);
+            Assert.AreEqual(1600, s.ResolutionWidth);
+            Assert.AreEqual(900, s.ResolutionHeight);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyResolution, 1);
+            Assert.AreEqual(1920, s.ResolutionWidth);
+            Assert.AreEqual(1080, s.ResolutionHeight);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyResolution, 1);
+            Assert.AreEqual(2560, s.ResolutionWidth);
+            Assert.AreEqual(1440, s.ResolutionHeight);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyResolution, 1);   // wraps to Native
+            Assert.AreEqual(0, s.ResolutionWidth);
+            Assert.AreEqual(0, s.ResolutionHeight);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyResolution, -1);  // wraps back to the largest
+            Assert.AreEqual(2560, s.ResolutionWidth);
+            Assert.AreEqual(1440, s.ResolutionHeight);
+            Assert.AreEqual("2560 × 1440", SettingsFormat.ValueText(SettingsFormat.KeyResolution, s));
+        }
+
+        [Test]
+        public void FpsCap_CyclesAndWraps()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();   // 60
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFpsCap, 1);
+            Assert.AreEqual(120, s.FpsCap);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFpsCap, 1);
+            Assert.AreEqual(144, s.FpsCap);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFpsCap, 1);
+            Assert.AreEqual(0, s.FpsCap);
+            Assert.AreEqual("Unlimited", SettingsFormat.ValueText(SettingsFormat.KeyFpsCap, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFpsCap, 1);
+            Assert.AreEqual(30, s.FpsCap);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFpsCap, -1);
+            Assert.AreEqual(0, s.FpsCap);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFpsCap, -1);
+            Assert.AreEqual(144, s.FpsCap);
+        }
+
+        // ------------------------------------------------------------------ toggles
+
+        [Test]
+        public void Toggles_FlipOnAnyNonZeroDelta()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFullscreen, 1);
+            Assert.IsFalse(s.Fullscreen);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFullscreen, -1);
+            Assert.IsTrue(s.Fullscreen);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFullscreen, 0);
+            Assert.IsTrue(s.Fullscreen);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyPs1Crunch, 1);
+            Assert.IsTrue(s.Ps1Crunch);
+            Assert.AreEqual("On", SettingsFormat.ValueText(SettingsFormat.KeyPs1Crunch, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyInvertY, 1);
+            Assert.IsTrue(s.InvertY);
+            Assert.AreEqual("On", SettingsFormat.ValueText(SettingsFormat.KeyInvertY, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyInvertY, 1);
+            Assert.IsFalse(s.InvertY);
+        }
+
+        // ------------------------------------------------------------------ sliders
+
+        [Test]
+        public void Volume_StepsAndClamps()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMasterVolume, -1);
+            Assert.AreEqual(0.95f, s.MasterVolume, 1e-6f);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMasterVolume, -1);
+            Assert.AreEqual(0.90f, s.MasterVolume, 1e-6f);
+            Assert.AreEqual("90%", SettingsFormat.ValueText(SettingsFormat.KeyMasterVolume, s));
+            s.MasterVolume = 0.05f;
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMasterVolume, -1);
+            Assert.AreEqual(0f, s.MasterVolume, 1e-6f);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMasterVolume, -1);
+            Assert.AreEqual(0f, s.MasterVolume, 1e-6f);
+            Assert.AreEqual("0%", SettingsFormat.ValueText(SettingsFormat.KeyMasterVolume, s));
+            s.SfxVolume = 1f;
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeySfxVolume, 1);
+            Assert.AreEqual(1f, s.SfxVolume, 1e-6f);
+            s.MusicVolume = 0.6f;
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMusicVolume, 1);
+            Assert.AreEqual(0.65f, s.MusicVolume, 1e-6f);
+            s.AmbienceVolume = 0.35f;
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyAmbienceVolume, -1);
+            Assert.AreEqual(0.30f, s.AmbienceVolume, 1e-6f);
+            Assert.AreEqual("30%", SettingsFormat.ValueText(SettingsFormat.KeyAmbienceVolume, s));
+        }
+
+        [Test]
+        public void Sensitivity_StepsAndClamps()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();   // 1.00
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMouseSensitivity, 1);
+            Assert.AreEqual(1.05f, s.MouseSensitivity, 1e-6f);
+            s.MouseSensitivity = 1.2f;
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMouseSensitivity, 1);
+            Assert.AreEqual(1.25f, s.MouseSensitivity, 1e-6f);
+            Assert.AreEqual("1.25×", SettingsFormat.ValueText(SettingsFormat.KeyMouseSensitivity, s));
+            s.MouseSensitivity = 0.2f;
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMouseSensitivity, -1);
+            Assert.AreEqual(0.2f, s.MouseSensitivity, 1e-6f);
+            s.MouseSensitivity = 5f;
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMouseSensitivity, 1);
+            Assert.AreEqual(5f, s.MouseSensitivity, 1e-6f);
+            Assert.AreEqual("5.00×", SettingsFormat.ValueText(SettingsFormat.KeyMouseSensitivity, s));
+        }
+
+        [Test]
+        public void Fov_StepsAndClamps()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();   // 80
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFov, 1);
+            Assert.AreEqual(85f, s.Fov, 1e-6f);
+            Assert.AreEqual("85°", SettingsFormat.ValueText(SettingsFormat.KeyFov, s));
+            s.Fov = 110f;
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFov, 1);
+            Assert.AreEqual(110f, s.Fov, 1e-6f);
+            s.Fov = 60f;
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFov, -1);
+            Assert.AreEqual(60f, s.Fov, 1e-6f);
+            Assert.AreEqual("60°", SettingsFormat.ValueText(SettingsFormat.KeyFov, s));
+        }
+
+        // ------------------------------------------------------------------ adjust rows / unknown
+
+        [Test]
+        public void AdjustRow_MatchesKeyAdjust()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();
+            s = SettingsFormat.AdjustRow(s, SettingsTab.Video, 1, 1);          // Fullscreen toggle
+            Assert.IsFalse(s.Fullscreen);
+            s = SettingsFormat.AdjustRow(s, SettingsTab.Audio, 0, -1);         // Master volume
+            Assert.AreEqual(0.95f, s.MasterVolume, 1e-6f);
+            s = SettingsFormat.AdjustRow(s, SettingsTab.Controls, 2, 1);       // FOV
+            Assert.AreEqual(85f, s.Fov, 1e-6f);
+            SettingsSnapshot unchanged = SettingsFormat.AdjustRow(s, SettingsTab.Controls, 9, 1);
+            Assert.AreEqual(85f, unchanged.Fov, 1e-6f);
+        }
+
+        [Test]
+        public void Adjust_UnknownKeyOrZeroDeltaIsNoOp()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();
+            SettingsSnapshot a = SettingsFormat.Adjust(s, "nope", 1);
+            Assert.AreEqual(60, a.FpsCap);
+            Assert.AreEqual(80f, a.Fov, 1e-6f);
+            SettingsSnapshot b = SettingsFormat.Adjust(s, SettingsFormat.KeyFov, 0);
+            Assert.AreEqual(80f, b.Fov, 1e-6f);
+            SettingsSnapshot c = SettingsFormat.Adjust(s, SettingsFormat.KeyResolution, 0);
+            Assert.AreEqual(0, c.ResolutionWidth);
+        }
+
+        [Test]
+        public void Adjust_ThenInverseReturnsToStart()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMasterVolume, -1);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyMasterVolume, 1);
+            Assert.AreEqual(1f, s.MasterVolume, 1e-6f);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFpsCap, 1);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFpsCap, -1);
+            Assert.AreEqual(60, s.FpsCap);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFov, 1);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyFov, -1);
+            Assert.AreEqual(80f, s.Fov, 1e-6f);
+        }
+
+        // ------------------------------------------------------------------ sanitize
+
+        [Test]
+        public void Sanitize_ClampsAndSnaps()
+        {
+            SettingsSnapshot s = new SettingsSnapshot();
+            s.ResolutionWidth = 1000;
+            s.ResolutionHeight = 700;
+            s.FpsCap = 45;
+            s.MasterVolume = 2.5f;
+            s.SfxVolume = -1f;
+            s.MusicVolume = float.NaN;
+            s.AmbienceVolume = 0.4f;
+            s.MouseSensitivity = 99f;
+            s.Fov = 10f;
+            SettingsSnapshot c = GameSettingsRules.Sanitize(s);
+            Assert.AreEqual(1280, c.ResolutionWidth);
+            Assert.AreEqual(720, c.ResolutionHeight);
+            Assert.AreEqual(60, c.FpsCap);
+            Assert.AreEqual(1f, c.MasterVolume, 1e-6f);
+            Assert.AreEqual(0f, c.SfxVolume, 1e-6f);
+            Assert.AreEqual(1f, c.MusicVolume, 1e-6f);
+            Assert.AreEqual(0.4f, c.AmbienceVolume, 1e-6f);
+            Assert.AreEqual(5f, c.MouseSensitivity, 1e-6f);
+            Assert.AreEqual(60f, c.Fov, 1e-6f);
+
+            s.ResolutionWidth = -5;
+            s.ResolutionHeight = -5;
+            s.MouseSensitivity = float.NaN;
+            s.Fov = 500f;
+            c = GameSettingsRules.Sanitize(s);
+            Assert.AreEqual(0, c.ResolutionWidth);
+            Assert.AreEqual(0, c.ResolutionHeight);
+            Assert.AreEqual(1f, c.MouseSensitivity, 1e-6f);
+            Assert.AreEqual(110f, c.Fov, 1e-6f);
+            // a listed resolution survives sanitize untouched
+            s.ResolutionWidth = 1920;
+            s.ResolutionHeight = 1080;
+            c = GameSettingsRules.Sanitize(s);
+            Assert.AreEqual(1920, c.ResolutionWidth);
+            Assert.AreEqual(1080, c.ResolutionHeight);
+        }
+
+        // ------------------------------------------------------------------ rows wrap / footer / reset
+
+        [Test]
+        public void NextRow_WrapsInsideTheTab()
+        {
+            Assert.AreEqual(1, SettingsFormat.NextRow(SettingsTab.Video, 0, 1));
+            Assert.AreEqual(0, SettingsFormat.NextRow(SettingsTab.Video, 3, 1));
+            Assert.AreEqual(3, SettingsFormat.NextRow(SettingsTab.Video, 0, -1));
+            Assert.AreEqual(2, SettingsFormat.NextRow(SettingsTab.Controls, 0, -1));
+            Assert.AreEqual(0, SettingsFormat.NextRow(SettingsTab.Controls, 2, 1));
+        }
+
+        [Test]
+        public void Copy_HintAndFooterWithin48Chars()
+        {
+            Assert.AreEqual("SETTINGS", SettingsFormat.Title);
+            Assert.AreEqual("Saved.", SettingsFormat.SavedFeedback);
+            Assert.LessOrEqual(SettingsFormat.Hint.Length, 48, "hint must fit the footer budget");
+            Assert.LessOrEqual(SettingsFormat.SavedFeedback.Length, 48);
+            Assert.IsTrue(SettingsFormat.Hint.Contains("[W/S]"));
+            Assert.IsTrue(SettingsFormat.Hint.Contains("[A/D]"));
+            Assert.IsTrue(SettingsFormat.Hint.Contains("[Tab]"));
+            Assert.IsTrue(SettingsFormat.Hint.Contains("Esc"));
+            Assert.IsTrue(SettingsFormat.Title.Length <= 16);
+        }
+
+        // ------------------------------------------------------------------ controls: look rules + gameplay mirror (PlayerController)
+
+        [Test]
+        public void Look_ScalesBothAxesByBaseTimesMultiplier()
+        {
+            float yaw, pitch;
+            // serialized base 0.12 deg/px, settings multiplier 2.0 -> 0.24 deg/px on both axes
+            GameSettingsRules.ApplyLook(0.12f, 10f, -4f, 2f, false, out yaw, out pitch);
+            Assert.AreEqual(2.4f, yaw, 1e-5f);
+            Assert.AreEqual(-0.96f, pitch, 1e-5f);
+            // multiplier 1 reproduces the pre-settings behaviour: raw * 0.12
+            GameSettingsRules.ApplyLook(0.12f, 10f, 5f, 1f, false, out yaw, out pitch);
+            Assert.AreEqual(1.2f, yaw, 1e-5f);
+            Assert.AreEqual(0.6f, pitch, 1e-5f);
+            // multiplier 0.5 halves both axes
+            GameSettingsRules.ApplyLook(0.12f, 10f, 5f, 0.5f, false, out yaw, out pitch);
+            Assert.AreEqual(0.6f, yaw, 1e-5f);
+            Assert.AreEqual(0.3f, pitch, 1e-5f);
+            // the serialized base is never modified
+            Assert.AreEqual(0.12f, 0.12f, 1e-6f);
+        }
+
+        [Test]
+        public void Look_InvertYNegatesPitchOnly()
+        {
+            float yaw, pitch;
+            GameSettingsRules.ApplyLook(0.12f, 10f, 5f, 2f, true, out yaw, out pitch);
+            Assert.AreEqual(2.4f, yaw, 1e-5f);      // yaw unchanged by InvertY
+            Assert.AreEqual(-1.2f, pitch, 1e-5f);   // pitch negated (5 * 0.12 * 2 = 1.2 -> -1.2)
+            GameSettingsRules.ApplyLook(0.12f, 10f, -5f, 2f, true, out yaw, out pitch);
+            Assert.AreEqual(2.4f, yaw, 1e-5f);
+            Assert.AreEqual(1.2f, pitch, 1e-5f);
+            // InvertPitch helper (stick path)
+            Assert.AreEqual(-3f, GameSettingsRules.InvertPitch(3f, true), 1e-6f);
+            Assert.AreEqual(3f, GameSettingsRules.InvertPitch(3f, false), 1e-6f);
+            Assert.AreEqual(0f, GameSettingsRules.InvertPitch(0f, true), 1e-6f);
+        }
+
+        [Test]
+        public void Look_ZeroAndNegativeInputs()
+        {
+            float yaw, pitch;
+            GameSettingsRules.ApplyLook(0.12f, 0f, 0f, 2f, true, out yaw, out pitch);
+            Assert.AreEqual(0f, yaw, 1e-6f);
+            Assert.AreEqual(0f, pitch, 1e-6f);
+            // negative deltas scale linearly and keep their sign (inverted pitch on top)
+            GameSettingsRules.ApplyLook(0.12f, -10f, 5f, 2f, true, out yaw, out pitch);
+            Assert.AreEqual(-2.4f, yaw, 1e-5f);
+            Assert.AreEqual(-1.2f, pitch, 1e-5f);
+            // negative base sensitivity / NaN base count as 0 (no inverted controls from bad serialized data)
+            GameSettingsRules.ApplyLook(-0.12f, 10f, 5f, 2f, false, out yaw, out pitch);
+            Assert.AreEqual(0f, yaw, 1e-6f);
+            Assert.AreEqual(0f, pitch, 1e-6f);
+            GameSettingsRules.ApplyLook(float.NaN, 10f, 5f, 2f, false, out yaw, out pitch);
+            Assert.AreEqual(0f, yaw, 1e-6f);
+            Assert.AreEqual(0f, pitch, 1e-6f);
+        }
+
+        [Test]
+        public void Look_MultiplierClampsAndDefaults()
+        {
+            Assert.AreEqual(0.12f, GameSettingsRules.EffectiveMouseSensitivity(0.12f, 1f), 1e-6f);
+            Assert.AreEqual(0.24f, GameSettingsRules.EffectiveMouseSensitivity(0.12f, 2f), 1e-6f);
+            Assert.AreEqual(0.6f, GameSettingsRules.EffectiveMouseSensitivity(0.12f, 10f), 1e-6f);    // clamped to 5x
+            Assert.AreEqual(0.024f, GameSettingsRules.EffectiveMouseSensitivity(0.12f, 0.01f), 1e-6f); // clamped to 0.2x
+            Assert.AreEqual(0.12f, GameSettingsRules.EffectiveMouseSensitivity(0.12f, float.NaN), 1e-6f); // NaN -> default 1x
+            Assert.AreEqual(0f, GameSettingsRules.EffectiveMouseSensitivity(0f, 2f), 1e-6f);
+        }
+
+        [Test]
+        public void EffectiveBaseFov_ClampsAndDefaults()
+        {
+            Assert.AreEqual(80f, GameSettingsRules.EffectiveBaseFov(80f), 1e-6f);
+            Assert.AreEqual(60f, GameSettingsRules.EffectiveBaseFov(60f), 1e-6f);
+            Assert.AreEqual(110f, GameSettingsRules.EffectiveBaseFov(110f), 1e-6f);
+            Assert.AreEqual(60f, GameSettingsRules.EffectiveBaseFov(10f), 1e-6f);
+            Assert.AreEqual(110f, GameSettingsRules.EffectiveBaseFov(500f), 1e-6f);
+            Assert.AreEqual(80f, GameSettingsRules.EffectiveBaseFov(float.NaN), 1e-6f);
+            Assert.AreEqual(80f, GameSettingsRules.DefaultFov, 1e-6f);
+        }
+
+        [Test]
+        public void GameSettingsState_DefaultsPublishAndReset()
+        {
+            GameSettingsState.Reset();
+            Assert.IsFalse(GameSettingsState.HasPublished);
+            Assert.AreEqual(1f, GameSettingsState.MouseSensitivity, 1e-6f);
+            Assert.IsFalse(GameSettingsState.InvertY);
+            Assert.AreEqual(80f, GameSettingsState.Fov, 1e-6f);
+            int changed = 0;
+            GameSettingsState.Changed += delegate { changed++; };
+            int version0 = GameSettingsState.Version;
+            GameSettingsState.Publish(2.5f, true, 95f);
+            Assert.IsTrue(GameSettingsState.HasPublished);
+            Assert.AreEqual(2.5f, GameSettingsState.MouseSensitivity, 1e-6f);
+            Assert.IsTrue(GameSettingsState.InvertY);
+            Assert.AreEqual(95f, GameSettingsState.Fov, 1e-6f);
+            Assert.AreEqual(1, changed);
+            Assert.AreEqual(version0 + 1, GameSettingsState.Version);
+            // publish sanitizes: sensitivity clamped to 5, FOV clamped to 110, NaN -> defaults
+            GameSettingsState.Publish(99f, false, 500f);
+            Assert.AreEqual(5f, GameSettingsState.MouseSensitivity, 1e-6f);
+            Assert.IsFalse(GameSettingsState.InvertY);
+            Assert.AreEqual(110f, GameSettingsState.Fov, 1e-6f);
+            Assert.AreEqual(2, changed);
+            GameSettingsState.Publish(float.NaN, false, float.NaN);
+            Assert.AreEqual(1f, GameSettingsState.MouseSensitivity, 1e-6f);
+            Assert.AreEqual(80f, GameSettingsState.Fov, 1e-6f);
+            // Reset: back to unpublished defaults and Changed cleared (no callback on a stale subscriber)
+            GameSettingsState.Reset();
+            Assert.IsFalse(GameSettingsState.HasPublished);
+            Assert.AreEqual(1f, GameSettingsState.MouseSensitivity, 1e-6f);
+            Assert.AreEqual(80f, GameSettingsState.Fov, 1e-6f);
+            int before = changed;
+            GameSettingsState.Publish(2f, false, 70f);
+            Assert.AreEqual(before, changed);   // the old subscriber was dropped by Reset
+            GameSettingsState.Reset();
+        }
+
+        [Test]
+        public void Reset_DefaultsAreAlreadySanitized()
+        {
+            SettingsSnapshot d = GameSettingsRules.Defaults();
+            SettingsSnapshot c = GameSettingsRules.Sanitize(d);
+            Assert.AreEqual(d.ResolutionWidth, c.ResolutionWidth);
+            Assert.AreEqual(d.ResolutionHeight, c.ResolutionHeight);
+            Assert.AreEqual(d.Fullscreen, c.Fullscreen);
+            Assert.AreEqual(d.FpsCap, c.FpsCap);
+            Assert.AreEqual(d.Ps1Crunch, c.Ps1Crunch);
+            Assert.AreEqual(d.MasterVolume, c.MasterVolume, 1e-6f);
+            Assert.AreEqual(d.MouseSensitivity, c.MouseSensitivity, 1e-6f);
+            Assert.AreEqual(d.InvertY, c.InvertY);
+            Assert.AreEqual(d.Fov, c.Fov, 1e-6f);
+            // defaults are a listed choice for every choice row
+            Assert.AreEqual(0, GameSettingsRules.ResolutionIndexOf(d.ResolutionWidth, d.ResolutionHeight));
+            Assert.AreEqual(60, GameSettingsRules.FpsCaps[GameSettingsRules.FpsCapIndexOf(d.FpsCap)]);
+        }
+    }
+}
+#endif

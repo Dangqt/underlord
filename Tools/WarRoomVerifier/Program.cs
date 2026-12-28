@@ -71,11 +71,16 @@ namespace Underlord.WarRoomVerifier
             RunFixture(typeof(Underlord.Core.Tests.PauseMenuFormatTests));
             // 3e) the corridor map / city view formatter fixture
             RunFixture(typeof(Underlord.Core.Tests.MapScreenFormatTests));
+            // 3f) the four-phase UI screen stack core fixture (layer policy table + stack model)
+            RunFixture(typeof(Underlord.Core.Tests.UIScreenStackTests));
+            // 3g) the Phase 1 Save/Load + title menu formatters
+            RunFixture(typeof(Underlord.Core.Tests.SaveLoadFormatTests));
+            RunFixture(typeof(Underlord.Core.Tests.TitleFormatTests));
             // 4) real Core-backed L8-L10 flow (nemesis, sit-down, shells, case file, storylets, endings, finale)
             Run("Syndicate flow", SyndicateFlow);
             // 5) real Core-backed character select flow (20 playable characters: NewGame(characterId), start city, rivals, boons)
             Run("CharacterSelect flow", CharacterSelectFlow);
-            // 6) title screen copy (TitleFormat, UL.UI BCL-only file compiled here)
+            // 6) title screen copy (TitleFormat, now Scripts/Gameplay/Economy/TitleFormat.cs; compiled here + by TitleFormatTests)
             Run("Title copy", TitleCopy);
 
             Console.WriteLine();
@@ -1093,17 +1098,27 @@ namespace Underlord.WarRoomVerifier
             CheckEq(Underlord.UI.TitleFormat.Subtitle, "THE RETURN", "title subtitle");
             CheckEq(Underlord.UI.TitleFormat.Tagline, "Twenty years gone. The corridor is still for sale.", "title hook");
             CheckEq(Underlord.UI.TitleFormat.TaglineLines, "THE RETURN\nTwenty years gone. The corridor is still for sale.", "title tagline display lines");
+            CheckEq(Underlord.UI.TitleFormat.RowCount, 5, "title menu row count (5)");
+            CheckEq(Underlord.UI.TitleFormat.RowLabel(0), "CONTINUE", "title row 0 Continue");
+            CheckEq(Underlord.UI.TitleFormat.RowLabel(1), "NEW GAME", "title row 1 New Game");
+            CheckEq(Underlord.UI.TitleFormat.RowLabel(2), "LOAD", "title row 2 Load");
+            CheckEq(Underlord.UI.TitleFormat.RowLabel(3), "SETTINGS", "title row 3 Settings");
+            CheckEq(Underlord.UI.TitleFormat.RowLabel(4), "QUIT", "title row 4 Quit");
             CheckEq(Underlord.UI.TitleFormat.NewGame, "NEW GAME", "title new-game label");
             CheckEq(Underlord.UI.TitleFormat.EnterAshford, "NEW GAME", "legacy EnterAshford label = NEW GAME");
             CheckEq(Underlord.UI.TitleFormat.Continue, "CONTINUE", "title continue label");
             CheckEq(Underlord.UI.TitleFormat.Quit, "QUIT", "title quit label");
-            CheckEq(Underlord.UI.TitleFormat.Hint, "[Enter] Start · [Esc] Quit", "title hint");
-            CheckEq(Underlord.UI.TitleFormat.HintButtonsOnly, "Select NEW GAME to begin · [Esc] Quit", "title hint (buttons only)");
+            CheckEq(Underlord.UI.TitleFormat.Hint, "[W/S] select · [Enter] confirm · [Esc] Quit", "title hint");
+            CheckEq(Underlord.UI.TitleFormat.HintButtonsOnly, Underlord.UI.TitleFormat.Hint, "legacy HintButtonsOnly = Hint");
             CheckEq(Underlord.UI.TitleFormat.Credit, "UNDERLORD · v3.3 · a Heartland story", "title credit");
             CheckEq(Underlord.UI.TitleFormat.HasSaveLabel(false), "NEW GAME", "HasSaveLabel(false)");
             CheckEq(Underlord.UI.TitleFormat.HasSaveLabel(true), "CONTINUE", "HasSaveLabel(true)");
-            CheckEq(Underlord.UI.TitleFormat.HintFor(true), "[Enter] Start · [Esc] Quit", "HintFor(true)");
-            CheckEq(Underlord.UI.TitleFormat.HintFor(false), "Select NEW GAME to begin · [Esc] Quit", "HintFor(false)");
+            CheckEq(Underlord.UI.TitleFormat.HintFor(true), "[W/S] select · [Enter] confirm · [Esc] Quit", "HintFor(true)");
+            CheckEq(Underlord.UI.TitleFormat.HintFor(false), "[W/S] select · [Enter] confirm · [Esc] Quit", "HintFor(false)");
+            CheckEq(Underlord.UI.TitleFormat.NoSavesLine, "No saves yet.", "title No saves line");
+            CheckEq(Underlord.UI.TitleFormat.SettingsUnavailableLine, "Settings unavailable.", "title Settings unavailable line");
+            CheckEq(Underlord.UI.TitleFormat.RowId(2), "title_load", "title Load row id");
+            CheckEq(Underlord.UI.TitleFormat.RowId(3), "title_settings", "title Settings row id");
         }
 
     }

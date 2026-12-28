@@ -1,4 +1,5 @@
 using Underlord.Core;
+using Underlord.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -106,9 +107,11 @@ namespace Underlord.Gameplay
         /// </summary>
         public void Interact()
         {
-            // While a template minigame is running (MinigameDirector, T-069) the world behind the
-            // minigame is untouchable: Interact (E / gamepad south) must not trigger anything.
+            // While a template minigame is running (MinigameDirector, T-069) or a UI screen owns
+            // input (UIScreenStack layer >= LiveOverlay) the world behind is untouchable: Interact
+            // (E / gamepad south) must not trigger anything.
             if (MinigameDirector.IsActive) return;
+            if (UIScreenRules.WorldInputBlocked) return;
             IInteractable target = _currentTarget;
             if (!IsAlive(target)) return;
             target.Interact();
@@ -123,9 +126,10 @@ namespace Underlord.Gameplay
         {
             IInteractable found = null;
 
-            // While a template minigame is running (MinigameDirector, T-069) there is no world
-            // target: no raycast, no prompt — the target clears and the HUD prompt hides.
-            if (!MinigameDirector.IsActive)
+            // While a template minigame is running (MinigameDirector, T-069) or a UI screen owns
+            // input (UIScreenStack) there is no world target: no raycast, no prompt — the target
+            // clears and the HUD prompt hides.
+            if (!MinigameDirector.IsActive && !UIScreenRules.WorldInputBlocked)
             {
                 Transform origin = RayOrigin();
                 float distance = NonNegativeRange();

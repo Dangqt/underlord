@@ -1,3 +1,4 @@
+using Underlord.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -26,6 +27,21 @@ namespace Underlord.Gameplay
     /// SetCursorLocked(false) does not re-lock on click; while the cursor is free no look/move
     /// input is read (planar velocity decelerates to rest, gravity still applies). Disabling the
     /// component releases the cursor, stops reading input and restores the camera pose and FOV.
+    ///
+    /// Settings (Phase 1 Settings menu -> Controls tab): reads the gameplay-side mirror
+    /// GameSettingsState (published by GameSettings.Apply(), UL.Gameplay/Economy/SettingsFormat.cs):
+    ///   MouseSensitivity (0.2..5, default 1) multiplies BOTH mouse-look axes on top of the serialized
+    ///     mouseLookSensitivity (which is never rewritten): yaw = dx * base * mult, pitch = dy * base * mult;
+    ///   InvertY negates the vertical (pitch) look input only — mouse and right stick;
+    ///   Fov (60..110, default 80) is the base camera field of view; the sprint kick still adds
+    ///     sprintFovKick on top and the settled-at-base "don't overwrite other FOV nudges" rule is kept.
+    /// Before the first publish (HasPublished == false: EditMode tests / a scene without
+    /// GameSettings.Load()) sensitivity is 1, InvertY false and the base FOV stays the camera's own
+    /// serialized fieldOfView — i.e. the pre-settings behaviour. In the game GameSettings.Load() runs
+    /// at AfterSceneLoad and publishes, so the base FOV becomes GameSettings.Fov (default 80; the
+    /// scene camera's own 60 is only the pre-publish fallback — change the Fov default or the saved
+    /// value if 60 is wanted). Subscribes GameSettingsState.Changed in OnEnable (unsubscribes in
+    /// OnDisable), starts with Start() and re-applies the FOV immediately on every publish.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class PlayerController : MonoBehaviour
@@ -55,7 +71,7 @@ namespace Underlord.Gameplay
         [Header("Look (starting guesses — not from plan/BalanceConfig)")]
         [Tooltip("Pitch is applied to this transform; yaw to the player root. Defaults to the first Camera in children.")]
         [SerializeField] private Transform cameraTransform;
-        [Tooltip("Degrees of rotation per pixel of mouse delta (mouse delta is already per-frame).")]
+        [Tooltip("Degrees of rotation per pixel of mouse delta (mouse delta is already per-frame). Multiplied by GameSettings.MouseSensitivity (default 1); this serialized base value is never rewritten.")]
         [SerializeField] private float mouseLookSensitivity = 0.12f;
         [Tooltip("Degrees per second at full right-stick deflection.")]
         [SerializeField] private float stickLookDegreesPerSecond = 140f;
@@ -176,12 +192,14 @@ namespace Underlord.Gameplay
             _bobPhase = 0f;
             _bobAmplitude = 0f;
             IsSprinting = false;
+            GameSettingsState.Changed += OnSettingsChanged;
             CacheCameraBase();
             ApplyCursor(true);
         }
 
         private void OnDisable()
         {
+            GameSettingsState.Changed -= OnSettingsChanged;
             DisableAction(_moveAction);
             DisableAction(_lookAction);
             DisableAction(_sprintAction);
@@ -192,11 +210,46 @@ namespace Underlord.Gameplay
             ApplyCursor(false);
         }
 
+        private void Start()
+        {
+            // Settings may have been published before OnEnable subscribed (e.g. domain reload disabled):
+            // apply the current GameSettingsState (no-op when nothing was ever published).
+            OnSettingsChanged();
+        }
+
+        /// <summary>GameSettingsState.Changed handler: re-applies the base FOV (sensitivity / InvertY are read live in ReadLookDelta).</summary>
+        private void OnSettingsChanged()
+        {
+            if (!GameSettingsState.HasPublished) return;
+            ApplySettingsFov(GameSettingsRules.EffectiveBaseFov(GameSettingsState.Fov));
+        }
+
+        /// <summary>Sets the base camera FOV from the settings; while settled (no sprint kick) the camera follows at once, during a kick UpdateCameraPolish eases toward base + sprintFovKick.</summary>
+        private void ApplySettingsFov(float fov)
+        {
+            _baseFieldOfView = fov;
+            if (_camera == null) return;
+            if (!IsSprinting)
+            {
+                _currentFieldOfView = fov;
+                _camera.fieldOfView = fov;
+            }
+        }
+
         private void Update()
         {
             float dt = Time.deltaTime;
             if (dt < 0f) dt = 0f;
             if (dt > MaxStepDeltaTime) dt = MaxStepDeltaTime;
+
+            if (UIScreenRules.WorldInputBlocked)
+            {
+                // A UI screen owns the cursor and input (UIScreenStack layer >= LiveOverlay): no
+                // look or movement input and no Esc-unlock; planar velocity settles while gravity
+                // still applies. The stack restores the cursor when the top screen closes.
+                StepMovement(Vector2.zero, false, dt);
+                return;
+            }
 
             if (_cursorLocked)
             {
@@ -310,12 +363,23 @@ namespace Underlord.Gameplay
             // "Look" is bound to <Mouse>/delta and <Gamepad>/rightStick. Mouse deltas are pixels
             // per frame (scale by sensitivity); sticks are -1..1 (scale by degrees/second).
             bool fromPointer = active == null || active.device is Pointer;
-            if (fromPointer) return raw * mouseLookSensitivity;
+            if (fromPointer)
+            {
+                // Settings (Controls tab): serialized mouseLookSensitivity x GameSettingsState.MouseSensitivity on
+                // BOTH axes; InvertY negates the pitch (vertical) axis only. Pure rule in GameSettingsRules.ApplyLook.
+                float yawDelta;
+                float pitchDelta;
+                GameSettingsRules.ApplyLook(mouseLookSensitivity, raw.x, raw.y, GameSettingsState.MouseSensitivity, GameSettingsState.InvertY,
+                    out yawDelta, out pitchDelta);
+                return new Vector2(yawDelta, pitchDelta);
+            }
 
             float magnitudeSquared = raw.sqrMagnitude;
             float deadzone = stickLookDeadzone > 0f ? stickLookDeadzone : 0f;
             if (magnitudeSquared <= deadzone * deadzone) return Vector2.zero;
-            return raw * (stickLookDegreesPerSecond * dt);
+            // Sticks keep their own degrees/second rate (the mouse multiplier is mouse-only); InvertY still flips pitch.
+            float stickScale = stickLookDegreesPerSecond * dt;
+            return new Vector2(raw.x * stickScale, GameSettingsRules.InvertPitch(raw.y * stickScale, GameSettingsState.InvertY));
         }
 
         private void ApplyLook(Vector2 lookDelta)
@@ -390,7 +454,17 @@ namespace Underlord.Gameplay
             if (_camera == null) _camera = cameraTransform.GetComponentInChildren<Camera>();
             if (_camera != null)
             {
-                _baseFieldOfView = _camera.fieldOfView;
+                // Base FOV: GameSettings.Fov once GameSettings published (Load runs at AfterSceneLoad); before
+                // that (EditMode tests / no settings loaded) the camera's own serialized fieldOfView is kept.
+                if (GameSettingsState.HasPublished)
+                {
+                    _baseFieldOfView = GameSettingsRules.EffectiveBaseFov(GameSettingsState.Fov);
+                    _camera.fieldOfView = _baseFieldOfView;
+                }
+                else
+                {
+                    _baseFieldOfView = _camera.fieldOfView;
+                }
                 _currentFieldOfView = _baseFieldOfView;
             }
         }

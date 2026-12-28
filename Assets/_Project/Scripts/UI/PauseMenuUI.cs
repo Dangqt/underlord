@@ -36,31 +36,54 @@ namespace Underlord.UI
     /// restore Time.timeScale = 1 (never left at 0).
     ///
     /// Panel: full-screen dimmer #000000 a0.55 (raycast target: blocks clicks to the HUD/world)
-    /// + 760x620 card #14110F a0.96 (ui_round_16) + ui_outline_16 outline; kicker "PAUSED" amber,
-    /// title "Take a breath." cream, subtitle "Day N · HH:00 · City" muted; 4 pill rows 520x62
-    /// (ui_round_8): Resume, Save Game, Quit to Title, Quit Game — selected row amber fill + dark
-    /// ink text, others panel-2 + cream; feedback line (green saved / red error); hint
-    /// "[W/S] Select · [Enter] Confirm · [Esc] Resume". Legacy keys while open: W/S or Up/Down
-    /// move (wrap), Enter / KeypadEnter / Space / E confirm, Esc resume. Mouse: hover selects a
-    /// row (PauseRowHover), click selects + confirms (Button.onClick).
+    /// + 760x660 card #14110F a0.96 (ui_round_16) + ui_outline_16 outline; kicker "PAUSED" amber,
+    /// title "Take a breath." cream, subtitle "Day N · HH:00 · City" muted; SIX pill rows 520x52
+    /// (ui_round_8): Resume, Save Game, Load Game, Settings, Return to Main Menu, Quit — selected
+    /// row amber fill + dark ink text, others panel-2 + cream; feedback line (green saved / red
+    /// error / muted unavailable); hint "[W/S] Select · [Enter] Confirm · [Esc] Resume". Legacy
+    /// keys while open: W/S or Up/Down move (wrap), Enter / KeypadEnter / Space / E confirm, Esc
+    /// resume. Mouse: hover selects a row (PauseRowHover), click selects + confirms (Button.onClick).
     ///
-    /// Actions:
-    ///   Resume        Close().
-    ///   Save Game     GameManager.Instance.SaveNow() (stays open): feedback "Saved · Day N, HH:00"
-    ///                 or "Save failed — &lt;SaveSystem.LastError&gt;" (feedback clears on selection move).
-    ///   Quit to Title best-effort SaveNow(), Close() (timeScale 1), then the same path EndingUI.
-    ///                 ReturnToTitle uses: GameManager.NewGame() (resets the run, raises
-    ///                 StateReplaced) and the scene TitleScreenUI.Show(). No scene reload.
-    ///   Quit Game     QuitHandler when set (test seam), else EditorApplication.isPlaying = false
-    ///                 in the Editor, Application.Quit() in a build.
+    /// UIScreenStack: PauseMenuUI implements IScreen (ScreenId "pause_menu", Layer System,
+    /// IsOpen == IsVisible, InputMap UI_System) and registers itself in OnEnable / unregisters in
+    /// OnDisable. Open()/Close() call UIScreenStack.Sync(this) so cursor + stack state follow
+    /// immediately. Time.timeScale ownership stays with this component while open (_ownsTimeScale):
+    /// Open() sets UIScreenStack.ExternalTimeScaleOwner = true before the stack is synced, and
+    /// ReleaseTimeScale() clears it after restoring Time.timeScale = 1, so the stack never
+    /// double-applies or fights the pause.
     ///
-    /// Public: IsVisible, Open(), Close(), Select(int), Confirm(), SelectedIndex, Feedback,
-    /// plus CanOpen(), MoveSelection(int), SaveGame(), QuitToTitle(), QuitGame(), Wire(...).
+    /// Actions (rows 0..5):
+    ///   Resume               Close().
+    ///   Save Game            GameManager.Instance.SaveNow() (stays open): feedback "Saved · Day N,
+    ///                        HH:00" or "Save failed — &lt;SaveSystem.LastError&gt;" (clears on move).
+    ///   Load Game            LoadHandler hook when wired (returns true when it opened the load /
+    ///                        save-slot screen); unwired -> muted feedback "No saves yet.".
+    ///   Settings             SettingsHandler hook when wired; unwired -> muted feedback
+    ///                        "Settings unavailable.".
+    ///   Return to Main Menu  best-effort SaveNow(), Close() (timeScale 1), then the same path
+    ///                        EndingUI.ReturnToTitle uses: GameManager.NewGame() (resets the run,
+    ///                        raises StateReplaced) and the scene TitleScreenUI.Show(). No scene reload.
+    ///   Quit                 QuitHandler when set (test seam), else EditorApplication.isPlaying =
+    ///                        false in the Editor, Application.Quit() in a build.
+    ///
+    /// Prefab path: wire 6 rows (PAUSE_Row_1..6). A wired panel with fewer rows logs one warning
+    /// and renders only the rows it has (the runtime-built panel always has 6).
+    ///
+    /// Public: IsVisible, IsOpen, Open(), Close(), Select(int), Confirm(), SelectedIndex, Feedback,
+    /// FeedbackIsError, FeedbackIsMuted, plus CanOpen(), MoveSelection(int), SaveGame(),
+    /// ActLoadGame(), ActSettings(), QuitToTitle(), QuitGame(), Wire(...), static LoadHandler /
+    /// SettingsHandler / QuitHandler / AfterQuitToTitleHook.
     /// </summary>
-    public sealed class PauseMenuUI : MonoBehaviour
+    public sealed class PauseMenuUI : MonoBehaviour, IScreen
     {
         public const string RuntimePanelName = "PAUSE_Panel";
-        public const int RowCount = PauseMenuFormat.RowCount;   // Resume, Save Game, Quit to Title, Quit Game
+        public const string PauseScreenId = "pause_menu";
+
+        /// <summary>Live pause menu instance (set in OnEnable, cleared in OnDisable when still this).</summary>
+        public static PauseMenuUI Instance { get; private set; }
+
+        /// <summary>Number of pause rows (6, from PauseMenuFormat.RowCount).</summary>
+        public static int RowCount { get { return PauseMenuFormat.RowCount; } }
 
         [Header("Panel nodes (optional — leave empty to build the panel in code)")]
         [Tooltip("PAUSE_Panel (full-screen root: dimmer + card). Empty = built at runtime on Open().")]
@@ -69,7 +92,7 @@ namespace Underlord.UI
         [SerializeField] private Text kickerText;           // PAUSE_Kicker ("PAUSED")
         [SerializeField] private Text titleText;            // PAUSE_Title ("Take a breath.")
         [SerializeField] private Text subtitleText;         // PAUSE_Subtitle ("Day N · HH:00 · City")
-        [SerializeField] private Button[] rowButtons = new Button[0];   // PAUSE_Row_1..4
+        [SerializeField] private Button[] rowButtons = new Button[0];   // PAUSE_Row_1..6
         [SerializeField] private Image[] rowImages = new Image[0];      // the row pill Image (optional; else the Button's Image)
         [SerializeField] private Text[] rowLabels = new Text[0];        // PAUSE_Row_n_Label
         [SerializeField] private Text feedbackText;         // PAUSE_Feedback
@@ -84,8 +107,20 @@ namespace Underlord.UI
         /// <summary>Test seam: when set, Quit Game invokes this instead of Application.Quit(). Reset to null after use.</summary>
         public static Action QuitHandler;
 
-        /// <summary>Test seam: invoked after Quit to Title saved, closed, reset the run and re-showed the title.</summary>
+        /// <summary>Test seam: invoked after Return to Main Menu saved, closed, reset the run and re-showed the title.</summary>
         public static Action AfterQuitToTitleHook;
+
+        /// <summary>
+        /// Optional hook for the Load Game row: opens the Load / save-slot screen and returns true
+        /// when it took over. Null (or false / throwing) -> muted feedback "No saves yet.".
+        /// </summary>
+        public static Func<bool> LoadHandler;
+
+        /// <summary>
+        /// Optional hook for the Settings row: opens the Settings modal and returns true when it
+        /// took over. Null (or false / throwing) -> muted feedback "Settings unavailable.".
+        /// </summary>
+        public static Func<bool> SettingsHandler;
 
         private WorldReportUI _cachedReport;
         private WarRoomUI _cachedWarRoom;
@@ -98,6 +133,7 @@ namespace Underlord.UI
         private AwayDigestUI _cachedDigest;
         private PhoneController _cachedPhone;
         private WorldMapController _cachedMap;
+        private SleepSummaryUI _cachedSleepSummary;
         private bool _blockedLastFrame;
         private UnityAction[] _rowActions;
         private bool _buttonsBound;
@@ -106,27 +142,52 @@ namespace Underlord.UI
         private int _selected;
         private string _feedback = "";
         private bool _feedbackOk = true;
+        private bool _feedbackMuted = false;
+        private bool _warnedRowCount;
 
-        /// <summary>True while the pause card is on screen (read by WorldTicker.pauseWhileOpen).</summary>
+        /// <summary>True while the pause card is on screen (read by WorldTicker.pauseWhileOpen and UIScreenStack).</summary>
         public bool IsVisible { get; private set; }
 
-        /// <summary>Selected row 0..3 (0 Resume, 1 Save Game, 2 Quit to Title, 3 Quit Game).</summary>
+        /// <summary>IScreen.IsOpen: same as IsVisible.</summary>
+        public bool IsOpen { get { return IsVisible; } }
+
+        /// <summary>Selected row 0..5 (0 Resume, 1 Save Game, 2 Load Game, 3 Settings, 4 Return to Main Menu, 5 Quit).</summary>
         public int SelectedIndex { get { return _selected; } }
 
-        /// <summary>Last Save feedback ("Saved · Day N, HH:00" / "Save failed — …"); "" when clean.</summary>
+        /// <summary>Last feedback line ("Saved · Day N, HH:00" / "Save failed — …" / "No saves yet." / "Settings unavailable."); "" when clean.</summary>
         public string Feedback { get { return _feedback; } }
 
         /// <summary>True when the feedback line is an error (red).</summary>
-        public bool FeedbackIsError { get { return _feedback.Length > 0 && !_feedbackOk; } }
+        public bool FeedbackIsError { get { return _feedback.Length > 0 && !_feedbackOk && !_feedbackMuted; } }
+
+        /// <summary>True when the feedback line is a muted unavailable note ("No saves yet." / "Settings unavailable.").</summary>
+        public bool FeedbackIsMuted { get { return _feedback.Length > 0 && _feedbackMuted; } }
 
         /// <summary>True while this component is holding Time.timeScale at 0 (cleared on Close / OnDisable / OnDestroy).</summary>
         public bool HoldsTimeScale { get { return _ownsTimeScale; } }
+
+        // ------------------------------------------------------------------ IScreen (UIScreenStack, layer 3 System)
+
+        /// <summary>IScreen.ScreenId: "pause_menu".</summary>
+        public string ScreenId { get { return PauseScreenId; } }
+        /// <summary>IScreen.Layer: System (3) — cursor free, timeScale 0, map UI_System.</summary>
+        public UILayer Layer { get { return UILayer.System; } }
+        /// <summary>IScreen.BlocksWorldInput: the pause menu always owns input while open.</summary>
+        public bool BlocksWorldInput { get { return true; } }
+        /// <summary>IScreen.PausesTime: the pause menu freezes the world (timeScale 0 via its own _ownsTimeScale).</summary>
+        public bool PausesTime { get { return true; } }
+        /// <summary>IScreen.InputMap: UI_System.</summary>
+        public UIInputMap InputMap { get { return UIInputMap.UI_System; } }
+        /// <summary>IScreen.SortOrder: 0 (only one pause menu; open sequence breaks ties).</summary>
+        public int SortOrder { get { return 0; } }
 
         // ------------------------------------------------------------------ lifecycle
 
         private void OnEnable()
         {
+            Instance = this;
             BindButtons();
+            UIScreenStack.Register(this);
             if (!IsVisible) SetActiveSafe(panelRoot, false);
         }
 
@@ -136,12 +197,16 @@ namespace Underlord.UI
             IsVisible = false;
             _feedback = "";
             ReleaseTimeScale();
+            UIScreenStack.Unregister(this);
             SetActiveSafe(panelRoot, false);
+            if (Instance == this) Instance = null;
         }
 
         private void OnDestroy()
         {
             ReleaseTimeScale();
+            UIScreenStack.Unregister(this);
+            UIScreenStack.Apply(false);
         }
 
         private void Update()
@@ -233,6 +298,10 @@ namespace Underlord.UI
             if (phone != null && phone.IsOpen) return false;
             WorldMapController map = Resolve(ref _cachedMap);
             if (map != null && map.IsOpen) return false;
+            // Wave G / Phase 1: the Sleep Summary (Meta, IScreen "sleep_summary") owns Esc while it is up —
+            // pause never opens over it and its closing Esc does not also open pause (same-frame guard).
+            SleepSummaryUI sleepSummary = Resolve(ref _cachedSleepSummary);
+            if (sleepSummary != null && sleepSummary.IsVisible) return false;
 
             return true;
         }
@@ -270,24 +339,29 @@ namespace Underlord.UI
             _selected = PauseMenuFormat.ResumeIndex;
             _feedback = "";
             _feedbackOk = true;
+            _feedbackMuted = false;
             IsVisible = true;
             if (freezeTimeWhileOpen)
             {
                 _ownsTimeScale = true;
+                UIScreenStack.ExternalTimeScaleOwner = true;   // this component holds Time.timeScale (stack must not fight it)
                 Time.timeScale = 0f;
             }
             SetActiveSafe(panelRoot, true);
             Refresh();
+            UIScreenStack.Sync(this);
             return true;
         }
 
-        /// <summary>Resumes: hides the card, clears the feedback and restores Time.timeScale = 1.</summary>
+        /// <summary>Resumes: hides the card, clears the feedback, restores Time.timeScale = 1 and syncs UIScreenStack.</summary>
         public void Close()
         {
             IsVisible = false;
             _feedback = "";
+            _feedbackMuted = false;
             ReleaseTimeScale();
             SetActiveSafe(panelRoot, false);
+            UIScreenStack.Sync(this);
         }
 
         /// <summary>Selects row `index`, clamped to 0..RowCount-1. Moving clears the feedback line.</summary>
@@ -299,6 +373,7 @@ namespace Underlord.UI
             {
                 _selected = next;
                 _feedback = "";
+                _feedbackMuted = false;
             }
             if (IsVisible) Refresh();
         }
@@ -311,13 +386,14 @@ namespace Underlord.UI
             {
                 _selected = next;
                 _feedback = "";
+                _feedbackMuted = false;
             }
             if (IsVisible) Refresh();
         }
 
         /// <summary>
-        /// Enter / click on the selected row: 0 Resume (Close), 1 Save Game, 2 Quit to Title,
-        /// 3 Quit Game. Returns false when the menu is not open.
+        /// Enter / click on the selected row: 0 Resume (Close), 1 Save Game, 2 Load Game, 3 Settings,
+        /// 4 Return to Main Menu, 5 Quit. Returns false when the menu is not open.
         /// </summary>
         public bool Confirm()
         {
@@ -330,6 +406,12 @@ namespace Underlord.UI
                 case PauseMenuFormat.SaveIndex:
                     SaveGame();
                     return true;
+                case PauseMenuFormat.LoadIndex:
+                    ActLoadGame();
+                    return true;
+                case PauseMenuFormat.SettingsIndex:
+                    ActSettings();
+                    return true;
                 case PauseMenuFormat.QuitToTitleIndex:
                     QuitToTitle();
                     return true;
@@ -339,6 +421,49 @@ namespace Underlord.UI
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        /// Load Game row: calls LoadHandler when wired (true = the hook opened the Load / save-slot
+        /// screen; the pause menu stays as is and the hook decides what happens next). When the
+        /// hook is null, returns false or throws: muted feedback "No saves yet." and returns false.
+        /// </summary>
+        public bool ActLoadGame()
+        {
+            return RunRowHook(LoadHandler, PauseMenuFormat.NoSavesLine);
+        }
+
+        /// <summary>
+        /// Settings row: calls SettingsHandler when wired (true = the hook opened the Settings
+        /// modal). When the hook is null, returns false or throws: muted feedback
+        /// "Settings unavailable." and returns false.
+        /// </summary>
+        public bool ActSettings()
+        {
+            return RunRowHook(SettingsHandler, PauseMenuFormat.SettingsUnavailableLine);
+        }
+
+        private bool RunRowHook(Func<bool> hook, string unavailableLine)
+        {
+            bool handled = false;
+            if (hook != null)
+            {
+                try { handled = hook(); }
+                catch (Exception) { handled = false; }
+            }
+            if (!handled)
+            {
+                _feedback = unavailableLine ?? "";
+                _feedbackOk = false;
+                _feedbackMuted = true;
+                if (IsVisible) Refresh();
+                return false;
+            }
+            _feedback = "";
+            _feedbackOk = true;
+            _feedbackMuted = false;
+            if (IsVisible) Refresh();
+            return true;
         }
 
         /// <summary>
@@ -361,6 +486,7 @@ namespace Underlord.UI
             }
 
             _feedbackOk = ok;
+            _feedbackMuted = false;
             if (ok)
             {
                 int day = 1, hour = 0;
@@ -450,8 +576,8 @@ namespace Underlord.UI
 
         /// <summary>
         /// Builds PAUSE_Panel in code under `parent` (default this.transform): full-screen dimmer
-        /// + 760x620 card (+ ui_outline_16 outline) + PAUSE_Kicker / PAUSE_Title / PAUSE_Subtitle
-        /// + PAUSE_Row_1..4 (Button + Image + PAUSE_Row_n_Label) + PAUSE_Feedback + PAUSE_Hint.
+        /// + 760x660 card (+ ui_outline_16 outline) + PAUSE_Kicker / PAUSE_Title / PAUSE_Subtitle
+        /// + PAUSE_Row_1..6 (Button + Image + PAUSE_Row_n_Label) + PAUSE_Feedback + PAUSE_Hint.
         /// Fills the serialized fields so Refresh()/BindButtons work exactly as with a prefab.
         /// Idempotent.
         /// </summary>
@@ -467,19 +593,19 @@ namespace Underlord.UI
             // Full-screen dimmer: raycast target, blocks pointer input to the world and the HUD underneath.
             UiKit.MakeStretchedImage(panel.transform, "PAUSE_Dimmer", null, UiKit.Dim, true);
 
-            // Card 760 x 620 centered, with the rounded outline overlay.
+            // Card 760 x 660 centered (6 rows), with the rounded outline overlay.
             frameImage = UiKit.MakeSizedImage(panel.transform, "PAUSE_Frame", UiKit.Round16(), UiKit.PanelOpaque,
-                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 760f, 620f, true);
+                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 760f, 660f, true);
             Transform frame = frameImage.transform;
             UiKit.MakeSizedImage(frame, "PAUSE_Outline", UiKit.Outline16(), UiKit.Line,
-                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 760f, 620f, false);
+                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 760f, 660f, false);
 
-            kickerText = UiKit.MakeText(frame, "PAUSE_Kicker", PauseMenuFormat.Kicker, 20, UiKit.Amber, true, TextAnchor.MiddleLeft,
-                0.5f, 1f, 0.5f, 1f, 0f, -46f, 660f, 28f);
-            titleText = UiKit.MakeText(frame, "PAUSE_Title", PauseMenuFormat.Title, 44, UiKit.Cream, true, TextAnchor.MiddleLeft,
-                0.5f, 1f, 0.5f, 1f, 0f, -78f, 660f, 58f);
-            subtitleText = UiKit.MakeText(frame, "PAUSE_Subtitle", "", 20, UiKit.Muted, false, TextAnchor.MiddleLeft,
-                0.5f, 1f, 0.5f, 1f, 0f, -142f, 660f, 28f);
+            kickerText = UiKit.MakeText(frame, "PAUSE_Kicker", PauseMenuFormat.Kicker, 18, UiKit.Amber, true, TextAnchor.MiddleLeft,
+                0.5f, 1f, 0.5f, 1f, 0f, -36f, 660f, 26f);
+            titleText = UiKit.MakeText(frame, "PAUSE_Title", PauseMenuFormat.Title, 40, UiKit.Cream, true, TextAnchor.MiddleLeft,
+                0.5f, 1f, 0.5f, 1f, 0f, -62f, 660f, 54f);
+            subtitleText = UiKit.MakeText(frame, "PAUSE_Subtitle", "", 19, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0.5f, 1f, 0.5f, 1f, 0f, -116f, 660f, 26f);
 
             rowButtons = new Button[RowCount];
             rowImages = new Image[RowCount];
@@ -487,10 +613,10 @@ namespace Underlord.UI
             for (int i = 0; i < RowCount; i++)
             {
                 string node = "PAUSE_Row_" + (i + 1);
-                float y = -196f - i * 74f;
-                Image rowImg = UiKit.MakeSizedImage(frame, node, UiKit.Round8(), UiKit.Panel2, 0.5f, 1f, 0.5f, 1f, 0f, y, 520f, 62f, true);
+                float y = -152f - i * 64f;
+                Image rowImg = UiKit.MakeSizedImage(frame, node, UiKit.Round8(), UiKit.Panel2, 0.5f, 1f, 0.5f, 1f, 0f, y, 520f, 52f, true);
                 Button btn = rowImg.gameObject.AddComponent<Button>();
-                Text label = UiKit.MakeText(rowImg.transform, node + "_Label", PauseMenuFormat.RowLabel(i), 22, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                Text label = UiKit.MakeText(rowImg.transform, node + "_Label", PauseMenuFormat.RowLabel(i), 21, UiKit.Cream, true, TextAnchor.MiddleCenter,
                     0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
                 UiKit.Stretch(UiKit.RectOf(label.gameObject), 16f, 4f, 16f, 4f);
                 PauseRowHover hover = rowImg.gameObject.AddComponent<PauseRowHover>();
@@ -501,10 +627,10 @@ namespace Underlord.UI
                 rowLabels[i] = label;
             }
 
-            feedbackText = UiKit.MakeText(frame, "PAUSE_Feedback", "", 19, UiKit.Green, true, TextAnchor.MiddleCenter,
-                0.5f, 1f, 0.5f, 1f, 0f, -506f, 660f, 28f);
-            hintText = UiKit.MakeText(frame, "PAUSE_Hint", PauseMenuFormat.Hint, 16, UiKit.Muted, false, TextAnchor.MiddleCenter,
-                0.5f, 0f, 0.5f, 0f, 0f, 26f, 660f, 24f);
+            feedbackText = UiKit.MakeText(frame, "PAUSE_Feedback", "", 18, UiKit.Green, true, TextAnchor.MiddleCenter,
+                0.5f, 1f, 0.5f, 1f, 0f, -540f, 660f, 26f);
+            hintText = UiKit.MakeText(frame, "PAUSE_Hint", PauseMenuFormat.Hint, 15, UiKit.Muted, false, TextAnchor.MiddleCenter,
+                0.5f, 0f, 0.5f, 0f, 0f, 22f, 660f, 22f);
 
             _runtimeBuilt = true;
             _rowActions = null;
@@ -519,6 +645,12 @@ namespace Underlord.UI
         {
             if (panelRoot != null)
             {
+                if (rowButtons != null && rowButtons.Length > 0 && rowButtons.Length < RowCount && !_warnedRowCount)
+                {
+                    _warnedRowCount = true;
+                    Debug.LogWarning("PauseMenuUI: wired panel has " + rowButtons.Length + " row(s) but the pause menu has "
+                        + RowCount + " (PAUSE_Row_1..6). Missing rows are skipped; rebuild the prefab or leave the panel unwired for the runtime 6-row panel.");
+                }
                 BindButtons();
                 return;
             }
@@ -537,7 +669,7 @@ namespace Underlord.UI
             SetText(feedbackText, _feedback);
             if (feedbackText != null)
             {
-                feedbackText.color = _feedbackOk ? UiKit.Green : UiKit.Red;
+                feedbackText.color = _feedbackMuted ? UiKit.Muted : (_feedbackOk ? UiKit.Green : UiKit.Red);
                 SetActiveSafe(feedbackText.gameObject, _feedback.Length > 0);
             }
             for (int i = 0; i < RowCount; i++)
@@ -575,6 +707,7 @@ namespace Underlord.UI
             if (!_ownsTimeScale) return;
             _ownsTimeScale = false;
             Time.timeScale = 1f;
+            UIScreenStack.ExternalTimeScaleOwner = false;
         }
 
         private Button RowButton(int i)

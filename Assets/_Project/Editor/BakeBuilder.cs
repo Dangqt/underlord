@@ -302,8 +302,18 @@ namespace Underlord.EditorTools
                 Lightmapping.lightingSettings = settings;
                 Lightmapping.SetLightingSettingsForScene(scene, settings);
 
+                // Probe-cubemap guard (2026-12-28 probe17/probe23): Lightmapping.Bake() in batch mode re-writes the scene's
+                // baked reflection probe cubemap file(s) (Assets/_Project/Scenes/<Scene>/ReflectionProbe-*.exr) as a
+                // saturated half-float cubemap (mean ~14486, p99 65504 = white, 8 KB -> 244 KB) which washes every
+                // BlendProbes surface to white in the edit-mode probe renders. Keep the last good cubemap bytes and put
+                // them back after the bake when the bake replaced them with a much larger (saturated) one. The five
+                // Lighting_Probes are Realtime/OnAwake, so runtime reflections do not depend on this baked file.
+                System.Collections.Generic.Dictionary<string, byte[]> probeBackup = BackupProbeCubemaps(scene);
+
                 bool ok = Lightmapping.Bake(); // synchronous: blocks until the bake finishes (or fails)
                 watch.Stop();
+                string probeNote = RestoreProbeCubemaps(scene, probeBackup);
+                Debug.Log("[BakeBuilder] reflection probe cubemaps: " + probeNote);
 
                 LightingDataAsset lda = Lightmapping.GetLightingDataAssetForScene(scene);
                 int lightmapCount = LightmapSettings.lightmaps != null ? LightmapSettings.lightmaps.Length : 0;
@@ -321,6 +331,50 @@ namespace Underlord.EditorTools
                 Debug.LogError("[BakeBuilder] Lighting baked: FAILED - " + ex.GetType().Name + ": " + ex.Message + " (" + watch.Elapsed.TotalSeconds.ToString("F1") + " s)");
                 return "FAILED (" + ex.GetType().Name + ": " + ex.Message + ")";
             }
+        }
+
+        // ---- probe cubemap backup / restore (see the call in BakeLightingInScene) --------------------------------
+        private static System.Collections.Generic.Dictionary<string, byte[]> BackupProbeCubemaps(Scene scene)
+        {
+            var backup = new System.Collections.Generic.Dictionary<string, byte[]>();
+            try
+            {
+                string dir = Path.Combine("Assets/_Project/Scenes", scene.name);
+                if (!Directory.Exists(dir)) return backup;
+                foreach (string file in Directory.GetFiles(dir, "ReflectionProbe-*.exr"))
+                {
+                    var fi = new FileInfo(file);
+                    if (fi.Length <= 0 || fi.Length > 64 * 1024) continue; // only keep small (sane) cubemaps
+                    backup[file.Replace('\\', '/')] = File.ReadAllBytes(file);
+                }
+            }
+            catch (Exception ex) { Debug.LogWarning("[BakeBuilder] probe backup failed: " + ex.Message); }
+            return backup;
+        }
+
+        private static string RestoreProbeCubemaps(Scene scene, System.Collections.Generic.Dictionary<string, byte[]> backup)
+        {
+            if (backup == null || backup.Count == 0) return "no backup (0 files)";
+            int restored = 0, kept = 0;
+            var notes = new System.Collections.Generic.List<string>();
+            try
+            {
+                foreach (var kv in backup)
+                {
+                    long sizeBefore = kv.Value.LongLength;
+                    long sizeAfter = File.Exists(kv.Key) ? new FileInfo(kv.Key).Length : 0;
+                    if (sizeAfter > sizeBefore * 4)
+                    {
+                        File.WriteAllBytes(kv.Key, kv.Value);
+                        AssetDatabase.ImportAsset(kv.Key, ImportAssetOptions.ForceUpdate);
+                        restored++;
+                        notes.Add(Path.GetFileName(kv.Key) + " " + sizeBefore + " -> " + sizeAfter + " B (saturated bake output) restored");
+                    }
+                    else { kept++; notes.Add(Path.GetFileName(kv.Key) + " " + sizeAfter + " B kept"); }
+                }
+            }
+            catch (Exception ex) { return "restore FAILED: " + ex.GetType().Name + ": " + ex.Message + " [" + string.Join("; ", notes.ToArray()) + "]"; }
+            return restored + " restored, " + kept + " kept [" + string.Join("; ", notes.ToArray()) + "]";
         }
 
         /// <summary>Switches LightingSettings.realtimeGI off through reflection (Enlighten realtime GI and its property are

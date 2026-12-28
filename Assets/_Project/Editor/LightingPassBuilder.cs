@@ -2,6 +2,52 @@
 //
 // Menu:  Underlord/Apply Ashford Lighting Pass   (-executeMethod Underlord.EditorTools.LightingPassBuilder.Apply)
 //
+// CC0 normalisation pass (2026-12-28, docs/art/visual-tone.md sec. 13): neutral dusk baseline - ambient #5C4E73 /
+// #4B425C / #3B3438 @ 3.10 (was #5E5278 / #4A4159 / #3B3135 @ 3.40), Dusk_Sun 4.30 -> 3.10, Dusk_Fill 0.65 -> 0.70,
+// local lights lowered (street lamps 62 r15 -> 40 r16, sign pools 36/38/20 -> 26/27/15, interiors e.g. Spur 36/40/36 ->
+// 22/24/22, Hardware 58/58 -> 34/34, Grow 40/10 -> 24/7, the 11 FillFloor fills -20 %; sum of the 38 local intensities
+// 879.6 -> 580.4), post postExposure 0.25 -> 0.00, bloom 1.10/0.40 -> 1.20/0.30. The prose below is the historical
+// T-075 / VT-06 / L3-L4 record; the effective values are the Lights[] table + the constants in this file.
+//
+// Intensity recalibration pass (2026-12-28, docs/art/visual-tone.md sec. 14): after the CC0 pass the surfaces are real
+// diffuse reflectors (linear albedo ~0.1-0.5), so the metallic-era intensities over-exposed every probe view (p50 ~197,
+// walls / floors on the ACES plateau). Recalibrated against an offline model of the URP 17.7 diffuse + ACES output:
+//   Dusk_Sun 3.10 -> 1.00, AmbientIntensity 3.10 -> 1.25, Dusk_Fill 0.70 -> 0.35, EVERY local light x0.40
+//   (street lamps 40 -> 16 r16, sign pools 26/27/15 -> 10.4/10.8/6, Spur bar 22/24/22 -> 8.8/9.6/8.8, Hardware 34/34 ->
+//   13.6/13.6, Grow 24/7 -> 9.6/2.8, the 11 FillFloor fills 0.52-2.6; sum of the 38 local intensities 580.4 -> 232.2).
+//   Ranges, colours, fog and post (ACES, exposure 0.00, bloom 1.20/0.30, contrast +6, saturation -4, WB -6, vignette
+//   0.22) are unchanged. Predicted probe (visual-tone.md sec. 14.3): sunlit walls 62-87, shadowed pale wall 23.8,
+//   interior floors 90-156, grow-room front wall inner face 218 (< 225).
+//
+// sec. 14 addendum (2026-12-28, probe20 = first clean probe with the reflection-probe wash fixed, visual-tone.md sec.
+// 14.7): colour / textures / clipping were good but the floor was too low (street_dusk meanL 27.1 with 43.5 % < 12,
+// hardware_wide 46.0 / 34.8 %, spur_bar 36.7 / 35.4 %, motel_room 11.8 / 73.4 %; grow_room 95.1 and alley_still 78.7
+// were in range and are kept). Levers raised here (ambient / fill / lamps first, local fill boosts after):
+//   AmbientIntensity 1.25 -> 1.55, Dusk_Fill 0.35 -> 0.50, Dusk_Sun 1.00 kept;
+//   street lamps 16 r16 -> 40 r22, sign pools 10.4/10.8/6 -> 12.5/13/7.2 (x1.2);
+//   Spur bar practicals x1.85 (8.8/9.6/8.8 -> 16.5/18/16.5, Bounce 4 -> 6, back room 8/7.2 -> 14/12.5);
+//   hardware practicals 13.6 -> 24 (x1.76); motel room 2.8/1.6/1.6 -> 10/5.6/5.6 (x3.5-3.57), FillFloor 0.52 -> 1.6;
+//   walkway 7.2 -> 12, car-wash fronts 4.8/4 -> 7.5/6.5; grow room 9.6 -> 9.0 (-6 %), grow fills kept;
+//   FillFloor fills only a small nudge (they sit at y 1.1-1.2, so their floor spot is already ~150-170 luma and must
+//   not become a hot spot): SpurBar 2.6 -> 3.0 (+W 2.08 -> 2.4, +E 2.24 -> 2.6), Hardware 2.6 -> 3.0 (+S 1.12 -> 1.4,
+//   +W/E 0.96 -> 1.3), alley still fills kept; NEW shadowless ceiling-wash fills (mid-room, 1.7-1.9 m below the
+//   ceilings: ceiling directly above ~50-55 luma, no hot spot) Interior_SpurBar_FillCeil 1.6 r16 @ (17.5, 2.4, 16.2)
+//   and Interior_Hardware_FillCeil 2.1 r20 @ (46, 3.2, 11.0) -> 42 lights (2 dir + 40 local; fills 19, practicals 22).
+//   The road asphalt _BaseColor is lifted 0.27 -> 0.40 luma (VisualToneBuilder.AsphaltTint + DayNightRigBuilder
+//   AsphaltTargetLuma) - the only way to get the street < 12 share down: at 2.8 % effective reflectance the road stayed
+//   ~1-7 luma under any sane lamp / ambient level.
+//
+// sec. 14.8 (2026-12-28, probe21, street only - interiors were in target and stay): probe21 hardware 66.4, spur 54.4,
+// grow 98.2, motel 54.7 (lights work at 10), alley 79.7; street 29.4 / <12 35.9 %. Cause: the old 120/60 deg lamp cone
+// at 5.55 m height is full only within 3.2 m and zero beyond 9.6 m (AngleAttenuation^2) on top of inverse-square
+// falloff ((1/d^2)(1-(d/r)^4)^2; URPLightFalloffSettings m_LightFalloffMode 0 = InverseSquared), and the static
+// lightmapped road / sidewalk ignore the runtime ambient (lightmap bakedGI only) -> only Dusk_Fill lights them.
+// Changes: Dusk_Fill 0.50 -> 0.90; street lamps 40 r22 cone 120/60 -> 84 r22 cone 150/100; grow room 9.0 -> 8.3
+// (-8 %, offsets the fill rise; keep <= ~103); road asphalt _BaseColor 0.40 -> 0.50 luma (0.50, 0.49, 0.50).
+// Predicted street (ground-plane model + probe21 pixels): meanL 45.1, p50 37.9, p95 96, <12 10.7 %, road 24.1,
+// near sidewalk 30.1, >230 0 %. The inline "VT-06 / L3/L4 gate" numbers in the table comments are history; the
+// literal in each entry is the current value.
+//
 // Opens Assets/_Project/Scenes/City_Ashford.unity (single), replaces the greybox day lighting with the dusk rig and
 // saves the scene + assets. Idempotent: every object/asset is looked up by name/path and updated in place (no
 // duplicates); stale children of Lighting_Dusk are removed. Every step is guarded: a missing file logs a warning and
@@ -105,16 +151,34 @@ namespace Underlord.EditorTools
         // fronts). Intensity 2.80 -> 3.40 (x1.21): the old warm equator #B88E70 is replaced by a cool slate one, so the
         // linear energy moves into sky + ground; 3.40 keeps the mid-tones near the probe10 set. The DayNightLightingRig
         // (Editor/DayNightRigBuilder.cs) authors the same values as its t = 0.30 reference (maxEnvironmentIntensity 3.40).
-        public const string AmbientSkyHex = "#5E5278";
-        public const string AmbientEquatorHex = "#4A4159";
-        public const string AmbientGroundHex = "#3B3135";
-        public const float AmbientIntensity = 3.40f;
+        // CC0 normalisation pass (docs/art/visual-tone.md sec. 12.3): neutral dusk baseline - no green in the ambient
+        // (sky #5C4E73 / equator #4B425C / ground #3B3438), intensity 3.40 -> 3.10 (the sun drops 4.30 -> 3.10 in the
+        // same pass, so the ambient : sun ratio rises 0.79 -> 1.00 and the fill / practicals were lowered with it).
+        // Intensity recalibration pass (sec. 14): intensity 3.10 -> 1.25 (the env colours are unchanged; 1.25 x the
+        // dusk-slate trilight gives the ~24/255 shadowed pale wall and ~14/255 shadowed concrete of the model).
+        // sec. 14 addendum (probe20 was leaned the other way: street 43.5 % / motel 73.4 % of pixels < 12 luma): the
+        // ambient floor carries the dark walls / ceilings, so intensity 1.25 -> 1.55 (the env colours are unchanged).
+        // Fog stays the neutral purple #3E3050.
+        public const string AmbientSkyHex = "#5C4E73";
+        public const string AmbientEquatorHex = "#4B425C";
+        public const string AmbientGroundHex = "#3B3438";
+        public const float AmbientIntensity = 1.55f;
+        public const float NightEnvironmentFloorRatio = 0.306f; // DayNightRigBuilder night floor = 30.6 % of the reference (0.4743 of 1.55)
         public const string FogHex = "#3E3050";
         public const float FogDensity = 0.0070f;
         public const string SunHex = "#FFB36B", FillHex = "#7E86C8";
         // L3/L4 gate (probe11: street_dusk 29.3 % near-black, houses_ne 38.9 %; the 14 deg sun is shadowed by the south
         // row so the road / north-facing houses only see the shadowless Dusk_Fill): FillIntensity 0.22 -> 0.65.
-        public const float SunIntensity = 4.30f, FillIntensity = 0.65f, SunShadowStrength = 0.9f; // VT-06: sun 1.5 -> 1.2 (tame hot highlights), fill 0.25 -> 0.22, strength 0.85 -> 0.9; L3/L4 gate: fill -> 0.65
+        // CC0 normalisation pass: sun 4.30 -> 3.10 (tame the flat white clip on lit walls / the grow-room door), fill 0.65
+        // -> 0.70 (the shadowed street / north-facing houses keep their lift with the lower sun); strength 0.9 kept.
+        // Intensity recalibration pass (sec. 14): sun 3.10 -> 1.00, fill 0.70 -> 0.35 (sun : fill ratio kept at
+        // 2.86 : 1; the fill carries the north-facing facades and the road, NdotL 0.67 / 0.57); strength 0.9 kept.
+        // sec. 14 addendum: fill 0.35 -> 0.50 (probe20 street / north facades too dark: the shadowless fill is the only
+        // sky light on the north-facing rows and the road; sun kept at 1.00); strength 0.9 kept.
+        // sec. 14.8 (probe21): fill 0.50 -> 0.90. The road / sidewalk / house walls are lightmapped STATIC renderers: URP/Lit
+        // samples the lightmap for bakedGI (baked indirect, ~0.005-0.02) and ignores the runtime ambient SH, so the
+        // realtime Dusk_Fill directional is their only sky light (probe21 sidewalk E ~ 0.5 x fill x NdotL = 0.06-0.17).
+        public const float SunIntensity = 1.00f, FillIntensity = 0.90f, SunShadowStrength = 0.9f;
         public const float SunShadowBias = 0.05f, SunShadowNormalBias = 0.4f, SunShadowNearPlane = 0.2f; // VT-01: sane directional shadow biases
         public const float SunElevation = 14f, SunYaw = 215f, FillElevation = 35f, FillYaw = 35f;
         public const string StreetLampHex = "#FFB060", NeonSpurHex = "#FF5E8C", NeonCarWashHex = "#FF8A3D", SignWarmHex = "#FFE0B0";
@@ -128,6 +192,8 @@ namespace Underlord.EditorTools
         public const string CoolFillHex = "#8FA0D8", BounceHex = "#FFB878", AlleyKeyHex = "#FFC480", AlleyCoolHex = "#8FA6D8";
         // L3/L4 follow-up: shadowless floor/wall bounce fills (one per interior, waist height y 1.1-1.2, r 12-18).
         public const string FillFloorCoolHex = "#C9C2E0", FillFloorWarmHex = "#E0C7A8";
+        // sec. 14 addendum: ceiling-wash fill colours (Spur bar soft amber to blend with the bar lamps; hardware cool).
+        public const string SpurCeilFillHex = "#FFD0A0";
 
         // ---- emission targets (HDR, linear) --------------------------------------------------------------------
         public static readonly Color NeonEmission = new Color(4.2f, 2.27f, 0.72f, 1f);
@@ -137,8 +203,10 @@ namespace Underlord.EditorTools
         // VT-01 / VT-06 grade retune: only neon / lamp emission blooms (threshold 1.1), cooler-neutral filter, less contrast and
         // saturation (was a heavy orange cast with crushed blacks), slightly brighter exposure, vignette 0.22 / 0.40.
         // VisualToneBuilder.RetunePost writes the same numbers + ShadowsMidtonesHighlights + the SSAO volume override.
-        public const float BloomThreshold = 1.10f, BloomIntensity = 0.40f, BloomScatter = 0.60f;
-        public const float PostExposure = 0.25f, Contrast = 6f, Saturation = -4f;
+        // CC0 normalisation pass: postExposure 0.25 -> 0.00, bloom threshold 1.10 -> 1.20, intensity 0.40 -> 0.30
+        // (VisualToneBuilder.RetunePost writes the same numbers).
+        public const float BloomThreshold = 1.20f, BloomIntensity = 0.30f, BloomScatter = 0.60f;
+        public const float PostExposure = 0.0f, Contrast = 6f, Saturation = -4f;
         public const string ColorFilterHex = "#F4F1EE";
         public const float VignetteIntensity = 0.22f, VignetteSmoothness = 0.40f, WhiteBalanceTemperature = -6f;
 
@@ -190,88 +258,98 @@ namespace Underlord.EditorTools
             return s;
         }
 
-        /// <summary>The night/dusk rig: 2 directional lights + 4 street-lamp spots + 3 sign points + 27 interior / front points (incl. the L2-05 grow room x2 + the 11 L3/L4 FillFloor bounce fills: 5 original + 6 wash fills) = 40 lights (28 point), 1 shadow caster. Placed at its t = 0.30 reference by the DayNightLightingRig.</summary>
+        /// <summary>The night/dusk rig: 2 directional lights + 4 street-lamp spots + 3 sign points + 27 interior / front points (incl. the L2-05 grow room x2 + the 11 L3/L4 FillFloor bounce fills: 5 original + 6 wash fills) + 2 sec. 14 ceiling-wash fills (Interior_SpurBar_FillCeil, Interior_Hardware_FillCeil) = 42 lights (30 point), 1 shadow caster. Placed at its t = 0.30 reference by the DayNightLightingRig. Intensities: sec. 14 addendum (probe20 floor lift; see the header).</summary>
         private static readonly LightSpec[] Lights =
         {
             Dir("Dusk_Sun", SunHex, SunIntensity, SunElevation, SunYaw, LightShadows.Soft, SunShadowStrength, LightmapBakeType.Mixed),
             Dir("Dusk_Fill", FillHex, FillIntensity, FillElevation, FillYaw, LightShadows.None, 0f, LightmapBakeType.Realtime),
-            // street lamps (positions = greybox lamp heads at 5.55 m: lamp 1 (20, 23.45) arm +Z, 2 (66, 23.45) arm +Z,
-            // 3 (46, 36.55) arm -Z, 4 (92, 36.55) arm -Z; light 1.4 m along the arm)
-            SpotDown("Lamp_Street_1", 20.0f, 5.55f, 24.85f, StreetLampHex, 62f, 15f, 120f, 60f),
-            SpotDown("Lamp_Street_2", 66.0f, 5.55f, 24.85f, StreetLampHex, 62f, 15f, 120f, 60f),
-            SpotDown("Lamp_Street_3", 46.0f, 5.55f, 35.15f, StreetLampHex, 62f, 15f, 120f, 60f),
-            SpotDown("Lamp_Street_4", 92.0f, 5.55f, 35.15f, StreetLampHex, 62f, 15f, 120f, 60f),
+            // street lamps (positions = greybox lamp heads at 5.55 m above the road: lamp 1 (20, 23.45) arm +Z, 2 (66, 23.45)
+            // arm +Z, 3 (46, 36.55) arm -Z, 4 (92, 36.55) arm -Z; light 1.4 m along the arm -> heads at z 24.85 / 35.15).
+            // sec. 14.8 (probe21): URP 17.7 falloff is inverse-square (URPLightFalloffSettings m_LightFalloffMode 0 =
+            // InverseSquared; RealtimeLights.hlsl (1/d^2)(1-(d/r)^4)^2) and the spot is AngleAttenuation^2 between the
+            // inner (60 deg) and outer (120 deg) cones: at 5.55 m height the old 120/60 cone was full only within 3.2 m and
+            // zero beyond 9.6 m -> the road got ~0.005-0.01 irradiance. Now 150/100 (full to 6.6 m, fades out at 20.7 m) and
+            // intensity 84: road ~0.2-0.35 warm E at 5-10 m, sidewalk under the lamp ~145 luma, range 22 kept.
+            SpotDown("Lamp_Street_1", 20.0f, 5.55f, 24.85f, StreetLampHex, 84f, 22f, 150f, 100f),
+            SpotDown("Lamp_Street_2", 66.0f, 5.55f, 24.85f, StreetLampHex, 84f, 22f, 150f, 100f),
+            SpotDown("Lamp_Street_3", 46.0f, 5.55f, 35.15f, StreetLampHex, 84f, 22f, 150f, 100f),
+            SpotDown("Lamp_Street_4", 92.0f, 5.55f, 35.15f, StreetLampHex, 84f, 22f, 150f, 100f),
             // signs: Spur neon (magenta-rose), car-wash sign tower (amber-orange), hardware sign board (warm white)
-            Point("Sign_SpurNeon", 22.75f, 3.45f, 23.0f, NeonSpurHex, 36f, 12f),
-            Point("Sign_CarWashTower", 76.0f, 6.4f, 23.2f, NeonCarWashHex, 38f, 13f),
-            Point("Sign_Hardware", 46.0f, 4.0f, 22.9f, SignWarmHex, 20f, 10f),
+            Point("Sign_SpurNeon", 22.75f, 3.45f, 23.0f, NeonSpurHex, 12.5f, 13f),
+            Point("Sign_CarWashTower", 76.0f, 6.4f, 23.2f, NeonCarWashHex, 13f, 14f),
+            Point("Sign_Hardware", 46.0f, 4.0f, 22.9f, SignWarmHex, 7.2f, 11f),
             // ---- interiors / fronts (T-075; intensities / ranges below are the FINAL probe-tuned values - the main agent
             // rendered interior probes and lowered the first pass: motel room 16 + 7 was blown out -> 5 + 2.2 fill, alley
             // 22 -> 4.5, Spur bar 20/24/20 stayed dark -> 15/17/15 r12-13, hardware 26 at y 4.6 stayed dark -> 24 at y 4.0
             // r14. Fixtures ~0.3-1.1 m below the greybox ceilings; geometry from AshfordGreyboxBuilder zone constants) ----
             // Spur bar room (x 6..30, z 11.1..21.75, ceiling 4.30; counter z 14.2..14.9, customers z 15..21.75): 3 warm
             // amber fixtures along the customer side, spilling over the counter to Randy behind the bar.
-            Point("Interior_SpurBar_A", 12.0f, 3.85f, 17.2f, BarHex, 36f, 13f),   // VT-06: 15 -> 12; L3/L4 gate: 12 -> 11 (-8 %, offsets the wash fills on the floor and mean)
-            Point("Interior_SpurBar_B", 17.5f, 3.85f, 17.2f, BarHex, 40f, 14f),   // VT-06: 17 -> 13; L3/L4 gate: 13 -> 12
-            Point("Interior_SpurBar_C", 23.0f, 3.85f, 17.2f, BarHex, 36f, 13f),   // VT-06: 15 -> 12; L3/L4 gate: 12 -> 11
+            Point("Interior_SpurBar_A", 12.0f, 3.85f, 17.2f, BarHex, 16.5f, 13f),   // VT-06: 15 -> 12; L3/L4 gate: 12 -> 11 (-8 %, offsets the wash fills on the floor and mean)
+            Point("Interior_SpurBar_B", 17.5f, 3.85f, 17.2f, BarHex, 18f, 14f),   // VT-06: 17 -> 13; L3/L4 gate: 13 -> 12
+            Point("Interior_SpurBar_C", 23.0f, 3.85f, 17.2f, BarHex, 16.5f, 13f),   // VT-06: 15 -> 12; L3/L4 gate: 12 -> 11
             // VT-06: low warm bounce grazing the bar counter front + stools (counter front face z 14.9 / top overhang 15.0,
             // stools at z 15.45 r 0.18 -> 15.27..15.63) at y 1.05, x 17.5 between stools 3 (15.4) and 4 (18.6).
-            Point("Interior_SpurBar_Bounce", 17.5f, 1.05f, 15.85f, BounceHex, 14f, 7f),
+            Point("Interior_SpurBar_Bounce", 17.5f, 1.05f, 15.85f, BounceHex, 6f, 7f),
             // Spur back room (x 6..30, z 2.25..10.9, ceiling 4.30; Darlene x 14.3, crate x 24.5): 2 fixtures, one per half.
-            Point("Interior_SpurBack", 14.5f, 3.8f, 6.6f, BackRoomHex, 32f, 12f),
-            Point("Interior_SpurBack_B", 22.0f, 3.8f, 6.4f, BackRoomHex, 30f, 11f),
+            Point("Interior_SpurBack", 14.5f, 3.8f, 6.6f, BackRoomHex, 14f, 12f),
+            Point("Interior_SpurBack_B", 22.0f, 3.8f, 6.4f, BackRoomHex, 12.5f, 11f),
             // Corner Store / hardware interior (x 34..58, z 4..22, ceiling 5.10; light tubes at z 17 / 8): 2 cool-white
             // fixtures at y 4.0 (lowered from 4.6 in the probe tune), range 14 covers the 23.5 m wide sales floor.
-            Point("Interior_Hardware_Front", 46.0f, 4.0f, 15.5f, ShopCoolHex, 58f, 15f),  // VT-06: 24 -> 20; L3/L4 gate: 20 -> 18 (-10 %, offsets the wash fills)
-            Point("Interior_Hardware_Back", 46.0f, 4.0f, 8.5f, ShopCoolHex, 58f, 15f),   // VT-06: 24 -> 20; L3/L4 gate: 20 -> 18
+            Point("Interior_Hardware_Front", 46.0f, 4.0f, 15.5f, ShopCoolHex, 24f, 15f),  // VT-06: 24 -> 20; L3/L4 gate: 20 -> 18 (-10 %, offsets the wash fills)
+            Point("Interior_Hardware_Back", 46.0f, 4.0f, 8.5f, ShopCoolHex, 24f, 15f),   // VT-06: 24 -> 20; L3/L4 gate: 20 -> 18
             // Motel room 8 (player spawn; x 39.1..43.8, z 50.2..55.8, ceiling 3.30): warm ceiling light at the room
             // centre + a low 1.6 m fill beside the nightstand lamp (39.6, 1.06, 52.8).
-            Point("Interior_MotelRoom", 41.5f, 2.85f, 53.0f, MotelRoomHex, 8f, 9f),   // VT-06: 5 -> 3.2; L3/L4 gate: 10 -> 8 (motel_room +98 % over the ref 63)
-            Point("Interior_MotelRoom_Fill", 40.3f, 1.6f, 52.9f, MotelRoomHex, 4f, 5f), // VT-06: 2.2 -> 1.6; L3/L4 gate: 5 -> 4
+            Point("Interior_MotelRoom", 41.5f, 2.85f, 53.0f, MotelRoomHex, 22f, 10f),   // VT-06: 5 -> 3.2; L3/L4 gate: 10 -> 8 (motel_room +98 % over the ref 63)
+            Point("Interior_MotelRoom_Fill", 40.3f, 1.6f, 52.9f, MotelRoomHex, 8.5f, 6f), // VT-06: 2.2 -> 1.6; L3/L4 gate: 5 -> 4
             // VT-06: cool bounce high on the far side from the door (door x 41..42 at z 50.2; bed x 39.25..40.35, z 53.3..55.5)
             // at y 2.0 next to the bed, 0.25 m clear of the mattress.
-            Point("Interior_MotelRoom_CoolFill", 40.6f, 2.0f, 54.4f, CoolFillHex, 4f, 5f), // L3/L4 gate: 5 -> 4
+            Point("Interior_MotelRoom_CoolFill", 40.6f, 2.0f, 54.4f, CoolFillHex, 8.5f, 6f), // L3/L4 gate: 5 -> 4
             // Motel covered walkway (x 4..44, z 47.4..50, canopy 2.70; glow strips at x 16 / 41.5): range 13 meets mid-way.
-            Point("Interior_MotelWalkway_A", 16.0f, 2.4f, 48.8f, WalkwayHex, 28f, 14f),
-            Point("Interior_MotelWalkway_B", 41.5f, 2.4f, 48.8f, WalkwayHex, 28f, 14f),
+            Point("Interior_MotelWalkway_A", 16.0f, 2.4f, 48.8f, WalkwayHex, 12f, 14f),
+            Point("Interior_MotelWalkway_B", 41.5f, 2.4f, 48.8f, WalkwayHex, 12f, 14f),
             // Alley still (open alley x 30..34, z 6..22; bulb at (33.55, 2.90, 12.0)): warm work light over the station.
-            Point("Interior_AlleyStill", 33.2f, 2.7f, 12.0f, AlleyHex, 8.5f, 9f),      // VT-06: 4.5 -> 3.5; L3/L4 gate: 10 -> 8.5 (rebalances the hot wall patch onto the floor / crates)
+            Point("Interior_AlleyStill", 33.2f, 2.7f, 12.0f, AlleyHex, 2.8f, 9f),      // VT-06: 4.5 -> 3.5; L3/L4 gate: 10 -> 8.5 (rebalances the hot wall patch onto the floor / crates)
             // VT-06: warm key tight on the copper pot's west / player side (pot surface x 32.88, z 11.68..12.32, y 0.55..1.35)
             // to rim the facets + a cool accent in front of the Hardware west wall (x 34) behind the still.
-            Point("Interior_AlleyStill_Key", 32.75f, 1.35f, 12.0f, AlleyKeyHex, 9f, 4.0f),
-            Point("Interior_AlleyStill_Cool", 33.8f, 2.0f, 12.6f, AlleyCoolHex, 3.5f, 3.5f),
+            Point("Interior_AlleyStill_Key", 32.75f, 1.35f, 12.0f, AlleyKeyHex, 2.6f, 4.0f),
+            Point("Interior_AlleyStill_Cool", 33.8f, 2.0f, 12.6f, AlleyCoolHex, 1.2f, 3.5f),
             // Car-wash bay front (z 22, x 62..90): neutral facade wash, main over the bays + west side at the change machine.
-            Point("Exterior_CarWashFront", 76.0f, 2.8f, 23.4f, CarWashFrontHex, 17f, 11f),
-            Point("Exterior_CarWashFront_West", 64.5f, 2.6f, 23.3f, CarWashFrontHex, 14f, 9f),
+            Point("Exterior_CarWashFront", 76.0f, 2.8f, 23.4f, CarWashFrontHex, 7.5f, 11f),
+            Point("Exterior_CarWashFront_West", 64.5f, 2.6f, 23.3f, CarWashFrontHex, 6.5f, 9f),
             // ---- L2-05 Back-Room Grow (GrowRoomBuilder.Build): room interior world x 44.7..47.9, z 53.0..57.6, floor 0.02,
             // ceiling 2.82; tray bench centre (47.52, 55.40). Main violet pool over the 5 trays + warm entry fill inside the door
             // (world = GrowRoomBuilder.GrowRoomLightWorld / GrowRoomFillWorld). ----
-            Point("Interior_GrowRoom", 47.52f, 2.32f, 55.40f, GrowRoomHex, 40f, 9f),
-            Point("Interior_GrowRoom_Fill", 46.30f, 1.80f, 53.35f, GrowRoomFillHex, 10f, 5f),
+            Point("Interior_GrowRoom", 47.52f, 2.32f, 55.40f, GrowRoomHex, 8.3f, 9f),
+            Point("Interior_GrowRoom_Fill", 46.30f, 1.80f, 53.35f, GrowRoomFillHex, 2.8f, 5f),
             // ---- L3/L4 follow-up (contact-sheet review: pitch-black corners / ceilings / under-counter fronts / shadow
             // sides): ONE shadowless bounce fill per interior at waist height (y 1.1-1.2), centre or opposite the main
             // lamp, range 12-18 m, cool-neutral #C9C2E0 in the warm rooms and soft warm #E0C7A8 in the purple grow room.
             // All contain "Fill" -> Fill-classified by DayNightRigBuilder (follow the fill curve: 0.92 at noon,
             // 1.0 at t = 0.30, 1.2333 at night). Lights 29 -> 34 (2 directional, 28 point, 4 spot). ----
-            Point("Interior_SpurBar_FillFloor", 17.5f, 1.15f, 18.4f, FillFloorCoolHex, 8f, 16f),      // room centre between the counter (z 14.9) and the tables (z 19.4)
-            Point("Interior_Hardware_FillFloor", 46.0f, 1.20f, 15.0f, FillFloorCoolHex, 8f, 18f),     // sales floor centre, below / in front of the front ceiling fixture
+            Point("Interior_SpurBar_FillFloor", 17.5f, 1.15f, 18.4f, FillFloorCoolHex, 3f, 16f),      // room centre between the counter (z 14.9) and the tables (z 19.4)
+            Point("Interior_Hardware_FillFloor", 46.0f, 1.20f, 15.0f, FillFloorCoolHex, 3f, 18f),     // sales floor centre, below / in front of the front ceiling fixture
             // L3/L4 gate retune (probe11: motel_room +98 % over the ref 63 -> the FillFloor 6 r12 dominated the small room;
             // 6 r12 -> 1.6 r9, the room's other lamps 10/5/5 -> 8/4/4 above): back to the probe10 reference level.
-            Point("Interior_MotelRoom_FillFloor", 41.9f, 1.10f, 54.3f, FillFloorCoolHex, 1.6f, 9f),    // free floor opposite the bed (bed x 39.25..40.35, z 53.3..55.5)
-            Point("Interior_AlleyStill_FillFloor", 32.0f, 1.10f, 12.8f, FillFloorCoolHex, 7.5f, 14f),  // alley floor 0.8 m north of the player spot (32.2, 12.0), clear of the still crate (z 12.65..13.25); L3/L4 gate: 6.5 -> 7.5
-            Point("Interior_GrowRoom_FillFloor", 46.1f, 1.15f, 55.6f, FillFloorWarmHex, 7f, 12f),      // grow-room aisle (floor 0.02, bench x 47.22..47.82, tent x <= 45.8)
+            Point("Interior_MotelRoom_FillFloor", 41.9f, 1.10f, 54.3f, FillFloorCoolHex, 2.4f, 9f),    // free floor opposite the bed (bed x 39.25..40.35, z 53.3..55.5)
+            Point("Interior_AlleyStill_FillFloor", 32.0f, 1.10f, 12.8f, FillFloorCoolHex, 2.4f, 14f),  // alley floor 0.8 m north of the player spot (32.2, 12.0), clear of the still crate (z 12.65..13.25); L3/L4 gate: 6.5 -> 7.5
+            Point("Interior_GrowRoom_FillFloor", 46.1f, 1.15f, 55.6f, FillFloorWarmHex, 2.24f, 12f),      // grow-room aisle (floor 0.02, bench x 47.22..47.82, tent x <= 45.8)
             // ---- L3/L4 gate retune (probe11 near-black: spur_bar 27.8 %, hardware 57.7 %, hardware_wide 26.2 %,
             // alley_still 19.1 %; black ceilings / dark counter fronts / room ends): 6 more shadowless wash fills at waist /
             // counter height, all "Fill" -> Fill-classified. They sit in the dark halves of the two big rooms (the 23.5 m
             // Spur bar and the 23.5 m hardware store, both with their lamps only at x = 12..23 / x = 46) and beside the
             // still crates; the practical intensities above were lowered ~8-10 % so the floor / mean stay put.
             // Lights 34 -> 40 (2 directional, 34 point, 4 spot; 1 shadow caster Dusk_Sun). ----
-            Point("Interior_SpurBar_FillFloor_W", 10.0f, 1.20f, 15.4f, FillFloorCoolHex, 6.5f, 12f),    // Spur bar west half, counter side (x 6..13), 0.5 m in front of the counter front
-            Point("Interior_SpurBar_FillFloor_E", 25.0f, 1.15f, 16.2f, FillFloorCoolHex, 7.0f, 14f),    // Spur bar east half (x 20..30): ceiling east, counter front east, east wall
-            Point("Interior_Hardware_FillFloor_S", 46.0f, 1.30f, 13.0f, FillFloorCoolHex, 3.5f, 11f),   // hardware sales aisle in front of the mid-room counters (fronts at z 10.9)
-            Point("Interior_Hardware_FillFloor_W", 39.5f, 1.20f, 13.5f, FillFloorCoolHex, 3.0f, 14f),   // hardware west wing (x 34..43): west wall, ceiling, west shelves
-            Point("Interior_Hardware_FillFloor_E", 52.5f, 1.20f, 13.5f, FillFloorCoolHex, 3.0f, 14f),   // hardware east wing (x 49..58): east wall, ceiling, east shelves
-            Point("Interior_AlleyStill_FillFloor_E", 32.6f, 1.20f, 13.6f, FillFloorCoolHex, 4.5f, 9f),  // alley floor 0.4 m north of the still crate (z 12.65..13.25): crates, low right wall, floor
+            Point("Interior_SpurBar_FillFloor_W", 10.0f, 1.20f, 15.4f, FillFloorCoolHex, 2.4f, 12f),    // Spur bar west half, counter side (x 6..13), 0.5 m in front of the counter front
+            Point("Interior_SpurBar_FillFloor_E", 25.0f, 1.15f, 16.2f, FillFloorCoolHex, 2.6f, 14f),    // Spur bar east half (x 20..30): ceiling east, counter front east, east wall
+            Point("Interior_Hardware_FillFloor_S", 46.0f, 1.30f, 13.0f, FillFloorCoolHex, 1.4f, 11f),   // hardware sales aisle in front of the mid-room counters (fronts at z 10.9)
+            Point("Interior_Hardware_FillFloor_W", 39.5f, 1.20f, 13.5f, FillFloorCoolHex, 1.3f, 14f),   // hardware west wing (x 34..43): west wall, ceiling, west shelves
+            Point("Interior_Hardware_FillFloor_E", 52.5f, 1.20f, 13.5f, FillFloorCoolHex, 1.3f, 14f),   // hardware east wing (x 49..58): east wall, ceiling, east shelves
+            Point("Interior_AlleyStill_FillFloor_E", 32.6f, 1.20f, 13.6f, FillFloorCoolHex, 1.44f, 9f),  // alley floor 0.4 m north of the still crate (z 12.65..13.25): crates, low right wall, floor
+            // sec. 14 addendum (probe20: ceiling / upper walls < 12 luma in the hardware store and the Spur bar): two
+            // shadowless ceiling-wash fills, mid-room at y 2.5-3.2 (1.8-2.1 m below the ceilings, so no hot spot: the ceiling
+            // directly above reads ~50-55 luma), range 16-20, Fill-classified (name contains 'Fill').
+            Point("Interior_SpurBar_FillCeil", 17.5f, 2.4f, 16.2f, SpurCeilFillHex, 1.6f, 16f),
+            Point("Interior_Hardware_FillCeil", 46.0f, 3.2f, 11.0f, FillFloorCoolHex, 2.1f, 20f),
         };
 
         // =====================================================================================================

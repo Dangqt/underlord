@@ -10,27 +10,37 @@
 // What Apply() does:
 //   1. Color space Gamma -> Linear (VT-06: ProjectSettings m_ActiveColorSpace was 0). First run reimports textures.
 //   2. Proc detail maps Art/Textures/Proc/T_PN_<S>_{Base,Normal,MRA}.png for S = Stucco, Brick, Wood, Corrugated,
-//      MetalRust, Asphalt, Sidewalk, DustGround, Siding, RoofShingle: Base sRGB, Normal NormalMap, MRA linear
-//      (sRGBTexture off), all Repeat / mips / aniso 4 / max 512 / CompressedHQ. URP Lit samples occlusion from G and
-//      the MRA layout is R = AO, G = roughness, B = 0, A = smoothness, so the builder derives T_PN_<S>_Occ.png
-//      (R = G = B = MRA.R = cavity AO) for _OcclusionMap; _MetallicGlossMap still gets the MRA (R = AO doubles as
-//      the metallic mask x _Metallic, A = smoothness x _Smoothness).
+//      MetalRust, Asphalt, Sidewalk, DustGround, Siding, RoofShingle: Base sRGB ON, Normal NormalMap (sRGB off), MRA +
+//      Occ linear (sRGB OFF), all Repeat / mips / aniso 4 / max 512 / CompressedHQ. URP Lit samples occlusion from G
+//      and the MRA layout is R = AO, G = roughness, B = 0, A = tempered smoothness (CC0 normalisation pass: floors /
+//      ground 0.22, wood / metal / masonry 0.40), so the builder derives T_PN_<S>_Occ.png (R = G = B = MRA.R = cavity
+//      AO) for _OcclusionMap. The MRA is NOT bound as _MetallicGlossMap (see 3).
 //   3. World / home materials -> URP Lit + _BaseMap = Base (near-white detail, _BaseColor tint untouched),
 //      _BumpMap = Normal (_NORMALMAP, _BumpScale 0.7-1.1), _OcclusionMap = Occ (_OCCLUSIONMAP, 0.85-1.0),
-//      _MetallicGlossMap = MRA (_METALLICSPECGLOSSMAP, _SmoothnessTextureChannel 0, _Smoothness 1.0-1.35 scaling the
-//      map's A, _Metallic 0 / 0.6 / 0.65 for MetalRust / house metal). Tiling = the material's existing _BaseMap
-//      scale where it had one (greybox cubes have 0..1 per-face UVs, so tiling is face-relative); house materials
-//      (no prior map) get per-family tilings. Sky_*, *_Glow, *_Sign_Neon, glass and the Growroom materials are
-//      left alone (M_Grow_* only goes through the VT-06 albedo clamp).
+//      _MetallicGlossMap = null and _METALLICSPECGLOSSMAP OFF: URP 17 Lit reads metallic = _MetallicGlossMap.r
+//      directly (MetallicSpecGloss.hlsl: metallic = specGloss.r, the _Metallic scalar is only used without a map), so
+//      the old MRA binding (R = AO 0.6..1.0) made every non-metal material metallic ~AO and smoothness = MRA.A x
+//      _Smoothness (up to 0.81) -> the mirror-glossy floor glare. Now scalar _Metallic (0 for every non-metal family;
+//      0.25 / 0.50 / 0.60 / 0.65 for Rust / house metal / MetalRust / metal) and scalar _Smoothness (0..1 absolute:
+//      floors 0.18-0.20, wood / brick / stucco / siding / roof 0.24-0.26, corrugated / rust 0.48-0.50), with
+//      _SmoothnessTextureChannel 0. Tiling = the material's existing _BaseMap scale where it had one (greybox cubes
+//      have 0..1 per-face UVs, so tiling is face-relative); house materials (no prior map) get per-family tilings.
+//      Sky_*, *_Glow, *_Sign_Neon, glass and the Growroom materials are left alone (M_Grow_* only goes through the
+//      VT-06 albedo clamp + the grow-door material override).
 //   4. VT-06 albedo audit for Ashford_* / Kit_* / CityB_* / M_House_* / M_Grow_*: brightest sRGB channel > 0.82
-//      scaled to 0.82; luma < 0.07 lifted to 0.07 (hue kept); emissive / sky / glow / sign-neon skipped; each change
-//      logged (old -> new).
+//      scaled to 0.82; luma < 0.08 lifted to 0.08 (hue kept); emissive / sky / glow / sign-neon skipped; each change
+//      logged (old -> new). Grow-room door (flat white clip): the Sign_GrowRoom_Board face material M_Sign_GrowRoom
+//      (the only pure-white grow-room material; GrowRoomBuilder builds the doorway as an open gap in its
+//      Kit_Wall_Concrete front wall, no door slab) gets _BaseColor #C8C4BC. Surface tint audit: Kit_Asphalt /
+//      M_House_Asphalt _BaseColor = (0.50, 0.49, 0.50) (sec. 14.8; 0.40, 0.39, 0.40 in sec. 14; (0.27, 0.26, 0.27) in sec. 13 - neutral-warm,
+//      no blue / green cast; the road at 2.8 % effective reflectance read ~1-7 luma at dusk); Ashford_Ground_Dirt /
+//      CityB_Ground_Dirt / Kit_Concrete_Sidewalk keep R >= G >= B.
 //   5. Character materials Art/Materials/Characters/M_<Key>_<role>.mat: skin / cloth / hair roles switch to
 //      Shader "Underlord/CharacterTone" (Assets/_Project/Shaders/CharacterTone.shader) with the SSS + rim params;
 //      eye / sclera / mouth / stubble / shoes / belt / wood / metal / gold / lens / glasses / bottle / label stay on
 //      URP Lit, and any material with a _BaseMap (Darlene's plaid top) stays on URP Lit too.
-//   6. Post profile Settings/Lighting/Ashford_PostProfile.asset: ACES kept; ColorAdjustments +0.25 / +6 / -4 /
-//      #F4F1EE; WhiteBalance -6 / 0; Bloom 1.10 / 0.40 / 0.60; Vignette 0.22 / 0.40; ShadowsMidtonesHighlights
+//   6. Post profile Settings/Lighting/Ashford_PostProfile.asset: ACES kept; ColorAdjustments 0.00 / +6 / -4 /
+//      #F4F1EE; WhiteBalance -6 / 0; Bloom 1.20 / 0.30 / 0.60; Vignette 0.22 / 0.40; ShadowsMidtonesHighlights
 //      shadows (0.94, 0.97, 1.08) highlights (1.06, 1.02, 0.95); + ScreenSpaceAmbientOcclusionVolumeOverride
 //      (the URP 17.7 SSAO driver): mode SSAO, quality High, intensity 1.4, radius 0.45, direct 0.35, falloffDistance
 //      12 m (URP's falloff is a distance, default 100 m), depth normals.
@@ -91,7 +101,15 @@ namespace Underlord.EditorTools
 
         // ---- VT-06 albedo audit limits (raw _BaseColor, i.e. sRGB values as authored) ----
         public const float AlbedoMaxChannel = 0.82f;
-        public const float AlbedoLiftLuma = 0.07f;
+        public const float AlbedoLiftLuma = 0.08f;           // CC0 normalisation pass: floor 0.07 / 0.08
+        // ---- CC0 normalisation pass (docs/art/visual-tone.md sec. 12.3) ----
+        public const string GrowRoomDoorHex = "#C8C4BC";     // 0.784, 0.769, 0.737 - M_Sign_GrowRoom _BaseColor (door / board over the grow-room doorway)
+        // sec. 14 addendum: tint 0.27 -> 0.40 luma; sec. 14.8 (probe21): 0.40 -> 0.50 luma (linear albedo 0.1329 -> 0.2078,
+        // effective reflectance 5.8 % -> 10.0 %) so the road reads >= 20 luma under fill + the widened street lamps; neutral
+        // hue (R >= G, B = R) kept, matches DayNightRigBuilder.AsphaltTargetLuma (0.4928).
+        public static readonly Color AsphaltTint = new Color(0.50f, 0.49f, 0.50f, 1f); // neutral-warm road tint (sec. 14: 0.40; sec. 13: (0.27, 0.26, 0.27))
+        // scalar _Smoothness by surface (URP Lit: with no _MetallicGlossMap smoothness = _Smoothness directly)
+        public const float SmoothFloor = 0.20f, SmoothDust = 0.18f, SmoothMasonry = 0.24f, SmoothWood = 0.26f, SmoothMetal = 0.50f, SmoothRust = 0.48f;
 
         // ---- proc texture import ----
         public const int ProcMaxSize = 512, ProcAniso = 4;
@@ -122,12 +140,32 @@ namespace Underlord.EditorTools
             public float TileX, TileY, Bump, Occlusion, Smoothness, Metallic;
         }
 
-        private static MatSpec M(string name, string family, Surface s, float tileX, float tileY, float bump, float occl, float smoothness = 1f, float metallic = 0f, string folder = "")
+        private static MatSpec M(string name, string family, Surface s, float tileX, float tileY, float bump, float occl, float smoothness = 0f, float metallic = 0f, string folder = "")
         {
             MatSpec m = new MatSpec();
             m.Name = name; m.Folder = folder; m.Family = family; m.Surface = s;
             m.TileX = tileX; m.TileY = tileY; m.Bump = bump; m.Occlusion = occl; m.Smoothness = smoothness; m.Metallic = metallic;
             return m;
+        }
+
+        /// <summary>Scalar _Smoothness (0..1) for a surface: floors / ground 0.18-0.20, stucco / brick / wood / siding /
+        /// roof 0.24-0.26, corrugated / metal rust 0.48-0.50. Used when the MatSpec carries no explicit smoothness.</summary>
+        private static float SmoothnessFor(Surface s)
+        {
+            switch (s)
+            {
+                case Surface.Asphalt: return SmoothFloor;
+                case Surface.Sidewalk: return SmoothFloor;
+                case Surface.DustGround: return SmoothDust;
+                case Surface.Stucco: return SmoothMasonry;
+                case Surface.Brick: return SmoothWood + 0.0f;   // 0.26
+                case Surface.Wood: return SmoothWood;
+                case Surface.Siding: return SmoothWood;
+                case Surface.RoofShingle: return SmoothMasonry;
+                case Surface.Corrugated: return SmoothMetal;
+                case Surface.MetalRust: return SmoothRust;
+                default: return SmoothFloor;
+            }
         }
 
         private static List<MatSpec> BuildSpecs()
@@ -137,32 +175,32 @@ namespace Underlord.EditorTools
             l.Add(M("Ashford_Wall_Primary",   "Wall",       Surface.Stucco,     4f, 4f, 0.85f, 0.90f));
             l.Add(M("Ashford_Wall_Secondary", "Brick",      Surface.Brick,      8f, 4f, 1.00f, 0.95f));
             l.Add(M("Ashford_Accent_Dust",    "Trim",       Surface.Stucco,     2f, 2f, 0.70f, 0.85f));
-            l.Add(M("Ashford_Accent_Rust",    "Rust",       Surface.MetalRust,  4f, 4f, 1.00f, 0.90f, 1.10f, 0.25f));
+            l.Add(M("Ashford_Accent_Rust",    "Rust",       Surface.MetalRust,  4f, 4f, 1.00f, 0.90f, 0.48f, 0.25f));
             l.Add(M("Ashford_Ground_Dirt",    "Ground",     Surface.DustGround, 16f, 16f, 0.80f, 1.00f));
             l.Add(M("Kit_Wall_Concrete",      "Wall",       Surface.Stucco,     4f, 4f, 0.90f, 0.90f));
             l.Add(M("Kit_Concrete_Sidewalk",  "Ground",     Surface.Sidewalk,   8f, 8f, 0.90f, 0.90f));
-            l.Add(M("Kit_Asphalt",            "Road",       Surface.Asphalt,    8f, 8f, 1.10f, 1.00f, 1.35f));
+            l.Add(M("Kit_Asphalt",            "Road",       Surface.Asphalt,    8f, 8f, 1.10f, 1.00f, 0.20f));
             l.Add(M("Kit_Wood_Dark",          "Wood",       Surface.Wood,       2f, 2f, 0.90f, 0.90f));
-            l.Add(M("Kit_Metal_Rust",         "MetalRust",  Surface.MetalRust,  2f, 2f, 1.00f, 0.90f, 1.15f, 0.60f));
+            l.Add(M("Kit_Metal_Rust",         "MetalRust",  Surface.MetalRust,  2f, 2f, 1.00f, 0.90f, 0.50f, 0.60f));
             l.Add(M("Kit_Trim_Dark",          "Trim",       Surface.Wood,       2f, 2f, 0.75f, 0.85f));
             // City B shares the kit (same surfaces / tints differ) - mapped so the City B greybox stays consistent.
             l.Add(M("CityB_Wall_Primary",     "Wall",       Surface.Stucco,     4f, 4f, 0.85f, 0.90f));
             l.Add(M("CityB_Wall_Secondary",   "Brick",      Surface.Brick,      8f, 4f, 1.00f, 0.95f));
             l.Add(M("CityB_Accent_A",         "Trim",       Surface.Stucco,     2f, 2f, 0.70f, 0.85f));
-            l.Add(M("CityB_Accent_B",         "Rust",       Surface.MetalRust,  4f, 4f, 1.00f, 0.90f, 1.10f, 0.25f));
+            l.Add(M("CityB_Accent_B",         "Rust",       Surface.MetalRust,  4f, 4f, 1.00f, 0.90f, 0.48f, 0.25f));
             l.Add(M("CityB_Ground_Dirt",      "Ground",     Surface.DustGround, 16f, 16f, 0.80f, 1.00f));
             // ---- houses (Art/Materials/Houses) - no prior _BaseMap map -> per-family tiling for 0..1-per-face UVs ----
-            l.Add(M("M_House_Asphalt",        "Road",       Surface.Asphalt,    4f, 4f, 1.10f, 1.00f, 1.35f, 0f, "Houses"));
-            for (int i = 1; i <= 2; i++) l.Add(M("M_House_Brick_0" + i, "Brick", Surface.Brick, 2f, 2f, 1.00f, 0.95f, 1f, 0f, "Houses"));
-            for (int i = 1; i <= 5; i++) l.Add(M("M_House_Door_0" + i, "Trim", Surface.Wood, 1f, 1f, 0.80f, 0.85f, 1f, 0f, "Houses"));
-            l.Add(M("M_House_Foundation",     "Ground",     Surface.Sidewalk,   3f, 3f, 0.90f, 0.90f, 1f, 0f, "Houses"));
-            l.Add(M("M_House_Metal",          "Metal",      Surface.Corrugated, 1f, 1f, 0.90f, 0.90f, 1.10f, 0.65f, "Houses"));
-            l.Add(M("M_House_Metal_Dark",     "Metal",      Surface.Corrugated, 1f, 1f, 0.90f, 0.90f, 1.10f, 0.65f, "Houses"));
-            l.Add(M("M_House_Porch",          "Wood",       Surface.Wood,       2f, 2f, 0.90f, 0.90f, 1f, 0f, "Houses"));
-            l.Add(M("M_House_PorchStep",      "Wood",       Surface.Wood,       2f, 2f, 0.90f, 0.90f, 1f, 0f, "Houses"));
-            for (int i = 1; i <= 5; i++) l.Add(M("M_House_Roof_0" + i, "Roof", Surface.RoofShingle, 3f, 3f, 1.00f, 0.95f, 1f, 0f, "Houses"));
-            for (int i = 1; i <= 11; i++) l.Add(M("M_House_Siding_" + (i < 10 ? "0" + i : i.ToString()), "Siding", Surface.Siding, 2f, 2f, 0.90f, 0.90f, 1f, 0f, "Houses"));
-            for (int i = 1; i <= 3; i++) l.Add(M("M_House_Trim_0" + i, "Trim", Surface.Wood, 2f, 2f, 0.80f, 0.85f, 1f, 0f, "Houses"));
+            l.Add(M("M_House_Asphalt",        "Road",       Surface.Asphalt,    4f, 4f, 1.10f, 1.00f, 0.20f, 0f, "Houses"));
+            for (int i = 1; i <= 2; i++) l.Add(M("M_House_Brick_0" + i, "Brick", Surface.Brick, 2f, 2f, 1.00f, 0.95f, 0f, 0f, "Houses"));
+            for (int i = 1; i <= 5; i++) l.Add(M("M_House_Door_0" + i, "Trim", Surface.Wood, 1f, 1f, 0.80f, 0.85f, 0f, 0f, "Houses"));
+            l.Add(M("M_House_Foundation",     "Ground",     Surface.Sidewalk,   3f, 3f, 0.90f, 0.90f, 0f, 0f, "Houses"));
+            l.Add(M("M_House_Metal",          "Metal",      Surface.Corrugated, 1f, 1f, 0.90f, 0.90f, 0.50f, 0.65f, "Houses"));
+            l.Add(M("M_House_Metal_Dark",     "Metal",      Surface.Corrugated, 1f, 1f, 0.90f, 0.90f, 0.50f, 0.65f, "Houses"));
+            l.Add(M("M_House_Porch",          "Wood",       Surface.Wood,       2f, 2f, 0.90f, 0.90f, 0f, 0f, "Houses"));
+            l.Add(M("M_House_PorchStep",      "Wood",       Surface.Wood,       2f, 2f, 0.90f, 0.90f, 0f, 0f, "Houses"));
+            for (int i = 1; i <= 5; i++) l.Add(M("M_House_Roof_0" + i, "Roof", Surface.RoofShingle, 3f, 3f, 1.00f, 0.95f, 0f, 0f, "Houses"));
+            for (int i = 1; i <= 11; i++) l.Add(M("M_House_Siding_" + (i < 10 ? "0" + i : i.ToString()), "Siding", Surface.Siding, 2f, 2f, 0.90f, 0.90f, 0f, 0f, "Houses"));
+            for (int i = 1; i <= 3; i++) l.Add(M("M_House_Trim_0" + i, "Trim", Surface.Wood, 2f, 2f, 0.80f, 0.85f, 0f, 0f, "Houses"));
             return l;
         }
 
@@ -247,8 +285,9 @@ namespace Underlord.EditorTools
                 // ---- 3. World / home materials ----
                 string mapNote = MapWorldMaterials(ref warnings);
 
-                // ---- 4. VT-06 albedo audit ----
+                // ---- 4. VT-06 albedo audit + CC0 normalisation tint audit ----
                 string albedoNote = AuditAlbedo(ref warnings);
+                string tintNote = NormalizeTints(ref warnings);
 
                 // ---- 5. Characters -> Underlord/CharacterTone ----
                 string charNote = ApplyCharacterTone(ref warnings);
@@ -280,6 +319,7 @@ namespace Underlord.EditorTools
                 Debug.Log("[VisualTone] proc textures: " + procNote);
                 Debug.Log("[VisualTone] materials: " + mapNote);
                 Debug.Log("[VisualTone] albedo audit: " + albedoNote);
+                Debug.Log("[VisualTone] tint audit: " + tintNote);
                 Debug.Log("[VisualTone] characters: " + charNote);
                 Debug.Log("[VisualTone] post: " + postNote);
                 Debug.Log("[VisualTone] shadows: " + shadowNote);
@@ -433,16 +473,23 @@ namespace Underlord.EditorTools
                     continue;
                 }
                 if (mat.shader != lit) mat.shader = lit; // Simple Lit (greybox) -> URP Lit
+                // CC0 normalisation pass (docs/art/visual-tone.md sec. 12.3): the MRA is NOT a metallic mask - its R
+                // channel is the CC0 ambient occlusion (0.6..1.0). URP 17 Lit reads metallic = _MetallicGlossMap.r
+                // directly when _METALLICSPECGLOSSMAP is on (MetallicSpecGloss.hlsl: specGloss.r, the _Metallic scalar is
+                // ignored with a map) and smoothness = MRA.A x _Smoothness, so binding the MRA made every non-metal
+                // material metallic ~AO with up to 0.81 smoothness -> mirror-glossy floors. The MRA stays the source of
+                // the derived Occ map only; metallic + smoothness are plain scalars here.
+                float smooth = spec.Smoothness > 0.0001f ? spec.Smoothness : SmoothnessFor(spec.Surface);
                 mat.SetTexture("_BaseMap", baseTex);
                 mat.SetTextureScale("_BaseMap", new Vector2(spec.TileX, spec.TileY));
                 mat.SetTexture("_BumpMap", nrmTex);
                 mat.SetFloat("_BumpScale", spec.Bump);
                 mat.SetTexture("_OcclusionMap", occTex);
                 mat.SetFloat("_OcclusionStrength", spec.Occlusion);
-                mat.SetTexture("_MetallicGlossMap", mraTex);
-                mat.SetFloat("_Metallic", spec.Metallic);
-                mat.SetFloat("_Smoothness", spec.Smoothness);
-                mat.SetFloat("_SmoothnessTextureChannel", 0f); // metallic alpha = MRA.A = smoothness
+                mat.SetTexture("_MetallicGlossMap", null);
+                mat.SetFloat("_Metallic", spec.Metallic > 0.0001f ? spec.Metallic : 0f);
+                mat.SetFloat("_Smoothness", smooth);
+                mat.SetFloat("_SmoothnessTextureChannel", 0f); // no albedo-alpha smoothness; _Smoothness scalar only
                 mat.SetFloat("_WorkflowMode", 1f);              // metallic workflow
                 mat.SetFloat("_SpecularHighlights", 1f);
                 mat.SetFloat("_EnvironmentReflections", 1f);
@@ -450,7 +497,7 @@ namespace Underlord.EditorTools
                 mat.SetFloat("_Surface", 0f);
                 mat.EnableKeyword("_NORMALMAP");
                 mat.EnableKeyword("_OCCLUSIONMAP");
-                mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                mat.DisableKeyword("_METALLICSPECGLOSSMAP");
                 for (int k = 0; k < StaleLitKeywords.Length; k++) mat.DisableKeyword(StaleLitKeywords[k]);
                 EditorUtility.SetDirty(mat);
                 mapped++;
@@ -466,7 +513,8 @@ namespace Underlord.EditorTools
                 List<string> list = families[familyOrder[f]];
                 sb.Append(familyOrder[f]).Append(" ").Append(list.Count).Append(" [").Append(string.Join(", ", list.ToArray())).Append("]");
             }
-            sb.Append(" | skipped (left untouched): Sky_Ashford_Dusk, Sky_Day, Sky_Dusk, Ashford_Sign_Neon, CityB_Sign_Neon, Kit_Glow_Warm, Kit_Glass_Dark, M_House_Glass_Dark, M_House_Glass_Lit (sky / emissive / glass) + 18 Growroom materials (left alone; albedo clamp only)");
+            sb.Append(" | scalar _Metallic / _Smoothness (MRA not bound as _MetallicGlossMap, _METALLICSPECGLOSSMAP off): non-metals metallic 0, floors 0.18-0.20, masonry / wood / siding / roof 0.24-0.26, corrugated / rust 0.48-0.50, metal families metallic 0.25-0.65")
+              .Append(" | skipped (left untouched): Sky_Ashford_Dusk, Sky_Day, Sky_Dusk, Ashford_Sign_Neon, CityB_Sign_Neon, Kit_Glow_Warm, Kit_Glass_Dark, M_House_Glass_Dark, M_House_Glass_Lit (sky / emissive / glass) + 18 Growroom materials (left alone; albedo clamp only)");
             return sb.ToString();
         }
 
@@ -480,8 +528,77 @@ namespace Underlord.EditorTools
                 || name.StartsWith("M_Grow_", StringComparison.Ordinal);
         }
 
+        // CC0 normalisation pass: the flat-white surface over the grow-room doorway is the Sign_GrowRoom_Board face
+        // material M_Sign_GrowRoom (URP Lit path: _BaseColor white + _EmissionColor 1.0; GrowRoomBuilder builds the
+        // doorway as an open 1.0 x 2.1 m gap in its Kit_Wall_Concrete front wall - there is no door-slab material).
+        // Pull its _BaseColor down to #C8C4BC (0.784, 0.769, 0.737). DayNightRigBuilder.ApplyEmissiveGlow keeps this
+        // colour when it switches the material to Underlord/EmissiveGlow (it normally neutralises _BaseColor to white).
+        public const string GrowDoorMaterialName = "M_Sign_GrowRoom";
+        public const string GrowDoorMaterialPath = MatFolder + "/Signs/M_Sign_GrowRoom.mat";
+
+        private static int ApplyGrowDoorAlbedo()
+        {
+            Material m = AssetDatabase.LoadAssetAtPath<Material>(GrowDoorMaterialPath);
+            if (m == null || !m.HasProperty("_BaseColor")) return 0;
+            Color want = Hex(GrowRoomDoorHex);
+            Color c = m.GetColor("_BaseColor");
+            if (Mathf.Abs(c.r - want.r) + Mathf.Abs(c.g - want.g) + Mathf.Abs(c.b - want.b) < 0.0005f) return 1;
+            m.SetColor("_BaseColor", new Color(want.r, want.g, want.b, c.a));
+            EditorUtility.SetDirty(m);
+            return 1;
+        }
+
+        // CC0 normalisation pass: surface tint audit - the road / sidewalk / ground must read neutral-warm, never green or
+        // blue (the CC0 detail maps are grayscale for Asphalt / Sidewalk / DustGround now, the _BaseColor tint owns the
+        // colour). Kit_Asphalt + Houses/M_House_Asphalt -> AsphaltTint (0.50, 0.49, 0.50 since sec. 14.8; 0.40, 0.39, 0.40 in
+        // sec. 14; (0.27, 0.26, 0.27) in sec. 13); the other ground tints must keep R >= G >= B.
+        private static readonly string[] GroundTintPaths =
+        {
+            MatFolder + "/Kit_Asphalt.mat", MatFolder + "/Houses/M_House_Asphalt.mat",
+            MatFolder + "/Ashford_Ground_Dirt.mat", MatFolder + "/CityB_Ground_Dirt.mat", MatFolder + "/Kit_Concrete_Sidewalk.mat",
+        };
+
+        private static string NormalizeTints(ref int warnings)
+        {
+            StringBuilder sb = new StringBuilder();
+            int asphalt = 0, ordered = 0, changed = 0;
+            for (int i = 0; i < GroundTintPaths.Length; i++)
+            {
+                Material m = AssetDatabase.LoadAssetAtPath<Material>(GroundTintPaths[i]);
+                if (m == null) { warnings++; sb.Append(GroundTintPaths[i]).Append(" missing; "); continue; }
+                if (!m.HasProperty("_BaseColor")) { warnings++; continue; }
+                Color c = m.GetColor("_BaseColor");
+                Color n;
+                if (i < 2)
+                {
+                    n = new Color(AsphaltTint.r, AsphaltTint.g, AsphaltTint.b, c.a);
+                    asphalt++;
+                }
+                else
+                {
+                    ordered++;
+                    if (c.g > c.r + 0.0005f || c.b > c.g + 0.0005f || c.b > c.r + 0.0005f)
+                    {
+                        float nr = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+                        float ng = Mathf.Min(c.g, nr);
+                        float nb = Mathf.Min(c.b, ng);
+                        n = new Color(nr, ng, nb, c.a);
+                    }
+                    else continue;
+                }
+                if (Mathf.Abs(n.r - c.r) + Mathf.Abs(n.g - c.g) + Mathf.Abs(n.b - c.b) < 0.0005f) continue;
+                m.SetColor("_BaseColor", n);
+                EditorUtility.SetDirty(m);
+                changed++;
+                sb.Append(m.name).Append(" ").Append(ToHex(c)).Append(" -> ").Append(ToHex(n)).Append("; ");
+            }
+            return "road asphalt " + asphalt + " -> (" + AsphaltTint.r.ToString("F2") + ", " + AsphaltTint.g.ToString("F2") + ", " + AsphaltTint.b.ToString("F2") + "), ground / sidewalk tints R>=G>=B on " + ordered
+                + ", changed " + changed + (sb.Length > 0 ? " [" + sb.ToString().TrimEnd(' ', ';') + "]" : "");
+        }
+
         private static string AuditAlbedo(ref int warnings)
         {
+            int growDoor = ApplyGrowDoorAlbedo();
             // FindAssets(Material) is recursive under Art/Materials (top-level world materials + Houses + Growroom + Characters;
             // the Characters materials are filtered out by IsAlbedoFamily, duplicates are skipped through seenPaths).
             string[] guids = AssetDatabase.FindAssets("t:Material", new[] { MatFolder });
@@ -501,6 +618,7 @@ namespace Underlord.EditorTools
                 scanned++;
                 if (name.StartsWith("Sky_", StringComparison.Ordinal) || name.Contains("_Glow") || name.Contains("Sign_Neon")) { skippedEmissive.Add(name); continue; }
                 if (!mat.HasProperty("_BaseColor")) { unchanged++; continue; }
+                if (name == GrowDoorMaterialName) { growDoor++; unchanged++; continue; } // handled by ApplyGrowDoorAlbedo (#C8C4BC, not clamped)
                 Color e = mat.HasProperty("_EmissionColor") ? mat.GetColor("_EmissionColor") : Color.black;
                 if (Mathf.Max(Mathf.Abs(e.r), Mathf.Max(Mathf.Abs(e.g), Mathf.Abs(e.b))) > 0.001f) { skippedEmissive.Add(name); continue; } // emissive (Glass_Lit ...)
                 Color c = mat.GetColor("_BaseColor");
@@ -524,9 +642,10 @@ namespace Underlord.EditorTools
                 if (Mathf.Abs(n.r - c.r) + Mathf.Abs(n.g - c.g) + Mathf.Abs(n.b - c.b) < 0.0005f) { unchanged++; continue; }
                 mat.SetColor("_BaseColor", n);
                 EditorUtility.SetDirty(mat);
-                changed.Add(name + " " + ToHex(c) + " -> " + ToHex(n) + (mx > AlbedoMaxChannel ? " (clamped max 0.82)" : " (lifted luma 0.07)"));
+                changed.Add(name + " " + ToHex(c) + " -> " + ToHex(n) + (mx > AlbedoMaxChannel ? " (clamped max 0.82)" : " (lifted luma " + AlbedoLiftLuma.ToString("F2") + ")"));
             }
-            string summary = changed.Count + " adjusted of " + scanned + " world/home/grow materials (" + unchanged + " unchanged";
+            string summary = changed.Count + " adjusted of " + scanned + " world/home/grow materials (" + unchanged + " unchanged; luma floor " + AlbedoLiftLuma.ToString("F2") + ", max channel " + AlbedoMaxChannel.ToString("F2")
+                + "; grow-room door " + GrowDoorMaterialName + " = " + GrowRoomDoorHex + " on " + growDoor + " material(s)";
             if (skippedEmissive.Count > 0) summary += "; skipped emissive/sky: " + string.Join(", ", skippedEmissive.ToArray());
             summary += ")";
             if (changed.Count > 0) summary += ": " + string.Join("; ", changed.ToArray());
@@ -609,7 +728,7 @@ namespace Underlord.EditorTools
             SetParam(tone.mode, TonemappingMode.ACES);
 
             ColorAdjustments grade = GetOrAdd<ColorAdjustments>(profile);
-            SetParam(grade.postExposure, 0.25f);
+            SetParam(grade.postExposure, 0.0f); // CC0 normalisation pass: +0.25 -> 0.00 (no global exposure lift on top of the lower sun / ambient)
             SetParam(grade.contrast, 6f);
             SetParam(grade.saturation, -4f);
             SetParam(grade.colorFilter, Hex("#F4F1EE"));
@@ -619,8 +738,8 @@ namespace Underlord.EditorTools
             SetParam(wb.tint, 0f);
 
             Bloom bloom = GetOrAdd<Bloom>(profile);
-            SetParam(bloom.threshold, 1.10f);
-            SetParam(bloom.intensity, 0.40f);
+            SetParam(bloom.threshold, 1.20f);
+            SetParam(bloom.intensity, 0.30f);
             SetParam(bloom.scatter, 0.60f);
 
             Vignette vig = GetOrAdd<Vignette>(profile);
@@ -658,7 +777,7 @@ namespace Underlord.EditorTools
             if (missing.Count > 0) { warnings++; Debug.LogWarning("[VisualTone] SSAO volume override properties not found: " + string.Join(", ", missing.ToArray())); }
 
             EditorUtility.SetDirty(profile);
-            return "ACES; ColorAdjustments postExposure +0.25, contrast +6, saturation -4, filter #F4F1EE; WhiteBalance temp -6, tint 0; Bloom threshold 1.10, intensity 0.40, scatter 0.60; Vignette 0.22/0.40; ShadowsMidtonesHighlights shadows (0.94, 0.97, 1.08, 0) midtones (1, 1, 1, 0) highlights (1.06, 1.02, 0.95, 0) ranges 0-0.3 / 0.55-1; SSAO volume override mode SSAO, quality High, intensity "
+            return "ACES; ColorAdjustments postExposure 0.00, contrast +6, saturation -4, filter #F4F1EE; WhiteBalance temp -6, tint 0; Bloom threshold 1.20, intensity 0.30, scatter 0.60; Vignette 0.22/0.40; ShadowsMidtonesHighlights shadows (0.94, 0.97, 1.08, 0) midtones (1, 1, 1, 0) highlights (1.06, 1.02, 0.95, 0) ranges 0-0.3 / 0.55-1; SSAO volume override mode SSAO, quality High, intensity "
                 + SsaoIntensity.ToString("F2") + ", radius " + SsaoRadius.ToString("F2") + ", direct " + SsaoDirect.ToString("F2") + ", falloffDistance " + SsaoVolumeFalloffDistance.ToString("F0")
                 + " m, samples High, depth normals, blue noise (" + profile.components.Count + " components)";
         }

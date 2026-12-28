@@ -8,7 +8,7 @@ using Underlord.UI;
 
 namespace Underlord.Core.Tests
 {
-    /// <summary>Pure text tests for PauseMenuFormat (Esc pause menu: rows, location, save feedback).</summary>
+    /// <summary>Pure text tests for PauseMenuFormat (Esc pause menu: six rows, ids, location, feedback).</summary>
     [TestFixture]
     public class PauseMenuFormatTests
     {
@@ -33,11 +33,13 @@ namespace Underlord.Core.Tests
         [Test]
         public void Rows_CountAndIndices()
         {
-            Assert.AreEqual(4, PauseMenuFormat.RowCount);
+            Assert.AreEqual(6, PauseMenuFormat.RowCount);
             Assert.AreEqual(0, PauseMenuFormat.ResumeIndex);
             Assert.AreEqual(1, PauseMenuFormat.SaveIndex);
-            Assert.AreEqual(2, PauseMenuFormat.QuitToTitleIndex);
-            Assert.AreEqual(3, PauseMenuFormat.QuitGameIndex);
+            Assert.AreEqual(2, PauseMenuFormat.LoadIndex);
+            Assert.AreEqual(3, PauseMenuFormat.SettingsIndex);
+            Assert.AreEqual(4, PauseMenuFormat.QuitToTitleIndex);
+            Assert.AreEqual(5, PauseMenuFormat.QuitGameIndex);
         }
 
         [Test]
@@ -47,18 +49,44 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(PauseMenuFormat.ResumeLabel, PauseMenuFormat.RowLabel(0));
             Assert.AreEqual("Save Game", PauseMenuFormat.RowLabel(1));
             Assert.AreEqual(PauseMenuFormat.SaveLabel, PauseMenuFormat.RowLabel(1));
-            Assert.AreEqual("Quit to Title", PauseMenuFormat.RowLabel(2));
-            Assert.AreEqual(PauseMenuFormat.QuitToTitleLabel, PauseMenuFormat.RowLabel(2));
-            Assert.AreEqual("Quit Game", PauseMenuFormat.RowLabel(3));
-            Assert.AreEqual(PauseMenuFormat.QuitGameLabel, PauseMenuFormat.RowLabel(3));
+            Assert.AreEqual("Load Game", PauseMenuFormat.RowLabel(2));
+            Assert.AreEqual(PauseMenuFormat.LoadLabel, PauseMenuFormat.RowLabel(2));
+            Assert.AreEqual("Settings", PauseMenuFormat.RowLabel(3));
+            Assert.AreEqual(PauseMenuFormat.SettingsLabel, PauseMenuFormat.RowLabel(3));
+            Assert.AreEqual("Return to Main Menu", PauseMenuFormat.RowLabel(4));
+            Assert.AreEqual(PauseMenuFormat.QuitToTitleLabel, PauseMenuFormat.RowLabel(4));
+            Assert.AreEqual("Quit", PauseMenuFormat.RowLabel(5));
+            Assert.AreEqual(PauseMenuFormat.QuitGameLabel, PauseMenuFormat.RowLabel(5));
+        }
+
+        [Test]
+        public void Rows_Ids()
+        {
+            Assert.AreEqual("pause_resume", PauseMenuFormat.RowId(0));
+            Assert.AreEqual("pause_save", PauseMenuFormat.RowId(1));
+            Assert.AreEqual("pause_load", PauseMenuFormat.RowId(2));
+            Assert.AreEqual("pause_settings", PauseMenuFormat.RowId(3));
+            Assert.AreEqual("pause_main_menu", PauseMenuFormat.RowId(4));
+            Assert.AreEqual("pause_quit", PauseMenuFormat.RowId(5));
+            Assert.AreEqual(PauseMenuFormat.LoadRowId, PauseMenuFormat.RowId(PauseMenuFormat.LoadIndex));
+            Assert.AreEqual(PauseMenuFormat.SettingsRowId, PauseMenuFormat.RowId(PauseMenuFormat.SettingsIndex));
+            Assert.AreEqual("", PauseMenuFormat.RowId(-1));
+            Assert.AreEqual("", PauseMenuFormat.RowId(6));
         }
 
         [Test]
         public void Rows_OutOfRangeIsEmpty()
         {
             Assert.AreEqual("", PauseMenuFormat.RowLabel(-1));
-            Assert.AreEqual("", PauseMenuFormat.RowLabel(4));
+            Assert.AreEqual("", PauseMenuFormat.RowLabel(6));
             Assert.AreEqual("", PauseMenuFormat.RowLabel(99));
+        }
+
+        [Test]
+        public void Rows_UnavailableFeedbackCopy()
+        {
+            Assert.AreEqual("No saves yet.", PauseMenuFormat.NoSavesLine);
+            Assert.AreEqual("Settings unavailable.", PauseMenuFormat.SettingsUnavailableLine);
         }
 
         [Test]
@@ -120,12 +148,15 @@ namespace Underlord.Core.Tests
         [Test]
         public void NextIndex_WrapsForwardAndBack()
         {
-            Assert.AreEqual(1, PauseMenuFormat.NextIndex(0, 1, 4));
-            Assert.AreEqual(0, PauseMenuFormat.NextIndex(3, 1, 4));
-            Assert.AreEqual(3, PauseMenuFormat.NextIndex(0, -1, 4));
-            Assert.AreEqual(2, PauseMenuFormat.NextIndex(1, -3, 4));
+            Assert.AreEqual(1, PauseMenuFormat.NextIndex(0, 1, 6));
+            Assert.AreEqual(0, PauseMenuFormat.NextIndex(5, 1, 6));
+            Assert.AreEqual(5, PauseMenuFormat.NextIndex(0, -1, 6));
+            Assert.AreEqual(4, PauseMenuFormat.NextIndex(1, -3, 6));
+            Assert.AreEqual(3, PauseMenuFormat.NextIndex(0, 99, 6));
             Assert.AreEqual(3, PauseMenuFormat.NextIndex(0, 99, 4));
-            Assert.AreEqual(0, PauseMenuFormat.NextIndex(0, 0, 4));
+            Assert.AreEqual(5, PauseMenuFormat.NextIndex(0, -1, 6));
+            Assert.AreEqual(1, PauseMenuFormat.NextIndex(5, 2, 6));
+            Assert.AreEqual(0, PauseMenuFormat.NextIndex(0, 0, 6));
         }
 
         [Test]

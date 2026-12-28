@@ -87,6 +87,12 @@ namespace Underlord.HandsVerifier
             l.AddRange(DemandingFlowTests());
             // --- System 8: law enforcement runtime (checkpoint flow + copy + SearchInteractable on real Core)
             l.AddRange(LawRuntimeTests());
+            // --- UI Phase 1: container / storage screen (pure format + state + actions on real Core + stash hook)
+            l.AddRange(ContainerScreenTests());
+            // --- Phase 1 HUD hotbar view-model (HotbarFormat, real Core bottles)
+            RegisterHotbar(l);
+            // --- Phase 1 Sleep / End-of-Day Summary (SleepSummaryLayout + real Core Sleep + BedInteractable hook)
+            RegisterSleepSummary(l);
             // --- static source scans
             l.Add(T("Static_HandsSources_NoStateWrites_GatesWired", Static_HandsSources_NoStateWrites_GatesWired));
             return l;

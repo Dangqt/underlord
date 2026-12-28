@@ -16708,12 +16708,16 @@ MonoBehaviour:
   taglineText: {fileID: 5982599895073630030}
   hintText: {fileID: 5148044998240592110}
   creditText: {fileID: 4596833036818809993}
+  menuRoot: {fileID: 0}
+  rowButtons: []
+  rowImages: []
+  rowLabels: []
+  feedbackText: {fileID: 0}
   startButton: {fileID: 2149491881562488970}
   startLabel: {fileID: 4550099164439122433}
   quitButton: {fileID: 5076448397064257124}
   quitLabel: {fileID: 6356417992774795310}
   showOnStart: 1
-  dismissOnAnyKey: 1
   characterSelect: {fileID: 0}
   blankBackdropColor: {r: 0.03922, g: 0.04314, b: 0.06275, a: 1}
 --- !u!114 &7570360060308537424

@@ -342,6 +342,7 @@ namespace Underlord.Core
             if (units <= 0) return;
             int total = units * bestPrice;
             gm.AddDirtyCash(total);
+            gm.Ledger.RecordSale(best.id, best.displayName, best.scheme, units, total, 0);
             staff.lastActionTick = tick;
             string label = string.IsNullOrEmpty(best.displayName) ? best.id : best.displayName;
             SimLog.Add(state, cfg, tick, staff.cityId, WorldEventTypes.DealerSold, "dealer", staff.id,

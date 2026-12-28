@@ -35,12 +35,20 @@
     <!-- Pure checkpoint state machine + law-enforcement copy (system 8, CheckpointSpawner / SearchInteractable; no Unity types). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/CheckpointFlow.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/LawPromptFormat.cs" />
+    <!-- UI Phase 1 storage screen: pure formatter + engine-free actions over Core (ContainerScreenUI.cs needs real uGUI, real-DLL check only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/ContainerScreenFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/ContainerScreenActions.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/TickReportFormat.cs" />
     <!-- Real shop counter (hours gate). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Interactables/ShopCounterInteractable.cs" />
     <!-- Real HUD pieces: cycle strip + day-clock formatter. -->
     <Compile Include="../../Assets/_Project/Scripts/UI/WorldCycleHud.cs" />
     <Compile Include="../../Assets/_Project/Scripts/UI/HudFormat.cs" />
+    <!-- Phase 1 HUD hotbar view-model (pure BCL, namespace Underlord.UI; HotbarHudUI itself is csc-only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/HotbarFormat.cs" />
+    <!-- Phase 1 Sleep / End-of-Day Summary layout + the Motel bed's duck-typed hook (SleepSummaryUI itself is csc + temp UI harness only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/SleepSummaryLayout.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Interactables/BedInteractable.cs" />
     <!-- Real label presets (engine-free) for the Hands title parity check. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelFit.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelPresets.cs" />

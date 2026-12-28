@@ -53,6 +53,8 @@ namespace Underlord.UI
 
         private bool _warnedMissingRefs;
         private bool _warnedNoManager;
+        private string _lastPrompt = "";
+        private bool _promptKeycapOwned;
 
         private void OnEnable()
         {
@@ -182,21 +184,73 @@ namespace Underlord.UI
 
         private void ShowPrompt(string prompt)
         {
-            string line = HudFormat.Prompt(interactKeyHint, prompt);
+            // Phase 1 hotbar (HotbarHudUI): while a separate keycap badge owns the key, the pill shows the
+            // raw prompt without the "[E] " prefix (HudFormat.Prompt("", prompt)); otherwise unchanged.
+            string raw = prompt ?? string.Empty;
+            string line = _promptKeycapOwned ? HudFormat.Prompt("", raw) : HudFormat.Prompt(interactKeyHint, raw);
             if (line.Length == 0)
             {
                 ClearPrompt();
                 return;
             }
+            _lastPrompt = raw;
             if (promptRoot != null && !promptRoot.activeSelf) promptRoot.SetActive(true);
             if (promptText != null) promptText.text = line;
         }
 
         private void ClearPrompt()
         {
+            _lastPrompt = string.Empty;
             if (promptRoot != null && promptRoot.activeSelf) promptRoot.SetActive(false);
             if (promptText != null) promptText.text = "";
         }
+
+        // ===================================================================== Phase 1 hotbar hooks (additive, runtime-only)
+
+        /// <summary>
+        /// True while a separate keycap badge (HotbarHudUI's HUD_Keycap beside the prompt pill) shows the
+        /// interact key: ShowPrompt then writes the raw prompt text without the "[E] " prefix, so the pill
+        /// reads "Talk to Darla" next to the amber keycap. Runtime-only, not serialized; default false =
+        /// the original behaviour ("[E] Talk to Darla"). Switching it re-applies the current prompt.
+        /// </summary>
+        public bool PromptKeycapOwned
+        {
+            get { return _promptKeycapOwned; }
+            set
+            {
+                if (_promptKeycapOwned == value) return;
+                _promptKeycapOwned = value;
+                if (!string.IsNullOrEmpty(_lastPrompt)) ShowPrompt(_lastPrompt);
+            }
+        }
+
+        /// <summary>RectTransform of the prompt pill (HUD_Prompt), or null when unassigned. Read-only hook for HotbarHudUI's keycap badge.</summary>
+        public RectTransform PromptRoot
+        {
+            get
+            {
+                if (promptRoot == null) return null;
+                RectTransform rt = promptRoot.transform as RectTransform;
+                return rt;
+            }
+        }
+
+        /// <summary>The prompt text component (HUD_Prompt_Text), or null when unassigned.</summary>
+        public Text PromptText { get { return promptText; } }
+
+        /// <summary>The bare interact key for the keycap badge: the serialized hint without brackets, "E" when blank.</summary>
+        public string InteractKeyHint
+        {
+            get
+            {
+                string k = interactKeyHint != null ? interactKeyHint.Trim() : string.Empty;
+                if (k.Length >= 2 && k[0] == '[' && k[k.Length - 1] == ']') k = k.Substring(1, k.Length - 2).Trim();
+                return k.Length > 0 ? k : "E";
+            }
+        }
+
+        /// <summary>True while the prompt pill is shown (HUD_Prompt active).</summary>
+        public bool PromptVisible { get { return promptRoot != null && promptRoot.activeSelf; } }
 
         // ===================================================================== setup checks
 

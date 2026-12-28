@@ -28,11 +28,35 @@ namespace Underlord.Core
 
         private readonly Func<long> _utcNow;
         private bool _refreshingStory;
+        private DailyLedger _ledger;
+        private DailyLedger _closedLedger;
 
         public BalanceConfig Config { get; private set; }
         public WorldCatalog Catalog { get; private set; }
         public SaveSystem SaveSystem { get; private set; }
         public WorldState State { get; private set; }
+
+        /// <summary>
+        /// Wave G — multi-slot save helper over SaveSystem (slots autosave + slot1..slot5; the
+        /// legacy "save" slot read as fallback). Null when no SaveSystem was attached.
+        /// </summary>
+        public SaveSlotManager Slots { get; private set; }
+
+        /// <summary>
+        /// Wave G — the Sleep / End-of-Day Summary produced by the most recent Sleep() (null
+        /// before the first sleep, cleared by NewGame() / LoadGame()). autosaved == true with
+        /// autosaveSlot "autosave" when the wake autosave succeeded.
+        /// </summary>
+        public SleepSummary LastSleepSummary { get; private set; }
+
+        /// <summary>
+        /// Wave G — the in-memory ledger of the current GameClock day (never saved; resets at the
+        /// day rollover, after Sleep() and on NewGame / LoadGame).
+        /// </summary>
+        public DailyLedger Ledger
+        {
+            get { EnsureState(); EnsureLedgers(); return _ledger; }
+        }
 
         /// <summary>
         /// Result of the most recent LoadGame() call (null before any load, cleared by NewGame()).
@@ -48,6 +72,7 @@ namespace Underlord.Core
             Catalog = catalog ?? new WorldCatalog();
             SaveSystem = saveSystem;
             _utcNow = utcNowSeconds;
+            Slots = saveSystem != null ? new SaveSlotManager(saveSystem, Catalog, Config, utcNowSeconds) : null;
             Instance = this;
         }
 
@@ -86,6 +111,8 @@ namespace Underlord.Core
                 throw new ArgumentException("unknown playable character: '" + characterId + "'", "characterId");
             }
             if (_utcNow != null) State.lastSimUtc = _utcNow();
+            StartFreshLedger();
+            LastSleepSummary = null;
             RaiseStateReplaced();
         }
 
@@ -239,6 +266,8 @@ namespace Underlord.Core
             {
                 result.catchUpToTick = State.tickIndex;
             }
+            StartFreshLedger();
+            LastSleepSummary = null;
             LastLoad = result;
             RaiseStateReplaced();
             return result;
@@ -316,9 +345,32 @@ namespace Underlord.Core
         {
             long tick = State.tickIndex + 1;
 
+            // Wave G: at a day rollover close the day's ledger (kept for the Sleep Summary) and
+            // open the new day's ledger BEFORE the tick runs, so the rollover flows land in the
+            // new ledger and the previous window stays intact.
+            EnsureLedgers();
+            int tickDay = GameClock.DayOf(tick, Config);
+            if (tickDay != _ledger.dayIndex)
+            {
+                _closedLedger = _ledger;
+                PlayerProgress ledgerPlayer = State.player;
+                string ledgerCityId = ledgerPlayer != null ? (ledgerPlayer.currentCityId ?? "") : "";
+                int preHeat = -1;
+                CityState ledgerCity = ledgerCityId.Length > 0 ? State.FindCity(ledgerCityId) : null;
+                if (ledgerCity != null) preHeat = ledgerCity.heat;
+                DailyLedger nextLedger = new DailyLedger();
+                nextLedger.Begin(State, tick, tickDay);
+                nextLedger.heatBeforeRollover = preHeat;
+                nextLedger.heatBeforeRolloverCityId = ledgerCityId;
+                _ledger = nextLedger;
+            }
+
             // Snapshot for change detection (state is mutated by the pure simulator, then diffed).
             int beforeClean = State.player.cleanCash;
             int beforeDirty = State.player.dirtyCash;
+            int beforeBank = State.player.bankBalance;
+            long beforeLaundered = State.player.totalLaundered;
+            int beforeBankInterestPaid = State.player.bankInterestPaid;
             int beforeRespect = State.player.respect;
             int beforeXp = State.player.xp;
             int beforeLevel = State.player.level;
@@ -351,6 +403,19 @@ namespace Underlord.Core
             // is locked) and the day-rollover payroll + dealer sales / robbery / arrest pass.
             StaffRules.ProcessTick(this, tick);
             if (dayRollover) StaffRules.ProcessDailyRollover(this, tick);
+
+            // Wave G daily ledger: rollover flows (laundering transfer, payroll, bank interest).
+            if (dayRollover)
+            {
+                int launderedThisTick = (int)(State.player.totalLaundered - beforeLaundered);
+                if (launderedThisTick > 0) _ledger.RecordLaunder(launderedThisTick);
+                // On a rollover tick the only clean-cash flows are laundering (+), payroll (-) and
+                // bank interest (bank only), so wages paid = clean before + laundered - clean after.
+                int wagesPaid = beforeClean + launderedThisTick - State.player.cleanCash;
+                if (wagesPaid > 0) _ledger.RecordWages(wagesPaid);
+            }
+            int interestPaidThisTick = State.player.bankInterestPaid - beforeBankInterestPaid;
+            if (interestPaidThisTick > 0) _ledger.RecordInterest(interestPaidThisTick);
 
             if (raiseEvents)
             {
@@ -435,7 +500,11 @@ namespace Underlord.Core
             return true;
         }
 
-        /// <summary>Bed: advances to the next 07:00 (simulating every tick), then saves. Returns ticks advanced.</summary>
+        /// <summary>
+        /// Bed: advances to the next 07:00 (simulating every tick), saves (legacy default slot via
+        /// SaveNow + Wave G autosave to the "autosave" slot through Slots), then stores the Sleep /
+        /// End-of-Day Summary in LastSleepSummary. Returns ticks advanced.
+        /// </summary>
         public int Sleep()
         {
             EnsureState();
@@ -445,7 +514,224 @@ namespace Underlord.Core
             if (delta > int.MaxValue) delta = int.MaxValue;
             int advanced = AdvanceTicks((int)delta);
             SaveNow();
+            bool autoSaved = false;
+            string autoError = "";
+            if (Slots != null)
+            {
+                autoSaved = Slots.Autosave(this);
+                if (!autoSaved) autoError = Slots.LastError ?? "";
+            }
+            // Summary for the day that just ended (built before the ledgers are reset for the waking day).
+            SleepSummary summary = BuildSleepSummary(true, autoSaved, autoSaved ? SaveSlotManager.AutosaveSlot : "", autoError);
+            LastSleepSummary = summary;
+            StartFreshLedger();
             return advanced;
+        }
+
+        /// <summary>
+        /// Wave G — preview of the Sleep / End-of-Day Summary for the day played so far, produced
+        /// BEFORE Sleep() jumps the clock: sales / income / expenses come from the in-memory
+        /// ledger (closed day + current day), heatAfter is the projected post-rollover Heat via
+        /// LawSim.HeatDecayFor when the sleep will cross the 00:00 rollover, and autosaved is
+        /// false (Sleep() stores the final summary with the autosave result in LastSleepSummary).
+        /// </summary>
+        public SleepSummary PrepareSleepSummary()
+        {
+            EnsureState();
+            return BuildSleepSummary(false, false, "", "");
+        }
+
+        private void EnsureLedgers()
+        {
+            if (State == null || State.player == null) return;
+            if (_ledger == null)
+            {
+                _ledger = new DailyLedger();
+                _ledger.Begin(State, State.tickIndex, GameClock.DayOf(State.tickIndex, Config));
+                _closedLedger = null;
+            }
+        }
+
+        private void StartFreshLedger()
+        {
+            _closedLedger = null;
+            _ledger = new DailyLedger();
+            if (State != null && State.player != null)
+            {
+                _ledger.Begin(State, State.tickIndex, GameClock.DayOf(State.tickIndex, Config));
+            }
+        }
+
+        private DailyLedger CoveredLedger()
+        {
+            EnsureLedgers();
+            if (_ledger == null) return new DailyLedger();
+            if (_closedLedger != null && _closedLedger.dayIndex == _ledger.dayIndex - 1)
+            {
+                return DailyLedger.Merge(_closedLedger, _ledger);
+            }
+            return _ledger.Copy();
+        }
+
+        private static List<SleepExpenseLine> BuildExpenseLines(DailyLedger view)
+        {
+            List<SleepExpenseLine> lines = new List<SleepExpenseLine>();
+            if (view.spendWages > 0) lines.Add(new SleepExpenseLine { kind = "wages", label = "Wages", amount = view.spendWages });
+            if (view.spendSupplies > 0) lines.Add(new SleepExpenseLine { kind = "supplies", label = "Supplies", amount = view.spendSupplies });
+            if (view.spendFines > 0) lines.Add(new SleepExpenseLine { kind = "fines", label = "Fines", amount = view.spendFines });
+            if (view.spendLaunderFee > 0) lines.Add(new SleepExpenseLine { kind = "launder", label = "Launder fee", amount = view.spendLaunderFee });
+            if (view.spendOther > 0) lines.Add(new SleepExpenseLine { kind = "other", label = "Other", amount = view.spendOther });
+            return lines;
+        }
+
+        private SleepSummary BuildSleepSummary(bool final, bool autosaved, string autosaveSlot, string autosaveError)
+        {
+            EnsureLedgers();
+            PlayerProgress p = State.player;
+            DailyLedger view = CoveredLedger();
+            view.Reconcile(p.cleanCash + p.dirtyCash + p.bankBalance);
+
+            SleepSummary s = new SleepSummary();
+            s.day = view.dayIndex;
+            long wakeTarget = GameClock.SleepTargetTick(State.tickIndex, Config);
+            s.hour = GameClock.HourOf(wakeTarget, Config);
+            s.wakeDay = final ? GameClock.DayOf(State.tickIndex, Config) : GameClock.DayOf(wakeTarget, Config);
+
+            string cityId = p.currentCityId ?? "";
+            CityData cityData = Catalog != null ? Catalog.FindCity(cityId) : null;
+            s.cityId = cityId;
+            s.cityName = cityData != null && !string.IsNullOrEmpty(cityData.displayName) ? cityData.displayName : cityId;
+            s.characterId = p.characterId ?? "";
+            PlayableCharacterData character = Catalog != null && s.characterId.Length > 0 ? Catalog.FindPlayableCharacter(s.characterId) : null;
+            s.characterName = character != null && !string.IsNullOrEmpty(character.displayName) ? character.displayName : s.characterId;
+
+            // sales table + scheme breakdown
+            List<SleepSaleLine> sales = new List<SleepSaleLine>();
+            for (int i = 0; i < view.sales.Count; i++)
+            {
+                LedgerSaleLine line = view.sales[i];
+                if (line == null || (line.units <= 0 && line.revenue <= 0)) continue;
+                SleepSaleLine row = new SleepSaleLine();
+                row.productId = line.productId;
+                row.productName = line.productName;
+                row.scheme = line.scheme;
+                row.schemeName = SleepSummaryFormat.SchemeLabel(line.scheme);
+                row.units = line.units;
+                row.revenue = line.revenue;
+                sales.Add(row);
+            }
+            sales.Sort(delegate (SleepSaleLine a, SleepSaleLine b)
+            {
+                if (a.revenue != b.revenue) return b.revenue.CompareTo(a.revenue);
+                int byName = string.CompareOrdinal(a.productName ?? "", b.productName ?? "");
+                if (byName != 0) return byName;
+                return string.CompareOrdinal(a.productId ?? "", b.productId ?? "");
+            });
+            s.salesLines = sales;
+            List<SleepSchemeLine> schemes = new List<SleepSchemeLine>();
+            for (int i = 0; i < sales.Count; i++)
+            {
+                SleepSaleLine row = sales[i];
+                SleepSchemeLine schemeLine = null;
+                for (int k = 0; k < schemes.Count; k++)
+                {
+                    if (schemes[k].scheme == row.scheme) { schemeLine = schemes[k]; break; }
+                }
+                if (schemeLine == null)
+                {
+                    schemeLine = new SleepSchemeLine();
+                    schemeLine.scheme = row.scheme;
+                    schemeLine.schemeName = row.schemeName;
+                    schemes.Add(schemeLine);
+                }
+                schemeLine.revenue += row.revenue;
+            }
+            schemes.Sort(delegate (SleepSchemeLine a, SleepSchemeLine b)
+            {
+                if (a.revenue != b.revenue) return b.revenue.CompareTo(a.revenue);
+                return string.CompareOrdinal(a.schemeName ?? "", b.schemeName ?? "");
+            });
+            s.schemeLines = schemes;
+            s.salesTotal = view.SalesTotal;
+            s.salesClean = view.salesClean;
+            s.salesDirty = view.salesDirty;
+            s.salesUnits = view.salesUnits;
+
+            s.incomeInterest = view.incomeInterest;
+            s.incomeQuests = view.incomeQuests;
+            s.incomeStorylets = view.incomeStorylets;
+            s.incomeSitDowns = view.incomeSitDowns;
+            s.incomeCollected = view.incomeCollected;
+            s.incomeUnlabelled = view.incomeOther;
+            s.incomeOther = view.IncomeOther;
+            s.incomeTotal = view.IncomeTotal;
+
+            s.spendWages = view.spendWages;
+            s.spendSupplies = view.spendSupplies;
+            s.spendFines = view.spendFines;
+            s.spendLaunderFee = view.spendLaunderFee;
+            s.spendOther = view.spendOther;
+            s.expenseTotal = view.ExpenseTotal;
+            s.expenseLines = BuildExpenseLines(view);
+            s.laundered = view.dirtyToClean;
+
+            s.netChange = view.NetChange;
+            s.cleanBefore = view.cleanStart;
+            s.cleanAfter = p.cleanCash;
+            s.cleanChange = p.cleanCash - view.cleanStart;
+            s.dirtyBefore = view.dirtyStart;
+            s.dirty = p.dirtyCash;
+            s.dirtyChange = p.dirtyCash - view.dirtyStart;
+            s.bankAfter = p.bankBalance;
+            s.bankChange = p.bankBalance - view.bankStart;
+
+            s.respect = p.respect;
+            s.respectChange = p.respect - view.respectStart;
+            s.level = p.level;
+            s.xp = p.xp;
+            int maxLevel = ProgressionSystem.MaxLevel(Config);
+            s.xpForNextLevel = p.level < maxLevel ? ProgressionSystem.XpThresholdForLevel(p.level + 1, Config) : 0;
+
+            // Heat of the player's current city: pre-rollover -> now when the covered window
+            // includes a rollover for this city, otherwise projected (preview) or unchanged (final).
+            CityState city = State.FindCity(cityId);
+            int heatNow = city != null ? city.heat : 0;
+            int heatBefore = heatNow;
+            int heatAfter = heatNow;
+            if (view.heatBeforeRollover >= 0 && view.heatBeforeRolloverCityId == cityId)
+            {
+                heatBefore = view.heatBeforeRollover;
+                heatAfter = heatNow;
+            }
+            else if (!final && city != null)
+            {
+                long tpd = GameClock.TicksPerDay(Config);
+                long nextRollover = (State.tickIndex / tpd + 1) * tpd;
+                if (nextRollover <= wakeTarget)
+                {
+                    int decay = LawSim.HeatDecayFor(State, city, Config, Catalog);
+                    heatAfter = Clamp(heatNow - decay, Config.heatMin, Config.heatMax);
+                }
+            }
+            s.heatBefore = heatBefore;
+            s.heatAfter = heatAfter;
+            s.heatDecay = heatBefore - heatAfter;
+
+            SleepTributeInfo tribute = SleepSummaryRules.Tribute(State, Config, State.tickIndex);
+            s.tributeDue = tribute.due;
+            s.tributePaidThisWeek = tribute.paidThisWeek;
+            s.tributeQuota = tribute.quota;
+            s.tributeDueDay = tribute.dueDay;
+            s.tributeDaysLeft = tribute.daysLeft;
+            s.tributeLine = SleepSummaryFormat.TributeLine(tribute.due, tribute.paidThisWeek, tribute.dueDay, tribute.quota, tribute.daysLeft);
+
+            s.autosaved = autosaved;
+            s.autosaveSlot = autosaved ? (autosaveSlot ?? "") : "";
+            s.autosaveError = autosaveError ?? "";
+            s.autosaveAt = autosaved
+                ? "Day " + s.wakeDay.ToString(CultureInfo.InvariantCulture) + " \u00b7 " + SleepSummaryFormat.HourText(s.hour)
+                : "";
+            return s;
         }
 
         /// <summary>
@@ -720,6 +1006,10 @@ namespace Underlord.Core
             result.paid = State.player.dirtyCash - before;
             result.dirtyCash = State.player.dirtyCash;
             result.cleanCash = State.player.cleanCash;
+            ProductData soldProduct = Catalog.FindProduct(batch.productId);
+            EnsureLedgers();
+            _ledger.RecordSale(batch.productId, soldProduct != null ? soldProduct.displayName : batch.productId,
+                soldProduct != null ? soldProduct.scheme : Underlord.Core.Minigames.MoneyScheme.None, 1, result.paid, 0);
 
             // L7 quest counters: units sold + lifetime dirty dollars earned from sales.
             if (State.player.unitsSold < long.MaxValue) State.player.unitsSold += 1;
@@ -764,6 +1054,8 @@ namespace Underlord.Core
             int converted = LaunderRules.Apply(State, Catalog, maxDirtyToLaunder, Config);
             if (converted > 0)
             {
+                EnsureLedgers();
+                _ledger.RecordLaunder(converted);
                 GameEvents.RaiseCashChanged(State.player.cleanCash, State.player.dirtyCash);
                 RefreshStory();
             }
@@ -781,6 +1073,8 @@ namespace Underlord.Core
             if (paid <= 0) return 0;
             b.stockpile -= paid;
             AddDirtyCash(paid);
+            EnsureLedgers();
+            _ledger.RecordCollected(paid);
             RefreshStory();
             return paid;
         }
@@ -805,6 +1099,8 @@ namespace Underlord.Core
             if (total > 0)
             {
                 AddDirtyCash(total);
+                EnsureLedgers();
+                _ledger.RecordCollected(total);
                 RefreshStory();
             }
             return total;
@@ -1507,6 +1803,11 @@ namespace Underlord.Core
             if (cash > 0) AddDirtyCash(cash);
             int paid = State.player.dirtyCash - before;
             if (paid < 0) paid = 0;
+            if (paid > 0)
+            {
+                EnsureLedgers();
+                _ledger.RecordCollected(paid);
+            }
             LogAndRaise(city.cityId, WorldEventTypes.TrashCollected, OwnerIds.Player, business.siteId,
                 "Collected " + bags.ToString(CultureInfo.InvariantCulture) + " bags of trash in " + CityName(city.cityId) + " ($" + paid.ToString(CultureInfo.InvariantCulture) + " dirty).");
             return paid;
@@ -1854,6 +2155,8 @@ namespace Underlord.Core
             int paid = State.player.dirtyCash - beforeDirty;
             if (paid < 0) paid = 0;
             deal.status = DealStatuses.Done;
+            EnsureLedgers();
+            _ledger.RecordSale(deal.productId, product.displayName, product.scheme, deal.qty, paid, 0);
             result.success = true;
             result.paid = paid;
             result.paidUnits = paidUnits;
@@ -2350,6 +2653,11 @@ namespace Underlord.Core
             string cityId = State.player.currentCityId;
             FriskResult result = InvestigationRules.ResolveFrisk(State, Config, Catalog, State.tickIndex, cityId, resisted);
             if (!result.success) return result;
+            if (result.fine > 0)
+            {
+                EnsureLedgers();
+                _ledger.RecordFine(result.fine);
+            }
             if (result.outcome == "resisted_wanted")
             {
                 LogAndRaise(cityId, WorldEventTypes.ResistedArrest, OwnerIds.Player, cityId,
@@ -3101,6 +3409,8 @@ namespace Underlord.Core
                 QuestRules.Evaluate(State, Config, Catalog);
                 if (q.state != QuestStates.Completed) return CoreResult.Fail("quest not complete: '" + questId + "'");
             }
+            int questCleanBefore = State.player.cleanCash;
+            int questDirtyBefore = State.player.dirtyCash;
             if (def.RewardCleanCash > 0) AddCleanCash(def.RewardCleanCash);
             if (def.RewardDirtyCash > 0) AddDirtyCash(def.RewardDirtyCash);
             if (def.RewardRespect > 0) AddRespect(def.RewardRespect);
@@ -3112,6 +3422,8 @@ namespace Underlord.Core
                 if (def.RewardAuditRelief > 0) city.auditHeat = Clamp(city.auditHeat - def.RewardAuditRelief, 0, auditMax);
             }
             q.state = QuestStates.Claimed;
+            EnsureLedgers();
+            _ledger.RecordQuest(State.player.cleanCash - questCleanBefore, State.player.dirtyCash - questDirtyBefore);
             if (Config.xpQuestClaimed > 0) AddXp(Config.xpQuestClaimed);
             if (def.SetsFinale) State.player.finaleComplete = true;
             string nextId = QuestRules.NextQuestId(def);
@@ -3133,8 +3445,12 @@ namespace Underlord.Core
         {
             EnsureState();
             CrisisData crisis;
+            int crisisCleanBefore = State.player.cleanCash;
+            int crisisDirtyBefore = State.player.dirtyCash;
             CoreResult result = CrisisRules.Resolve(State, Config, Catalog, choiceIndex, out crisis);
             if (!result.success) return result;
+            EnsureLedgers();
+            _ledger.RecordCrisis(State.player.cleanCash - crisisCleanBefore, State.player.dirtyCash - crisisDirtyBefore);
             string choiceText = choiceIndex == 0 ? crisis.choiceAText : crisis.choiceBText;
             LogAndRaise(State.player.currentCityId, WorldEventTypes.CrisisResolved, "crisis", crisis.id,
                 "Crisis resolved: " + (string.IsNullOrEmpty(crisis.title) ? crisis.id : crisis.title) + (string.IsNullOrEmpty(choiceText) ? "." : " - " + choiceText + "."));
@@ -3182,6 +3498,8 @@ namespace Underlord.Core
                 return CoreResult.Fail("insufficient cash: need $" + total.ToString(CultureInfo.InvariantCulture) + ", have $" + wallet.ToString(CultureInfo.InvariantCulture));
             }
             if (!TrySpend((int)total)) return CoreResult.Fail("insufficient cash: need $" + total.ToString(CultureInfo.InvariantCulture) + ", have $" + wallet.ToString(CultureInfo.InvariantCulture));
+            EnsureLedgers();
+            _ledger.RecordSupplies((int)total);
             IngredientStocks.Add(State.player.ingredients, def.id, count);
             GameEvents.RaiseIngredientsChanged(def.id, have + count);
             RefreshStory();
@@ -3229,6 +3547,11 @@ namespace Underlord.Core
             int dirtyBefore = State.player.dirtyCash;
             CoreResult result = SitDownRules.Move(State, Config, Catalog, move, State.tickIndex);
             if (!result.success) return result;
+            if (State.player.dirtyCash != dirtyBefore)
+            {
+                EnsureLedgers();
+                _ledger.RecordSitDown(0, State.player.dirtyCash - dirtyBefore);
+            }
             if (!State.player.sitDown.active && State.player.sitDown.lastOutcome == "tribute" && Config.xpSitDownTribute > 0) AddXp(Config.xpSitDownTribute);
             if (State.player.dirtyCash != dirtyBefore) GameEvents.RaiseCashChanged(State.player.cleanCash, State.player.dirtyCash);
             RefreshStory();
@@ -3312,8 +3635,12 @@ namespace Underlord.Core
         public CoreResult TryResolveStorylet(string storyletId, int choice)
         {
             EnsureState();
+            int storyletCleanBefore = State.player.cleanCash;
+            int storyletDirtyBefore = State.player.dirtyCash;
             CoreResult result = StoryletRules.Resolve(State, Config, Catalog, storyletId, choice, State.tickIndex);
             if (!result.success) return result;
+            EnsureLedgers();
+            _ledger.RecordStorylet(State.player.cleanCash - storyletCleanBefore, State.player.dirtyCash - storyletDirtyBefore);
             LogAndRaise(State.player.currentCityId, WorldEventTypes.StoryletResolved, "storylet", storyletId ?? "",
                 "Storylet resolved: " + (storyletId ?? "") + " (choice " + choice.ToString(CultureInfo.InvariantCulture) + ").");
             GameEvents.RaiseCashChanged(State.player.cleanCash, State.player.dirtyCash);

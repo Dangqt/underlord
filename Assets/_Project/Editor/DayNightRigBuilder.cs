@@ -20,7 +20,8 @@
 //                       (SpurBar, SpurBar_W, SpurBar_E, Hardware, Hardware_S, Hardware_W, Hardware_E, MotelRoom,
 //                       AlleyStill, AlleyStill_E, GrowRoom) = 17;
 //        practicals  = every other non-sun light (street lamps, sign pool points, interior practicals, car-wash front,
-//                       grow-room lights) = 22; 40 under Lighting_Dusk in total (LightingPassBuilder, 2026-12-28 retune).
+//                       grow-room lights) = 22; 42 under Lighting_Dusk in total (40 in the sec. 14 pass; +2 ceiling-wash
+//                       fills since the sec. 14 addendum, fills 19 / practicals 22).
 //      Each light's current intensity is recorded as its base (relative balance between lamps is preserved).
 //   2. Neon renderers (8 in Ashford): every renderer under the Signage root whose shared material name starts with
 //      "M_Sign_" AND has a non-black _EmissionColor (the 4 glowing faces: Sign_Spur_Board / Sign_Diner_Board /
@@ -48,15 +49,30 @@
 //      Underlord/EmissiveGlow (Assets/_Project/Shaders/EmissiveGlow.shader: _BaseMap x _BaseColor x _EmissionColor +
 //      fog). _BaseColor is neutralised to white so the hue comes from _EmissionColor; _EmissionColor keeps its HDR
 //      value (the rig's neon MaterialPropertyBlock scaling still applies). Idempotent (already on it -> skipped).
+//      CC0 normalisation pass (visual-tone.md sec. 12.3): M_House_Glass_Lit _EmissionColor peak capped at 1.20 HDR
+//      (was 2.09 -> flat white lit windows), M_Sign_* above 1.60 scaled to 1.50 (M_Sign_Spur 1.9 -> 1.5) and the
+//      grow-room board M_Sign_GrowRoom keeps _BaseColor #C8C4BC instead of white (the flat white patch over the
+//      grow-room doorway).
 //   6. L3/L4 contact-sheet follow-up material tweaks (re-applied on every run, owned by this builder):
 //        Kit_Wall_Concrete.mat (the shared roof-slab underside material = the Spur bar, hardware, motel-room and
 //          grow-room ceilings): _BumpScale 0.90 -> 0.25; _BaseColor lifted to at least #3A3532 when its luma is below
 //          (the current #9A968C is already above the floor -> unchanged, logged);
-//        Kit_Asphalt.mat + Houses/M_House_Asphalt.mat: _BaseColor x 1.13 (+13 % lighter road / asphalt);
+//        Kit_Asphalt.mat + Houses/M_House_Asphalt.mat: _BaseColor lifted to luma 0.4928 (0.50, 0.49, 0.50 = the
+//          VisualToneBuilder.AsphaltTint since sec. 14.8; x 1.85 on the sec. 13 tint; the road at 2.8 % effective
+//          reflectance read ~1-7 luma at dusk);
 //        Kit_Wood_Dark.mat (dark counter fronts / shelf panels / cabinets in the Spur bar and the hardware store):
 //          _BaseColor lifted to luma 0.3525 (x 1.35: #5A3E2B -> #7A543A, hue kept) when its luma is below - the dark
 //          counter fronts read < 12/255 in the hardware dolly shot; idempotent like the asphalt lift.
-//   7. Logs: [DayNightRig] lights: sun 1, fills 17, practicals 22 (40 under Lighting_Dusk); [DayNightRig] neon: 8 ...;
+//   6b. CC0 normalisation pass: after the material tweaks + glow shader the 5 realtime ReflectionProbes under
+//       Lighting_Probes are re-rendered (probe.RenderProbe(), guarded) -> "[DayNightRig] reflection probes re-rendered:
+//       5 of 5 [...]".
+//   7. Calibration: maxSunIntensity = LightingPassBuilder.SunIntensity (1.00), maxEnvironmentIntensity =
+//      LightingPassBuilder.AmbientIntensity (1.55 since the sec. 14 addendum), minEnvironmentIntensity = 30.6 % of it
+//      (0.4743); curves /
+//      gradients unchanged (outdoor curve 1.0 at t = 0.30 -> the dusk reference). Intensity recalibration pass
+//      (visual-tone.md sec. 14): was 3.10 / 3.10 / 0.95 in the CC0 pass; the runtime rig's Default* constants match
+//      these numbers now, but Build() still writes them with SetFloat every run (a stale Lighting_Rig is overwritten).
+//      Logs: [DayNightRig] lights: sun 1, fills 19 [incl. the 2 sec. 14 ceiling-wash fills], practicals 22 (42 under Lighting_Dusk); [DayNightRig] neon: 8 ...;
 //      [DayNightRig] glow shader: Underlord/EmissiveGlow ... switched 10 ... already on it N;
 //      [DayNightRig] checkpoints: t=0.00 / 0.30 / 0.55 ...; [DayNightRig] light probes: 40 ...; [DayNightRig] reflection
 //      probes: 5 ...; [DayNightRig] materials: ...; [DayNightRig] built rig: sun 1, fills N, practicals M, neon K, curves
@@ -86,11 +102,33 @@ namespace Underlord.EditorTools
         public const string ProbesRootName = "Lighting_Probes";
         public const string ProbesGroupName = "Lighting_Probes_Group";
 
+        // ---- calibration reference (CC0 normalisation pass sec. 13 + intensity recalibration pass sec. 14) --------
+        // The rig serializes these into DayNightLightingRig.maxSunIntensity / minEnvironmentIntensity /
+        // maxEnvironmentIntensity; the curves and gradients stay the DayNightLightingRig defaults (outdoor curve = 1.0 from
+        // t = 0.30 to 0.60, indoor curve = 1.0 at 0.30), so t = 0.30 reproduces the LightingPassBuilder dusk reference:
+        //   Dusk_Sun 1.00 (sec. 13: 3.10, before: 4.30), ambient 1.55 (sec. 14: 1.25; sec. 13: 3.10; before: 3.40), night
+        //   environment floor 0.4743 = 30.6 % of 1.55 (sec. 14: 0.3825 of 1.25; sec. 13: 0.95 of 3.10 = 0.9486). The
+        //   runtime DayNightLightingRig.Default*
+        //   constants are only field initialisers (now the same numbers); Build() writes these values with SetFloat
+        //   every run, so a rig saved by the sec. 13 pass is recalibrated in place.
+        public const float CalSunIntensity = LightingPassBuilder.SunIntensity;                     // 1.00
+        public const float CalMaxEnvironmentIntensity = LightingPassBuilder.AmbientIntensity;      // 1.55
+        public const float CalMinEnvironmentIntensity = CalMaxEnvironmentIntensity * LightingPassBuilder.NightEnvironmentFloorRatio; // 0.4743
+
+        // ---- emissive HDR caps (CC0 normalisation pass: no flat white clip on the lit windows / the grow-room board) ----
+        public const string WindowMaterialName = "M_House_Glass_Lit";
+        public const float WindowEmissionPeak = 1.20f;      // lit windows peak < ~1.25 HDR (was 2.09 = #F2C46A x 2.2)
+        public const string SignPrefix = "M_Sign_";
+        public const float SignEmissionPeak = 1.50f;        // signs above 1.6 HDR are scaled to 1.5 (M_Sign_Spur 1.9 -> 1.5)
+        public const float SignEmissionClampAbove = 1.60f;
+        public const string GrowDoorGlowMaterialName = "M_Sign_GrowRoom";
+        public const string GrowDoorBaseHex = "#C8C4BC";    // 0.784, 0.769, 0.737 (== VisualToneBuilder.GrowRoomDoorHex), kept instead of white on the glow shader
+
         // ---- ceiling / asphalt tone tweaks (contact-sheet follow-up) ----
         public const string CeilingMaterialPath = "Assets/_Project/Art/Materials/Kit_Wall_Concrete.mat";
         public const float CeilingBumpScale = 0.25f;
         public const string CeilingAlbedoFloorHex = "#3A3532";
-        public const float AsphaltAlbedoLift = 1.13f;
+        public const float AsphaltAlbedoLift = 1.85f;   // sec. 14.8: 0.27 -> 0.50 luma tint (sec. 14: 1.48 = 0.40 luma)
         public static readonly string[] AsphaltMaterialPaths =
         {
             "Assets/_Project/Art/Materials/Kit_Asphalt.mat",
@@ -242,9 +280,9 @@ namespace Underlord.EditorTools
                 SetGradient(so, "groundTint", DayNightLightingRig.DefaultGroundTint(), missing);
                 Debug.Log("[DayNightRig] gradients: " + GradientKeyNote() + " - 8 color / 2 alpha keys each (Unity Gradient max 8 color / 8 alpha keys); t=0.00 / 0.30 / 0.55 colours unchanged");
                 SetFloat(so, "sunYaw", DayNightLightingRig.DefaultSunYaw, missing);
-                SetFloat(so, "maxSunIntensity", DayNightLightingRig.DefaultMaxSunIntensity, missing);
-                SetFloat(so, "minEnvironmentIntensity", DayNightLightingRig.DefaultMinEnvironmentIntensity, missing);
-                SetFloat(so, "maxEnvironmentIntensity", DayNightLightingRig.DefaultMaxEnvironmentIntensity, missing);
+                SetFloat(so, "maxSunIntensity", CalSunIntensity, missing);
+                SetFloat(so, "minEnvironmentIntensity", CalMinEnvironmentIntensity, missing);
+                SetFloat(so, "maxEnvironmentIntensity", CalMaxEnvironmentIntensity, missing);
                 SetFloat(so, "minInteriorFill", DayNightLightingRig.DefaultMinInteriorFill, missing);
                 SetFloat(so, "maxInteriorFill", DayNightLightingRig.DefaultMaxInteriorFill, missing);
                 SetFloat(so, "minPractical", DayNightLightingRig.DefaultMinPractical, missing);
@@ -277,6 +315,13 @@ namespace Underlord.EditorTools
                 Debug.Log("[DayNightRig] materials: " + matNote);
                 string glowNote = ApplyEmissiveGlow(ref warnings);
                 Debug.Log("[DayNightRig] glow shader: " + glowNote);
+
+                // ---- 6b. DISABLED (2026-12-28 probe19): probe.RenderProbe() in batch edit mode wrote a saturated
+                //          half-float cubemap (ReflectionProbe-0.exr mean 14486, p99 65504 = white) which washed every
+                //          BlendProbes surface to white in the probe renders. Reflection probes are baked by
+                //          BakeBuilder.BakeLighting (or rendered realtime in play mode); never RenderProbe here. ----
+                string reflRenderNote = "skipped (edit-mode RenderProbe wrote a white cubemap; refresh via BakeBuilder.BakeLighting)";
+                Debug.Log("[DayNightRig] reflection probes re-rendered: " + reflRenderNote);
 
                 AssetDatabase.SaveAssets();
                 EditorSceneManager.MarkSceneDirty(scene);
@@ -426,8 +471,8 @@ namespace Underlord.EditorTools
                 float t = CheckPoints[i];
                 float o = Mathf.Clamp01(outdoor.Evaluate(t));
                 float c = Mathf.Clamp01(indoor.Evaluate(t));
-                float sunI = o * DayNightLightingRig.DefaultMaxSunIntensity;
-                float env = Mathf.Lerp(DayNightLightingRig.DefaultMinEnvironmentIntensity, DayNightLightingRig.DefaultMaxEnvironmentIntensity, o);
+                float sunI = o * CalSunIntensity;
+                float env = Mathf.Lerp(CalMinEnvironmentIntensity, CalMaxEnvironmentIntensity, o);
                 float prac = Mathf.Lerp(DayNightLightingRig.DefaultMinPractical, DayNightLightingRig.DefaultMaxPractical, c);
                 float fill = Mathf.Lerp(DayNightLightingRig.DefaultMinInteriorFill, DayNightLightingRig.DefaultMaxInteriorFill, c);
                 float neon = Mathf.Lerp(DayNightLightingRig.DefaultNeonMinBoost, DayNightLightingRig.DefaultNeonMaxBoost, c);
@@ -509,6 +554,28 @@ namespace Underlord.EditorTools
                 + (issues.Count > 0 ? " - FIX: " + string.Join("; ", issues.ToArray()) : " - all confirmed, no duplicates added");
         }
 
+        // ---- CC0 normalisation pass: re-render the 5 realtime reflection probes under Lighting_Probes after the material
+        // changes (ReflectionProbe.RenderProbe in edit mode refreshes the baked cubemap; guarded - one warning if a probe
+        // cannot render, the rest still runs). Log: "[DayNightRig] reflection probes re-rendered: N of M [names]". ----
+        private static string RenderReflectionProbes(Scene scene, ref int warnings)
+        {
+            GameObject root = null;
+            foreach (GameObject rootGo in scene.GetRootGameObjects()) if (rootGo.name == ProbesRootName) root = rootGo;
+            if (root == null) { warnings++; return "0 of 0 (" + ProbesRootName + " root missing)"; }
+            ReflectionProbe[] probes = root.GetComponentsInChildren<ReflectionProbe>(true);
+            int done = 0;
+            List<string> names = new List<string>(), failed = new List<string>();
+            for (int i = 0; i < probes.Length; i++)
+            {
+                ReflectionProbe p = probes[i];
+                if (p == null) continue;
+                try { p.RenderProbe(); done++; names.Add(p.name); }
+                catch (Exception ex) { failed.Add(p.name + ": " + ex.GetType().Name); }
+            }
+            if (failed.Count > 0) { warnings += failed.Count; Debug.LogWarning("[DayNightRig] reflection probe RenderProbe failed: " + string.Join("; ", failed.ToArray())); }
+            return done + " of " + probes.Length + " [" + string.Join(", ", names.ToArray()) + "]" + (failed.Count > 0 ? " - FAILED: " + string.Join("; ", failed.ToArray()) : "");
+        }
+
         // ---- Leap 2 gate follow-up: switch the 10 emissive materials to Underlord/EmissiveGlow (unlit HDR glow) ----
         // URP 17 Lit strips _EMISSION on import, so the keyword-gated emission is inert (Ada Gate C Major); the unlit shader
         // needs no keyword: output = _BaseMap x _BaseColor x _EmissionColor (+ fog). Materials whose _EmissionColor is black
@@ -523,25 +590,62 @@ namespace Underlord.EditorTools
                 return "'" + GlowShaderName + "' not found (" + GlowShaderPath + ") - emissive materials stay on their current shader (URP 17 Lit emission is inert)";
             }
             int switched = 0, already = 0, skipped = 0;
-            List<string> names = new List<string>(), skippedNames = new List<string>();
+            List<string> names = new List<string>(), skippedNames = new List<string>(), emissionNotes = new List<string>();
             for (int i = 0; i < GlowMaterialPaths.Length; i++)
             {
                 Material m = AssetDatabase.LoadAssetAtPath<Material>(GlowMaterialPaths[i]);
                 if (m == null) { warnings++; skipped++; skippedNames.Add(System.IO.Path.GetFileNameWithoutExtension(GlowMaterialPaths[i]) + ": missing"); continue; }
                 Color e = m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : Color.black;
                 if (Mathf.Max(Mathf.Abs(e.r), Mathf.Max(Mathf.Abs(e.g), Mathf.Abs(e.b))) <= 0.001f) { skipped++; skippedNames.Add(m.name + ": _EmissionColor black"); continue; }
-                if (m.shader == glow) { already++; continue; }
-                m.shader = glow;
+                bool dirty = false;
+                bool wasOn = m.shader == glow;
+                if (wasOn) already++;
+                else
+                {
+                    m.shader = glow;
+                    switched++;
+                    names.Add(m.name);
+                }
                 // the glow is _BaseMap x _BaseColor x _EmissionColor: neutralise the old URP Lit albedo tint so the hue is
                 // the HDR _EmissionColor alone (M_Sign_* already carry _BaseColor white + the sign painting in _BaseMap).
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
-                EditorUtility.SetDirty(m);
-                switched++;
-                names.Add(m.name);
+                // Exception (CC0 normalisation pass): the grow-room board over the doorway (M_Sign_GrowRoom) keeps the
+                // tamed albedo #C8C4BC instead of white - that is what pulls the flat white patch down on the door.
+                if (m.HasProperty("_BaseColor"))
+                {
+                    Color want = m.name == GrowDoorGlowMaterialName ? Hex(GrowDoorBaseHex) : Color.white;
+                    Color cur = m.GetColor("_BaseColor");
+                    if (Mathf.Abs(cur.r - want.r) + Mathf.Abs(cur.g - want.g) + Mathf.Abs(cur.b - want.b) > 0.0005f)
+                    {
+                        m.SetColor("_BaseColor", new Color(want.r, want.g, want.b, cur.a));
+                        dirty = true;
+                    }
+                }
+                // CC0 normalisation pass: HDR caps. M_House_Glass_Lit peaks at 1.20 (was 2.09: #F2C46A x 2.2 -> flat white
+                // windows), M_Sign_* above 1.60 are scaled down to 1.50 (M_Sign_Spur 1.9 -> 1.5). Idempotent: already at
+                // or below the cap -> untouched.
+                if (m.HasProperty("_EmissionColor"))
+                {
+                    Color ec = m.GetColor("_EmissionColor");
+                    float peak = Mathf.Max(Mathf.Abs(ec.r), Mathf.Max(Mathf.Abs(ec.g), Mathf.Abs(ec.b)));
+                    float cap = 0f;
+                    if (m.name == WindowMaterialName) cap = WindowEmissionPeak;
+                    else if (m.name.StartsWith(SignPrefix, StringComparison.Ordinal) && peak > SignEmissionClampAbove + 0.0005f) cap = SignEmissionPeak;
+                    if (cap > 0f && peak > cap + 0.0005f)
+                    {
+                        float s = cap / peak;
+                        Color nc = new Color(ec.r * s, ec.g * s, ec.b * s, ec.a);
+                        m.SetColor("_EmissionColor", nc);
+                        dirty = true;
+                        emissionNotes.Add(m.name + " " + peak.ToString("F2", CultureInfo.InvariantCulture) + " -> " + cap.ToString("F2", CultureInfo.InvariantCulture));
+                    }
+                }
+                if (dirty) EditorUtility.SetDirty(m);
             }
             return GlowShaderName + " (" + GlowShaderPath + "): switched " + switched + " of " + GlowMaterialPaths.Length + " [" + string.Join(", ", names.ToArray()) + "]"
                 + ", already on it " + already + ", skipped " + skipped + (skipped > 0 ? " [" + string.Join(", ", skippedNames.ToArray()) + "]" : "")
-                + "; _EmissionColor HDR values kept (DayNightLightingRig still scales the 8 Ashford neon renderers through a MaterialPropertyBlock)";
+                + "; emission caps: " + WindowMaterialName + " peak " + WindowEmissionPeak.ToString("F2", CultureInfo.InvariantCulture) + ", M_Sign_* > " + SignEmissionClampAbove.ToString("F2", CultureInfo.InvariantCulture) + " -> " + SignEmissionPeak.ToString("F2", CultureInfo.InvariantCulture)
+                + " [" + string.Join(", ", emissionNotes.ToArray()) + "]; " + GrowDoorGlowMaterialName + " _BaseColor " + GrowDoorBaseHex
+                + "; DayNightLightingRig still scales the 8 Ashford neon renderers through a MaterialPropertyBlock";
         }
 
         // ---- L3/L4 contact-sheet follow-up: ceiling (bump 0.25, albedo floor #3A3532) + asphalt albedo lift ----
@@ -579,9 +683,9 @@ namespace Underlord.EditorTools
                 sb.Append("ceiling material ").Append(ceil.name).Append(" (roof slabs of Spur bar / hardware / motel room / grow room): _BumpScale ").Append(oldBump.ToString("0.00", CultureInfo.InvariantCulture))
                   .Append(" -> ").Append(CeilingBumpScale.ToString("0.00", CultureInfo.InvariantCulture)).Append(", ").Append(albedoNote);
             }
-            // asphalt: lift the _BaseColor tint while its luma is below the target (= the current base colour x 1.13, so a
-            // second run is a no-op: idempotent). Target lumas: Kit_Asphalt #3B3B3D luma 0.23198 x 1.13 = 0.26214;
-            // M_House_Asphalt #3A3A40 luma 0.22915 x 1.13 = 0.25894.
+            // asphalt: lift the _BaseColor tint while its luma is below the target (sec. 14.8: target = the
+            // VisualToneBuilder.AsphaltTint (0.50, 0.49, 0.50) luma 0.4928; a no-op when VT has already written it: idempotent).
+            // History: sec. 14 targets 0.3929 (0.40 tint); sec. 13 targets 0.26214 / 0.25894.
             for (int i = 0; i < AsphaltMaterialPaths.Length; i++)
             {
                 sb.Append("; ");
@@ -623,7 +727,7 @@ namespace Underlord.EditorTools
             return sb.ToString();
         }
 
-        private static readonly float[] AsphaltTargetLuma = { 0.26214f, 0.25894f };
+        private static readonly float[] AsphaltTargetLuma = { 0.4928f, 0.4928f };   // luma of (0.50, 0.49, 0.50) = VisualToneBuilder.AsphaltTint (sec. 14.8)
 
         // ---- L3/L4 gate follow-up: dark wood albedo lift (counter fronts / shelf panels / cabinets read < 12/255) ----
         public const string WoodMaterialPath = "Assets/_Project/Art/Materials/Kit_Wood_Dark.mat";

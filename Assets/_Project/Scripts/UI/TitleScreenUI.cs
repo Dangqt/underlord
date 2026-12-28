@@ -8,34 +8,40 @@ using UnityEngine.UI;
 namespace Underlord.UI
 {
     /// <summary>
-    /// Title screen (T-063): a full-screen overlay on top of the HUD — key art, wordmark, kicker,
-    /// the Autonomy Arc tagline, Enter Ashford / Quit, and a one-line hint. Legacy uGUI
-    /// Text/Image/Button only, no TextMeshPro.
+    /// Title screen main menu (T-063 → UI upgrade → Phase 1): full-screen overlay on top of the
+    /// HUD — key art, wordmark, kicker, THE RETURN hook, and a FIVE-row menu:
+    ///   0 CONTINUE  (disabled + muted "No saves yet." when no save exists)
+    ///   1 NEW GAME  (existing character-select path: characterSelect.Open(), or Dismiss when unwired)
+    ///   2 LOAD      (LoadHandler or muted "No saves yet." / "Load unavailable.")
+    ///   3 SETTINGS  (SettingsHandler or muted "Settings unavailable.")
+    ///   4 QUIT      (QuitGame: QuitHandler seam / Editor / Application.Quit())
+    /// Legacy uGUI Text/Image/Button only, no TextMeshPro. Copy comes from TitleFormat.
     ///
-    /// Presentation only: no WorldState or GameManager writes, no pause / timeScale change, no
-    /// tick-driver or scene change. The world keeps running behind it; the panel covers the
-    /// screen with a raycast-target background and is the LAST child of HUD_Canvas (drawn above
-    /// every other panel). Dismissing just hides TITLE_Panel and raises Dismissed.
+    /// Show/hide: OnEnable hides the panel; Start shows it when showOnStart is true and panelRoot
+    /// is assigned. Missing panelRoot: one warning at Start, panel hidden, nothing throws. The
+    /// title no longer dismisses on any key or a background click: it is a menu. Legacy keys while
+    /// shown (inside `#if ENABLE_LEGACY_INPUT_MANAGER`): W/S or Up/Down move (wrap), Enter /
+    /// KeypadEnter / Space / E confirm, Esc quits. Mouse: hover selects a row (TitleRowHover),
+    /// click selects + confirms (Button.onClick).
     ///
-    /// Show/hide: OnEnable hides the panel; Start shows it when showOnStart is true and the
-    /// required refs (panelRoot, startButton) are assigned, otherwise it stays hidden. Missing
-    /// required refs: one warning at Start, panel hidden, nothing throws. Optional refs
-    /// (background, titleText, kickerText, taglineText, hintText, creditText, startLabel,
-    /// quitButton, quitLabel) are skipped silently when null.
+    /// Prefab path / runtime rows: when the prefab wires a legacy 2-row menu (TITLE_Start +
+    /// TITLE_Quit) or fewer than 5 row nodes, a 5-row menu is built at runtime under the serialized
+    /// menuRoot (TITLE_Menu) or panelRoot: TITLE_Row_1..5 pills (UiKit ui_pill, 5 rows) with
+    /// TITLE_Row_n_Label, plus TITLE_Feedback — the legacy buttons are deactivated. Row tones:
+    /// Primary (Continue / New Game) amber fill + ink text, Normal panel-2 + cream, Selected
+    /// cream fill + ink text (plus the "> " text marker), Disabled panel-2 + muted text. A 5-row
+    /// prefab can be bound with WireMenu(menuRoot, buttons, images, labels, feedback).
     ///
-    /// Dismiss (startButton.onClick, and when dismissOnAnyKey is true also Enter / Space via
-    /// legacy Input inside `#if ENABLE_LEGACY_INPUT_MANAGER`, or a pointer click on any
-    /// non-button part of the panel via IPointerClickHandler on this component — pointer events
-    /// bubble from TITLE_Background up to the HUD_Canvas root). Quit: quitButton.onClick ->
-    /// QuitGame(): static QuitHandler when set (test seam), else in the Editor
-    /// UnityEditor.EditorApplication.isPlaying = false, else Application.Quit().
+    /// Hooks (static, same style as PauseMenuUI; UiHooksBinder wires them at runtime):
+    ///   ContinueHandler : () => bool — loads the latest save (+ dismisses the title). Tried first;
+    ///                     false falls through to the direct GameManager path.
+    ///   LoadHandler     : () => SaveLoadUI.OpenLoad() != null
+    ///   SettingsHandler : () => SettingsUI.Open() (resolved via Instance or FindFirstObjectByType)
+    /// Direct Continue (no hook): GameManager.Instance.Slots.LatestSlot() → gm.LoadGame(slot) →
+    /// Dismiss(); failure shows "Load failed — &lt;error&gt;" in red and stays on the title.
     ///
-    /// Copy comes from the engine-free TitleFormat; startLabel reads "CONTINUE" when
-    /// GameManager.Instance.SaveSystem.HasSave() is true, otherwise "ENTER ASHFORD".
-    /// When TITLE_Background has no sprite, it is painted the dark backing colour so the text
-    /// title stays legible on a blank background.
-    ///
-    /// Compile/run not yet verified in PlayMode by this author.
+    /// The world keeps running behind the title (no pause / timeScale change). The screen is
+    /// classified by UIScreenRules as LiveOverlay "title" (cursor free, timeScale 1.0).
     /// </summary>
     public sealed class TitleScreenUI : MonoBehaviour, IPointerClickHandler
     {
@@ -53,20 +59,29 @@ namespace Underlord.UI
         [SerializeField] private Text hintText;        // TITLE_Hint
         [SerializeField] private Text creditText;      // TITLE_Credit
 
-        [Header("Menu")]
-        [Tooltip("TITLE_Start (required). onClick -> Dismiss().")]
+        [Header("Menu (optional 5-row wiring; runtime rows are built when fewer than 5 are bound)")]
+        [Tooltip("TITLE_Menu root the runtime 5-row menu is parented under (falls back to panelRoot).")]
+        [SerializeField] private RectTransform menuRoot;
+        [Tooltip("Optional 5-row prefab bindings (TITLE_Row_1..5) — buttons, pill images, labels, feedback.")]
+        [SerializeField] private Button[] rowButtons = new Button[0];
+        [SerializeField] private Image[] rowImages = new Image[0];
+        [SerializeField] private Text[] rowLabels = new Text[0];
+        [SerializeField] private Text feedbackText;    // TITLE_Feedback (optional)
+
+        [Header("Legacy 2-row prefab (TITLE_Start / TITLE_Quit) — kept for the existing prefab")]
+        [Tooltip("TITLE_Start (legacy New Game button). Deactivated when the runtime 5-row menu replaces the 2-row menu.")]
         [SerializeField] private Button startButton;
-        [SerializeField] private Text startLabel;      // TITLE_Start_Label ("ENTER ASHFORD" / "CONTINUE")
-        [Tooltip("TITLE_Quit (optional). onClick -> QuitGame().")]
+        [SerializeField] private Text startLabel;      // TITLE_Start_Label
+        [Tooltip("TITLE_Quit (legacy Quit button). Deactivated when the runtime 5-row menu replaces the 2-row menu.")]
         [SerializeField] private Button quitButton;
-        [SerializeField] private Text quitLabel;       // TITLE_Quit_Label ("QUIT")
+        [SerializeField] private Text quitLabel;       // TITLE_Quit_Label
 
         [Header("Behaviour")]
         [SerializeField] private bool showOnStart = true;
-        [SerializeField] private bool dismissOnAnyKey = true;
+        // (The old dismissOnAnyKey flag was retired with the 5-row menu: the title no longer dismisses on any key/click.)
 
         [Header("Character select (optional)")]
-        [Tooltip("CharacterSelectUI opened when ENTER is clicked (narrative update: the 20 playable characters). When assigned, Start hides the title (no Dismissed event) and opens the select screen; when empty, Start behaves as before (Dismiss).")]
+        [Tooltip("CharacterSelectUI opened by New Game. When assigned, New Game hides the title (no Dismissed event) and opens the select screen; when empty, New Game behaves as before (Dismiss).")]
         [SerializeField] private CharacterSelectUI characterSelect;
 
         [Header("Blank-background fallback")]
@@ -76,19 +91,57 @@ namespace Underlord.UI
         /// <summary>Test seam: when set, QuitGame() invokes this instead of Application.Quit(). Reset to null after use.</summary>
         public static Action QuitHandler;
 
+        /// <summary>Optional Continue hook: returns true when it loaded the latest save and dismissed the title. False falls through to the direct GameManager path.</summary>
+        public static Func<bool> ContinueHandler;
+
+        /// <summary>Optional Load hook (SaveLoadUI Load mode): returns true when it opened the load screen. Null -> muted "No saves yet." / "Load unavailable.".</summary>
+        public static Func<bool> LoadHandler;
+
+        /// <summary>Optional Settings hook (SettingsUI): returns true when it opened the settings modal. Null -> muted "Settings unavailable.".</summary>
+        public static Func<bool> SettingsHandler;
+
         private UnityAction _startAction;
         private UnityAction _quitAction;
+        private UnityAction[] _rowActions;
         private bool _buttonsBound;
         private bool _warnedMissingRefs;
+        private bool _menuReady;
+        private bool _runtimeMenu;
+        private int _selected = TitleFormat.ContinueIndex;
+        private bool _hasSave;
+        private string _feedback = "";
+        private bool _feedbackOk = true;
+        private bool _feedbackMuted = false;
 
         /// <summary>True while the title panel is visible.</summary>
         public bool IsShown { get; private set; }
 
-        /// <summary>Same as IsShown — the public visibility flag other modals (PauseMenuUI) read.</summary>
+        /// <summary>Same as IsShown — the public visibility flag other modals and UIScreenStack read.</summary>
         public bool IsVisible { get { return IsShown; } }
 
         /// <summary>Raised once each time a shown title screen is dismissed (never on a hidden/seed state).</summary>
         public event Action Dismissed;
+
+        /// <summary>Selected row 0..4 (0 Continue, 1 New Game, 2 Load, 3 Settings, 4 Quit).</summary>
+        public int SelectedIndex { get { return _selected; } }
+
+        /// <summary>Last feedback line ("No saves yet." / "Settings unavailable." / "Load failed — …"); "" when clean.</summary>
+        public string Feedback { get { return _feedback; } }
+
+        /// <summary>True when the feedback is a muted unavailable note.</summary>
+        public bool FeedbackIsMuted { get { return _feedback.Length > 0 && _feedbackMuted; } }
+
+        /// <summary>True when the feedback is an error (red).</summary>
+        public bool FeedbackIsError { get { return _feedback.Length > 0 && !_feedbackOk && !_feedbackMuted; } }
+
+        /// <summary>True when Continue has a save to load (Continue / New Game availability re-read on Show()/Refresh()).</summary>
+        public bool HasContinue { get { return _hasSave; } }
+
+        /// <summary>True when the 5-row menu was built at runtime (no 5-row prefab wiring).</summary>
+        public bool UsesRuntimeMenu { get { return _runtimeMenu; } }
+
+        /// <summary>Row count of the title menu (5).</summary>
+        public static int RowCount { get { return TitleFormat.RowCount; } }
 
         // ------------------------------------------------------------------ lifecycle
 
@@ -103,6 +156,7 @@ namespace Underlord.UI
         private void Start()
         {
             WarnMissingRefsOnce();
+            EnsureMenu();
             BindButtons();
             ApplyStaticText();
             if (!showOnStart || !HasRequiredRefs())
@@ -125,39 +179,28 @@ namespace Underlord.UI
         {
             if (!IsShown) return;
 #if ENABLE_LEGACY_INPUT_MANAGER
-            // Active Input Handling is "Both" in this project (ProjectSettings activeInputHandler 2),
-            // so legacy Input works here. Compiled out under New-only: the Start button and a
-            // pointer click still dismiss. Esc quits (the hint says so: [Enter] Start · [Esc] Quit).
-            if (Input.GetKeyDown(KeyCode.Escape))
+            // Legacy Input (Active Input Handling = Both). Under New-only the rows still work via
+            // mouse clicks / the public API.
+            if (Input.GetKeyDown(KeyCode.Escape)) { QuitGame(); return; }
+            if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { MoveSelection(-1); return; }
+            if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { MoveSelection(1); return; }
+            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.E))
             {
-                QuitGame();
-                return;
-            }
-            if (!dismissOnAnyKey) return;
-            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
-            {
-                OnStartClicked();
+                Confirm();
             }
 #endif
         }
 
-        // ------------------------------------------------------------------ pointer (click anywhere)
+        // ------------------------------------------------------------------ pointer
 
-        /// <summary>
-        /// IPointerClickHandler. A click on any non-button part of the title (the full-screen
-        /// TITLE_Background) bubbles up to the HUD_Canvas root and dismisses when dismissOnAnyKey
-        /// is true. Clicks on TITLE_Start / TITLE_Quit are consumed by their Buttons; clicks while
-        /// the title is hidden are ignored.
-        /// </summary>
+        /// <summary>IPointerClickHandler: kept for EventSystem compatibility; background clicks no longer start the game (the title is a menu).</summary>
         public void OnPointerClick(PointerEventData eventData)
         {
-            if (!IsShown || !dismissOnAnyKey) return;
-            OnStartClicked();
         }
 
         // ------------------------------------------------------------------ public API
 
-        /// <summary>Shows the title overlay (fills texts, binds buttons). No-op, staying hidden, when panelRoot or startButton is missing.</summary>
+        /// <summary>Shows the title menu: builds the 5-row menu if needed, refreshes Continue availability and fills texts. No-op, staying hidden, when panelRoot is missing.</summary>
         public void Show()
         {
             if (!HasRequiredRefs())
@@ -166,8 +209,13 @@ namespace Underlord.UI
                 SetActiveSafe(panelRoot, false);
                 return;
             }
+            EnsureMenu();
             BindButtons();
-            ApplyStaticText();
+            _selected = TitleFormat.ContinueIndex;
+            _feedback = "";
+            _feedbackMuted = false;
+            _feedbackOk = true;
+            Refresh();
             IsShown = true;
             SetActiveSafe(panelRoot, true);
         }
@@ -205,9 +253,124 @@ namespace Underlord.UI
 #endif
         }
 
-        // ------------------------------------------------------------------ buttons
+        /// <summary>Re-reads Continue availability and repaints every row / the feedback line from the current state.</summary>
+        public void Refresh()
+        {
+            EnsureMenu();
+            _hasSave = ResolveHasSave();
+            ApplyStaticText();
+            for (int i = 0; i < TitleFormat.RowCount; i++)
+            {
+                bool selected = i == _selected;
+                TitleRowTone tone = TitleFormat.ToneOf(i, selected, _hasSave);
+                Text label = RowLabelNode(i);
+                if (label != null)
+                {
+                    SetText(label, TitleFormat.RowLine(i, selected));
+                    label.color = TextColor(tone);
+                }
+                Image img = RowImageNode(i);
+                if (img != null) UiKit.Style(img, UiKit.Pill(), FillColor(tone), true);
+            }
+            if (feedbackText != null)
+            {
+                SetText(feedbackText, _feedback);
+                feedbackText.color = _feedbackMuted ? UiKit.Muted : (_feedbackOk ? UiKit.Green : UiKit.Red);
+                SetActiveSafe(feedbackText.gameObject, _feedback.Length > 0);
+            }
+        }
 
-        private void OnStartClicked()
+        /// <summary>Selects row `index` (clamped 0..4); clears the feedback line when the row changes.</summary>
+        public void Select(int index)
+        {
+            int max = TitleFormat.RowCount - 1;
+            int next = index < 0 ? 0 : (index > max ? max : index);
+            if (next == _selected) return;
+            _selected = next;
+            _feedback = "";
+            _feedbackMuted = false;
+            Refresh();
+        }
+
+        /// <summary>Moves the selection by delta with wrap-around (W/S, Up/Down, mouse hover).</summary>
+        public void MoveSelection(int delta)
+        {
+            int next = TitleFormat.NextIndex(_selected, delta, TitleFormat.RowCount);
+            if (next == _selected) return;
+            _selected = next;
+            _feedback = "";
+            _feedbackMuted = false;
+            Refresh();
+        }
+
+        /// <summary>Enter / click on the selected row. Returns true when the action ran (loaded, opened, closed or quit).</summary>
+        public bool Confirm()
+        {
+            if (!IsShown) return false;
+            switch (_selected)
+            {
+                case TitleFormat.ContinueIndex: return ActContinue();
+                case TitleFormat.NewGameIndex: return ActNewGame();
+                case TitleFormat.LoadIndex: return ActLoad();
+                case TitleFormat.SettingsIndex: return ActSettings();
+                case TitleFormat.QuitIndex: return ActQuit();
+                default: return false;
+            }
+        }
+
+        /// <summary>
+        /// Continue: muted "No saves yet." when no save exists. Otherwise ContinueHandler is tried
+        /// first (true = loaded + title dismissed); when it is absent or returns false the direct
+        /// path runs: GameManager.Instance.Slots.LatestSlot() -> gm.LoadGame(slot) -> Dismiss().
+        /// A failed load shows "Load failed — &lt;error&gt;" in red and leaves the title up.
+        /// </summary>
+        public bool ActContinue()
+        {
+            Refresh();
+            if (!_hasSave)
+            {
+                SetFeedback(TitleFormat.NoSavesLine, false, true);
+                return false;
+            }
+            Func<bool> hook = ContinueHandler;
+            if (hook != null)
+            {
+                bool handled = false;
+                try { handled = hook(); }
+                catch (Exception) { handled = false; }
+                if (handled)
+                {
+                    ClearFeedback();
+                    return true;
+                }
+            }
+            GameManager gm = GameManager.Instance;
+            if (gm == null)
+            {
+                SetFeedback(TitleFormat.NoSavesLine, false, true);
+                return false;
+            }
+            string slot = "";
+            if (gm.Slots != null) slot = gm.Slots.LatestSlot();
+            else if (gm.SaveSystem != null && gm.SaveSystem.HasSave()) slot = SaveSystem.DefaultSlot;
+            if (string.IsNullOrEmpty(slot))
+            {
+                SetFeedback(TitleFormat.NoSavesLine, false, true);
+                return false;
+            }
+            SaveLoadResult result = gm.LoadGame(slot);
+            if (result == null || !result.success || result.state == null)
+            {
+                SetFeedback(TitleFormat.LoadFailedLine(result != null ? result.error : ""), false, false);
+                return false;
+            }
+            ClearFeedback();
+            Dismiss();
+            return true;
+        }
+
+        /// <summary>New Game: opens the CharacterSelectUI when assigned (hiding the title without Dismissed), else Dismiss().</summary>
+        public bool ActNewGame()
         {
             if (characterSelect != null)
             {
@@ -217,23 +380,172 @@ namespace Underlord.UI
                 IsShown = false;
                 SetActiveSafe(panelRoot, false);
                 characterSelect.Open();
-                return;
+                return true;
             }
             Dismiss();
+            return true;
         }
 
-        /// <summary>Optional wiring seam: assign the CharacterSelectUI the Start button opens (same slot as the serialized field).</summary>
+        /// <summary>Load: LoadHandler when wired; otherwise muted "No saves yet." (no save) or "Load unavailable." (no hook).</summary>
+        public bool ActLoad()
+        {
+            Refresh();
+            if (!_hasSave)
+            {
+                SetFeedback(TitleFormat.NoSavesLine, false, true);
+                return false;
+            }
+            return RunHook(LoadHandler, TitleFormat.LoadUnavailableLine);
+        }
+
+        /// <summary>Settings: SettingsHandler when wired; otherwise muted "Settings unavailable.".</summary>
+        public bool ActSettings()
+        {
+            return RunHook(SettingsHandler, TitleFormat.SettingsUnavailableLine);
+        }
+
+        /// <summary>Quit: QuitGame() (QuitHandler seam / Editor / Application.Quit()).</summary>
+        public bool ActQuit()
+        {
+            QuitGame();
+            return true;
+        }
+
+        // ------------------------------------------------------------------ wiring (prefab builder / tests)
+
+        /// <summary>Optional wiring seam: assign the CharacterSelectUI New Game opens (same slot as the serialized field).</summary>
         public void WireCharacterSelect(CharacterSelectUI select)
         {
             characterSelect = select;
         }
 
-        /// <summary>The CharacterSelectUI Start opens (null = Start only dismisses the title, v1 behaviour).</summary>
+        /// <summary>The CharacterSelectUI New Game opens (null = New Game dismisses the title, v1 behaviour).</summary>
         public CharacterSelectUI CharacterSelect { get { return characterSelect; } }
+
+        /// <summary>
+        /// Programmatic wiring for a 5-row prefab title menu: TITLE_Menu root, row buttons/images/
+        /// labels (TITLE_Row_1..5) and the feedback text. Marks the menu as wired (no runtime rows).
+        /// </summary>
+        public void WireMenu(RectTransform menu, Button[] buttons, Image[] images, Text[] labels, Text feedback)
+        {
+            menuRoot = menu;
+            rowButtons = buttons ?? new Button[0];
+            rowImages = images ?? new Image[0];
+            rowLabels = labels ?? new Text[0];
+            feedbackText = feedback;
+            _rowActions = null;
+            _buttonsBound = false;
+            _menuReady = rowButtons.Length >= TitleFormat.RowCount;
+            _runtimeMenu = false;
+            BindButtons();
+        }
+
+        // ------------------------------------------------------------------ menu build
+
+        private void EnsureMenu()
+        {
+            if (_menuReady) return;
+            if (HasWiredRows())
+            {
+                _menuReady = true;
+                return;
+            }
+            BuildRuntimeMenu();
+            _menuReady = true;
+        }
+
+        private bool HasWiredRows()
+        {
+            return rowButtons != null && rowButtons.Length >= TitleFormat.RowCount
+                && rowLabels != null && rowLabels.Length >= TitleFormat.RowCount;
+        }
+
+        /// <summary>
+        /// Builds the 5-row title menu in code: deactivates the legacy 2-row buttons (TITLE_Start /
+        /// TITLE_Quit) and creates TITLE_Row_1..5 (Button + ui_pill Image + TITLE_Row_n_Label) +
+        /// TITLE_Feedback. Rows copy the legacy start button's RectTransform layout (anchors,
+        /// pivot, size, x; stacked downward with a 10 px gap) when one is wired; otherwise a
+        /// centred 420x52 stack is created under the parent.
+        /// </summary>
+        public void BuildRuntimeMenu()
+        {
+            if (HasWiredRows()) return;
+            Transform parent = menuRoot != null ? (Transform)menuRoot : (panelRoot != null ? panelRoot.transform : transform);
+            if (parent == null) parent = transform;
+
+            // Legacy 2-row prefab buttons are replaced by the 5-row menu.
+            if (startButton != null && startButton.gameObject != null) SetActiveSafe(startButton.gameObject, false);
+            if (quitButton != null && quitButton.gameObject != null) SetActiveSafe(quitButton.gameObject, false);
+
+            RectTransform baseRt = startButton != null ? startButton.GetComponent<RectTransform>() : null;
+            bool hasBase = baseRt != null;
+            Vector2 baseAnchorMin = hasBase ? baseRt.anchorMin : new Vector2(0.5f, 0.5f);
+            Vector2 baseAnchorMax = hasBase ? baseRt.anchorMax : new Vector2(0.5f, 0.5f);
+            Vector2 basePivot = hasBase ? baseRt.pivot : new Vector2(0.5f, 0.5f);
+            Vector2 basePos = hasBase ? baseRt.anchoredPosition : Vector2.zero;
+            float baseW = hasBase && baseRt.sizeDelta.x > 1f ? Math.Max(baseRt.sizeDelta.x, 240f) : 420f;
+            float baseH = hasBase && baseRt.sizeDelta.y > 1f ? baseRt.sizeDelta.y : 52f;
+            float gap = 10f;
+
+            rowButtons = new Button[TitleFormat.RowCount];
+            rowImages = new Image[TitleFormat.RowCount];
+            rowLabels = new Text[TitleFormat.RowCount];
+            for (int i = 0; i < TitleFormat.RowCount; i++)
+            {
+                string node = TitleFormat.RowNodeName(i);
+                Image img = UiKit.MakeSizedImage(parent, node, UiKit.Pill(), UiKit.Panel2,
+                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, baseW, baseH, true);
+                RectTransform rt = UiKit.RectOf(img.gameObject);
+                if (rt != null)
+                {
+                    rt.anchorMin = baseAnchorMin;
+                    rt.anchorMax = baseAnchorMax;
+                    rt.pivot = basePivot;
+                    float y = hasBase ? basePos.y - i * (baseH + gap) : 124f - i * (baseH + gap);
+                    float x = hasBase ? basePos.x : 0f;
+                    rt.anchoredPosition = new Vector2(x, y);
+                    rt.sizeDelta = new Vector2(baseW, baseH);
+                }
+                Button btn = img.gameObject.AddComponent<Button>();
+                Text label = UiKit.MakeText(img.transform, TitleFormat.RowLabelNodeName(i), TitleFormat.RowLabel(i), 22, UiKit.Cream, true,
+                    TextAnchor.MiddleCenter, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+                UiKit.Stretch(UiKit.RectOf(label.gameObject), 14f, 4f, 14f, 4f);
+                TitleRowHover hover = img.gameObject.AddComponent<TitleRowHover>();
+                hover.owner = this;
+                hover.index = i;
+                rowButtons[i] = btn;
+                rowImages[i] = img;
+                rowLabels[i] = label;
+            }
+
+            if (feedbackText == null)
+            {
+                feedbackText = UiKit.MakeText(panelRoot != null ? panelRoot.transform : parent, TitleFormat.FeedbackNodeName, "", 18, UiKit.Muted, true,
+                    TextAnchor.MiddleCenter, 0.5f, 0f, 0.5f, 0f, 0f, 150f, 760f, 26f);
+            }
+
+            _runtimeMenu = true;
+            _rowActions = null;
+            _buttonsBound = false;
+            BindButtons();
+        }
+
+        // ------------------------------------------------------------------ buttons
+
+        private void OnRowClicked(int index)
+        {
+            Select(index);
+            Confirm();
+        }
+
+        private void OnStartClicked()
+        {
+            ActNewGame();
+        }
 
         private void OnQuitClicked()
         {
-            QuitGame();
+            ActQuit();
         }
 
         private void BindButtons()
@@ -251,6 +563,22 @@ namespace Underlord.UI
                 quitButton.onClick.RemoveListener(_quitAction);
                 quitButton.onClick.AddListener(_quitAction);
             }
+            if (rowButtons != null && rowButtons.Length > 0)
+            {
+                if (_rowActions == null || _rowActions.Length != rowButtons.Length) _rowActions = new UnityAction[rowButtons.Length];
+                for (int i = 0; i < rowButtons.Length && i < TitleFormat.RowCount; i++)
+                {
+                    Button b = rowButtons[i];
+                    if (b == null) continue;
+                    if (_rowActions[i] == null)
+                    {
+                        int index = i;
+                        _rowActions[i] = delegate { OnRowClicked(index); };
+                    }
+                    b.onClick.RemoveListener(_rowActions[i]);
+                    b.onClick.AddListener(_rowActions[i]);
+                }
+            }
             _buttonsBound = true;
         }
 
@@ -260,13 +588,61 @@ namespace Underlord.UI
             _buttonsBound = false;
             if (startButton != null && _startAction != null) startButton.onClick.RemoveListener(_startAction);
             if (quitButton != null && _quitAction != null) quitButton.onClick.RemoveListener(_quitAction);
+            if (rowButtons != null && _rowActions != null)
+            {
+                for (int i = 0; i < rowButtons.Length && i < _rowActions.Length; i++)
+                {
+                    if (rowButtons[i] != null && _rowActions[i] != null) rowButtons[i].onClick.RemoveListener(_rowActions[i]);
+                }
+            }
         }
 
-        // ------------------------------------------------------------------ text
+        // ------------------------------------------------------------------ internals
+
+        private bool RunHook(Func<bool> hook, string unavailableLine)
+        {
+            bool handled = false;
+            if (hook != null)
+            {
+                try { handled = hook(); }
+                catch (Exception) { handled = false; }
+            }
+            if (!handled)
+            {
+                SetFeedback(unavailableLine, false, true);
+                return false;
+            }
+            ClearFeedback();
+            return true;
+        }
+
+        private void SetFeedback(string message, bool ok, bool muted)
+        {
+            _feedback = message ?? "";
+            _feedbackOk = ok;
+            _feedbackMuted = muted;
+            if (IsShown) Refresh();
+        }
+
+        private void ClearFeedback()
+        {
+            _feedback = "";
+            _feedbackOk = true;
+            _feedbackMuted = false;
+            if (IsShown) Refresh();
+        }
 
         private bool HasRequiredRefs()
         {
-            return panelRoot != null && startButton != null;
+            return panelRoot != null;
+        }
+
+        private static bool ResolveHasSave()
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null) return false;
+            if (gm.Slots != null) return gm.Slots.HasAnySave;
+            return gm.SaveSystem != null && gm.SaveSystem.HasSave();
         }
 
         private void ApplyStaticText()
@@ -275,10 +651,10 @@ namespace Underlord.UI
             SetText(titleText, TitleFormat.Title);
             SetText(kickerText, TitleFormat.Kicker);
             SetText(taglineText, TitleFormat.TaglineLines);
-            SetText(hintText, TitleFormat.HintFor(dismissOnAnyKey));
+            SetText(hintText, TitleFormat.Hint);
             SetText(creditText, TitleFormat.Credit);
-            SetText(startLabel, TitleFormat.HasSaveLabel(HasSave()));
-            SetText(quitLabel, TitleFormat.Quit);
+            SetText(startLabel, TitleFormat.NewGameLabel);
+            SetText(quitLabel, TitleFormat.QuitLabel);
         }
 
         private void ApplyBackdropFallback()
@@ -288,11 +664,37 @@ namespace Underlord.UI
             if (background != null && background.sprite == null) background.color = blankBackdropColor;
         }
 
-        private static bool HasSave()
+        private Text RowLabelNode(int i)
         {
-            GameManager gm = GameManager.Instance;
-            if (gm == null || gm.SaveSystem == null) return false;
-            return gm.SaveSystem.HasSave();
+            return rowLabels != null && i >= 0 && i < rowLabels.Length ? rowLabels[i] : null;
+        }
+
+        private Image RowImageNode(int i)
+        {
+            if (rowImages != null && i >= 0 && i < rowImages.Length && rowImages[i] != null) return rowImages[i];
+            return null;
+        }
+
+        private static Color FillColor(TitleRowTone tone)
+        {
+            switch (tone)
+            {
+                case TitleRowTone.Primary: return UiKit.Amber;
+                case TitleRowTone.Selected: return UiKit.Cream;
+                case TitleRowTone.Disabled: return UiKit.Panel2;
+                default: return UiKit.Panel2;
+            }
+        }
+
+        private static Color TextColor(TitleRowTone tone)
+        {
+            switch (tone)
+            {
+                case TitleRowTone.Primary: return UiKit.Ink;
+                case TitleRowTone.Selected: return UiKit.Ink;
+                case TitleRowTone.Disabled: return UiKit.Muted;
+                default: return UiKit.Cream;
+            }
         }
 
         private static void SetText(Text text, string value)
@@ -312,12 +714,23 @@ namespace Underlord.UI
 
             string missing = "";
             if (panelRoot == null) missing += " panelRoot";
-            if (startButton == null) missing += " startButton";
 
             if (missing.Length > 0)
             {
                 Debug.LogWarning("TitleScreenUI: unassigned required serialized field(s):" + missing + ". The title screen is hidden.");
             }
+        }
+    }
+
+    /// <summary>Pointer hover on a TITLE_Row_n pill selects that row (EventSystem). Added by TitleScreenUI.BuildRuntimeMenu.</summary>
+    public sealed class TitleRowHover : MonoBehaviour, IPointerEnterHandler
+    {
+        public TitleScreenUI owner;
+        public int index;
+
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            if (owner != null) owner.Select(index);
         }
     }
 }
