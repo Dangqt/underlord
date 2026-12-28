@@ -7,7 +7,7 @@ namespace Underlord.UI
     /// Screen layers of the four-phase UI (UIScreenStack). Higher layer = higher priority; the
     /// top-most OPEN screen decides cursor, timeScale and input map:
     ///   WorldHud    0 — the HUD itself (no screen open): cursor locked + hidden, timeScale 1.0, map Gameplay.
-    ///   LiveOverlay 1 — phone, map, title, container transfer, vendor counter, recipe bench,
+    ///   LiveOverlay 1 — phone, map, container transfer, vendor counter, recipe bench,
     ///                   minigames, dialogue: cursor free, timeScale 1.0 (keeps the curfew / world
     ///                   live), map UI_Live (or Minigame), blocks world input.
     ///   Meta        2 — War Room, Crisis, Charter, Character Select, Sit-Down, Ending, Away Digest,
@@ -168,7 +168,7 @@ namespace Underlord.UI
                 case "minigamehudcontroller": layer = UILayer.LiveOverlay; screenId = "minigame"; minigame = true; return true;
                 case "minigametemplatehud": layer = UILayer.LiveOverlay; screenId = "minigame_template"; minigame = true; return true;
                 case "worldmapcontroller": layer = UILayer.LiveOverlay; screenId = "world_map"; return true;
-                case "titlescreenui": layer = UILayer.LiveOverlay; screenId = "title"; return true;
+                case "titlescreenui": layer = UILayer.Meta; screenId = "title"; return true; // main menu: Layer 2 (world frozen at timeScale 0, cursor free)
                 case "containerscreenui": layer = UILayer.LiveOverlay; screenId = "container_screen"; return true;
                 case "vendorscreenui": layer = UILayer.LiveOverlay; screenId = "vendor_counter"; return true;
                 case "recipebenchui": layer = UILayer.LiveOverlay; screenId = "recipe_bench"; return true;
@@ -259,6 +259,14 @@ namespace Underlord.UI
         {
             get { return UIScreenStackCore.Shared.WorldInputBlocked; }
         }
+
+        /// <summary>
+        /// True while the front-end owns the screen: the Title screen is visible or the boot / splash sequence is
+        /// playing. Refreshed at the start of every frame by UIScreenStackDriver (execution order -1000) so gameplay
+        /// directors (tribute prompt, arrest screen, reading hotkey) can suppress auto-opened panels on the main menu
+        /// even before the first stack Poll of a frame. Set by the UI layer; gameplay only reads it.
+        /// </summary>
+        public static bool FrontMenuActive { get; set; }
     }
 
     /// <summary>One registered screen in UIScreenStackCore, with its last-read state.</summary>

@@ -124,6 +124,9 @@ namespace Underlord.Gameplay
         /// </summary>
         public void Poll()
         {
+            // Main menu / modal hygiene: do not pop the arrest screen while another screen blocks the world (Title over an
+            // auto-loaded save at boot, character select, ...). Once announced, Poll keeps reconciling the open panel.
+            if (!_announced && (UIScreenRules.FrontMenuActive || UIScreenRules.WorldInputBlocked)) return;
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.State == null || gm.State.player == null)
             {

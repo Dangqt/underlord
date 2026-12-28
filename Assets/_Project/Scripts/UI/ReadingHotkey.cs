@@ -87,7 +87,7 @@ namespace Underlord.UI
             {
                 _timer = 0f;
                 RefreshReady();
-                if (autoOpenWhenReady && _ready && !_autoOffered) TryAutoOffer();
+                if (autoOpenWhenReady && _ready && !_autoOffered && !UIScreenRules.FrontMenuActive && !UIScreenRules.WorldInputBlocked) TryAutoOffer();
             }
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (Input.GetKeyDown(toggleKey) && UIScreenStack.ClosedThisFrame == false) TryToggle();

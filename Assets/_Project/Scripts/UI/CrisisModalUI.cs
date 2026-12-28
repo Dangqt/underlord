@@ -195,6 +195,9 @@ namespace Underlord.UI
         /// <summary>True while another modal screen holds the screen (minigame, dialogue, cycle report, away digest).</summary>
         public bool IsBlocked()
         {
+            // Main menu hygiene: never pop the crisis modal over the Title screen / boot splash (a save auto-loaded at boot
+            // can carry a pending crisis; it waits until the player is in the world).
+            if (UIScreenRules.FrontMenuActive) return true;
             if (MinigameDirector.IsActive) return true;
             DialogueRunner[] runners = FindObjectsByType<DialogueRunner>(FindObjectsInactive.Include);
             for (int i = 0; i < runners.Length; i++)

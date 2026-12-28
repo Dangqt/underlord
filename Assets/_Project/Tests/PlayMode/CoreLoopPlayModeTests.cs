@@ -56,6 +56,11 @@ namespace Underlord.Tests.PlayMode
             Assert.IsTrue(Application.CanStreamedLevelBeLoaded(SceneName), "Scene '" + SceneName + "' is not in Build Settings.");
             SceneManager.LoadScene(SceneName, LoadSceneMode.Single);
             for (int i = 0; i < 5; i++) yield return null;
+            // Main menu = Layer 2 (Meta): while the Title is up the screen stack holds Time.timeScale at 0 and the world is
+            // frozen. Dismiss it to enter gameplay (the pour / station updates advance on scaled time).
+            TitleScreenUI title = FindFirst<TitleScreenUI>();
+            if (title != null && title.IsVisible) title.Dismiss();
+            yield return null;
 
             // Freeze the wall-clock tick driver: a deterministic day phase (tick 7 = Day 1, 07:00) and no surprise ticks.
             CoreTickDriver driver = FindFirst<CoreTickDriver>();
@@ -201,6 +206,11 @@ namespace Underlord.Tests.PlayMode
             Assert.IsTrue(Application.CanStreamedLevelBeLoaded(SceneName), "Scene '" + SceneName + "' is not in Build Settings.");
             SceneManager.LoadScene(SceneName, LoadSceneMode.Single);
             for (int i = 0; i < 5; i++) yield return null;
+            // Main menu = Layer 2 (Meta): while the Title is up the screen stack holds Time.timeScale at 0 and the world is
+            // frozen. Dismiss it to enter gameplay (the pour / station updates advance on scaled time).
+            TitleScreenUI title = FindFirst<TitleScreenUI>();
+            if (title != null && title.IsVisible) title.Dismiss();
+            yield return null;
 
             CoreTickDriver driver = FindFirst<CoreTickDriver>();
             Assert.IsNotNull(driver, "No CoreTickDriver in City_Ashford.");
@@ -272,6 +282,11 @@ namespace Underlord.Tests.PlayMode
             Assert.IsTrue(Application.CanStreamedLevelBeLoaded(SceneName), "Scene '" + SceneName + "' is not in Build Settings.");
             SceneManager.LoadScene(SceneName, LoadSceneMode.Single);
             for (int i = 0; i < 5; i++) yield return null;
+            // Main menu = Layer 2 (Meta): while the Title is up the screen stack holds Time.timeScale at 0 and the world is
+            // frozen. Dismiss it to enter gameplay (the pour / station updates advance on scaled time).
+            TitleScreenUI title = FindFirst<TitleScreenUI>();
+            if (title != null && title.IsVisible) title.Dismiss();
+            yield return null;
 
             CoreTickDriver driver = FindFirst<CoreTickDriver>();
             Assert.IsNotNull(driver, "No CoreTickDriver in City_Ashford.");

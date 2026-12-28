@@ -400,11 +400,23 @@ namespace Underlord.UI
     /// Hidden DontDestroyOnLoad driver: Poll()s the stack once per Update. Created from
     /// UIScreenStack's [RuntimeInitializeOnLoadMethod(AfterSceneLoad)].
     /// </summary>
+    [DefaultExecutionOrder(-1000)]
     public sealed class UIScreenStackDriver : MonoBehaviour
     {
         private void Update()
         {
+            UIScreenRules.FrontMenuActive = ComputeFrontMenuActive();
             UIScreenStack.Poll();
+        }
+
+        /// <summary>Title visible or boot/splash playing -> the front-end owns the screen this frame.</summary>
+        private static bool ComputeFrontMenuActive()
+        {
+            TitleScreenUI[] titles = FindObjectsByType<TitleScreenUI>(FindObjectsInactive.Include);
+            for (int i = 0; i < titles.Length; i++) if (titles[i] != null && titles[i].IsVisible) return true;
+            BootSplashUI[] boots = FindObjectsByType<BootSplashUI>(FindObjectsInactive.Include);
+            for (int i = 0; i < boots.Length; i++) if (boots[i] != null && (boots[i].IsVisible || boots[i].IsPlaying)) return true;
+            return false;
         }
 
         private void OnDestroy()

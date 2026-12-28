@@ -244,5 +244,238 @@ namespace Underlord.EditorTools
             rt.Release();
             Debug.Log("[RenderProbe] day-night contact sheet: " + ok + (ok == total ? "" : "/" + total) + " views (t=0.00/0.30/0.55) into " + outDir);
         }
+    
+        // ---- character-lighting diagnostic: spawns live character models (FBX mains + procedural presets/customers)
+        // at known spots in the city and renders the standard views with them into <UL_PROBE_DIR>/chars/ ----------
+        private static GameObject SpawnNpcModel(string modelKey, string displayName, Vector3 pos, float yaw)
+        {
+            Underlord.Gameplay.Characters.CharacterRecipe r = Underlord.Gameplay.Characters.CharacterPresets.CustomerDefault();
+            r.ModelKey = modelKey;
+            r.DisplayName = displayName;
+            return Underlord.Gameplay.Characters.CharacterAssembler.Spawn(r, null, pos, yaw);
+        }
+
+        [MenuItem("Underlord/Render Probe With Characters")]
+        public static void CaptureWithCharacters()
+        {
+            string dir = Environment.GetEnvironmentVariable("UL_PROBE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
+            string outDir = Path.Combine(dir, "chars");
+            Directory.CreateDirectory(outDir);
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
+            Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
+
+            var spawned = new System.Collections.Generic.List<GameObject>();
+            void Spawn(string label, Func<GameObject> make)
+            {
+                try { GameObject g = make(); if (g != null) { g.name = "ProbeChar_" + label; spawned.Add(g); } }
+                catch (Exception e) { Debug.LogWarning("[RenderProbe] spawn " + label + " failed: " + e.GetType().Name + ": " + e.Message); }
+            }
+            Spawn("mac_street", () => SpawnNpcModel("Char_mac_tulley", "Mac Tulley", new Vector3(48.0f, 0.10f, 36.6f), 90f));
+            Spawn("bridie_street", () => SpawnNpcModel("Char_bridie_okane", "Bridie O'Kane", new Vector3(50.2f, 0.10f, 37.2f), 95f));
+            Spawn("darlene_street", () => Underlord.Gameplay.Characters.CharacterAssembler.SpawnDarlene(null, new Vector3(46.2f, 0.10f, 36.0f), 90f));
+            Spawn("customer_street", () => Underlord.Gameplay.Characters.CharacterAssembler.SpawnCustomer(7, null, new Vector3(44.6f, 0.10f, 37.4f), 90f));
+            Spawn("dash_grow", () => SpawnNpcModel("Char_dash_beaumont", "Dash Beaumont", new Vector3(46.8f, 0.10f, 55.4f), 180f));
+            Spawn("randy_grow", () => Underlord.Gameplay.Characters.CharacterAssembler.SpawnRandy(null, new Vector3(47.7f, 0.10f, 54.6f), 195f));
+            Spawn("darlene_motel", () => Underlord.Gameplay.Characters.CharacterAssembler.SpawnDarlene(null, new Vector3(41.4f, 0.10f, 53.0f), 180f));
+            Spawn("bridie_spur", () => SpawnNpcModel("Char_bridie_okane", "Bridie O'Kane", new Vector3(17.5f, 0.10f, 15.0f), 60f));
+            int logged = 0;
+            foreach (GameObject g in spawned)
+            {
+                foreach (Renderer r in g.GetComponentsInChildren<Renderer>(true))
+                {
+                    Material m = r.sharedMaterial; if (m == null || logged >= 8) continue;
+                    Debug.Log("[ProbeDiag] char " + g.name + " renderer=" + r.name + " mat=" + m.name + " shader=" + m.shader.name + " baseColor=" + (m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor").ToString() : "-") + " kw=" + string.Join(",", m.shaderKeywords));
+                    logged++;
+                }
+            }
+
+            string[] names = { "street", "street_close", "grow", "motel", "spur" };
+            Vector3[] pos = { new Vector3(57f, 1.7f, 36.8f), new Vector3(52.5f, 1.55f, 36.2f), new Vector3(45.5f, 1.6f, 53.8f), new Vector3(41.6f, 1.62f, 51.45f), new Vector3(21.0f, 1.65f, 16.4f) };
+            Vector3[] look = { new Vector3(20f, 2.4f, 37.4f), new Vector3(48f, 1.1f, 36.6f), new Vector3(47.1f, 0.9f, 56.5f), new Vector3(41.2f, 1.05f, 54.6f), new Vector3(15.6f, 1.15f, 13.2f) };
+            float[] fov = { 62f, 55f, 76f, 72f, 72f };
+
+            GameObject camGo = new GameObject("ProbeCameraChars");
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.05f; cam.farClipPlane = 400f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.Skybox; cam.depth = 0;
+            UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = true; data.renderShadows = true; data.requiresColorOption = CameraOverrideOption.On; data.requiresDepthOption = CameraOverrideOption.On;
+            const int w = 1280, h = 720;
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create();
+            cam.targetTexture = rt;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            int ok = 0;
+            try
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    cam.transform.position = pos[i];
+                    cam.transform.rotation = Quaternion.LookRotation((look[i] - pos[i]).normalized, Vector3.up);
+                    cam.fieldOfView = fov[i];
+                    cam.Render();
+                    RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                    string path = Path.Combine(outDir, "char_" + names[i] + ".png");
+                    File.WriteAllBytes(path, tex.EncodeToPNG()); ok++;
+                    Debug.Log("[RenderProbe] wrote " + path);
+                }
+            }
+            catch (Exception e) { Debug.LogError("[RenderProbe] characters failed: " + e); }
+            cam.targetTexture = null;
+            UnityEngine.Object.DestroyImmediate(camGo);
+            rt.Release();
+            foreach (GameObject g in spawned) if (g != null) UnityEngine.Object.DestroyImmediate(g);
+            Debug.Log("[RenderProbe] character probe: " + ok + "/" + names.Length + " views into " + outDir);
+        }
+    
+        // ---- player-eye building tour (main-menu / building model check): 9 views around Ashford ---------------
+        [MenuItem("Underlord/Render Building Tour")]
+        public static void CaptureBuildingTour()
+        {
+            string dir = Environment.GetEnvironmentVariable("UL_PROBE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
+            string outDir = Path.Combine(dir, "tour");
+            Directory.CreateDirectory(outDir);
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
+            Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
+            string[] names = { "spawn", "court", "main_w", "main_mid", "spur_front", "hardware_front", "carwash", "east_lane", "east_wide" };
+            Vector3[] pos = { new Vector3(41.6f, 1.6f, 51.3f), new Vector3(41.6f, 1.6f, 44.5f), new Vector3(20f, 1.6f, 37.6f), new Vector3(60f, 1.6f, 36.8f), new Vector3(20f, 1.6f, 25f), new Vector3(46f, 1.6f, 25f), new Vector3(70f, 1.6f, 30f), new Vector3(55f, 1.6f, 44f), new Vector3(85f, 1.7f, 42f) };
+            Vector3[] look = { new Vector3(41.6f, 1.3f, 44f), new Vector3(20f, 2.0f, 44f), new Vector3(90f, 2.5f, 36f), new Vector3(30f, 2.2f, 37f), new Vector3(20f, 2.0f, 15f), new Vector3(46f, 2.6f, 10f), new Vector3(75f, 2.2f, 18f), new Vector3(95f, 2.5f, 48f), new Vector3(70f, 3.0f, 25f) };
+            float[] fov = { 72f, 72f, 68f, 66f, 70f, 70f, 70f, 70f, 66f };
+            GameObject camGo = new GameObject("ProbeCameraTour");
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.05f; cam.farClipPlane = 400f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.Skybox; cam.depth = 0;
+            UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = true; data.renderShadows = true; data.requiresColorOption = CameraOverrideOption.On; data.requiresDepthOption = CameraOverrideOption.On;
+            const int w = 1280, h = 720;
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create(); cam.targetTexture = rt;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            int ok = 0;
+            try
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    cam.transform.position = pos[i];
+                    cam.transform.rotation = Quaternion.LookRotation((look[i] - pos[i]).normalized, Vector3.up);
+                    cam.fieldOfView = fov[i];
+                    cam.Render();
+                    RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                    string path = Path.Combine(outDir, "tour_" + names[i] + ".png");
+                    File.WriteAllBytes(path, tex.EncodeToPNG()); ok++;
+                }
+            }
+            catch (Exception e) { Debug.LogError("[RenderProbe] tour failed: " + e); }
+            cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();
+            Debug.Log("[RenderProbe] building tour: " + ok + "/" + names.Length + " views into " + outDir);
+        }
+    
+        // ---- house-row model check: each placed house from its own front + 3/4 angle ----------------------------
+        [MenuItem("Underlord/Render House Check")]
+        public static void CaptureHouses()
+        {
+            string dir = Environment.GetEnvironmentVariable("UL_PROBE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
+            string outDir = Path.Combine(dir, "houses"); Directory.CreateDirectory(outDir);
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
+            Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
+            GameObject district = GameObject.Find("House_District");
+            var houses = new System.Collections.Generic.List<Transform>();
+            if (district != null)
+            {
+                foreach (Transform c in district.transform) { if (c == null || c.GetComponentInChildren<MeshRenderer>() == null) continue; houses.Add(c); }
+            }
+            Debug.Log("[RenderProbe] house check: " + houses.Count + " houses under House_District");
+            GameObject camGo = new GameObject("ProbeCameraHouses");
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.05f; cam.farClipPlane = 400f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.Skybox; cam.depth = 0;
+            UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = true; data.renderShadows = true; data.requiresColorOption = CameraOverrideOption.On; data.requiresDepthOption = CameraOverrideOption.On;
+            const int w = 1280, h = 720;
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create(); cam.targetTexture = rt;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            int ok = 0;
+            try
+            {
+                for (int i = 0; i < houses.Count; i++)
+                {
+                    Transform t = houses[i];
+                    Bounds b = new Bounds(t.position, Vector3.zero); bool first = true;
+                    foreach (Renderer r in t.GetComponentsInChildren<Renderer>()) { if (r == null) continue; if (first) { b = r.bounds; first = false; } else b.Encapsulate(r.bounds); }
+                    Vector3 fwd = t.forward; fwd.y = 0f; if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward; fwd.Normalize();
+                    float depth = Mathf.Abs(fwd.x) * b.size.x + Mathf.Abs(fwd.z) * b.size.z;
+                    float dist = depth * 0.5f + 5.5f;
+                    Vector3 target = new Vector3(b.center.x, b.center.y, b.center.z);
+                    Vector3 camPos = target + fwd * dist + Vector3.up * 2.4f;
+                    for (int shot = 0; shot < 2; shot++)
+                    {
+                        Vector3 p = shot == 0 ? camPos : target + (Quaternion.Euler(0f, 28f, 0f) * fwd) * (dist + 1.5f) + Vector3.up * 3.0f;
+                        cam.transform.position = p;
+                        cam.transform.rotation = Quaternion.LookRotation((target - p).normalized, Vector3.up);
+                        cam.fieldOfView = shot == 0 ? 62f : 58f;
+                        cam.Render();
+                        RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                        string nm = "h" + i.ToString("D2") + "_" + t.name + (shot == 0 ? "_front" : "_q");
+                        File.WriteAllBytes(Path.Combine(outDir, nm + ".png"), tex.EncodeToPNG()); ok++;
+                    }
+                    Debug.Log("[RenderProbe] house " + i + " " + t.name + " pos=(" + t.position.x.ToString("F1", CultureInfo.InvariantCulture) + "," + t.position.z.ToString("F1", CultureInfo.InvariantCulture) + ") size=(" + b.size.x.ToString("F1", CultureInfo.InvariantCulture) + "," + b.size.y.ToString("F1", CultureInfo.InvariantCulture) + "," + b.size.z.ToString("F1", CultureInfo.InvariantCulture) + ")");
+                }
+            }
+            catch (Exception e) { Debug.LogError("[RenderProbe] houses failed: " + e); }
+            cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();
+            Debug.Log("[RenderProbe] house check: " + ok + " views into " + outDir);
+        }
+    
+        [MenuItem("Underlord/Render Aerial Check")]
+        public static void CaptureAerial()
+        {
+            string dir = Environment.GetEnvironmentVariable("UL_PROBE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
+            string outDir = Path.Combine(dir, "aerial"); Directory.CreateDirectory(outDir);
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
+            Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
+            string[] names = { "ne", "nw", "sw", "se", "east", "top" };
+            Vector3[] pos = { new Vector3(120f, 42f, 100f), new Vector3(0f, 42f, 100f), new Vector3(10f, 34f, -12f), new Vector3(125f, 34f, -12f), new Vector3(135f, 22f, 30f), new Vector3(60f, 100f, 30.01f) };
+            Vector3[] look = { new Vector3(60f, 0f, 32f), new Vector3(60f, 0f, 32f), new Vector3(60f, 0f, 30f), new Vector3(60f, 0f, 30f), new Vector3(60f, 2f, 30f), new Vector3(60f, 0f, 30f) };
+            float[] fov = { 50f, 50f, 50f, 50f, 55f, 60f };
+            GameObject camGo = new GameObject("ProbeCameraAerial");
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.1f; cam.farClipPlane = 600f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.Skybox; cam.depth = 0;
+            UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = true; data.renderShadows = true; data.requiresColorOption = CameraOverrideOption.On; data.requiresDepthOption = CameraOverrideOption.On;
+            const int w = 1280, h = 720;
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create(); cam.targetTexture = rt;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            int ok = 0;
+            try
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    cam.transform.position = pos[i];
+                    Vector3 d = look[i] - pos[i];
+                    cam.transform.rotation = Quaternion.LookRotation(d.normalized, i == 5 ? Vector3.forward : Vector3.up);
+                    cam.fieldOfView = fov[i];
+                    cam.Render();
+                    RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                    File.WriteAllBytes(Path.Combine(outDir, "aerial_" + names[i] + ".png"), tex.EncodeToPNG()); ok++;
+                }
+            }
+            catch (Exception e) { Debug.LogError("[RenderProbe] aerial failed: " + e); }
+            cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();
+            Debug.Log("[RenderProbe] aerial: " + ok + "/" + names.Length + " views into " + outDir);
+        }
+    
+        [MenuItem("Underlord/Dump Region Objects")]
+        public static void DumpRegion()
+        {
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
+            Bounds region = new Bounds(new Vector3(86f, 4f, 8f), new Vector3(12f, 12f, 22f));
+            foreach (MeshRenderer r in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+            {
+                if (r == null) continue;
+                if (!r.bounds.Intersects(region)) continue;
+                Bounds b = r.bounds;
+                if (b.size.y < 1.5f && b.size.x < 3f && b.size.z < 3f) continue;
+                Debug.Log("[Region] " + r.name + " | root=" + (r.transform.root != null ? r.transform.root.name : "") + " parent=" + (r.transform.parent != null ? r.transform.parent.name : "") + " pos=(" + b.center.x.ToString("F1", CultureInfo.InvariantCulture) + "," + b.center.y.ToString("F1", CultureInfo.InvariantCulture) + "," + b.center.z.ToString("F1", CultureInfo.InvariantCulture) + ") size=(" + b.size.x.ToString("F1", CultureInfo.InvariantCulture) + "," + b.size.y.ToString("F1", CultureInfo.InvariantCulture) + "," + b.size.z.ToString("F1", CultureInfo.InvariantCulture) + ") mat=" + (r.sharedMaterial != null ? r.sharedMaterial.name : "-"));
+            }
+        }
     }
 }

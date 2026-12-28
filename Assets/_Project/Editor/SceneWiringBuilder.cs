@@ -14,7 +14,7 @@
 //
 // RuntimeRoot layout:
 //   RuntimeRoot
-//     GameRoot        CoreHost, CoreTickDriver, EconomySystem, WorldTicker (L3/L4 live clock: 60 s / 24 ticks, running,
+//     GameRoot        CoreHost, CoreTickDriver, EconomySystem, WorldTicker (L3/L4 live clock: 1800 s / 24 ticks (30 min = 1 in-game day), running,
 //                     reportUi -> the HUD WorldReportUI), CityRuntimeBinder, CityTravelService
 //     HUD_Canvas      prefab instance of Assets/_Project/Prefabs/UI/HUD_Canvas.prefab (MinigameHudController.station,
 //                     2 DialogueUI runners, WorldMapController.travelService = GameRoot's CityTravelService bound,
@@ -1489,7 +1489,7 @@ namespace Underlord.EditorTools
                 ctx.notes.Add("WorldTicker.reportUi left empty - the ticker auto-finds the first IWorldReportView in the scene");
             }
             if (cycleHud != null && reportUi != null && ctx.ticker != null)
-                ctx.notes.Add("live clock: WorldTicker on GameRoot (60 s / 24 ticks, running) -> WorldCycleHud.ticker + WorldTicker.reportUi -> WorldReportUI on HUD_Canvas");
+                ctx.notes.Add("live clock: WorldTicker on GameRoot (1800 s / 24 ticks = 30 min per day, 75 s per hour tick, running) -> WorldCycleHud.ticker + WorldTicker.reportUi -> WorldReportUI on HUD_Canvas");
 
             // L8-L10 live-clock pause (both scenes). Rocco's handoff: add SitDownUI + EndingUI to WorldTicker.pauseWhileOpen.
             // WorldTicker.IsBlocked pauses while a pauseWhileOpen entry isActiveAndEnabled; SitDownUI / EndingUI live on the
@@ -1548,6 +1548,8 @@ namespace Underlord.EditorTools
             Add<StaffClipboardHotkey>(hud, ctx);
             // Phase 4 UI (Lux): Credits screen (IScreen Meta sort 30, timeScale 0 owned; opened from Title [C] via TitleScreenUI.CreditsHandler).
             Add<CreditsUI>(hud, ctx);
+            // Main-menu hygiene: fades the live-run HUD widgets (HUD_* children of HUD_Canvas) while the Title screen is shown.
+            Add<HudTitleGate>(hud, ctx);
             // Phase 4 UI (Theo): boot/splash (System, skippable, then Title), city loading overlay (auto-binds CityTravelService), F9 dev overlay.
             Add<BootSplashUI>(hud, ctx);
             Add<LoadingScreenUI>(hud, ctx);
@@ -1802,11 +1804,11 @@ namespace Underlord.EditorTools
             EconomySystem economy = Add<EconomySystem>(go, ctx);
             SetField(economy, "salePoint", salePoint, ctx);
 
-            // L3/L4 live clock (Rocco's WorldTicker, UL.Gameplay): one real minute = one in-game day (60 s cycle, 24 Core
-            // hour ticks, 2.5 s per tick); running by default. reportUi is bound in BuildHud (WorldReportUI on the HUD);
+            // L3/L4 live clock (Rocco's WorldTicker, UL.Gameplay): one in-game day = 30 real minutes (1800 s cycle, 24 Core
+            // hour ticks, 75 s per tick); running by default. reportUi is bound in BuildHud (WorldReportUI on the HUD);
             // pauseWhileOpen stays empty (report / minigame / dialogue / digest blockers are built in).
             WorldTicker ticker = Add<WorldTicker>(go, ctx);
-            SetField(ticker, "secondsPerCycle", 60f, ctx);
+            SetField(ticker, "secondsPerCycle", 1800f, ctx);
             SetField(ticker, "ticksPerCycle", 24, ctx);
             SetField(ticker, "running", true, ctx);
             ctx.ticker = ticker;

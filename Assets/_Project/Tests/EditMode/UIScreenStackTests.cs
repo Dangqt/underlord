@@ -109,7 +109,7 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(UILayer.LiveOverlay, UIScreenRules.LayerFor("MinigameHudController"), "MinigameHudController");
             Assert.AreEqual(UILayer.LiveOverlay, UIScreenRules.LayerFor("MinigameTemplateHud"), "MinigameTemplateHud");
             Assert.AreEqual(UILayer.LiveOverlay, UIScreenRules.LayerFor("WorldMapController"), "WorldMapController");
-            Assert.AreEqual(UILayer.LiveOverlay, UIScreenRules.LayerFor("TitleScreenUI"), "TitleScreenUI");
+            Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("TitleScreenUI"), "TitleScreenUI (main menu is Layer 2: world frozen, cursor free)");
         }
 
         [Test]
@@ -149,9 +149,9 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(UILayer.System, UIScreenRules.LayerFor("SettingsUI"), "SettingsUI -> System");
             Assert.AreEqual("settings", UIScreenRules.ScreenIdFor("SettingsUI"), "SettingsUI id");
             Assert.AreEqual(UILayer.System, UIScreenRules.LayerFor("PauseMenuUI"), "PauseMenuUI -> System");
-            Assert.AreEqual(UILayer.LiveOverlay, UIScreenRules.LayerFor("TitleScreenUI"), "TitleScreenUI -> LiveOverlay");
+            Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("TitleScreenUI"), "TitleScreenUI -> Meta (main menu freezes the world behind it)");
             Assert.AreEqual("title", UIScreenRules.ScreenIdFor("TitleScreenUI"), "TitleScreenUI id");
-            Assert.AreEqual(UIInputMap.UI_Live, UIScreenRules.InputMapForType("TitleScreenUI"), "title map UI_Live");
+            Assert.AreEqual(UIInputMap.UI_Modal, UIScreenRules.InputMapForType("TitleScreenUI"), "title map UI_Modal");
             Assert.AreEqual(UILayer.LiveOverlay, UIScreenRules.LayerFor("VendorScreenUI"), "VendorScreenUI -> LiveOverlay (Phase 2 vendor counter)");
             Assert.AreEqual("vendor_counter", UIScreenRules.ScreenIdFor("VendorScreenUI"), "VendorScreenUI id vendor_counter");
             Assert.AreEqual(UIInputMap.UI_Live, UIScreenRules.InputMapForType("VendorScreenUI"), "vendor counter map UI_Live");

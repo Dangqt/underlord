@@ -653,63 +653,55 @@ namespace Underlord.EditorTools
         }
 
         // =====================================================================================================
-        //  CHARACTERS -> Underlord/CharacterTone (skin / cloth / hair), everything else stays URP Lit
+        //  CHARACTERS -> one shader for every character material: Universal Render Pipeline/Lit
+        //  (The old Underlord/CharacterTone shader had no additional-light loop -> procedural bodies using it
+        //   were unlit indoors / under street lamps and black on the dusk street, while FBX mains on URP Lit
+        //   were lit differently. Every character material now sits on URP Lit: main + additional lights
+        //   (Forward+), SH ambient, shadows, SSAO, fog. A small CharacterFillLight on each NPC adds the dusk
+        //   fill. _Metallic = 0, _Smoothness per role: skin 0.18, cloth 0.12, hair 0.22, other 0.15.)
         // =====================================================================================================
         private static readonly string[] ClothRoles =
         {
             "top", "topAccent", "apron", "bottom", "shirt", "undershirt", "cuff", "lapel", "hat", "hatMesh", "capBill", "patch", "accessory"
         };
-        private static readonly Color RimColorDefault = new Color(1.0f, 0.851f, 0.690f, 1f);   // #FFD9B0
-        private static readonly Color SssColorDefault = new Color(0.878f, 0.376f, 0.290f, 1f); // #E0604A
+        private const float SkinSmoothness = 0.18f;
+        private const float ClothSmoothness = 0.12f;
+        private const float HairSmoothness = 0.22f;
+        private const float OtherSmoothness = 0.15f;
 
         private static string ApplyCharacterTone(ref int warnings)
         {
-            Shader tone = Shader.Find(CharacterToneShaderName);
-            if (tone == null) tone = AssetDatabase.LoadAssetAtPath<Shader>(CharacterToneShaderPath);
-            if (tone == null)
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+            if (lit == null) lit = Shader.Find("Universal Render Pipeline/Simple Lit");
+            if (lit == null)
             {
                 warnings++;
-                Debug.LogWarning("[VisualTone] shader '" + CharacterToneShaderName + "' not found (" + CharacterToneShaderPath + ") - character materials left on URP Lit.");
-                return "shader missing - skipped";
+                Debug.LogWarning("[VisualTone] URP Lit shader not found - character materials left as they are.");
+                return "lit shader missing - skipped";
             }
             string[] guids = AssetDatabase.FindAssets("t:Material", new[] { CharMatFolder });
-            int skinCount = 0, clothCount = 0, hairCount = 0, keptLit = 0, keptMap = 0;
-            List<string> keptLitRoles = new List<string>();
-            List<string> keptMapped = new List<string>();
+            int total = 0, converted = 0, skin = 0, cloth = 0, hair = 0, other = 0;
             for (int g = 0; g < guids.Length; g++)
             {
                 Material mat = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guids[g]));
                 if (mat == null) continue;
+                bool wasTone = mat.shader != null && mat.shader.name == CharacterToneShaderName;
+                if (mat.shader != lit) mat.shader = lit;
+                if (wasTone) converted++;
                 string[] parts = mat.name.Split('_');            // M_<Key>_<role>
-                string role = parts.Length >= 3 ? parts[2] : "";
-                if (mat.GetTexture("_BaseMap") != null)          // textured (Darlene's plaid top) stays on URP Lit
-                {
-                    keptMap++;
-                    keptMapped.Add(mat.name);
-                    continue;
-                }
-                if (role == "skin") { ApplyToneMaterial(mat, tone, 0.18f, 0.30f, 1.0f, 0.50f); skinCount++; }
-                else if (role == "hair") { ApplyToneMaterial(mat, tone, 0.22f, 0.25f, 0.0f, 0.45f); hairCount++; }
-                else if (Array.IndexOf(ClothRoles, role) >= 0) { ApplyToneMaterial(mat, tone, 0.12f, 0.40f, 0.15f, 0.45f); clothCount++; }
-                else { keptLit++; if (!keptLitRoles.Contains(role)) keptLitRoles.Add(role); }
+                string role = parts.Length >= 3 ? parts[parts.Length - 1] : "";
+                float smooth;
+                if (role == "skin") { smooth = SkinSmoothness; skin++; }
+                else if (role == "hair") { smooth = HairSmoothness; hair++; }
+                else if (Array.IndexOf(ClothRoles, role) >= 0) { smooth = ClothSmoothness; cloth++; }
+                else { smooth = OtherSmoothness; other++; }
+                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smooth);
+                if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
+                EditorUtility.SetDirty(mat);
+                total++;
             }
-            return (skinCount + clothCount + hairCount) + " switched to Underlord/CharacterTone (skin " + skinCount + " sss 1.0 / wrap 0.5 / rim 0.30 / smooth 0.18; cloth " + clothCount
-                + " sss 0.15 / wrap 0.45 / rim 0.40 / smooth 0.12; hair " + hairCount + " sss 0 / rim 0.25 / smooth 0.22); " + keptLit + " kept URP Lit (roles: "
-                + string.Join(", ", keptLitRoles.ToArray()) + "); " + keptMap + " kept URP Lit with _BaseMap (" + string.Join(", ", keptMapped.ToArray()) + ")"
-                + "; rim " + ToHex(RimColorDefault) + " power 3.0, sss " + ToHex(SssColorDefault);
-        }
-
-        private static void ApplyToneMaterial(Material mat, Shader tone, float smoothness, float rimIntensity, float sssStrength, float sssWrap)
-        {
-            if (mat.shader != tone) mat.shader = tone;
-            mat.SetFloat("_Smoothness", smoothness);
-            mat.SetColor("_RimColor", RimColorDefault);
-            mat.SetFloat("_RimPower", 3.0f);
-            mat.SetFloat("_RimIntensity", rimIntensity);
-            mat.SetColor("_SssColor", SssColorDefault);
-            mat.SetFloat("_SssStrength", sssStrength);
-            mat.SetFloat("_SssWrap", sssWrap);
-            EditorUtility.SetDirty(mat);
+            return total + " character materials on URP Lit (one lighting model for every body part; " + converted + " converted from CharacterTone; _Metallic 0; smoothness skin " + skin + " " + SkinSmoothness.ToString("F2", CultureInfo.InvariantCulture)
+                + " / cloth " + cloth + " " + ClothSmoothness.ToString("F2", CultureInfo.InvariantCulture) + " / hair " + hair + " " + HairSmoothness.ToString("F2", CultureInfo.InvariantCulture) + " / other " + other + " " + OtherSmoothness.ToString("F2", CultureInfo.InvariantCulture) + ")";
         }
 
         // =====================================================================================================

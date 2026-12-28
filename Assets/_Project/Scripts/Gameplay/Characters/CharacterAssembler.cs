@@ -43,6 +43,9 @@ namespace Underlord.Gameplay.Characters
             collider.center = new Vector3(0f, height * 0.5f, 0f);
 
             character.Init(recipe, recipe.Archetype == CharacterArchetype.Player);
+            // Character lighting: one URP Lit model for every body part + a soft dusk fill light on every NPC
+            // (the player body in first person carries none). See CharacterFillLight.
+            if (recipe.Archetype != CharacterArchetype.Player) CharacterFillLight.Attach(go);
 
             go.SetActive(true);
             return go;

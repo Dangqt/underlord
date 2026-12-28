@@ -54,9 +54,9 @@ namespace Underlord.Gameplay
     /// GameManager.AdvanceTick() (only editor/tests and the offline catch-up on load), so without
     /// this component underling production, wages and world events never fire while playing.
     ///
-    /// One cycle = `secondsPerCycle` (60 s, scaled Time.deltaTime) of real time = `ticksPerCycle`
+    /// One cycle = `secondsPerCycle` (1800 s = 30 real minutes, scaled Time.deltaTime) of real time = `ticksPerCycle`
     /// (24) Core ticks = one in-game day; each Core tick (1 in-game hour) comes every
-    /// secondsPerCycle / ticksPerCycle (2.5 s). PlanTickCount (pure, static) turns a frame delta
+    /// secondsPerCycle / ticksPerCycle (75 s = 1 in-game hour). PlanTickCount (pure, static) turns a frame delta
     /// into whole ticks + remainder, capped at 2 ticks per frame so a long hitch cannot
     /// fast-forward many ticks/cycles.
     ///
@@ -113,8 +113,8 @@ namespace Underlord.Gameplay
         private const string AwayDigestVisibleProperty = "IsShowing";
 
         [Header("Clock")]
-        [Tooltip("Real seconds (scaled time) for one world cycle. 60 with ticksPerCycle 24 = one in-game day per minute.")]
-        [SerializeField] private float secondsPerCycle = 60f;
+        [Tooltip("Real seconds (scaled time) for one world cycle. 1800 with ticksPerCycle 24 = one in-game day per 30 real minutes (75 s per in-game hour).")]
+        [SerializeField] private float secondsPerCycle = 1800f;
         [Tooltip("Core clock ticks advanced per cycle (1 tick = 1 in-game hour). 24 = one in-game day.")]
         [SerializeField] private int ticksPerCycle = 24;
         [Tooltip("Off = the clock does not advance (IsPaused is true).")]

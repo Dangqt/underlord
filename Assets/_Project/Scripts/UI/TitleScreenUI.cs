@@ -189,9 +189,11 @@ namespace Underlord.UI
         {
             if (!IsShown) return;
 #if ENABLE_LEGACY_INPUT_MANAGER
-            // Ada audit: the title is a LiveOverlay built-in adapter — a Meta/System screen above it
-            // (Credits, Pause, Settings ...) or a screen that closed this frame owns the keys.
-            if (UIScreenStack.ClosedThisFrame || UIScreenStack.CurrentLayer >= UILayer.Meta) return;
+            // The title is a Layer-2 (Meta) menu: it owns the keys while it is the top screen; a System/Meta screen opened
+            // above it (Credits, Settings, Confirm, Pause, Character Select ...) or a screen that closed this frame takes them.
+            if (UIScreenStack.ClosedThisFrame) return;
+            if (UIScreenStack.CurrentLayer >= UILayer.System) return;
+            if (UIScreenStack.CurrentLayer >= UILayer.Meta && UIScreenStack.TopScreenId != "title") return;
             // Legacy Input (Active Input Handling = Both). Under New-only the rows still work via
             // mouse clicks / the public API.
             if (Input.GetKeyDown(KeyCode.Escape)) { QuitGame(); return; }
@@ -244,6 +246,18 @@ namespace Underlord.UI
             }
             EnsureMenu();
             BindButtons();
+            // Backdrop: main-menu fix — the key art T_TitleBg_AshfordDusk (the Rusty Spur street at dusk) had been left at
+            // alpha 0 by the UI restyle, so the bright live world (lit motel room walls, HUD, auto-opened panels) showed
+            // straight through the title and made it look washed out. Show the key art again at full opacity and drop the
+            // left/bottom dark shades that only existed to keep the text legible over the live scene.
+            if (background != null) background.color = background.sprite != null ? Color.white : blankBackdropColor;
+            if (panelRoot != null)
+            {
+                Transform shadeL = panelRoot.transform.Find("TITLE_Shade");
+                if (shadeL != null) shadeL.gameObject.SetActive(false);
+                Transform shadeB = panelRoot.transform.Find("TITLE_ShadeBottom");
+                if (shadeB != null) shadeB.gameObject.SetActive(false);
+            }
             _selected = TitleFormat.ContinueIndex;
             _feedback = "";
             _feedbackMuted = false;
@@ -503,6 +517,15 @@ namespace Underlord.UI
         public void BuildRuntimeMenu()
         {
             if (HasWiredRows()) return;
+            // The prefab layout keeps the menu card in TITLE_Menu (bottom-right). Without menuRoot the runtime rows
+            // used to be parented to the full-screen TITLE_Panel while copying TITLE_Start's TopLeft coordinates,
+            // which dropped the whole 5-row menu into the top-left corner on top of the wordmark. Resolve the
+            // TITLE_Menu child automatically when the field is not wired.
+            if (menuRoot == null && panelRoot != null)
+            {
+                Transform found = panelRoot.transform.Find("TITLE_Menu");
+                if (found is RectTransform) menuRoot = (RectTransform)found;
+            }
             Transform parent = menuRoot != null ? (Transform)menuRoot : (panelRoot != null ? panelRoot.transform : transform);
             if (parent == null) parent = transform;
 
@@ -555,6 +578,29 @@ namespace Underlord.UI
             {
                 feedbackText = UiKit.MakeText(panelRoot != null ? panelRoot.transform : parent, TitleFormat.FeedbackNodeName, "", 18, UiKit.Muted, true,
                     TextAnchor.MiddleCenter, 0.5f, 0f, 0.5f, 0f, 0f, 150f, 760f, 26f);
+            }
+
+            // Grow the TITLE_Menu card (anchored bottom-right, pivot bottom-right -> grows upward) so all 5 rows
+            // and the credit line fit inside it, and drop the credit line below the last row.
+            if (menuRoot != null)
+            {
+                float creditH = 26f;
+                float rowsH = TitleFormat.RowCount * baseH + (TitleFormat.RowCount - 1) * gap;
+                float needH = 24f + rowsH + 16f + creditH + 14f;
+                float needW = Mathf.Max(menuRoot.sizeDelta.x, baseW + 48f);
+                menuRoot.sizeDelta = new Vector2(needW, needH);
+                if (creditText != null)
+                {
+                    RectTransform crt = creditText.GetComponent<RectTransform>();
+                    if (crt != null)
+                    {
+                        crt.anchorMin = new Vector2(0f, 1f);
+                        crt.anchorMax = new Vector2(0f, 1f);
+                        crt.pivot = new Vector2(0f, 1f);
+                        crt.anchoredPosition = new Vector2(24f, -(24f + rowsH + 16f));
+                        crt.sizeDelta = new Vector2(baseW, creditH);
+                    }
+                }
             }
 
             _runtimeMenu = true;

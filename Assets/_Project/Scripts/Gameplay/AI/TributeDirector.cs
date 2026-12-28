@@ -94,6 +94,10 @@ namespace Underlord.Gameplay
         /// <summary>One reconciliation pass (Update calls this; tests / EditMode call it directly). Never throws.</summary>
         public void Poll()
         {
+            // Main menu / modal hygiene: never auto-open the tribute prompt while another screen blocks the world
+            // (Title over the auto-loaded save at boot, boot splash, pause, settings, ...). Once announced, Poll keeps
+            // reconciling so an open panel still tracks its close.
+            if (!Announced && (Underlord.UI.UIScreenRules.FrontMenuActive || Underlord.UI.UIScreenRules.WorldInputBlocked)) return;
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.State == null || gm.State.player == null)
             {

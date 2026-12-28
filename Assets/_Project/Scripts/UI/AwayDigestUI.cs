@@ -119,6 +119,21 @@ namespace Underlord.UI
             TryAutoShow();
         }
 
+        private static bool BootPendingOrPlaying()
+        {
+            if (BootSplashUI.Enabled && !Application.isBatchMode && !BootSplashUI.BootedThisSession) return true;
+            BootSplashUI[] boots = FindObjectsByType<BootSplashUI>(FindObjectsInactive.Include);
+            for (int i = 0; i < boots.Length; i++) if (boots[i] != null && (boots[i].IsVisible || boots[i].IsPlaying)) return true;
+            return false;
+        }
+
+        private static bool AnyTitleShown()
+        {
+            TitleScreenUI[] titles = FindObjectsByType<TitleScreenUI>(FindObjectsInactive.Include);
+            for (int i = 0; i < titles.Length; i++) if (titles[i] != null && titles[i].IsVisible) return true;
+            return false;
+        }
+
         /// <summary>Dismisses a digest that came from auto-pickup (never one shown by an explicit Show call).</summary>
         private void DismissAutoShown()
         {
@@ -238,6 +253,13 @@ namespace Underlord.UI
         /// </summary>
         private void TryAutoShow()
         {
+            // Main menu hygiene: never auto-open the away digest over the Title screen. CoreHost.Start() auto-loads
+            // the last save at boot, which gives GameManager.LastLoad a catch-up digest; showing it on top of the
+            // title buried the main menu. It stays hidden until a load happens after the title is dismissed.
+            // Also skips while the boot splash / title / any modal owns the screen: the digest from the boot auto-load
+            // must not pop over the main menu.
+            if (AnyTitleShown() || BootPendingOrPlaying() || UIScreenRules.WorldInputBlocked) return;
+
             GameManager gm = GameManager.Instance;
             SaveLoadResult load = gm != null ? gm.LastLoad : null;
 
