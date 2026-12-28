@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: MoBaptiste
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: mo_baptiste
+  displayName: Moreau "Mo" Baptiste
+  shortName: Mo
+  roleTag: The Pantry Chef
+  age: 49
+  pronoun: he/him
+  familyId: halloran
+  familyDisplay: Halloran
+  mainScheme: 1
+  homeProductId: herb
+  startCityId: new_york
+  tier: 6
+  standingBand: Middle
+  standingLine: good walk-up, lifelong trade, a name whispered in the right kitchens
+  skill: "Trade \u2014 botanist's palate, cook's hands"
+  boonId: rare_palate
+  boonName: Rare Palate
+  boonText: All products sell +10%; starts with a quality ingredient.
+  bondName: Mel Osei
+  bondCityId: new_york
+  bondId: mel_osei
+  bondIsPlayable: 0
+  bondDisplayName: Mel Osei
+  bondModelKey: Char_mel_osei
+  bondGlance: The garden lawyer
+  secret: "Mo kept the Commission's kitchen books \u2014 the \"pantry ledger\" listing every payment Kessler took."
+  bio: The Hallorans' East Coast pantry chef, Mo supplied the Commission's own kitchen and their private members' clubs. He carried a warning back to the mountain, was blamed for the leak, and sent home to New York with a bus ticket and a key to a closed community garden.
+  voiceLine: "You don't sell the green to a kitchen like that \u2014 you introduce it."
+  modelKey: Char_mo_baptiste

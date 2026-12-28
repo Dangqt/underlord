@@ -1,0 +1,248 @@
+using System;
+using UnityEngine;
+
+namespace Underlord.Gameplay
+{
+    /// <summary>
+    /// Beat cop on night patrol (plan.html section 05/07: "cop archetype on night patrol",
+    /// 2 night cops at Heat >= 40). Presentation only: CopSpawner decides how many exist from
+    /// LawSim.NightCopCount and calls RequestStop() when Core logs the night cop stop; the fine
+    /// and Heat -20 are Core's (LawSim.Tick) and are never computed here.
+    ///
+    ///   Idle   - pause at the current waypoint (waypointPauseSec), then Travel to the next one
+    ///   Travel - walking to waypoints[_waypointIndex]; on arrival the index steps (ping-pong or
+    ///            loop) and the cop pauses in Idle again
+    ///   Work   - the "stop": stands still for stopDurationSec with animator bool stopBoolParam
+    ///            set; then resumes the patrol in Idle
+    ///   Leave  - BeginLeave(): walks to exitPoint (or straight out when none) and raises
+    ///            LeaveCompleted so CopSpawner can pool it (dawn / Heat dropped / city change)
+    /// </summary>
+    public sealed class CopBrain : NpcBrain
+    {
+        [Header("Night patrol")]
+        [Tooltip("Patrol route, in order. Empty: the cop idles in place.")]
+        [SerializeField] private Transform[] waypoints = new Transform[0];
+        [Tooltip("True: A -> B -> A. False: A -> B -> A loop.")]
+        [SerializeField] private bool pingPong = true;
+        [Tooltip("Waypoint index a freshly placed cop heads for first (CopSpawner offsets extra cops along the route).")]
+        [SerializeField] private int startWaypointIndex = 0;
+        [Tooltip("Seconds to pause at each waypoint (also the pause before the first move).")]
+        [SerializeField] private float waypointPauseSec = 1.5f;
+
+        [Header("Stop (presentation only - LawSim owns the fine and Heat -20)")]
+        [Tooltip("Seconds a RequestStop() holds the cop before it resumes the patrol.")]
+        [SerializeField] private float stopDurationSec = 3f;
+        [Tooltip("Where a Leaving cop walks before it is pooled. Empty: pooled on the next tick.")]
+        [SerializeField] private Transform exitPoint;
+        [Tooltip("Optional animator; stopBoolParam is set true in Work and false otherwise.")]
+        [SerializeField] private Animator animator;
+        [SerializeField] private string stopBoolParam = "Stopping";
+
+        private int _waypointIndex;
+        private int _direction = 1;
+        private bool _leaveReached;
+        private bool _leaveUnreachable;
+
+        /// <summary>Raised once when a Leaving cop reaches its exit (or cannot walk) and should be pooled.</summary>
+        public event Action<CopBrain> LeaveCompleted;
+
+        /// <summary>True while the cop is holding a stop (Work state).</summary>
+        public bool IsStopping { get { return State == NpcState.Work; } }
+
+        public int CurrentWaypointIndex { get { return _waypointIndex; } }
+
+        public int WaypointCount { get { return waypoints != null ? waypoints.Length : 0; } }
+
+        public int DefaultStartWaypointIndex { get { return startWaypointIndex; } }
+
+        protected override void OnAwake()
+        {
+            _waypointIndex = ClampIndex(startWaypointIndex, WaypointCount);
+            ChangeState(NpcState.Idle);
+        }
+
+        /// <summary>
+        /// Cold-load deferred agent is ready again (T-058): re-issue the destination of the
+        /// current state (ignored while the agent was disabled). Travel -> current waypoint,
+        /// Leave -> exitPoint. Idle and Work stand still.
+        /// </summary>
+        protected override void OnAgentReady()
+        {
+            if (State == NpcState.Travel)
+            {
+                if (WaypointCount > 0) SetDestination(CurrentWaypointPosition());
+            }
+            else if (State == NpcState.Leave && !_leaveReached)
+            {
+                _leaveUnreachable = exitPoint == null || !SetDestination(exitPoint.position);
+            }
+        }
+
+        /// <summary>
+        /// Spawner hook: assigns the exit target and starting waypoint (offset for extra cops)
+        /// and resets the cop for a fresh patrol (pool reuse).
+        /// </summary>
+        public void PreparePatrol(Transform exit, int waypointIndexOverride = -1)
+        {
+            exitPoint = exit;
+            _leaveReached = false;
+            _leaveUnreachable = false;
+            _direction = 1;
+            _waypointIndex = ClampIndex(waypointIndexOverride >= 0 ? waypointIndexOverride : startWaypointIndex, WaypointCount);
+            SetStopAnimation(false);
+            ChangeState(NpcState.Idle);
+        }
+
+        /// <summary>
+        /// Replaces the patrol route at runtime (procedural cops are added at runtime and have no
+        /// prefab-serialized waypoints; CopSpawner passes its patrolWaypoints here). Resets the
+        /// current waypoint to startWaypointIndex.
+        /// </summary>
+        public void SetPatrolRoute(Transform[] route, bool pingPongRoute)
+        {
+            waypoints = route ?? new Transform[0];
+            pingPong = pingPongRoute;
+            _direction = 1;
+            _waypointIndex = ClampIndex(startWaypointIndex, WaypointCount);
+        }
+
+        /// <summary>
+        /// Presentation stop: holds the cop in Work for stopDurationSec. Ignored while already
+        /// stopping or leaving. Called by CopSpawner on the Core cop_stop world event.
+        /// </summary>
+        public bool RequestStop()
+        {
+            if (State == NpcState.Leave || State == NpcState.Work) return false;
+            return ChangeState(NpcState.Work);
+        }
+
+        /// <summary>Walks the cop to the exit (or straight out when no exitPoint is assigned); LeaveCompleted follows.</summary>
+        public void BeginLeave()
+        {
+            if (State == NpcState.Leave) return;
+            ChangeState(NpcState.Leave);
+        }
+
+        protected override void OnStateEnter(NpcState state)
+        {
+            switch (state)
+            {
+                case NpcState.Idle:
+                    StopMoving();
+                    break;
+
+                case NpcState.Travel:
+                    if (WaypointCount == 0)
+                    {
+                        ChangeState(NpcState.Idle);
+                        return;
+                    }
+                    SetDestination(CurrentWaypointPosition());
+                    break;
+
+                case NpcState.Work:
+                    StopMoving();
+                    SetStopAnimation(true);
+                    break;
+
+                case NpcState.Leave:
+                    SetStopAnimation(false);
+                    _leaveReached = false;
+                    if (exitPoint != null) _leaveUnreachable = !SetDestination(exitPoint.position);
+                    else _leaveUnreachable = true;
+                    break;
+            }
+        }
+
+        protected override void OnStateExit(NpcState state)
+        {
+            if (state == NpcState.Work) SetStopAnimation(false);
+        }
+
+        protected override void OnStateUpdate(NpcState state)
+        {
+            switch (state)
+            {
+                case NpcState.Idle:
+                    if (WaypointCount > 0 && StateTime >= waypointPauseSec) ChangeState(NpcState.Travel);
+                    break;
+
+                case NpcState.Travel:
+                    if (WaypointCount == 0)
+                    {
+                        ChangeState(NpcState.Idle);
+                        return;
+                    }
+                    if (HasArrived())
+                    {
+                        _waypointIndex = StepWaypoint(_waypointIndex, WaypointCount, pingPong, ref _direction);
+                        ChangeState(NpcState.Idle);
+                    }
+                    break;
+
+                case NpcState.Work:
+                    if (StateTime >= stopDurationSec) ChangeState(NpcState.Idle);
+                    break;
+
+                case NpcState.Leave:
+                    if (_leaveReached) break;
+                    if (_leaveUnreachable || exitPoint == null || HasArrived()) FinishLeave();
+                    break;
+            }
+        }
+
+        /// <summary>Index of the next waypoint: ping-pong bounces at both ends, loop wraps round.</summary>
+        public static int StepWaypoint(int current, int count, bool pingPong, ref int direction)
+        {
+            if (count <= 1) return 0;
+            int index = current;
+            if (index < 0) index = 0;
+            if (index >= count) index = count - 1;
+            if (!pingPong) return (index + 1) % count;
+
+            int dir = direction >= 0 ? 1 : -1;
+            int next = index + dir;
+            if (next >= count)
+            {
+                dir = -1;
+                next = count - 2;
+            }
+            else if (next < 0)
+            {
+                dir = 1;
+                next = 1;
+            }
+            direction = dir;
+            return next;
+        }
+
+        private Vector3 CurrentWaypointPosition()
+        {
+            if (waypoints == null || waypoints.Length == 0) return transform.position;
+            Transform target = waypoints[ClampIndex(_waypointIndex, waypoints.Length)];
+            return target != null ? target.position : transform.position;
+        }
+
+        private void FinishLeave()
+        {
+            if (_leaveReached) return;
+            _leaveReached = true;
+            StopMoving();
+            Action<CopBrain> handler = LeaveCompleted;
+            if (handler != null) handler(this);
+        }
+
+        private void SetStopAnimation(bool value)
+        {
+            if (animator != null && !string.IsNullOrEmpty(stopBoolParam)) animator.SetBool(stopBoolParam, value);
+        }
+
+        private static int ClampIndex(int index, int count)
+        {
+            if (count <= 0) return 0;
+            int wrapped = index % count;
+            if (wrapped < 0) wrapped += count;
+            return wrapped;
+        }
+    }
+}

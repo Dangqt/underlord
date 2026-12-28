@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>CharacterVerifier</AssemblyName>
+    <RootNamespace>Underlord.CharacterVerifier</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Harness: tiny assert helper, reflection runner, UnityEngine stubs + NameplateAttacher stub, tests. -->
+    <Compile Include="*.cs" Exclude="bin/**;obj/**" />
+    <!-- Pure engine-free core (DeterministicRng lives here). -->
+    <Compile Include="../../Assets/_Project/Scripts/Core/Sim/**/*.cs" />
+    <!-- Pure character files (no UnityEngine dependency beyond Vector2/Vector3/Color from the stubs). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterRecipe.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterNames.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterPresets.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterRecipeGenerator.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterKit.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterMeshBuilder.cs" />
+    <!-- Unity layer, type-checked and smoke-run against the stubs in this folder only. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterMaterials.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterModelLibrary.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterWalkAnimator.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/ProceduralCharacter.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterAssembler.cs" />
+    <!-- Presenter (custom-recipe mode, Leap 1): type-checked and smoke-run against the stubs only. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/NpcCharacterPresenter.cs" />
+    <!-- Lieutenant look table (Leap 2 / L6): lazy Resources JSON + Apply(presenter, index, name). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/LieutenantVisualLibrary.cs" />
+    <!-- Nemesis look table (L8 / Leap 2): lazy Resources JSON + Apply(presenter, index, name). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/NemesisVisualLibrary.cs" />
+    <!-- Lieutenants in the world: roster -> presenter children (Leap 2). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/LieutenantRosterSpawner.cs" />
+    <!-- Bond NPC spawner (T-14): player character's bond -> one presenter child, fixed model key. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/BondRosterSpawner.cs" />
+    <!-- Pure world-label text fitting (WorldTitleTag subtitle cap; no UnityEngine dependency). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelFit.cs" />
+  </ItemGroup>
+
+</Project>

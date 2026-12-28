@@ -1,0 +1,569 @@
+{
+  "props": {
+    "Prop_Hands_GrowTent": {
+      "key": "Prop_Hands_GrowTent",
+      "tris": 734,
+      "bounds": {
+        "x": [
+          -0.475,
+          0.499
+        ],
+        "y": [
+          -0.481,
+          0.475
+        ],
+        "z": [
+          0.0,
+          1.775
+        ]
+      },
+      "roles": [
+        "Hand_Amber",
+        "Hand_Canvas",
+        "Hand_DarkMetal",
+        "Hand_Dry",
+        "Hand_Green",
+        "Hand_Leaf",
+        "Hand_Plastic",
+        "Hand_Rubber",
+        "Hand_Steel",
+        "Hand_Yellow"
+      ]
+    },
+    "Prop_Hands_ShroomChamber": {
+      "key": "Prop_Hands_ShroomChamber",
+      "tris": 1508,
+      "bounds": {
+        "x": [
+          -0.311,
+          0.311
+        ],
+        "y": [
+          -0.336,
+          0.231
+        ],
+        "z": [
+          0.0,
+          0.726
+        ]
+      },
+      "roles": [
+        "Hand_Blue",
+        "Hand_Canvas",
+        "Hand_DarkMetal",
+        "Hand_Glass",
+        "Hand_Grid",
+        "Hand_Paper",
+        "Hand_Plastic",
+        "Hand_Red",
+        "Hand_Substrate"
+      ]
+    },
+    "Prop_Hands_ChemStation": {
+      "key": "Prop_Hands_ChemStation",
+      "tris": 1546,
+      "bounds": {
+        "x": [
+          -0.7,
+          0.7
+        ],
+        "y": [
+          -0.31,
+          0.31
+        ],
+        "z": [
+          0.0,
+          1.44
+        ]
+      },
+      "roles": [
+        "Hand_Amber",
+        "Hand_DarkMetal",
+        "Hand_Fluid",
+        "Hand_Glass",
+        "Hand_Red",
+        "Hand_Rubber",
+        "Hand_Steel",
+        "Hand_Wood"
+      ]
+    },
+    "Prop_Hands_LabOven": {
+      "key": "Prop_Hands_LabOven",
+      "tris": 444,
+      "bounds": {
+        "x": [
+          -0.31,
+          0.49
+        ],
+        "y": [
+          -0.495,
+          0.26
+        ],
+        "z": [
+          0.0,
+          0.63
+        ]
+      },
+      "roles": [
+        "Hand_Amber",
+        "Hand_Chrome",
+        "Hand_DarkMetal",
+        "Hand_Glass",
+        "Hand_Green",
+        "Hand_Grid",
+        "Hand_Paper",
+        "Hand_Plastic",
+        "Hand_Red",
+        "Hand_Rubber",
+        "Hand_Steel"
+      ]
+    },
+    "Prop_Hands_ShatterBench": {
+      "key": "Prop_Hands_ShatterBench",
+      "tris": 516,
+      "bounds": {
+        "x": [
+          -0.55,
+          0.55
+        ],
+        "y": [
+          -0.28,
+          0.28
+        ],
+        "z": [
+          0.0,
+          0.573
+        ]
+      },
+      "roles": [
+        "Hand_Amber",
+        "Hand_Chrome",
+        "Hand_Crystal",
+        "Hand_DarkMetal",
+        "Hand_Paper",
+        "Hand_Plastic",
+        "Hand_Steel",
+        "Hand_Wood"
+      ]
+    },
+    "Prop_Hands_SoakVat": {
+      "key": "Prop_Hands_SoakVat",
+      "tris": 816,
+      "bounds": {
+        "x": [
+          -0.34,
+          0.377
+        ],
+        "y": [
+          -0.41,
+          0.331
+        ],
+        "z": [
+          0.0,
+          0.971
+        ]
+      },
+      "roles": [
+        "Hand_Chrome",
+        "Hand_DarkMetal",
+        "Hand_Dry",
+        "Hand_Fluid",
+        "Hand_Grid",
+        "Hand_Leaf",
+        "Hand_Red",
+        "Hand_Steel",
+        "Hand_Wood"
+      ]
+    },
+    "Prop_Hands_Press": {
+      "key": "Prop_Hands_Press",
+      "tris": 840,
+      "bounds": {
+        "x": [
+          -0.28,
+          0.28
+        ],
+        "y": [
+          -0.22,
+          0.22
+        ],
+        "z": [
+          0.0,
+          1.257
+        ]
+      },
+      "roles": [
+        "Hand_Amber",
+        "Hand_Chrome",
+        "Hand_DarkMetal",
+        "Hand_Steel",
+        "Hand_Wood"
+      ]
+    },
+    "Prop_Item_Soda": {
+      "key": "Prop_Item_Soda",
+      "tris": 248,
+      "bounds": {
+        "x": [
+          -0.034,
+          0.034
+        ],
+        "y": [
+          -0.037,
+          0.034
+        ],
+        "z": [
+          0.0,
+          0.126
+        ]
+      },
+      "roles": [
+        "Hand_Blue",
+        "Hand_Chrome",
+        "Hand_Paper",
+        "Hand_Red"
+      ]
+    },
+    "Prop_Item_Donut": {
+      "key": "Prop_Item_Donut",
+      "tris": 984,
+      "bounds": {
+        "x": [
+          -0.151,
+          0.151
+        ],
+        "y": [
+          -0.104,
+          0.165
+        ],
+        "z": [
+          0.0,
+          0.21
+        ]
+      },
+      "roles": [
+        "Hand_Amber",
+        "Hand_Paper",
+        "Hand_Plastic",
+        "Hand_Red"
+      ]
+    },
+    "Prop_Item_FluMedicine": {
+      "key": "Prop_Item_FluMedicine",
+      "tris": 304,
+      "bounds": {
+        "x": [
+          -0.033,
+          0.033
+        ],
+        "y": [
+          -0.037,
+          0.032
+        ],
+        "z": [
+          0.0,
+          0.186
+        ]
+      },
+      "roles": [
+        "Hand_Amber",
+        "Hand_DarkMetal",
+        "Hand_Glass",
+        "Hand_Paper",
+        "Hand_Red"
+      ]
+    },
+    "Prop_Item_EnergyDrink": {
+      "key": "Prop_Item_EnergyDrink",
+      "tris": 248,
+      "bounds": {
+        "x": [
+          -0.034,
+          0.034
+        ],
+        "y": [
+          -0.037,
+          0.034
+        ],
+        "z": [
+          0.0,
+          0.172
+        ]
+      },
+      "roles": [
+        "Hand_Blue",
+        "Hand_Chrome",
+        "Hand_Yellow"
+      ]
+    },
+    "Prop_Item_GasCan": {
+      "key": "Prop_Item_GasCan",
+      "tris": 208,
+      "bounds": {
+        "x": [
+          -0.19,
+          0.16
+        ],
+        "y": [
+          -0.085,
+          0.085
+        ],
+        "z": [
+          0.0,
+          0.533
+        ]
+      },
+      "roles": [
+        "Hand_DarkMetal",
+        "Hand_Red",
+        "Hand_Yellow"
+      ]
+    },
+    "Prop_Hands_TrashBag": {
+      "key": "Prop_Hands_TrashBag",
+      "tris": 348,
+      "bounds": {
+        "x": [
+          -0.315,
+          0.285
+        ],
+        "y": [
+          -0.29,
+          0.288
+        ],
+        "z": [
+          0.0,
+          0.704
+        ]
+      },
+      "roles": [
+        "Hand_Paper",
+        "Hand_Plastic",
+        "Hand_Rubber"
+      ]
+    },
+    "Prop_Hands_TrashCollector": {
+      "key": "Prop_Hands_TrashCollector",
+      "tris": 1556,
+      "bounds": {
+        "x": [
+          -0.53,
+          0.53
+        ],
+        "y": [
+          -0.409,
+          0.379
+        ],
+        "z": [
+          0.0,
+          1.23
+        ]
+      },
+      "roles": [
+        "Hand_Blue",
+        "Hand_Canvas",
+        "Hand_Chrome",
+        "Hand_DarkMetal",
+        "Hand_Green",
+        "Hand_Grid",
+        "Hand_Paper",
+        "Hand_Red",
+        "Hand_Rubber",
+        "Hand_Yellow"
+      ]
+    },
+    "Prop_Hands_StashLocker": {
+      "key": "Prop_Hands_StashLocker",
+      "tris": 568,
+      "bounds": {
+        "x": [
+          -0.31,
+          0.31
+        ],
+        "y": [
+          -0.335,
+          0.298
+        ],
+        "z": [
+          0.0,
+          1.268
+        ]
+      },
+      "roles": [
+        "Hand_Chrome",
+        "Hand_DarkMetal",
+        "Hand_Paper",
+        "Hand_Red",
+        "Hand_Rubber",
+        "Hand_Steel",
+        "Hand_Yellow"
+      ]
+    },
+    "Prop_Hands_CashDrop": {
+      "key": "Prop_Hands_CashDrop",
+      "tris": 264,
+      "bounds": {
+        "x": [
+          -0.24,
+          0.24
+        ],
+        "y": [
+          -0.208,
+          0.18
+        ],
+        "z": [
+          0.0,
+          0.563
+        ]
+      },
+      "roles": [
+        "Hand_Chrome",
+        "Hand_DarkMetal",
+        "Hand_Green",
+        "Hand_Paper",
+        "Hand_Plastic",
+        "Hand_Red",
+        "Hand_Rubber",
+        "Hand_Steel"
+      ]
+    },
+    "Prop_Hands_CaseBoard": {
+      "key": "Prop_Hands_CaseBoard",
+      "tris": 600,
+      "bounds": {
+        "x": [
+          -0.6,
+          0.6
+        ],
+        "y": [
+          -0.21,
+          0.25
+        ],
+        "z": [
+          0.0,
+          1.54
+        ]
+      },
+      "roles": [
+        "Hand_Amber",
+        "Hand_Blue",
+        "Hand_Canvas",
+        "Hand_Chrome",
+        "Hand_DarkMetal",
+        "Hand_Paper",
+        "Hand_Plastic",
+        "Hand_Red",
+        "Hand_Wood",
+        "Hand_Yellow"
+      ]
+    },
+    "Prop_Hands_NoticeBoard": {
+      "key": "Prop_Hands_NoticeBoard",
+      "tris": 612,
+      "bounds": {
+        "x": [
+          -0.56,
+          0.56
+        ],
+        "y": [
+          -0.19,
+          0.23
+        ],
+        "z": [
+          0.0,
+          1.485
+        ]
+      },
+      "roles": [
+        "Hand_Blue",
+        "Hand_Canvas",
+        "Hand_Chrome",
+        "Hand_DarkMetal",
+        "Hand_Green",
+        "Hand_Paper",
+        "Hand_Plastic",
+        "Hand_Red",
+        "Hand_Wood",
+        "Hand_Yellow"
+      ]
+    },
+    "Prop_Hands_RivalTable": {
+      "key": "Prop_Hands_RivalTable",
+      "tris": 1068,
+      "bounds": {
+        "x": [
+          -0.57,
+          0.57
+        ],
+        "y": [
+          -0.83,
+          0.83
+        ],
+        "z": [
+          0.0,
+          0.971
+        ]
+      },
+      "roles": [
+        "Hand_Blue",
+        "Hand_DarkMetal",
+        "Hand_Green",
+        "Hand_Paper",
+        "Hand_Red",
+        "Hand_Wood"
+      ]
+    },
+    "Prop_Hands_Sedan": {
+      "key": "Prop_Hands_Sedan",
+      "tris": 2372,
+      "bounds": {
+        "x": [
+          -1.0,
+          1.0
+        ],
+        "y": [
+          -2.22,
+          2.409
+        ],
+        "z": [
+          0.0,
+          1.74
+        ]
+      },
+      "roles": [
+        "Hand_Blue",
+        "Hand_Canvas",
+        "Hand_CarPaint",
+        "Hand_Chrome",
+        "Hand_DarkMetal",
+        "Hand_Glass",
+        "Hand_Paper",
+        "Hand_Red",
+        "Hand_Rubber"
+      ]
+    }
+  },
+  "palette": {
+    "Hand_Steel": "#9AA0A6",
+    "Hand_DarkMetal": "#3A3E44",
+    "Hand_Green": "#3F6B45",
+    "Hand_Canvas": "#C9BFA4",
+    "Hand_Plastic": "#D9D6CC",
+    "Hand_Crystal": "#DCE8F2",
+    "Hand_Amber": "#C9852B",
+    "Hand_Paper": "#E8E0C8",
+    "Hand_Wood": "#8A6A46",
+    "Hand_Rubber": "#232426",
+    "Hand_Glass": "#8FB3B8",
+    "Hand_CarPaint": "#7A2E2A",
+    "Hand_Chrome": "#C8CDD2",
+    "Hand_Red": "#B8403A",
+    "Hand_Yellow": "#D9B23A",
+    "Hand_Blue": "#2F5E8C",
+    "Hand_Fluid": "#6FA6B5",
+    "Hand_Leaf": "#5F8F45",
+    "Hand_Dry": "#8A9A52",
+    "Hand_Substrate": "#4A3B2C",
+    "Hand_Grid": "#5B6168"
+  }
+}

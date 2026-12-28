@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: TessaMaeKeenan
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: tessa_mae_keenan
+  displayName: Tessa Mae Keenan
+  shortName: Tessa
+  roleTag: The Strip Bartender
+  age: 31
+  pronoun: she/her
+  familyId: okane
+  familyDisplay: O'Kane
+  mainScheme: 0
+  homeProductId: bourbon
+  startCityId: city_b
+  tier: 2
+  standingBand: Bottom 10%
+  standingLine: eleven weeks behind on rent, living in her sedan behind the Starlite with her six-year-old
+  skill: "Bartender's memory \u2014 reads faces, remembers tabs, measures by wrist"
+  boonId: regulars
+  boonName: Regulars
+  boonText: Shows customer budget/preference on approach (proposal); day sales +10%; starts with +10 Respect.
+  bondName: Rosie Quintero
+  bondCityId: city_b
+  bondId: rosie_quintero
+  bondIsPlayable: 0
+  bondDisplayName: Rosie Quintero
+  bondModelKey: Char_rosie_quintero
+  bondGlance: Her old partner-in-shifts; keeps her daughter
+  secret: "Her mother was C\xE9leste's favourite dealer; she holds an old marker on the Queen, never called."
+  bio: 'O''Kane on her mother''s side and Red Mesa on her tongue: ten years pouring on the Strip, a bar''s books kept in her head, and a till she never owned ten percent of. Back on the Strip to open her own place with no credit, a kid in the back booth, and a head full of what people want before they ask.'
+  voiceLine: "You'll have the usual \u2014 I remember what you drink before you do."
+  modelKey: Char_tessa_mae_keenan

@@ -1,0 +1,189 @@
+{
+  "treeId": "buy_the_spur",
+  "nodes": [
+    {
+      "id": "start",
+      "speaker": "Randy",
+      "text": "Welcome, welcome to the Rusty Spur! Ashford's premier — and only — drinking establishment. Since 1988, or near enough. Taps are cold, the peanuts are free, and we don't do tabs.",
+      "options": [
+        {
+          "text": "Some place you've got here, Randy.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "None",
+          "nextId": "boast"
+        },
+        {
+          "text": "I heard the Spur might be for sale.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "None",
+          "nextId": "pitch"
+        },
+        {
+          "text": "Just passing through.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "boast",
+      "speaker": "Randy",
+      "text": "Thirty-eight years I've kept these lights on. Forty seats, two pool tables, and a jukebox that only plays songs about trains. A man could get an offer for a place like this. I'm not saying who. But he could.",
+      "options": [
+        {
+          "text": "And what would that offer have to look like?",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "None",
+          "nextId": "pitch"
+        },
+        {
+          "text": "Sure, Randy. Hold that thought.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "pitch",
+      "speaker": "Randy",
+      "text": "Three hundred. Cash. No questions, no lawyer, no bank looking at me funny. And I'm doing you a favor — the place runs itself. Well, Darlene runs it. Same thing. You carrying three hundred, or wasting my peanuts?",
+      "options": [
+        {
+          "text": "[Charm · Requires Respect 40] You built this while Ashford forgot who did it. Sign it to me and the sign stays 'Rusty Spur' — and every soul in town remembers whose bar it was.",
+          "requiresRespect": 40,
+          "cashDelta": 0,
+          "respectDelta": 10,
+          "heatDelta": 0,
+          "action": "BuyBusiness",
+          "nextId": "charm_accept"
+        },
+        {
+          "text": "[Cut Them In · Full ask $300 cash] Three hundred, cash, like you said — and you keep drawing a paycheck behind this bar. Nobody's ghosting you, Randy.",
+          "requiresRespect": 0,
+          "cashDelta": -300,
+          "respectDelta": 5,
+          "heatDelta": 0,
+          "action": "BuyBusiness",
+          "nextId": "cut_accept"
+        },
+        {
+          "text": "[Intimidate] Nice sign. Shame what a health inspector could find in a kitchen nobody's cleaned since 1988.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 15,
+          "action": "None",
+          "nextId": "intimidated"
+        },
+        {
+          "text": "I'll think about it.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "charm_accept",
+      "speaker": "Randy",
+      "text": "Well, hey. Nobody's said a kind word about this place since the peanut machine broke. Keep the name ... all right, suit. You bought yourself a bar. She's temperamental, but she's honest.",
+      "options": [
+        {
+          "text": "Deal. Let's sign the napkin.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "cut_accept",
+      "speaker": "Randy",
+      "text": "Three hundred and a paycheck. Huh. That's either the best deal I've made all year or the worst. Either way — the Spur's yours. I'll be behind the tap at five, same as always.",
+      "options": [
+        {
+          "text": "Pleasure doing business, Randy.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "intimidated",
+      "speaker": "Randy",
+      "text": "Hey — hey, no need for that kind of talk. Two hundred! Two hundred, cash, and I never said a word to anyone. I've got a boat payment, friend. Take it. Take the bar.",
+      "options": [
+        {
+          "text": "[Buy · Intimidated price $200 cash] Two hundred, then. The paperwork can catch up later.",
+          "requiresRespect": 0,
+          "cashDelta": -200,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "BuyBusiness",
+          "nextId": "intimidated_accept"
+        },
+        {
+          "text": "Keep it. I'll send the inspector by to look at the kitchen.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        },
+        {
+          "text": "Let me think about that.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "intimidated_accept",
+      "speaker": "Randy",
+      "text": "Two hundred dollars. My father's bar, for two hundred dollars. ... Well. Don't say I never did anything for anybody. She's yours. I'm going to go sit in my truck for a while.",
+      "options": [
+        {
+          "text": "Two hundred, as agreed. (Walk him to the door.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    }
+  ]
+}

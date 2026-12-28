@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>CoreVerifier</AssemblyName>
+    <RootNamespace>Underlord.Core.Verifier</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Harness: NUnit shim, reflection runner, JSON-proxy tests. -->
+    <Compile Include="*.cs" Exclude="bin/**;obj/**" />
+    <!-- Pure engine-free core: compiled here WITHOUT UnityEngine, which proves it has no engine dependency. -->
+    <Compile Include="../../Assets/_Project/Scripts/Core/Sim/**/*.cs" />
+    <!-- The same NUnit test sources Unity Test Runner runs later. -->
+    <!-- CharacterModelTests.cs is a Unity-only fixture (needs UnityEngine + Resources/Characters FBX): it lives in
+         Tests/EditMode for Unity's Test Runner and is NOT engine-free, so the harness excludes it. -->
+    <!-- Unity-only fixtures living in Tests/EditMode (run by Unity's Test Runner, not engine-free here):
+         CharacterModelTests.cs (FBX/Resources), LieutenantVisualTests.cs (Resources/Characters/lieutenants.json,
+         Underlord.Gameplay), TickReportFormatTests.cs (Underlord.UI assembly). -->
+    <Compile Include="../../Assets/_Project/Tests/EditMode/**/*.cs" Exclude="../../Assets/_Project/Tests/EditMode/CharacterModelTests.cs;../../Assets/_Project/Tests/EditMode/LieutenantVisualTests.cs;../../Assets/_Project/Tests/EditMode/TickReportFormatTests.cs;../../Assets/_Project/Tests/EditMode/NemesisVisualTests.cs" />
+  </ItemGroup>
+
+</Project>

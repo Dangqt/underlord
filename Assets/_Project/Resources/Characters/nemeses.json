@@ -1,0 +1,11 @@
+{
+  "count": 6,
+  "nemeses": [
+    { "id": "nem_01", "archetype": "kingpin", "seed": 214, "height": 1.92, "yawOffset": 0 },
+    { "id": "nem_02", "archetype": "fixer", "seed": 231, "height": 1.75, "yawOffset": 0 },
+    { "id": "nem_03", "archetype": "butcher", "seed": 164, "height": 1.94, "yawOffset": 0 },
+    { "id": "nem_04", "archetype": "ghost", "seed": 371, "height": 1.64, "yawOffset": 0 },
+    { "id": "nem_05", "archetype": "warden", "seed": 218, "height": 1.86, "yawOffset": 0 },
+    { "id": "nem_06", "archetype": "heiress", "seed": 167, "height": 1.68, "yawOffset": 0 }
+  ]
+}

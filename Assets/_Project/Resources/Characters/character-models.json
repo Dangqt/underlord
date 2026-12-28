@@ -1,0 +1,1735 @@
+{
+  "Darlene": {
+    "key": "Darlene",
+    "height": 1.68,
+    "rootNote": "held crate + 4 bottles in Body mesh",
+    "palette": {
+      "skin": "#D9A17C",
+      "hair": "#5A3A26",
+      "top": "#A8322A",
+      "topAccent": "#6E211F",
+      "apron": "#2E2A26",
+      "bottom": "#3E5878",
+      "shoes": "#4A3628",
+      "accessory": "#7A4A2E",
+      "undershirt": "#E3D2AE",
+      "cuff": "#B9C2CC",
+      "hat": "#E6DEC8",
+      "hatMesh": "#2E2A26",
+      "capBill": "#7A4A2E",
+      "wood": "#8A6A46",
+      "woodDark": "#5A3E2B",
+      "bottle": "#9A4A1E",
+      "label": "#E3D2AE",
+      "bottleCap": "#2B2320",
+      "sole": "#2A2420",
+      "eye": "#1A1614",
+      "mouth": "#8A4A42",
+      "patch": "#8FA3B8",
+      "sclera": "#E4DBCC"
+    },
+    "textures": {
+      "top": "T_Char_FlannelPlaid.png"
+    },
+    "tris": 4768,
+    "trisBody": 2680,
+    "trisHead": 1328,
+    "parts": [
+      {
+        "name": "LegL",
+        "tris": 380
+      },
+      {
+        "name": "LegR",
+        "tris": 380
+      }
+    ],
+    "bounds": {
+      "x": [
+        -0.256,
+        0.256
+      ],
+      "y": [
+        -0.462,
+        0.154
+      ],
+      "z": [
+        0.003,
+        1.736
+      ]
+    }
+  },
+  "Randy": {
+    "key": "Randy",
+    "height": 1.8,
+    "rootNote": "arms crossed, apron, moustache",
+    "palette": {
+      "skin": "#C98F6B",
+      "hair": "#B8B6B0",
+      "top": "#7FA3C4",
+      "topAccent": "#5A7896",
+      "apron": "#3A322C",
+      "bottom": "#2E2C2A",
+      "shoes": "#3A2A1E",
+      "accessory": "#C9C7C0",
+      "shirt": "#D9DCE0",
+      "sole": "#241E1A",
+      "woodDark": "#1F1A16",
+      "eye": "#1A1614",
+      "mouth": "#7A463C",
+      "sclera": "#E4DBCC"
+    },
+    "tris": 4220,
+    "trisBody": 2808,
+    "trisHead": 1412,
+    "parts": [],
+    "bounds": {
+      "x": [
+        -0.308,
+        0.308
+      ],
+      "y": [
+        -0.267,
+        0.17
+      ],
+      "z": [
+        0.003,
+        1.892
+      ]
+    }
+  },
+  "Player": {
+    "key": "Player",
+    "height": 1.8,
+    "rootNote": "The Suit: navy suit, white shirt, tie",
+    "palette": {
+      "skin": "#CFA07F",
+      "hair": "#2B2420",
+      "top": "#2E323D",
+      "topAccent": "#E8E3D8",
+      "apron": "#20242E",
+      "bottom": "#2E323D",
+      "shoes": "#1D1B19",
+      "accessory": "#17191F",
+      "lapel": "#3A4152",
+      "sole": "#121214",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "sclera": "#E4DBCC"
+    },
+    "tris": 3068,
+    "trisBody": 1928,
+    "trisHead": 1140,
+    "parts": [],
+    "bounds": {
+      "x": [
+        -0.258,
+        0.258
+      ],
+      "y": [
+        -0.189,
+        0.116
+      ],
+      "z": [
+        0.001,
+        1.851
+      ]
+    }
+  },
+  "Shopkeeper": {
+    "key": "Shopkeeper",
+    "height": 1.74,
+    "rootNote": "khaki shirt, canvas apron, tool belt, hard hat on the counter (bald + fringe), glasses",
+    "palette": {
+      "skin": "#C99B78",
+      "hair": "#8E8478",
+      "top": "#B4A07A",
+      "topAccent": "#8C7A58",
+      "apron": "#6B5742",
+      "bottom": "#5A5148",
+      "shoes": "#3E2E22",
+      "accessory": "#2A2622",
+      "belt": "#2E241C",
+      "cuff": "#C9C2B4",
+      "stubble": "#A58C76",
+      "glasses": "#1E1A18",
+      "lens": "#AFC4D2",
+      "metal": "#9AA0A6",
+      "woodDark": "#4A3628",
+      "sole": "#241E1A",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "sclera": "#E4DBCC"
+    },
+    "tris": 3844,
+    "trisBody": 2908,
+    "trisHead": 936,
+    "parts": [],
+    "bounds": {
+      "x": [
+        -0.243,
+        0.243
+      ],
+      "y": [
+        -0.192,
+        0.15
+      ],
+      "z": [
+        0.003,
+        1.763
+      ]
+    }
+  },
+  "Cop": {
+    "key": "Cop",
+    "height": 1.84,
+    "rootNote": "navy uniform, short sleeves, cop cap, duty belt + holster, radio",
+    "palette": {
+      "skin": "#C68E6C",
+      "hair": "#3B3129",
+      "top": "#27344F",
+      "topAccent": "#C29B5F",
+      "apron": "#1B2338",
+      "bottom": "#27344F",
+      "shoes": "#1D1B19",
+      "accessory": "#15171C",
+      "belt": "#121318",
+      "gold": "#D2A84A",
+      "metal": "#9AA0A6",
+      "woodDark": "#3A2A1E",
+      "sole": "#101012",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "sclera": "#E4DBCC"
+    },
+    "tris": 3752,
+    "trisBody": 772,
+    "trisHead": 1436,
+    "parts": [
+      {
+        "name": "LegL",
+        "tris": 300
+      },
+      {
+        "name": "LegR",
+        "tris": 300
+      },
+      {
+        "name": "ArmL",
+        "tris": 472
+      },
+      {
+        "name": "ArmR",
+        "tris": 472
+      }
+    ],
+    "bounds": {
+      "x": [
+        -0.264,
+        0.264
+      ],
+      "y": [
+        -0.23,
+        0.139
+      ],
+      "z": [
+        0.001,
+        1.887
+      ]
+    }
+  },
+  "CustomerA": {
+    "key": "CustomerA",
+    "height": 1.76,
+    "rootNote": "customers: denim jacket + tee + trucker cap (palette-driven slots)",
+    "palette": {
+      "skin": "#C99A76",
+      "hair": "#4A3A2C",
+      "top": "#4F6B8A",
+      "topAccent": "#C9B594",
+      "apron": "#2E2A26",
+      "bottom": "#3E5878",
+      "shoes": "#4A3628",
+      "accessory": "#8A5A44",
+      "cuff": "#B9C2CC",
+      "hatMesh": "#2E2A26",
+      "stubble": "#6E5646",
+      "sole": "#2A2420",
+      "woodDark": "#3A2A1E",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "sclera": "#E4DBCC"
+    },
+    "tris": 3472,
+    "trisBody": 648,
+    "trisHead": 1360,
+    "parts": [
+      {
+        "name": "LegL",
+        "tris": 368
+      },
+      {
+        "name": "LegR",
+        "tris": 368
+      },
+      {
+        "name": "ArmL",
+        "tris": 364
+      },
+      {
+        "name": "ArmR",
+        "tris": 364
+      }
+    ],
+    "bounds": {
+      "x": [
+        -0.254,
+        0.254
+      ],
+      "y": [
+        -0.233,
+        0.114
+      ],
+      "z": [
+        0.003,
+        1.819
+      ]
+    }
+  },
+  "CustomerB": {
+    "key": "CustomerB",
+    "height": 1.7,
+    "rootNote": "customers: rolled shirt over tank, ponytail (palette-driven slots)",
+    "palette": {
+      "skin": "#D4A585",
+      "hair": "#7A5A3A",
+      "top": "#B4532A",
+      "topAccent": "#E3D2AE",
+      "apron": "#3A322C",
+      "bottom": "#404857",
+      "shoes": "#3B2C20",
+      "accessory": "#6B4A32",
+      "cuff": "#B9C2CC",
+      "sole": "#2A2420",
+      "woodDark": "#3A2A1E",
+      "eye": "#1A1614",
+      "mouth": "#8A4A42",
+      "sclera": "#E4DBCC"
+    },
+    "tris": 3440,
+    "trisBody": 528,
+    "trisHead": 1176,
+    "parts": [
+      {
+        "name": "LegL",
+        "tris": 368
+      },
+      {
+        "name": "LegR",
+        "tris": 368
+      },
+      {
+        "name": "ArmL",
+        "tris": 500
+      },
+      {
+        "name": "ArmR",
+        "tris": 500
+      }
+    ],
+    "bounds": {
+      "x": [
+        -0.226,
+        0.226
+      ],
+      "y": [
+        -0.176,
+        0.18
+      ],
+      "z": [
+        0.003,
+        1.734
+      ]
+    }
+  },
+  "Botanist": {
+    "key": "Botanist",
+    "height": 1.66,
+    "rootNote": "Rosa the Botanist (L2): chambray shirt, ochre bandana, olive garden apron, straw hat, work gloves; 4 limbs",
+    "palette": {
+      "skin": "#B98562",
+      "hair": "#9A8074",
+      "top": "#5E7A8C",
+      "topAccent": "#C99A3E",
+      "apron": "#6B6A4A",
+      "bottom": "#4A4338",
+      "shoes": "#5A4532",
+      "accessory": "#B08A55",
+      "cuff": "#B9C2CC",
+      "patch": "#8FA3B8",
+      "sole": "#241E1A",
+      "hat": "#C9B07A",
+      "wood": "#8A6A46",
+      "metal": "#9AA0A6",
+      "label": "#E3D2AE",
+      "woodDark": "#3A2A1E",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 4804,
+    "trisBody": 1520,
+    "trisHead": 1392,
+    "parts": [
+      {
+        "name": "LegL",
+        "tris": 332
+      },
+      {
+        "name": "LegR",
+        "tris": 344
+      },
+      {
+        "name": "ArmL",
+        "tris": 608
+      },
+      {
+        "name": "ArmR",
+        "tris": 608
+      }
+    ],
+    "bounds": {
+      "x": [
+        -0.227,
+        0.227
+      ],
+      "y": [
+        -0.203,
+        0.21
+      ],
+      "z": [
+        0.003,
+        1.741
+      ]
+    }
+  },
+  "Char_mac_tulley": {
+    "key": "Char_mac_tulley",
+    "height": 1.78,
+    "rootNote": "O'Kane still-master: loose grey suit, cream shirt, dull red tie, greying hair, stubble",
+    "palette": {
+      "skin": "#C99A76",
+      "hair": "#6B6058",
+      "top": "#6E6A62",
+      "topAccent": "#4A4640",
+      "bottom": "#5A5750",
+      "shoes": "#2A2420",
+      "accessory": "#7A2A25",
+      "sole": "#1E1A18",
+      "woodDark": "#3A2A1E",
+      "shirt": "#D9D2C4",
+      "lapel": "#56524C",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "stubble": "#7A6A5A"
+    },
+    "tris": 3248,
+    "trisBody": 2040,
+    "trisHead": 1208,
+    "bounds": {
+      "x": [
+        -0.257,
+        0.257
+      ],
+      "y": [
+        -0.208,
+        0.118
+      ],
+      "z": [
+        0.003,
+        1.821
+      ]
+    }
+  },
+  "Char_bridie_okane": {
+    "key": "Char_bridie_okane",
+    "height": 1.67,
+    "rootNote": "O'Kane chemist: white lab coat, red blouse, auburn bun, gold-rim glasses",
+    "palette": {
+      "skin": "#E0B392",
+      "hair": "#7A3B22",
+      "top": "#ECE7DC",
+      "topAccent": "#A8322A",
+      "bottom": "#2E2C2A",
+      "shoes": "#1D1B19",
+      "sole": "#141212",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "glasses": "#C9A24A",
+      "lens": "#BFD6E0"
+    },
+    "tris": 3308,
+    "trisBody": 2204,
+    "trisHead": 1104,
+    "bounds": {
+      "x": [
+        -0.218,
+        0.218
+      ],
+      "y": [
+        -0.217,
+        0.14
+      ],
+      "z": [
+        0.001,
+        1.702
+      ]
+    }
+  },
+  "Char_tessa_mae_keenan": {
+    "key": "Char_tessa_mae_keenan",
+    "height": 1.7,
+    "rootNote": "O'Kane bartender: cream shirt, burgundy waistcoat, dark trousers, work boots, ponytail",
+    "palette": {
+      "skin": "#D9A17C",
+      "hair": "#2E2420",
+      "top": "#E8E0CC",
+      "topAccent": "#7A2A25",
+      "bottom": "#33343C",
+      "shoes": "#3A2A1E",
+      "accessory": "#B08A55",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3692,
+    "trisBody": 2516,
+    "trisHead": 1176,
+    "bounds": {
+      "x": [
+        -0.224,
+        0.224
+      ],
+      "y": [
+        -0.198,
+        0.18
+      ],
+      "z": [
+        0.003,
+        1.734
+      ]
+    }
+  },
+  "Char_roz_kavanagh": {
+    "key": "Char_roz_kavanagh",
+    "height": 1.69,
+    "rootNote": "O'Kane dock bookkeeper: navy dock coat, cream shirt, red-brown bob, glasses, work boots",
+    "palette": {
+      "skin": "#CFA07F",
+      "hair": "#8A4A2E",
+      "top": "#34495E",
+      "topAccent": "#E3D2AE",
+      "bottom": "#3A3F46",
+      "shoes": "#2E2218",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "shirt": "#E3D2AE",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "glasses": "#3A3A3A",
+      "lens": "#BFD6E0"
+    },
+    "tris": 3256,
+    "trisBody": 2232,
+    "trisHead": 1024,
+    "bounds": {
+      "x": [
+        -0.225,
+        0.225
+      ],
+      "y": [
+        -0.197,
+        0.124
+      ],
+      "z": [
+        0.003,
+        1.739
+      ]
+    }
+  },
+  "Char_desmond_okane": {
+    "key": "Char_desmond_okane",
+    "height": 1.81,
+    "rootNote": "O'Kane ex-seminarian: black suit, white clerical collar, slick hair, dress shoes",
+    "palette": {
+      "skin": "#D2A483",
+      "hair": "#2B2420",
+      "top": "#26262C",
+      "topAccent": "#3A3A42",
+      "bottom": "#26262C",
+      "shoes": "#1D1B19",
+      "accessory": "#E8E3D8",
+      "sole": "#121214",
+      "shirt": "#ECE8DE",
+      "lapel": "#34343C",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3152,
+    "trisBody": 2012,
+    "trisHead": 1140,
+    "bounds": {
+      "x": [
+        -0.257,
+        0.257
+      ],
+      "y": [
+        -0.235,
+        0.117
+      ],
+      "z": [
+        0.001,
+        1.848
+      ]
+    }
+  },
+  "Char_jules_corrigan": {
+    "key": "Char_jules_corrigan",
+    "height": 1.75,
+    "rootNote": "O'Kane salesman: tweed checked jacket, red tie, grey quiff + moustache",
+    "palette": {
+      "skin": "#C98F6B",
+      "hair": "#B8B6B0",
+      "top": "#7A6A55",
+      "topAccent": "#D8C8A0",
+      "bottom": "#4A4038",
+      "shoes": "#2A2018",
+      "accessory": "#A8322A",
+      "sole": "#1E1A18",
+      "shirt": "#EDE6D6",
+      "lapel": "#6A5B48",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3224,
+    "trisBody": 2060,
+    "trisHead": 1164,
+    "bounds": {
+      "x": [
+        -0.251,
+        0.251
+      ],
+      "y": [
+        -0.227,
+        0.121
+      ],
+      "z": [
+        0.001,
+        1.79
+      ]
+    }
+  },
+  "Char_hart_winslow": {
+    "key": "Char_hart_winslow",
+    "height": 1.83,
+    "rootNote": "O'Kane statehouse lawyer: charcoal three-piece suit, red tie, gold chain, grey mane + walrus moustache",
+    "palette": {
+      "skin": "#D6B08E",
+      "hair": "#DCDAD4",
+      "top": "#232730",
+      "topAccent": "#323744",
+      "bottom": "#232730",
+      "shoes": "#1D1B19",
+      "accessory": "#8A2E28",
+      "sole": "#121214",
+      "shirt": "#EFEAE0",
+      "lapel": "#2A2F3A",
+      "gold": "#C9A24A",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3644,
+    "trisBody": 2376,
+    "trisHead": 1268,
+    "bounds": {
+      "x": [
+        -0.262,
+        0.262
+      ],
+      "y": [
+        -0.238,
+        0.139
+      ],
+      "z": [
+        0.001,
+        1.888
+      ]
+    }
+  },
+  "Char_dash_beaumont": {
+    "key": "Char_dash_beaumont",
+    "height": 1.82,
+    "rootNote": "Beaumont heir: cream suit, gold lapels, black tie, gold chain, slick black hair",
+    "palette": {
+      "skin": "#D9AE8C",
+      "hair": "#1E1A18",
+      "top": "#E6DAC0",
+      "topAccent": "#C9A24A",
+      "bottom": "#E6DAC0",
+      "shoes": "#1D1B19",
+      "accessory": "#17191F",
+      "sole": "#121214",
+      "shirt": "#F4F0E6",
+      "lapel": "#D8C8A4",
+      "gold": "#C9A24A",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3264,
+    "trisBody": 2124,
+    "trisHead": 1140,
+    "bounds": {
+      "x": [
+        -0.261,
+        0.261
+      ],
+      "y": [
+        -0.237,
+        0.118
+      ],
+      "z": [
+        0.001,
+        1.858
+      ]
+    }
+  },
+  "Char_simone_beaumont": {
+    "key": "Char_simone_beaumont",
+    "height": 1.71,
+    "rootNote": "Beaumont boat queen: emerald dress, gold trim + necklace, black updo, heels",
+    "palette": {
+      "skin": "#E0B697",
+      "hair": "#1E1A18",
+      "top": "#1F4A3C",
+      "topAccent": "#C9A24A",
+      "bottom": "#1A2A26",
+      "shoes": "#1A1614",
+      "sole": "#121214",
+      "gold": "#D0A850",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3368,
+    "trisBody": 2348,
+    "trisHead": 1020,
+    "bounds": {
+      "x": [
+        -0.221,
+        0.221
+      ],
+      "y": [
+        -0.222,
+        0.123
+      ],
+      "z": [
+        0.001,
+        1.797
+      ]
+    }
+  },
+  "Char_lorna_bouchard": {
+    "key": "Char_lorna_bouchard",
+    "height": 1.6,
+    "rootNote": "Beaumont river rat: mustard hoodie, jeans, sneakers, bright auburn ponytail",
+    "palette": {
+      "skin": "#E6BE9E",
+      "hair": "#A8562E",
+      "top": "#C9A227",
+      "topAccent": "#F0E6C8",
+      "bottom": "#3E5878",
+      "shoes": "#E3DCCB",
+      "sole": "#D8D0BC",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3260,
+    "trisBody": 2084,
+    "trisHead": 1176,
+    "bounds": {
+      "x": [
+        -0.207,
+        0.207
+      ],
+      "y": [
+        -0.191,
+        0.17
+      ],
+      "z": [
+        0.002,
+        1.632
+      ]
+    }
+  },
+  "Char_ezra_colton": {
+    "key": "Char_ezra_colton",
+    "height": 1.79,
+    "rootNote": "Beaumont oddsman \"Preacher\": long black coat, wide-brim black hat, long grey beard",
+    "palette": {
+      "skin": "#C9A07E",
+      "hair": "#C8C6C0",
+      "top": "#1E1C1E",
+      "topAccent": "#E3D2AE",
+      "bottom": "#24221F",
+      "shoes": "#2A2018",
+      "sole": "#141212",
+      "woodDark": "#3A2A1E",
+      "shirt": "#EDE8DC",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "hat": "#1A181A",
+      "hatMesh": "#5A2622"
+    },
+    "tris": 3612,
+    "trisBody": 2232,
+    "trisHead": 1380,
+    "bounds": {
+      "x": [
+        -0.255,
+        0.255
+      ],
+      "y": [
+        -0.209,
+        0.216
+      ],
+      "z": [
+        0.003,
+        1.919
+      ]
+    }
+  },
+  "Char_nicky_trevino": {
+    "key": "Char_nicky_trevino",
+    "height": 1.66,
+    "rootNote": "Beaumont event fixer: cream blouse, burgundy waistcoat, dark trousers, gold chain, heels",
+    "palette": {
+      "skin": "#C99A76",
+      "hair": "#2B2420",
+      "top": "#E8E0D0",
+      "topAccent": "#6E2138",
+      "bottom": "#26262A",
+      "shoes": "#1D1B19",
+      "accessory": "#C9A24A",
+      "sole": "#121214",
+      "gold": "#C9A24A",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3620,
+    "trisBody": 2600,
+    "trisHead": 1020,
+    "bounds": {
+      "x": [
+        -0.217,
+        0.217
+      ],
+      "y": [
+        -0.216,
+        0.107
+      ],
+      "z": [
+        0.001,
+        1.745
+      ]
+    }
+  },
+  "Char_connie_duchamp": {
+    "key": "Char_connie_duchamp",
+    "height": 1.64,
+    "rootNote": "Beaumont cage boss: emerald coat-dress, gold trim + necklace, silver bun, glasses",
+    "palette": {
+      "skin": "#D2A886",
+      "hair": "#C2BFB8",
+      "top": "#24352C",
+      "topAccent": "#C9A24A",
+      "bottom": "#1E2622",
+      "shoes": "#1A1614",
+      "sole": "#121214",
+      "gold": "#D0A850",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "glasses": "#C9A24A",
+      "lens": "#BFD6E0"
+    },
+    "tris": 3524,
+    "trisBody": 2420,
+    "trisHead": 1104,
+    "bounds": {
+      "x": [
+        -0.216,
+        0.216
+      ],
+      "y": [
+        -0.213,
+        0.114
+      ],
+      "z": [
+        0.001,
+        1.724
+      ]
+    }
+  },
+  "Char_milo_fang": {
+    "key": "Char_milo_fang",
+    "height": 1.73,
+    "rootNote": "Beaumont street odds: rust hoodie, dark jeans, sneakers, short curly black hair",
+    "palette": {
+      "skin": "#D8B08E",
+      "hair": "#1E1A18",
+      "top": "#8A3A2A",
+      "topAccent": "#E3D2AE",
+      "bottom": "#2E3A4A",
+      "shoes": "#E3DCCB",
+      "sole": "#D8D0BC",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3312,
+    "trisBody": 2084,
+    "trisHead": 1228,
+    "bounds": {
+      "x": [
+        -0.24,
+        0.24
+      ],
+      "y": [
+        -0.207,
+        0.149
+      ],
+      "z": [
+        0.002,
+        1.827
+      ]
+    }
+  },
+  "Char_wren_halloran": {
+    "key": "Char_wren_halloran",
+    "height": 1.68,
+    "rootNote": "Halloran heir: cream shirt, olive garden apron, khaki work trousers, boots, brown bun",
+    "palette": {
+      "skin": "#D9B08E",
+      "hair": "#6A4428",
+      "top": "#E8E0D0",
+      "topAccent": "#4A5A3A",
+      "apron": "#6B6A4A",
+      "bottom": "#8A7A5A",
+      "shoes": "#5A4532",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3700,
+    "trisBody": 2680,
+    "trisHead": 1020,
+    "bounds": {
+      "x": [
+        -0.221,
+        0.221
+      ],
+      "y": [
+        -0.196,
+        0.141
+      ],
+      "z": [
+        0.003,
+        1.712
+      ]
+    }
+  },
+  "Char_joe_teller": {
+    "key": "Char_joe_teller",
+    "height": 1.72,
+    "rootNote": "Halloran old grower: green plaid flannel, ball cap, grey beard, work trousers, boots",
+    "palette": {
+      "skin": "#B98562",
+      "hair": "#B8B6B0",
+      "top": "#5E7A4A",
+      "topAccent": "#3F5233",
+      "bottom": "#6A5E4A",
+      "shoes": "#3A2A1E",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "hat": "#B4A07A",
+      "hatMesh": "#4A4338"
+    },
+    "tris": 3756,
+    "trisBody": 2336,
+    "trisHead": 1420,
+    "bounds": {
+      "x": [
+        -0.245,
+        0.245
+      ],
+      "y": [
+        -0.228,
+        0.114
+      ],
+      "z": [
+        0.003,
+        1.777
+      ]
+    }
+  },
+  "Char_ines_montoya": {
+    "key": "Char_ines_montoya",
+    "height": 1.63,
+    "rootNote": "Halloran extraction chemist: sage lab shirt, dark-green apron, trousers, boots, safety glasses, ponytail",
+    "palette": {
+      "skin": "#C99A76",
+      "hair": "#2A2018",
+      "top": "#6F8A6A",
+      "topAccent": "#3A4A32",
+      "apron": "#3A4A32",
+      "bottom": "#4A4338",
+      "shoes": "#3A2E22",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "glasses": "#2A2A2A",
+      "lens": "#BFD6E0"
+    },
+    "tris": 3940,
+    "trisBody": 2680,
+    "trisHead": 1260,
+    "bounds": {
+      "x": [
+        -0.213,
+        0.213
+      ],
+      "y": [
+        -0.19,
+        0.173
+      ],
+      "z": [
+        0.003,
+        1.663
+      ]
+    }
+  },
+  "Char_sy_mcallister": {
+    "key": "Char_sy_mcallister",
+    "height": 1.79,
+    "rootNote": "Halloran mountain guide: olive-drab coat with fur collar, wool beanie, grey beard, boots",
+    "palette": {
+      "skin": "#C0906C",
+      "hair": "#B8B6B0",
+      "top": "#5A5A3C",
+      "topAccent": "#C9B28E",
+      "bottom": "#4A3E30",
+      "shoes": "#3A2A1E",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "shirt": "#E3D2AE",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "hat": "#3A4230",
+      "hatMesh": "#2E3426"
+    },
+    "tris": 3528,
+    "trisBody": 2300,
+    "trisHead": 1228,
+    "bounds": {
+      "x": [
+        -0.261,
+        0.261
+      ],
+      "y": [
+        -0.209,
+        0.144
+      ],
+      "z": [
+        0.003,
+        1.881
+      ]
+    }
+  },
+  "Char_priya_raman": {
+    "key": "Char_priya_raman",
+    "height": 1.65,
+    "rootNote": "Halloran biochemist: white lab coat, dark-green blouse, charcoal trousers, black bun, glasses",
+    "palette": {
+      "skin": "#B98562",
+      "hair": "#1E1A18",
+      "top": "#EEEBE2",
+      "topAccent": "#2F5244",
+      "bottom": "#2E3238",
+      "shoes": "#1D1B19",
+      "sole": "#121214",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "glasses": "#3A3A3A",
+      "lens": "#BFD6E0"
+    },
+    "tris": 3308,
+    "trisBody": 2204,
+    "trisHead": 1104,
+    "bounds": {
+      "x": [
+        -0.215,
+        0.215
+      ],
+      "y": [
+        -0.214,
+        0.139
+      ],
+      "z": [
+        0.001,
+        1.681
+      ]
+    }
+  },
+  "Char_mo_baptiste": {
+    "key": "Char_mo_baptiste",
+    "height": 1.78,
+    "rootNote": "Halloran pantry chef: chef whites, olive apron, cream neckerchief, dark trousers, boots, short beard",
+    "palette": {
+      "skin": "#6B4A34",
+      "hair": "#1E1A18",
+      "top": "#EDE8DA",
+      "topAccent": "#4A6A3A",
+      "apron": "#6B6A4A",
+      "bottom": "#3A3A34",
+      "shoes": "#2E2620",
+      "accessory": "#E3D2AE",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3852,
+    "trisBody": 2772,
+    "trisHead": 1080,
+    "bounds": {
+      "x": [
+        -0.257,
+        0.257
+      ],
+      "y": [
+        -0.208,
+        0.125
+      ],
+      "z": [
+        0.003,
+        1.812
+      ]
+    }
+  },
+  "Char_griff_doyle": {
+    "key": "Char_griff_doyle",
+    "height": 1.75,
+    "rootNote": "Ashford bond (Bridie): blue-grey work shirt, cream tee, canvas apron, boots, messy brown hair",
+    "palette": {
+      "skin": "#D9A17C",
+      "hair": "#5A3A22",
+      "top": "#6F8A96",
+      "topAccent": "#E8E0D0",
+      "apron": "#6B5742",
+      "bottom": "#3A3F46",
+      "shoes": "#3A2A1E",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3832,
+    "trisBody": 2692,
+    "trisHead": 1140,
+    "bounds": {
+      "x": [
+        -0.243,
+        0.243
+      ],
+      "y": [
+        -0.204,
+        0.113
+      ],
+      "z": [
+        0.003,
+        1.79
+      ]
+    }
+  },
+  "Char_rosie_quintero": {
+    "key": "Char_rosie_quintero",
+    "height": 1.67,
+    "rootNote": "Red Mesa bond (Tessa Mae): teal blouse rolled sleeves, dark trousers, heels, gold chain, dark updo",
+    "palette": {
+      "skin": "#C08C68",
+      "hair": "#2B1C18",
+      "top": "#2F6A6E",
+      "topAccent": "#E3D2AE",
+      "bottom": "#2A3038",
+      "shoes": "#2A2020",
+      "sole": "#121212",
+      "gold": "#C9A24A",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3368,
+    "trisBody": 2348,
+    "trisHead": 1020,
+    "bounds": {
+      "x": [
+        -0.218,
+        0.218
+      ],
+      "y": [
+        -0.217,
+        0.108
+      ],
+      "z": [
+        0.001,
+        1.755
+      ]
+    }
+  },
+  "Char_hattie_brennan": {
+    "key": "Char_hattie_brennan",
+    "height": 1.63,
+    "rootNote": "Millport bond (Roz): brown wool coat, cream shirt, grey bun, glasses, boots",
+    "palette": {
+      "skin": "#D2A886",
+      "hair": "#C2BFB8",
+      "top": "#5A4A3A",
+      "topAccent": "#C9B48E",
+      "bottom": "#3A3A40",
+      "shoes": "#2E2620",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "shirt": "#E8E0D0",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "glasses": "#3A3A3A",
+      "lens": "#BFD6E0"
+    },
+    "tris": 3336,
+    "trisBody": 2232,
+    "trisHead": 1104,
+    "bounds": {
+      "x": [
+        -0.213,
+        0.213
+      ],
+      "y": [
+        -0.19,
+        0.137
+      ],
+      "z": [
+        0.003,
+        1.661
+      ]
+    }
+  },
+  "Char_gwen_corrigan": {
+    "key": "Char_gwen_corrigan",
+    "height": 1.69,
+    "rootNote": "Cedar Crest bond (Jules): cream blouse, plum waistcoat, dark trousers, brown bob, glasses",
+    "palette": {
+      "skin": "#D9AE8C",
+      "hair": "#6A4A30",
+      "top": "#E8E0D0",
+      "topAccent": "#6A4A5A",
+      "bottom": "#3A3438",
+      "shoes": "#2A2020",
+      "accessory": "#B08A55",
+      "sole": "#161414",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "glasses": "#5A3A2A",
+      "lens": "#BFD6E0"
+    },
+    "tris": 3228,
+    "trisBody": 2204,
+    "trisHead": 1024,
+    "bounds": {
+      "x": [
+        -0.221,
+        0.221
+      ],
+      "y": [
+        -0.22,
+        0.115
+      ],
+      "z": [
+        0.001,
+        1.739
+      ]
+    }
+  },
+  "Char_lavinia_cross": {
+    "key": "Char_lavinia_cross",
+    "height": 1.65,
+    "rootNote": "Caldera bond (Hart): steel blue-grey dress, brass trim, silver updo, glasses, heels",
+    "palette": {
+      "skin": "#D6B08E",
+      "hair": "#C8C6C0",
+      "top": "#3E4658",
+      "topAccent": "#C9B48E",
+      "bottom": "#2A2E36",
+      "shoes": "#1D1B19",
+      "sole": "#121214",
+      "gold": "#C9A24A",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "glasses": "#4A4A4E",
+      "lens": "#BFD6E0"
+    },
+    "tris": 3524,
+    "trisBody": 2420,
+    "trisHead": 1104,
+    "bounds": {
+      "x": [
+        -0.217,
+        0.217
+      ],
+      "y": [
+        -0.214,
+        0.114
+      ],
+      "z": [
+        0.001,
+        1.734
+      ]
+    }
+  },
+  "Char_et_landry": {
+    "key": "Char_et_landry",
+    "height": 1.72,
+    "rootNote": "Millport bond (Lorna): cream dealer shirt, black waistcoat, grey slick hair + moustache",
+    "palette": {
+      "skin": "#C9A07E",
+      "hair": "#B8B6B0",
+      "top": "#E8E0D0",
+      "topAccent": "#1E1C1E",
+      "bottom": "#24242A",
+      "shoes": "#1D1B19",
+      "accessory": "#8A2E28",
+      "sole": "#121214",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3640,
+    "trisBody": 2476,
+    "trisHead": 1164,
+    "bounds": {
+      "x": [
+        -0.241,
+        0.241
+      ],
+      "y": [
+        -0.224,
+        0.111
+      ],
+      "z": [
+        0.001,
+        1.756
+      ]
+    }
+  },
+  "Char_ruthie_callahan": {
+    "key": "Char_ruthie_callahan",
+    "height": 1.66,
+    "rootNote": "Timberline bond (Ezra): ochre plaid flannel, canvas apron, dark trousers, boots, grey-brown bun",
+    "palette": {
+      "skin": "#D2A886",
+      "hair": "#8A7A6A",
+      "top": "#A8743A",
+      "topAccent": "#3A3226",
+      "apron": "#5A4A38",
+      "bottom": "#4A4038",
+      "shoes": "#3A2A1E",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3772,
+    "trisBody": 2752,
+    "trisHead": 1020,
+    "bounds": {
+      "x": [
+        -0.222,
+        0.222
+      ],
+      "y": [
+        -0.194,
+        0.14
+      ],
+      "z": [
+        0.003,
+        1.691
+      ]
+    }
+  },
+  "Char_beck_shore": {
+    "key": "Char_beck_shore",
+    "height": 1.8,
+    "rootNote": "Cedar Crest bond (Nicky): white shirt, navy waistcoat, khaki trousers, loafers, neat light-brown hair",
+    "palette": {
+      "skin": "#E0B697",
+      "hair": "#7A5A3A",
+      "top": "#EFEAE0",
+      "topAccent": "#26304A",
+      "bottom": "#B4A07A",
+      "shoes": "#5A3E2A",
+      "accessory": "#8A2E28",
+      "sole": "#2A2018",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3344,
+    "trisBody": 2204,
+    "trisHead": 1140,
+    "bounds": {
+      "x": [
+        -0.256,
+        0.256
+      ],
+      "y": [
+        -0.234,
+        0.116
+      ],
+      "z": [
+        0.001,
+        1.841
+      ]
+    }
+  },
+  "Char_sylvie_marchand": {
+    "key": "Char_sylvie_marchand",
+    "height": 1.71,
+    "rootNote": "Caldera bond (Connie): navy trouser suit, white shirt, gold square + necklace, brown updo, heels",
+    "palette": {
+      "skin": "#D9AE8C",
+      "hair": "#3A2A20",
+      "top": "#26304A",
+      "topAccent": "#C9A24A",
+      "bottom": "#26304A",
+      "shoes": "#1D1B19",
+      "accessory": "#C9A24A",
+      "sole": "#121214",
+      "shirt": "#EFEAE0",
+      "lapel": "#2F3A58",
+      "gold": "#C9A24A",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3120,
+    "trisBody": 2100,
+    "trisHead": 1020,
+    "bounds": {
+      "x": [
+        -0.225,
+        0.225
+      ],
+      "y": [
+        -0.222,
+        0.111
+      ],
+      "z": [
+        0.001,
+        1.797
+      ]
+    }
+  },
+  "Char_romy_fang": {
+    "key": "Char_romy_fang",
+    "height": 1.64,
+    "rootNote": "New York bond (Milo): faded blue work shirt, cream laundry apron, dark trousers, sneakers, black bun",
+    "palette": {
+      "skin": "#E2BC98",
+      "hair": "#1E1A18",
+      "top": "#6A8A9A",
+      "topAccent": "#E8E0D0",
+      "apron": "#E3D2AE",
+      "bottom": "#3A3F46",
+      "shoes": "#E3DCCB",
+      "sole": "#D8D0BC",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3700,
+    "trisBody": 2680,
+    "trisHead": 1020,
+    "bounds": {
+      "x": [
+        -0.214,
+        0.214
+      ],
+      "y": [
+        -0.196,
+        0.138
+      ],
+      "z": [
+        0.002,
+        1.671
+      ]
+    }
+  },
+  "Char_tansy_halloran": {
+    "key": "Char_tansy_halloran",
+    "height": 1.62,
+    "rootNote": "Timberline bond (Wren): sheepskin coat with fur collar, green shirt, khaki trousers, boots, ponytail",
+    "palette": {
+      "skin": "#E6BE9E",
+      "hair": "#8A5A30",
+      "top": "#D8C8A8",
+      "topAccent": "#B8A888",
+      "bottom": "#8A7A5A",
+      "shoes": "#5A4532",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "shirt": "#5E7A4A",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42"
+    },
+    "tris": 3476,
+    "trisBody": 2300,
+    "trisHead": 1176,
+    "bounds": {
+      "x": [
+        -0.212,
+        0.212
+      ],
+      "y": [
+        -0.189,
+        0.172
+      ],
+      "z": [
+        0.003,
+        1.652
+      ]
+    }
+  },
+  "Char_abel_teller": {
+    "key": "Char_abel_teller",
+    "height": 1.66,
+    "rootNote": "Ashford bond (Joe): pale blue shirt over cream tee, jeans, sneakers, tweed flat cap",
+    "palette": {
+      "skin": "#E0B695",
+      "hair": "#B88A52",
+      "top": "#7A9AB0",
+      "topAccent": "#E8E0D0",
+      "bottom": "#3E5878",
+      "shoes": "#E3DCCB",
+      "sole": "#D8D0BC",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "hat": "#6A5A48"
+    },
+    "tris": 3524,
+    "trisBody": 2276,
+    "trisHead": 1248,
+    "bounds": {
+      "x": [
+        -0.229,
+        0.229
+      ],
+      "y": [
+        -0.198,
+        0.125
+      ],
+      "z": [
+        0.002,
+        1.704
+      ]
+    }
+  },
+  "Char_trix_salazar": {
+    "key": "Char_trix_salazar",
+    "height": 1.7,
+    "rootNote": "Millport bond (Ines): slate work shirt, hi-vis amber waistcoat, hard hat, work trousers, boots",
+    "palette": {
+      "skin": "#C99A76",
+      "hair": "#2A2018",
+      "top": "#4A5A6A",
+      "topAccent": "#D9A227",
+      "bottom": "#33383F",
+      "shoes": "#3A2A1E",
+      "accessory": "#A8322A",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "hat": "#D9A227",
+      "hatMesh": "#8A6A1A"
+    },
+    "tris": 3956,
+    "trisBody": 2516,
+    "trisHead": 1440,
+    "bounds": {
+      "x": [
+        -0.224,
+        0.224
+      ],
+      "y": [
+        -0.198,
+        0.18
+      ],
+      "z": [
+        0.003,
+        1.774
+      ]
+    }
+  },
+  "Char_tam_weir": {
+    "key": "Char_tam_weir",
+    "height": 1.68,
+    "rootNote": "Timberline bond (Sy): red-black plaid flannel, jeans, boots, cap, dark short hair",
+    "palette": {
+      "skin": "#D2A886",
+      "hair": "#4A3222",
+      "top": "#9A4234",
+      "topAccent": "#2E2420",
+      "bottom": "#3E5878",
+      "shoes": "#3A2A1E",
+      "sole": "#241E1A",
+      "woodDark": "#3A2A1E",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "hat": "#5A4A3A",
+      "hatMesh": "#3A2E24"
+    },
+    "tris": 3616,
+    "trisBody": 2336,
+    "trisHead": 1280,
+    "bounds": {
+      "x": [
+        -0.225,
+        0.225
+      ],
+      "y": [
+        -0.223,
+        0.109
+      ],
+      "z": [
+        0.003,
+        1.736
+      ]
+    }
+  },
+  "Char_kiran_raman": {
+    "key": "Char_kiran_raman",
+    "height": 1.74,
+    "rootNote": "Cedar Crest bond (Priya): forest-green hoodie, dark jeans, sneakers, glasses, short black hair",
+    "palette": {
+      "skin": "#B98562",
+      "hair": "#1E1A18",
+      "top": "#2F5244",
+      "topAccent": "#E8E0D0",
+      "bottom": "#2E3238",
+      "shoes": "#E3DCCB",
+      "sole": "#D8D0BC",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "glasses": "#2A2A2A",
+      "lens": "#BFD6E0"
+    },
+    "tris": 3108,
+    "trisBody": 2084,
+    "trisHead": 1024,
+    "bounds": {
+      "x": [
+        -0.244,
+        0.244
+      ],
+      "y": [
+        -0.208,
+        0.15
+      ],
+      "z": [
+        0.002,
+        1.78
+      ]
+    }
+  },
+  "Char_mel_osei": {
+    "key": "Char_mel_osei",
+    "height": 1.73,
+    "rootNote": "New York bond (Mo): navy trouser suit, cream shirt, gold necklace, glasses, black updo, heels",
+    "palette": {
+      "skin": "#6B4A34",
+      "hair": "#1E1A18",
+      "top": "#2A3040",
+      "topAccent": "#3A4256",
+      "bottom": "#2A3040",
+      "shoes": "#1D1B19",
+      "accessory": "#C9A24A",
+      "sole": "#121214",
+      "shirt": "#F0ECE2",
+      "lapel": "#343C50",
+      "gold": "#C9A24A",
+      "sclera": "#E4DBCC",
+      "eye": "#1A1614",
+      "mouth": "#7A4A42",
+      "glasses": "#3A3A3A",
+      "lens": "#BFD6E0"
+    },
+    "tris": 3204,
+    "trisBody": 2100,
+    "trisHead": 1104,
+    "bounds": {
+      "x": [
+        -0.228,
+        0.228
+      ],
+      "y": [
+        -0.225,
+        0.112
+      ],
+      "z": [
+        0.001,
+        1.818
+      ]
+    }
+  }
+}

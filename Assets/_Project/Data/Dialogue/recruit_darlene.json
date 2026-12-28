@@ -1,0 +1,130 @@
+{
+  "treeId": "recruit_darlene",
+  "nodes": [
+    {
+      "id": "start",
+      "speaker": "Darlene",
+      "text": "Well's dry, the tap's warm, and Randy's in the back counting the same eleven dollars twice. Twelve years I've run this bar, and nobody's ever asked my name. So. You buying, selling, or just lost?",
+      "options": [
+        {
+          "text": "You've got the look of someone who does all the work and none of the credit.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "None",
+          "nextId": "offer"
+        },
+        {
+          "text": "Just getting the lay of the land. Take it easy, Darlene.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "offer",
+      "speaker": "Darlene",
+      "text": "Go on, then. And skip the 'we're family' speech. I've got a cat, a bus pass, and a low tolerance for speeches.",
+      "options": [
+        {
+          "text": "[Charm · Requires Respect 30] Twelve years holding up a bar that never noticed. Come run my back room — four bottles a day, and I'll pay you like the professional you are.",
+          "requiresRespect": 30,
+          "cashDelta": 0,
+          "respectDelta": 10,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "charm_accept"
+        },
+        {
+          "text": "[Cut Them In · $100 cash] A hundred up front, cash on the barrelhead. Keep my back room stocked like you keep this bar running, and Randy never needs to know who signs your envelope.",
+          "requiresRespect": 0,
+          "cashDelta": -100,
+          "respectDelta": 5,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "cut_accept"
+        },
+        {
+          "text": "[Intimidate] Shame if the health inspector got a tip about this back room. Twelve years of goodwill, gone by Friday.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 15,
+          "action": "None",
+          "nextId": "intimidated"
+        },
+        {
+          "text": "Let me think about it, Darlene.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "charm_accept",
+      "speaker": "Darlene",
+      "text": "Huh. You didn't say 'family.' You didn't say 'opportunity.' You said 'paid.' ... All right, suit. I'll run your back room. Four bottles a day, standard pour, and I don't touch your register.",
+      "options": [
+        {
+          "text": "Welcome aboard, Darlene. (Shake on it.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "cut_accept",
+      "speaker": "Darlene",
+      "text": "A hundred. Cash. Now, not 'after the first batch.' ... You've got a back room, suit. I'll have four bottles a day waiting and a smile ready for the health inspector.",
+      "options": [
+        {
+          "text": "A hundred, as promised. (Hand it over.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "intimidated",
+      "speaker": "Darlene",
+      "text": "That's a fine threat for a man in a clean suit. Here's what happens: I tell Randy a stranger's been asking who counts his money, and you go find another bar to haunt. Get out.",
+      "options": [
+        {
+          "text": "Fair enough. I'll find another way in.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        },
+        {
+          "text": "Tell him whatever you like.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    }
+  ]
+}

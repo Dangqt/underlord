@@ -1,0 +1,2692 @@
+// Lux T-061 harness: WorldLabelStyle / WorldTitleTag / WorldLabelWidget / WorldLabelDirector against
+// hand-written UnityEngine stubs. Pure logic + component behaviour; nothing here runs in real Unity.
+using System;
+using System.Reflection;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Underlord.Core;
+using Underlord.Gameplay;
+using Underlord.Gameplay.Characters;
+using Underlord.Gameplay.Characters.Nameplates;
+using Underlord.Gameplay.WorldUI;
+
+internal static class Program
+{
+    private static int _pass;
+    private static int _fail;
+
+    private static void Check(bool ok, string what)
+    {
+        if (ok) { _pass++; }
+        else { _fail++; Console.WriteLine("FAIL: " + what); }
+    }
+
+    private static void Near(float got, float want, float eps, string what)
+    {
+        bool ok = Math.Abs(got - want) <= eps && !float.IsNaN(got);
+        if (ok) { _pass++; }
+        else { _fail++; Console.WriteLine("FAIL: " + what + " — got " + got.ToString("R") + ", want " + want.ToString("R")); }
+    }
+
+    private static void EqStr(string got, string want, string what)
+    {
+        bool ok = string.Equals(got, want, StringComparison.Ordinal);
+        if (ok) { _pass++; }
+        else { _fail++; Console.WriteLine("FAIL: " + what + " — got '" + got + "', want '" + want + "'"); }
+    }
+
+    private static void EqInt(int got, int want, string what)
+    {
+        bool ok = got == want;
+        if (ok) { _pass++; }
+        else { _fail++; Console.WriteLine("FAIL: " + what + " — got " + got + ", want " + want); }
+    }
+
+    private static bool ColorClose(Color got, Color want, float eps)
+    {
+        return Math.Abs(got.r - want.r) <= eps && Math.Abs(got.g - want.g) <= eps && Math.Abs(got.b - want.b) <= eps && Math.Abs(got.a - want.a) <= eps;
+    }
+
+    private static void NearColor(Color got, Color want, float eps, string what)
+    {
+        bool ok = ColorClose(got, want, eps);
+        if (ok) { _pass++; }
+        else { _fail++; Console.WriteLine("FAIL: " + what + " — got " + got + ", want " + want); }
+    }
+
+    private static void NearC(Color got, Color want, float eps, string what)
+    {
+        bool ok = ColorClose(got, want, eps);
+        if (ok) { _pass++; }
+        else { _fail++; Console.WriteLine("FAIL: " + what + " — got " + got + ", want " + want); }
+    }
+
+    // ------------------------------------------------------------------ environment
+
+    private static void ResetWorld()
+    {
+        Camera.main = null;
+        Shader.FindEnabled = true;
+        Shader.Disabled.Clear();
+        TextMesh.BuildMeshBounds = true;
+        Resources.Handler = null;
+        Time.unscaledTime = 0f;
+        Time.time = 0f;
+        UnityEngine.Object.ResetRegistry();
+        Debug.WarningCount = 0;
+        Debug.LastWarning = null;
+        SetStaticField(typeof(WorldLabelWidget), "s_builtinFont", null);
+        SetStaticField(typeof(WorldLabelWidget), "s_warnedNoFont", false);
+    }
+
+    private static void SetStaticField(Type t, string name, object value)
+    {
+        FieldInfo f = t.GetField(name, BindingFlags.Static | BindingFlags.NonPublic);
+        f.SetValue(null, value);
+    }
+
+    private static T Field<T>(object target, string name)
+    {
+        FieldInfo f = target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        return (T)f.GetValue(target);
+    }
+
+    private static GameObject Go(string name, Transform parent = null, float x = 0f, float y = 0f, float z = 0f)
+    {
+        GameObject go = new GameObject(name);
+        if (parent != null) go.transform.SetParent(parent, false);
+        go.transform.position = new Vector3(x, y, z);
+        return go;
+    }
+
+    private static Transform FindT(Transform t, string path)
+    {
+        if (t == null) return null;
+        string[] parts = path.Split('/');
+        Transform cur = t;
+        for (int p = 0; p < parts.Length; p++)
+        {
+            Transform next = null;
+            for (int i = 0; i < cur.childCount; i++)
+            {
+                if (cur.GetChild(i).name == parts[p]) { next = cur.GetChild(i); break; }
+            }
+            if (next == null) return null;
+            cur = next;
+        }
+        return cur;
+    }
+
+    private static TextMesh Tm(WorldLabelWidget w, string part) { return FindT(w.transform, "Billboard/" + part).GetComponent<TextMesh>(); }
+    private static Renderer Rn(WorldLabelWidget w, string part) { return FindT(w.transform, "Billboard/" + part).GetComponent<Renderer>(); }
+
+    private static Camera MakeCamera(float x, float y, float z, Transform parent = null)
+    {
+        GameObject cg = Go("PlayerCamera", parent, x, y, z);
+        Camera cam = cg.AddComponent<Camera>();
+        Camera.main = cam;
+        return cam;
+    }
+
+    private static readonly Action<WorldLabelWidget> s_lateUpdate = (Action<WorldLabelWidget>)Delegate.CreateDelegate(
+        typeof(Action<WorldLabelWidget>),
+        typeof(WorldLabelWidget).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic));
+
+    private static void Tick(WorldLabelWidget w, float dt)
+    {
+        Time.unscaledTime += dt;
+        s_lateUpdate(w); // same call Unity makes each frame, without the reflection overhead of the stub tick
+    }
+
+    private static WorldLabelWidget MakeWidget(GameObject root, string title, string subtitle, IInteractable inter, WorldTitleTag tag = null)
+    {
+        GameObject wg = Go("WorldLabel", root.transform);
+        WorldLabelWidget w = wg.AddComponent<WorldLabelWidget>();
+        w.Attach(tag, inter, title, subtitle);
+        return w;
+    }
+
+    private static Vector3 ReadableFace(WorldLabelWidget w)
+    {
+        Transform bb = FindT(w.transform, "Billboard");
+        return bb.rotation * new Vector3(0f, 0f, -1f); // readable face looks along local -Z
+    }
+
+    private static void AddHeadAnchor(GameObject parent, float x, float y, float z)
+    {
+        Go("HeadAnchor", parent.transform, x, y, z);
+    }
+
+    // ==================================================================================== tests
+
+    private static void TestStyleConstants()
+    {
+        ResetWorld();
+        Near(WorldLabelStyle.DefaultTitleFarMeters, 9f, 1e-6f, "far 9");
+        Near(WorldLabelStyle.DefaultTitleNearMeters, 5f, 1e-6f, "near 5");
+        Near(WorldLabelStyle.DefaultPromptRangeMeters, 3.4f, 1e-6f, "prompt range 3.4");
+        EqInt(WorldLabelStyle.FontSize, 56, "fontSize 56");
+        Near(WorldLabelStyle.TitleCharacterSize, 0.022f, 1e-6f, "title char size 0.022");
+        Near(WorldLabelStyle.SubtitleCharacterSize, 0.022f * 0.65f, 1e-6f, "subtitle char size 0.65x");
+        Near(WorldLabelStyle.PromptCharacterSize, 0.022f * 0.80f, 1e-6f, "prompt char size 0.80x");
+        Near(WorldLabelStyle.TitleCenterAboveAnchorMeters, 0.20f, 1e-6f, "title 0.20 above anchor");
+        Near(WorldLabelStyle.PillLocalScaleFocused, 1.06f, 1e-6f, "focus scale 1.06");
+        NearC(WorldLabelStyle.TitleColor, new Color(0xF1 / 255f, 0xEC / 255f, 0xE0 / 255f, 1f), 1e-4f, "title cream F1ECE0");
+        NearC(WorldLabelStyle.SubtitleColor, new Color(0xBE / 255f, 0xC8 / 255f, 0xD8 / 255f, 1f), 1e-4f, "subtitle BEC8D8");
+        NearC(WorldLabelStyle.OutlineColor, new Color(0x0F / 255f, 0x10 / 255f, 0x16 / 255f, 1f), 1e-4f, "outline 0F1016");
+        NearC(WorldLabelStyle.PromptFocusedColor, new Color(0xF2 / 255f, 0xB8 / 255f, 0x4B / 255f, 1f), 1e-4f, "focused amber F2B84B");
+        NearC(WorldLabelStyle.PillIdleBackground, new Color(0x0A / 255f, 0x0B / 255f, 0x10 / 255f, 0.86f), 1e-4f, "idle bg 0A0B10@0.86");
+        NearC(WorldLabelStyle.PillIdleBorder, new Color(0x46 / 255f, 0x50 / 255f, 0x6A / 255f, 1f), 1e-4f, "idle border 46506A");
+        NearC(WorldLabelStyle.PillFocusedBackground, new Color(0x1A / 255f, 0x14 / 255f, 0x08 / 255f, 0.92f), 1e-4f, "focused bg 1A1408@0.92");
+        NearC(WorldLabelStyle.PillFocusedBorder, new Color(0xF2 / 255f, 0xB8 / 255f, 0x4B / 255f, 1f), 1e-4f, "focused border F2B84B");
+        Check(WorldLabelStyle.PillRenderQueue < 3000, "pill render queue below transparent 3000");
+        Check(WorldLabelStyle.PillSortingOrder < WorldLabelStyle.PromptSortingOrder, "pill sorting order below prompt");
+        Check(WorldLabelStyle.PromptOutlineSortingOrder < WorldLabelStyle.PromptSortingOrder, "prompt outline below prompt");
+        Check(WorldLabelStyle.TitleOutlineSortingOrder < WorldLabelStyle.TitleSortingOrder, "title outline below title");
+    }
+
+    private static void TestPureHelpers()
+    {
+        ResetWorld();
+        // TitleAlpha mirrors NameplateVisibility.Opacity01: 1 inside 5 m, linear 5 -> 9 m, 0 at 9 m
+        Near(WorldLabelStyle.TitleAlpha(0f, 5f, 9f), 1f, 1e-6f, "alpha 0 m");
+        Near(WorldLabelStyle.TitleAlpha(5f, 5f, 9f), 1f, 1e-6f, "alpha 5 m (inclusive)");
+        Near(WorldLabelStyle.TitleAlpha(6f, 5f, 9f), 0.75f, 1e-6f, "alpha 6 m");
+        Near(WorldLabelStyle.TitleAlpha(7f, 5f, 9f), 0.5f, 1e-6f, "alpha 7 m");
+        Near(WorldLabelStyle.TitleAlpha(8f, 5f, 9f), 0.25f, 1e-6f, "alpha 8 m");
+        Near(WorldLabelStyle.TitleAlpha(9f, 5f, 9f), 0f, 1e-6f, "alpha 9 m = hidden");
+        Near(WorldLabelStyle.TitleAlpha(12f, 5f, 9f), 0f, 1e-6f, "alpha 12 m");
+        Near(WorldLabelStyle.TitleAlpha(float.NaN, 5f, 9f), 0f, 1e-6f, "alpha NaN");
+        Near(WorldLabelStyle.TitleAlpha(float.PositiveInfinity, 5f, 9f), 0f, 1e-6f, "alpha +inf");
+        Near(WorldLabelStyle.TitleAlpha(-1f, 5f, 9f), 0f, 1e-6f, "alpha negative");
+        Near(WorldLabelStyle.TitleAlpha(1f, 9f, 9f), 1f, 1e-6f, "near == far inside = 1");
+        Near(WorldLabelStyle.TitleAlpha(9f, 9f, 9f), 0f, 1e-6f, "near == far at far = 0");
+        Near(WorldLabelStyle.TitleAlpha(1f, 5f, 0f), 0f, 1e-6f, "far 0 = hidden");
+        Near(WorldLabelStyle.TitleAlpha(1f, 5f, float.NaN), 0f, 1e-6f, "far NaN = hidden");
+
+        // PromptInRange
+        Check(WorldLabelStyle.PromptInRange(0f, 3.4f), "prompt 0 m");
+        Check(WorldLabelStyle.PromptInRange(3.4f, 3.4f), "prompt at range inclusive");
+        Check(!WorldLabelStyle.PromptInRange(3.41f, 3.4f), "prompt beyond range");
+        Check(!WorldLabelStyle.PromptInRange(-0.1f, 3.4f), "prompt negative distance");
+        Check(!WorldLabelStyle.PromptInRange(1f, 0f), "prompt range 0");
+        Check(!WorldLabelStyle.PromptInRange(1f, -2f), "prompt range negative");
+        Check(!WorldLabelStyle.PromptInRange(float.NaN, 3.4f), "prompt NaN distance");
+        Check(!WorldLabelStyle.PromptInRange(1f, float.NaN), "prompt NaN range");
+        Check(!WorldLabelStyle.PromptInRange(float.PositiveInfinity, 3.4f), "prompt +inf distance");
+        Check(!WorldLabelStyle.PromptInRange(1f, float.PositiveInfinity), "prompt +inf range");
+
+        // EstimateTextWidth / PillWidth / CenterBelow
+        Near(WorldLabelStyle.EstimateTextWidth(0, 56, 0.022f), 0f, 1e-9f, "estimate 0 chars");
+        Near(WorldLabelStyle.EstimateTextWidth(-3, 56, 0.022f), 0f, 1e-9f, "estimate negative chars");
+        Near(WorldLabelStyle.EstimateTextWidth(10, 56, 0.022f), 10 * 56 * 0.022f * 0.05f, 1e-6f, "estimate 10 chars");
+        Near(WorldLabelStyle.PillWidth(1.0f, 0.16f, 0.30f), 1.32f, 1e-6f, "pill width text + padding");
+        Near(WorldLabelStyle.PillWidth(0.0f, 0.16f, 0.30f), 0.32f, 1e-6f, "pill width min (padding wins)");
+        Near(WorldLabelStyle.PillWidth(float.NaN, 0.16f, 0.30f), 0.32f, 1e-6f, "pill width NaN text");
+        Near(WorldLabelStyle.PillWidth(-5f, 0.16f, 0.30f), 0.32f, 1e-6f, "pill width negative text");
+        Near(WorldLabelStyle.PillWidth(0f, 0.01f, 0.30f), 0.30f, 1e-6f, "pill width clamped to min");
+        Near(WorldLabelStyle.CenterBelow(0.1f, 0.07f, 0.22f), 0.1f - 0.07f - 0.11f, 1e-6f, "center below");
+    }
+
+    private static void TestPillTextureAndMesh()
+    {
+        ResetWorld();
+        Texture2D idle = WorldLabelStyle.BuildPillTexture(WorldLabelStyle.PillIdleBackground, WorldLabelStyle.PillIdleBorder);
+        EqInt(idle.width, 48, "pill tex width 48");
+        EqInt(idle.height, 48, "pill tex height 48");
+        Check(idle.format == TextureFormat.RGBA32, "pill tex RGBA32");
+        Check(idle.wrapMode == TextureWrapMode.Clamp, "pill tex clamp");
+        Check(idle.filterMode == FilterMode.Bilinear, "pill tex bilinear");
+        Check(!idle.mipChain, "pill tex no mipmaps");
+        Check(idle.applied && idle.noLongerReadable, "pill tex applied (not readable)");
+        // centre = background colour at 0.86 alpha
+        NearColor(idle.GetPixel(24, 24), new Color(0x0A / 255f, 0x0B / 255f, 0x10 / 255f, 0.86f), 0.01f, "idle centre = bg @0.86");
+        NearColor(idle.GetPixel(23, 23), new Color(0x0A / 255f, 0x0B / 255f, 0x10 / 255f, 0.86f), 0.01f, "idle centre (23,23) = bg");
+        // corners outside the capsule -> alpha 0
+        Near(idle.GetPixel(0, 0).a, 0f, 1e-6f, "idle corner alpha 0");
+        Near(idle.GetPixel(47, 47).a, 0f, 1e-6f, "idle corner (47,47) alpha 0");
+        Near(idle.GetPixel(0, 24).a, 1f, 0.02f, "idle leftmost mid pixel fully covered (capsule edge)");
+        NearColor(idle.GetPixel(0, 24), new Color(0x46 / 255f, 0x50 / 255f, 0x6A / 255f, 1f), 0.03f, "idle leftmost mid pixel is border colour");
+        Near(idle.GetPixel(0, 10).a, 0f, 1e-6f, "idle pixel (0,10) outside the capsule -> alpha 0");
+        // border ring: 1.5 px inside the left edge -> slate border, alpha 1
+        Color borderPx = idle.GetPixel(1, 24);
+        Near(borderPx.r, 0x46 / 255f, 0.01f, "idle border px r");
+        Near(borderPx.g, 0x50 / 255f, 0.01f, "idle border px g");
+        Near(borderPx.b, 0x6A / 255f, 0.01f, "idle border px b");
+        Near(borderPx.a, 1f, 0.01f, "idle border px alpha 1");
+        // 4.5 px inside -> fill
+        NearColor(idle.GetPixel(4, 24), new Color(0x0A / 255f, 0x0B / 255f, 0x10 / 255f, 0.86f), 0.01f, "idle 4.5px inside = fill");
+        // top edge at x=24, y=47 -> 0.5 px inside the circle edge -> partial coverage, border colour
+        Color edge = idle.GetPixel(24, 47);
+        Check(edge.a > 0.0f && edge.a < 1.0f, "idle edge pixel anti-aliased");
+        Near(edge.r, 0x46 / 255f, 0.05f, "idle edge is border colour");
+
+        Texture2D focus = WorldLabelStyle.BuildPillTexture(WorldLabelStyle.PillFocusedBackground, WorldLabelStyle.PillFocusedBorder);
+        NearColor(focus.GetPixel(24, 24), new Color(0x1A / 255f, 0x14 / 255f, 0x08 / 255f, 0.92f), 0.01f, "focused centre = bg @0.92");
+        Color fb = focus.GetPixel(1, 24);
+        Near(fb.r, 0xF2 / 255f, 0.01f, "focused border r F2");
+        Near(fb.g, 0xB8 / 255f, 0.01f, "focused border g B8");
+        Near(fb.b, 0x4B / 255f, 0.01f, "focused border b 4B");
+
+        // 9-slice mesh
+        Mesh m = new Mesh();
+        WorldLabelStyle.BuildPillMesh(m, 2.0f, 0.22f);
+        EqInt(m.vertices.Length, 16, "pill mesh 16 verts");
+        EqInt(m.uv.Length, 16, "pill mesh 16 uvs");
+        EqInt(m.triangles.Length, 54, "pill mesh 54 indices");
+        Near(m.bounds.size.x, 2.0f, 1e-4f, "pill mesh bounds x = width");
+        Near(m.bounds.size.y, 0.22f, 1e-4f, "pill mesh bounds y = height");
+        Near(m.bounds.size.z, 0f, 1e-6f, "pill mesh flat (z=0)");
+        Check(m.uv[0] == new Vector2(0f, 0f), "pill uv[0] = (0,0)");
+        Check(m.uv[15] == new Vector2(1f, 1f), "pill uv[15] = (1,1)");
+        Check(m.uv[1] == new Vector2(0.5f, 0f), "pill uv[1] = (0.5,0) corner slice half");
+        Check(m.uv[4] == new Vector2(0f, 0.5f), "pill uv[4] = (0,0.5)");
+        float radius = 0.5f * 0.22f;
+        Near(m.vertices[1].x, -1.0f + radius, 1e-5f, "pill vertex x1 = -w/2 + r");
+        Near(m.vertices[2].x, 1.0f - radius, 1e-5f, "pill vertex x2 = w/2 - r");
+        Near(m.vertices[0].x, -1.0f, 1e-5f, "pill vertex x0 = -w/2");
+        Near(m.vertices[3].x, 1.0f, 1e-5f, "pill vertex x3 = w/2");
+        bool inRange = true;
+        for (int i = 0; i < m.triangles.Length; i++) if (m.triangles[i] < 0 || m.triangles[i] >= 16) inRange = false;
+        Check(inRange, "pill triangle indices in range");
+        // winding: first triangle normal must point toward the viewer (local -Z)
+        Vector3 a = m.vertices[m.triangles[0]], b = m.vertices[m.triangles[1]], c = m.vertices[m.triangles[2]];
+        Vector3 n = Vector3.Dot(Vector3.right, Vector3.zero) == 0f ? Cross(b - a, c - a) : Vector3.zero;
+        Check(n.z < 0f, "pill first triangle normal -Z (faces viewer)");
+
+        // width below 2 * radius clamps to the capsule minimum (no inverted slices)
+        Mesh m2 = new Mesh();
+        WorldLabelStyle.BuildPillMesh(m2, 0.05f, 0.22f);
+        Near(m2.bounds.size.x, 2f * radius, 1e-5f, "pill mesh clamps width to 2r");
+        WorldLabelStyle.BuildPillMesh(m2, float.NaN, 0.22f);
+        Near(m2.bounds.size.x, 2f * radius, 1e-5f, "pill mesh NaN width clamps to 2r");
+        WorldLabelStyle.BuildPillMesh(null, 1f, 0.22f); // null-safe
+        Check(true, "BuildPillMesh(null) is a no-op");
+    }
+
+    private static Vector3 Cross(Vector3 a, Vector3 b)
+    {
+        return new Vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+    }
+
+    private static void TestTagApi()
+    {
+        ResetWorld();
+        GameObject go = Go("Tagged");
+        WorldTitleTag tag = go.AddComponent<WorldTitleTag>();
+        EqStr(tag.Title, "", "tag default title empty (never null)");
+        EqStr(tag.Subtitle, "", "tag default subtitle empty (never null)");
+        Near(tag.HeightOffset, 0f, 1e-6f, "tag default heightOffset 0");
+        Near(tag.PromptRange, 3.4f, 1e-6f, "tag default promptRange 3.4");
+        Check(tag.ShowPrompt, "tag default showPrompt true");
+        tag.Title = null; tag.Subtitle = null;
+        Check(tag.Title != null && tag.Subtitle != null, "tag setters null-safe");
+        tag.Title = "Darlene"; tag.Subtitle = "Back Room"; tag.HeightOffset = 0.4f; tag.PromptRange = 2.5f; tag.ShowPrompt = false;
+        EqStr(tag.Title, "Darlene", "tag Title setter");
+        EqStr(tag.Subtitle, "Back Room", "tag Subtitle setter");
+        Near(tag.HeightOffset, 0.4f, 1e-6f, "tag HeightOffset setter");
+        Near(tag.PromptRange, 2.5f, 1e-6f, "tag PromptRange setter");
+        Check(!tag.ShowPrompt, "tag ShowPrompt setter");
+        tag.Configure("Randy", "Owner, The Rusty Spur");
+        EqStr(tag.Title, "Randy", "Configure title");
+        EqStr(tag.Subtitle, "Owner, The Rusty Spur", "Configure subtitle");
+        Near(tag.HeightOffset, 0f, 1e-6f, "Configure heightOffset default");
+        Near(tag.PromptRange, 3.4f, 1e-6f, "Configure promptRange default");
+        Check(tag.ShowPrompt, "Configure showPrompt default");
+    }
+
+    private static void TestAttachAndStructure()
+    {
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject root = Go("Darlene", null, 0f, 0f, 0f);
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Talk to Darlene";
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Darlene", "Back Room");
+        WorldLabelWidget w = MakeWidget(root, " Darlene ", " Back Room ", inter, tag);
+
+        EqStr(w.Title, "Darlene", "attach: title trimmed");
+        EqStr(w.Subtitle, "Back Room", "attach: subtitle trimmed");
+        Check(ReferenceEquals(w.BoundInteractable, inter), "attach: BoundInteractable");
+        Check(ReferenceEquals(w.Tag, tag), "attach: Tag");
+        Check(ReferenceEquals(w.LabelRoot, root.transform), "attach: LabelRoot = parent");
+        Check(w.IsVisible && w.TitleVisible, "attach: visible at 3 m");
+        Check(w.IsPromptVisible, "attach: prompt visible at 3 m");
+        Check(w.HasPrompt, "attach: HasPrompt");
+        EqStr(w.PromptLine, "[E] Talk to Darlene", "attach: PromptLine");
+        Check(!w.IsFocused, "attach: not focused");
+
+        // hierarchy: WorldLabel -> Billboard -> Pill, Title, TitleOutline, Subtitle, SubtitleOutline, Prompt, PromptOutline
+        Transform bb = FindT(w.transform, "Billboard");
+        Check(bb != null, "hierarchy: Billboard child");
+        EqInt(bb.childCount, 7, "hierarchy: 7 children under Billboard");
+        string[] expected = { "Pill", "Title", "TitleOutline", "Subtitle", "SubtitleOutline", "Prompt", "PromptOutline" };
+        for (int i = 0; i < expected.Length; i++) EqStr(bb.GetChild(i).name, expected[i], "hierarchy child " + i);
+
+        TextMesh title = Tm(w, "Title");
+        TextMesh titleOutline = Tm(w, "TitleOutline");
+        TextMesh sub = Tm(w, "Subtitle");
+        TextMesh subOutline = Tm(w, "SubtitleOutline");
+        TextMesh prompt = Tm(w, "Prompt");
+        TextMesh promptOutline = Tm(w, "PromptOutline");
+        EqStr(title.text, "Darlene", "Title text");
+        EqStr(titleOutline.text, "Darlene", "TitleOutline text");
+        EqStr(sub.text, "Back Room", "Subtitle text");
+        EqStr(subOutline.text, "Back Room", "SubtitleOutline text");
+        EqStr(prompt.text, "[E] Talk to Darlene", "Prompt text");
+        EqStr(promptOutline.text, "[E] Talk to Darlene", "PromptOutline text");
+
+        Check(title.font != null && title.font.name == "LegacyRuntime.ttf", "title font LegacyRuntime.ttf");
+        EqInt(title.fontSize, 56, "title fontSize 56");
+        Near(title.characterSize, 0.022f, 1e-6f, "title characterSize 0.022");
+        Check(title.fontStyle == FontStyle.Bold, "title bold");
+        Check(title.anchor == TextAnchor.MiddleCenter && title.alignment == TextAlignment.Center, "title centred");
+        Check(!title.richText, "title richText off");
+        Near(sub.characterSize, 0.022f * 0.65f, 1e-6f, "subtitle characterSize 0.65x");
+        Near(prompt.characterSize, 0.022f * 0.80f, 1e-6f, "prompt characterSize 0.80x");
+        Check(sub.fontStyle == FontStyle.Bold && prompt.fontStyle == FontStyle.Bold, "subtitle/prompt bold");
+
+        EqInt(title.GetComponent<Renderer>().sortingOrder, WorldLabelStyle.TitleSortingOrder, "title sortingOrder");
+        EqInt(titleOutline.GetComponent<Renderer>().sortingOrder, WorldLabelStyle.TitleOutlineSortingOrder, "title outline sortingOrder");
+        EqInt(sub.GetComponent<Renderer>().sortingOrder, WorldLabelStyle.SubtitleSortingOrder, "subtitle sortingOrder");
+        EqInt(prompt.GetComponent<Renderer>().sortingOrder, WorldLabelStyle.PromptSortingOrder, "prompt sortingOrder");
+        Renderer pillR = Rn(w, "Pill");
+        EqInt(pillR.sortingOrder, WorldLabelStyle.PillSortingOrder, "pill sortingOrder");
+        Check(pillR.sortingOrder < prompt.GetComponent<Renderer>().sortingOrder, "pill order below prompt order");
+
+        NearC(title.color, WorldLabelStyle.TitleColor, 1e-4f, "title colour cream");
+        NearC(titleOutline.color, WorldLabelStyle.OutlineColor, 1e-4f, "title outline dark");
+        NearC(sub.color, WorldLabelStyle.SubtitleColor, 1e-4f, "subtitle colour muted");
+        NearC(prompt.color, WorldLabelStyle.PromptIdleColor, 1e-4f, "prompt colour cream idle");
+        Check(title.GetComponent<Renderer>().enabled && titleOutline.GetComponent<Renderer>().enabled, "title renderers on");
+        Check(sub.GetComponent<Renderer>().enabled && prompt.GetComponent<Renderer>().enabled, "subtitle+prompt renderers on");
+        Check(pillR.enabled, "pill renderer on");
+
+        // layout: title centre 0.20 above anchor, subtitle under it, pill under the text
+        Transform titleT = title.transform, subT = sub.transform, promptT = prompt.transform, pillT = pillR.transform;
+        Near(titleT.localPosition.y, 0.20f, 1e-5f, "title local y = 0.20");
+        Near(titleT.localPosition.x, 0f, 1e-6f, "title local x = 0");
+        Near(titleOutline.transform.localPosition.x, WorldLabelStyle.OutlineOffsetMeters, 1e-6f, "outline x offset");
+        Near(titleOutline.transform.localPosition.y, 0.20f - WorldLabelStyle.OutlineOffsetMeters, 1e-6f, "outline y offset");
+        Near(titleOutline.transform.localPosition.z, WorldLabelStyle.OutlineDepthMeters, 1e-6f, "outline z offset");
+        // stub mesh height = 0.022*56*0.13 = 0.16016
+        float titleH = 0.022f * 56f * 0.13f;
+        float subH = 0.022f * 0.65f * 56f * 0.13f;
+        float expectSubY = 0.20f - titleH * 0.5f - WorldLabelStyle.SubtitleGapMeters - subH * 0.5f;
+        Near(subT.localPosition.y, expectSubY, 1e-4f, "subtitle directly under title");
+        float expectPillY = 0.20f - titleH * 0.5f - WorldLabelStyle.SubtitleGapMeters - subH - WorldLabelStyle.PillGapMeters - WorldLabelStyle.PillHeightMeters * 0.5f;
+        Near(pillT.localPosition.y, expectPillY, 1e-4f, "pill under subtitle");
+        Near(pillT.localPosition.z, WorldLabelStyle.PillDepthOffsetMeters, 1e-6f, "pill behind prompt text (+z)");
+        Near(promptT.localPosition.y, expectPillY, 1e-4f, "prompt centred on pill");
+        Near(promptT.localPosition.z, 0f, 1e-6f, "prompt at z 0");
+        Check(pillT.localScale == Vector3.one, "pill idle scale 1");
+
+        // pill width = measured prompt text width + 2 * padding
+        float promptTextW = 19 * 0.022f * 0.80f * 56f * 0.06f; // stub mesh: chars * charSize * fontSize * 0.06
+        Near(w.PillWidthMeters, promptTextW + 2f * WorldLabelStyle.PillPaddingHorizontalMeters, 1e-4f, "pill width adapts to measured prompt width");
+        Mesh pillMesh = Field<Mesh>(w, "_pillMesh");
+        Near(pillMesh.bounds.size.x, w.PillWidthMeters, 1e-4f, "pill mesh width matches PillWidthMeters");
+
+        // billboard at the anchor (root + heightOffset 0), facing the viewer
+        Transform bbT = bb;
+        Check(bbT.position == new Vector3(0f, 0f, 0f), "billboard at anchor (root + 0)");
+        Vector3 face = ReadableFace(w);
+        Vector3 toViewer = new Vector3(0f, 1.6f, -3f);
+        Near(Vector3.Dot(face, toViewer.normalized), Mathf.Cos((float)((Math.Atan2(1.6f, 3f) * 180.0 / Math.PI - 25.0) * Math.PI / 180.0)), 1e-3f, "readable face looks at viewer (pitch clamped to 25 deg at 3 m)");
+        Near(w.DistanceToViewer, toViewer.magnitude, 1e-4f, "DistanceToViewer = |anchor - viewer|");
+        Near(w.Opacity, 1f, 1e-6f, "Opacity 1 inside 5 m");
+        Near(bbT.localScale.x, 1f, 1e-6f, "billboard world scale 1");
+    }
+
+    private static void TestMaterial()
+    {
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject root = Go("Still_Interactable");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "LOAD BASE";
+        WorldLabelWidget w = MakeWidget(root, "Alley Still", "Load base · pour · shake · collect", inter);
+
+        Material m = Field<Material>(w, "_pillMaterial");
+        Check(m != null, "pill material created");
+        Check(m.shader != null && m.shader.name == "Universal Render Pipeline/Unlit", "pill material uses URP Unlit");
+        Near(m.floats["_Surface"], 1f, 1e-6f, "URP _Surface = 1 (transparent)");
+        Near(m.floats["_Blend"], 0f, 1e-6f, "URP _Blend = 0 (alpha)");
+        Near(m.floats["_SrcBlend"], (float)BlendMode.SrcAlpha, 1e-6f, "_SrcBlend SrcAlpha");
+        Near(m.floats["_DstBlend"], (float)BlendMode.OneMinusSrcAlpha, 1e-6f, "_DstBlend OneMinusSrcAlpha");
+        Near(m.floats["_ZWrite"], 0f, 1e-6f, "_ZWrite 0");
+        Near(m.floats["_Cull"], (float)CullMode.Off, 1e-6f, "_Cull Off");
+        Check(m.keywords.Contains("_SURFACE_TYPE_TRANSPARENT"), "keyword _SURFACE_TYPE_TRANSPARENT");
+        Check(!m.keywords.Contains("_ALPHATEST_ON"), "keyword _ALPHATEST_ON off");
+        EqInt(m.renderQueue, WorldLabelStyle.PillRenderQueue, "pill renderQueue 2960");
+        Check(m.textures.ContainsKey("_BaseMap"), "_BaseMap set");
+        Check(ReferenceEquals(m.textures["_BaseMap"], Field<Texture2D>(w, "_pillTexIdle")), "_BaseMap = idle texture initially");
+        NearC(m.colors["_BaseColor"], new Color(1f, 1f, 1f, 1f), 1e-5f, "_BaseColor white @ alpha 1");
+        MeshRenderer pillR = (MeshRenderer)Rn(w, "Pill");
+        Check(ReferenceEquals(pillR.sharedMaterial, m), "pill renderer uses the created material (sharedMaterial, no .material copy)");
+        Check(pillR.shadowCastingMode == ShadowCastingMode.Off && !pillR.receiveShadows, "pill casts no shadows");
+        EqStr(w.PromptLine, "[E] LOAD BASE", "prompt line for LOAD BASE");
+
+        // fallbacks: without URP Unlit -> Unlit/Transparent; without any shader -> no material, pill quad off, prompt text still shown
+        ResetWorld();
+        Shader.Disabled.Add("Universal Render Pipeline/Unlit");
+        MakeCamera(0f, 1.6f, -3f);
+        root = Go("Bed");
+        inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Sleep until 07:00 — save";
+        w = MakeWidget(root, "Motel Bed", "", inter);
+        m = Field<Material>(w, "_pillMaterial");
+        Check(m != null && m.shader.name == "Unlit/Transparent", "fallback shader Unlit/Transparent");
+        Check(m.textures.ContainsKey("_MainTex"), "fallback sets _MainTex");
+        EqInt(m.renderQueue, WorldLabelStyle.PillRenderQueue, "fallback renderQueue kept");
+        Check(w.IsPromptVisible && Rn(w, "Pill").enabled, "fallback: pill visible");
+
+        ResetWorld();
+        Shader.FindEnabled = false;
+        MakeCamera(0f, 1.6f, -3f);
+        root = Go("Bed");
+        inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Sleep";
+        w = MakeWidget(root, "Motel Bed", "", inter);
+        Check(Field<Material>(w, "_pillMaterial") == null, "no shader -> no material (null)");
+        Check(!Rn(w, "Pill").enabled, "no shader -> pill quad renderer off");
+        Check(w.IsPromptVisible && Rn(w, "Prompt").enabled && Rn(w, "PromptOutline").enabled, "no shader -> prompt text still drawn with outline");
+        NearC(Tm(w, "Prompt").color, WorldLabelStyle.PromptIdleColor, 1e-4f, "no shader -> prompt colour written");
+    }
+
+    private static void TestDistanceGating()
+    {
+        ResetWorld();
+        Camera cam = MakeCamera(0f, 0f, 0f);
+        GameObject root = Go("Darlene", null, 0f, 0f, 0f);
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Talk to Darlene";
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Darlene", "Back Room");
+        WorldLabelWidget w = MakeWidget(root, "Darlene", "Back Room", inter, tag);
+
+        // 8 m: title faded (alpha 0.25), still visible; prompt hidden
+        cam.transform.position = new Vector3(8f, 0f, 0f);
+        w.RefreshNow();
+        Check(w.TitleVisible && w.IsVisible, "8 m: title visible");
+        Check(!w.IsPromptVisible, "8 m: prompt hidden");
+        Check(w.HasPrompt, "8 m: HasPrompt still true (prompt text polled)");
+        EqStr(w.PromptLine, "[E] Talk to Darlene", "8 m: PromptLine cached");
+        Check(!Rn(w, "Prompt").enabled && !Rn(w, "Pill").enabled && !Rn(w, "PromptOutline").enabled, "8 m: prompt+pill renderers off");
+        Near(w.Opacity, 0.25f, 1e-4f, "8 m: opacity 0.25");
+        Near(Tm(w, "Title").color.a, 0.25f, 1e-4f, "8 m: title colour alpha 0.25");
+        Near(Tm(w, "TitleOutline").color.a, 0.25f, 1e-4f, "8 m: title outline alpha 0.25");
+        Near(Tm(w, "Subtitle").color.a, 0.25f, 1e-4f, "8 m: subtitle alpha 0.25");
+        Near(Tm(w, "SubtitleOutline").color.a, 0.25f, 1e-4f, "8 m: subtitle outline alpha 0.25");
+        Near(w.DistanceToViewer, 8f, 1e-4f, "8 m: DistanceToViewer");
+        Near(w.PillWidthMeters, 0f, 1e-6f, "8 m: PillWidthMeters 0 while hidden");
+
+        // 7 m: alpha 0.5
+        cam.transform.position = new Vector3(7f, 0f, 0f);
+        w.RefreshNow();
+        Near(w.Opacity, 0.5f, 1e-4f, "7 m: opacity 0.5");
+        Near(Tm(w, "Title").color.a, 0.5f, 1e-4f, "7 m: title colour alpha 0.5");
+
+        // 5 m: alpha 1, prompt hidden (5 > 3.4)
+        cam.transform.position = new Vector3(5f, 0f, 0f);
+        w.RefreshNow();
+        Near(w.Opacity, 1f, 1e-6f, "5 m: opacity 1");
+        Check(!w.IsPromptVisible, "5 m: prompt hidden");
+
+        // 3.4 m boundary: prompt visible
+        cam.transform.position = new Vector3(3.4f, 0f, 0f);
+        w.RefreshNow();
+        Check(w.IsPromptVisible, "3.4 m: prompt visible (inclusive range)");
+
+        // 3.41 m: prompt hidden
+        cam.transform.position = new Vector3(3.41f, 0f, 0f);
+        w.RefreshNow();
+        Check(!w.IsPromptVisible, "3.41 m: prompt hidden");
+
+        // 3 m: both visible, alpha 1
+        cam.transform.position = new Vector3(3f, 0f, 0f);
+        w.RefreshNow();
+        Check(w.TitleVisible && w.IsPromptVisible && w.IsVisible, "3 m: title + prompt visible");
+        Near(Tm(w, "Title").color.a, 1f, 1e-5f, "3 m: title alpha 1");
+        Near(Tm(w, "Prompt").color.a, 1f, 1e-5f, "3 m: prompt alpha 1");
+        Check(Rn(w, "Prompt").enabled && Rn(w, "Pill").enabled && Rn(w, "PromptOutline").enabled, "3 m: prompt+pill renderers on");
+        Near(w.PillWidthMeters, w.PillWidthMeters, 1e-6f, "3 m: PillWidthMeters exposed");
+        Check(w.PillWidthMeters > 0.3f, "3 m: PillWidthMeters > min");
+
+        // 9 m boundary: hidden
+        cam.transform.position = new Vector3(9f, 0f, 0f);
+        w.RefreshNow();
+        Check(!w.TitleVisible && !w.IsVisible && !w.IsPromptVisible, "9 m: everything hidden");
+        Near(w.Opacity, 0f, 1e-6f, "9 m: opacity 0");
+        Check(!Rn(w, "Title").enabled && !Rn(w, "TitleOutline").enabled && !Rn(w, "Subtitle").enabled && !Rn(w, "SubtitleOutline").enabled
+              && !Rn(w, "Prompt").enabled && !Rn(w, "Pill").enabled, "9 m: all renderers off");
+
+        // 10 m: hidden
+        cam.transform.position = new Vector3(10f, 0f, 0f);
+        w.RefreshNow();
+        Check(!w.TitleVisible && !w.IsPromptVisible && !w.IsVisible, "10 m: hidden");
+        Near(w.DistanceToViewer, 10f, 1e-4f, "10 m: distance");
+
+        // 3D distance, not planar: viewer at (3, 4, 0) -> 5 m -> alpha 1, prompt hidden
+        cam.transform.position = new Vector3(3f, 4f, 0f);
+        w.RefreshNow();
+        Near(w.DistanceToViewer, 5f, 1e-4f, "3D distance (3,4) = 5 m");
+        Near(w.Opacity, 1f, 1e-6f, "5 m 3D: opacity 1");
+        Check(!w.IsPromptVisible, "5 m 3D: prompt hidden");
+
+        // back to 3 m: everything shows again
+        cam.transform.position = new Vector3(3f, 0f, 0f);
+        w.RefreshNow();
+        Check(w.TitleVisible && w.IsPromptVisible, "back at 3 m: re-shown");
+        Near(Tm(w, "Title").color.a, 1f, 1e-5f, "re-shown: title alpha 1");
+    }
+
+    private static void TestEmptyPromptAndPolling()
+    {
+        ResetWorld();
+        Camera cam = MakeCamera(0f, 0f, 0f);
+        Check(cam != null, "empty prompt test: camera created");
+        GameObject root = Go("Crate", null, 2f, 0f, 0f);
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "";
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Back-Room Crate", "Darlene's daily output");
+        WorldLabelWidget w = MakeWidget(root, "Back-Room Crate", "Darlene's daily output", inter, tag);
+
+        // empty prompt -> no pill, title still visible at 2 m
+        Check(!w.HasPrompt, "empty prompt: HasPrompt false");
+        EqStr(w.PromptLine, "", "empty prompt: PromptLine empty");
+        Check(!w.IsPromptVisible, "empty prompt: pill hidden");
+        Check(!Rn(w, "Prompt").enabled && !Rn(w, "PromptOutline").enabled && !Rn(w, "Pill").enabled, "empty prompt: renderers off (prompt, outline, pill)");
+        Check(w.TitleVisible && Rn(w, "Title").enabled, "empty prompt: title still shown");
+        Near(w.PillWidthMeters, 0f, 1e-6f, "empty prompt: PillWidthMeters 0");
+        EqStr(Tm(w, "Prompt").text, "", "empty prompt: Prompt TextMesh empty");
+
+        // prompt appears later: picked up by the 0.2 s poll, not before
+        inter.PromptText = "Collect 2 bottles";
+        Tick(w, 0.05f);
+        Check(!w.IsPromptVisible, "poll: not picked up at 0.05 s");
+        Tick(w, 0.10f);
+        Check(!w.IsPromptVisible, "poll: not picked up at 0.15 s");
+        Tick(w, 0.06f); // now 0.21 s after the previous poll
+        Check(w.IsPromptVisible, "poll: picked up at ~0.2 s");
+        EqStr(w.PromptLine, "[E] Collect 2 bottles", "poll: PromptLine updated");
+        Check(w.HasPrompt, "poll: HasPrompt true");
+        Check(Rn(w, "Prompt").enabled && Rn(w, "Pill").enabled, "poll: renderers on");
+        Near(Tm(w, "Prompt").color.a, 1f, 1e-5f, "poll: prompt alpha written after appearing");
+
+        // unchanged text: no TextMesh writes while polling
+        int promptWrites = Tm(w, "Prompt").TextWriteCount;
+        int outlineWrites = Tm(w, "PromptOutline").TextWriteCount;
+        for (int i = 0; i < 100; i++) Tick(w, 0.01f); // 1 s -> ~5 polls
+        EqInt(Tm(w, "Prompt").TextWriteCount, promptWrites, "poll: unchanged prompt writes no TextMesh text");
+        EqInt(Tm(w, "PromptOutline").TextWriteCount, outlineWrites, "poll: unchanged outline writes no TextMesh text");
+
+        // poll cadence: ~5 Hz (not every frame)
+        inter.PromptTextCalls = 0;
+        for (int i = 0; i < 100; i++) Tick(w, 0.01f);
+        Check(inter.PromptTextCalls >= 4 && inter.PromptTextCalls <= 6, "poll: ~5 GetPromptText calls per second (got " + inter.PromptTextCalls + ")");
+
+        // prompt text change picked up on the next poll, pill width follows the new text
+        float widthBefore = w.PillWidthMeters;
+        int meshBuildsBefore = Field<Mesh>(w, "_pillMesh").VerticesWriteCount;
+        inter.PromptText = "Move Darlene to this back room";
+        Tick(w, 0.01f);
+        EqStr(w.PromptLine, "[E] Collect 2 bottles", "poll: old line kept before next poll");
+        for (int i = 0; i < 21; i++) Tick(w, 0.01f); // > 0.2 s
+        EqStr(w.PromptLine, "[E] Move Darlene to this back room", "poll: new line after next poll");
+        Check(w.PillWidthMeters > widthBefore, "poll: wider text -> wider pill");
+        Check(Field<Mesh>(w, "_pillMesh").VerticesWriteCount > meshBuildsBefore, "poll: pill mesh rebuilt for the new width");
+        Near(Field<Mesh>(w, "_pillMesh").bounds.size.x, w.PillWidthMeters, 1e-4f, "poll: mesh width == PillWidthMeters");
+
+        // prompt becomes empty -> pill hides on the next poll
+        inter.PromptText = "";
+        for (int i = 0; i < 21; i++) Tick(w, 0.01f);
+        Check(!w.HasPrompt && !w.IsPromptVisible, "poll: cleared prompt hides pill");
+        EqStr(w.PromptLine, "", "poll: cleared PromptLine");
+        Check(!Rn(w, "Prompt").enabled && !Rn(w, "Pill").enabled, "poll: renderers off after clear");
+
+        // title/subtitle/outline alpha writes continue while only the title is shown
+        cam.transform.position = new Vector3(2f + 6f, 0f, 0f); // 6 m
+        w.RefreshNow();
+        Near(w.Opacity, 0.75f, 1e-4f, "6 m: opacity 0.75");
+        Near(Tm(w, "Title").color.a, 0.75f, 1e-4f, "6 m: title alpha 0.75");
+        Near(Tm(w, "TitleOutline").color.a, 0.75f, 1e-4f, "6 m: outline alpha 0.75");
+        Near(Tm(w, "Subtitle").color.a, 0.75f, 1e-4f, "6 m: subtitle alpha 0.75");
+    }
+
+    private static void TestFocus()
+    {
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject player = Go("Player");
+        PlayerInteractor interactor = player.AddComponent<PlayerInteractor>();
+        GameObject root = Go("Darlene");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Talk to Darlene";
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Darlene", "Back Room");
+        WorldLabelWidget w = MakeWidget(root, "Darlene", "Back Room", inter, tag);
+
+        Material m = Field<Material>(w, "_pillMaterial");
+        Texture2D idleTex = Field<Texture2D>(w, "_pillTexIdle");
+        Texture2D focusTex = Field<Texture2D>(w, "_pillTexFocus");
+        Transform pillT = FindT(w.transform, "Billboard/Pill");
+
+        Check(w.IsPromptVisible && !w.IsFocused, "focus: idle at start");
+        Check(ReferenceEquals(m.textures["_BaseMap"], idleTex), "focus: idle texture bound");
+        NearC(Tm(w, "Prompt").color, WorldLabelStyle.PromptIdleColor, 1e-4f, "focus: idle prompt colour cream");
+        Check(pillT.localScale == Vector3.one, "focus: idle pill scale 1");
+
+        // focus: interactor targets this interactable
+        interactor.CurrentTarget = inter;
+        w.RefreshNow();
+        Check(w.IsFocused, "focus: IsFocused true when CurrentTarget == bound interactable");
+        Check(w.IsPromptVisible, "focus: prompt still visible");
+        NearC(Tm(w, "Prompt").color, WorldLabelStyle.PromptFocusedColor, 1e-4f, "focus: prompt colour amber #F2B84B");
+        NearC(Tm(w, "PromptOutline").color, WorldLabelStyle.OutlineColor, 1e-4f, "focus: prompt outline dark");
+        NearC(Tm(w, "Title").color, WorldLabelStyle.TitleColor, 1e-4f, "focus: title stays cream (not colour-only)");
+        Check(ReferenceEquals(m.textures["_BaseMap"], focusTex), "focus: focused texture bound");
+        NearC(m.textures["_BaseMap"] != null ? ((Texture2D)m.textures["_BaseMap"]).GetPixel(24, 24) : Color.clear, new Color(0x1A / 255f, 0x14 / 255f, 0x08 / 255f, 0.92f), 0.01f, "focus: focused texture is the amber-bordered dark pill");
+        Near(pillT.localScale.x, 1.06f, 1e-5f, "focus: pill scale x 1.06");
+        Near(pillT.localScale.y, 1.06f, 1e-5f, "focus: pill scale y 1.06");
+        Check(w.TitleVisible, "focus: title visible");
+
+        // a different interactable targeted -> unfocus
+        TestInteractable other = Go("Other").AddComponent<TestInteractable>();
+        interactor.CurrentTarget = other;
+        w.RefreshNow();
+        Check(!w.IsFocused, "focus: other target -> not focused");
+        Check(ReferenceEquals(m.textures["_BaseMap"], idleTex), "focus: idle texture restored");
+        NearC(Tm(w, "Prompt").color, WorldLabelStyle.PromptIdleColor, 1e-4f, "focus: idle prompt colour restored");
+        Check(pillT.localScale == Vector3.one, "focus: pill scale restored");
+        Check(w.IsPromptVisible, "focus: prompt still visible when unfocused");
+
+        // focus change polls the prompt IMMEDIATELY (well inside the 0.2 s window)
+        interactor.CurrentTarget = null;
+        Tick(w, 0.01f);
+        inter.PromptText = "Talk to Darlene";
+        inter.PromptTextCalls = 0;
+        interactor.CurrentTarget = inter;
+        Tick(w, 0.01f); // 0.02 s after the last poll at most
+        Check(w.IsFocused, "focus change: focused");
+        EqStr(w.PromptLine, "[E] Talk to Darlene", "focus change: prompt polled immediately");
+        EqInt(inter.PromptTextCalls, 1, "focus change: exactly one immediate poll");
+
+        // prompt updates on focus change even when the text got longer
+        interactor.CurrentTarget = null;
+        Tick(w, 0.01f);
+        inter.PromptText = "Recruit Darlene";
+        interactor.CurrentTarget = inter;
+        Tick(w, 0.01f);
+        EqStr(w.PromptLine, "[E] Recruit Darlene", "focus change: new prompt text immediately");
+        NearC(Tm(w, "Prompt").color, WorldLabelStyle.PromptFocusedColor, 1e-4f, "focus change: amber after immediate poll");
+
+        // focused but prompt text empty -> pill hides, IsFocused stays a raw reference match
+        inter.PromptText = "";
+        interactor.CurrentTarget = null;
+        Tick(w, 0.01f);
+        interactor.CurrentTarget = inter;
+        Tick(w, 0.01f);
+        Check(w.IsFocused, "focus + empty prompt: IsFocused raw match");
+        Check(!w.IsPromptVisible && !Rn(w, "Pill").enabled, "focus + empty prompt: pill hidden");
+        Check(!w.IsFocused || pillT.localScale.x == 1.06f, "focus visuals applied regardless of pill visibility");
+
+        // non-interactable target / null interactor: no focus
+        interactor.CurrentTarget = inter;
+        inter.PromptText = "Talk to Darlene";
+        w.RefreshNow();
+        Check(w.IsFocused && w.IsPromptVisible, "focus restored");
+        w.SetInteractor(null);
+        UnityEngine.Object.Destroy(interactor);
+        w.RefreshNow();
+        Check(!w.IsFocused, "focus: interactor gone -> not focused");
+        NearC(Tm(w, "Prompt").color, WorldLabelStyle.PromptIdleColor, 1e-4f, "focus: idle after interactor gone");
+    }
+
+    private static void TestInteractorLookupLater()
+    {
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject root = Go("Darlene");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Talk to Darlene";
+        WorldLabelWidget w = MakeWidget(root, "Darlene", "", inter);
+        Check(w.IsPromptVisible && !w.IsFocused, "late interactor: prompt visible, unfocused");
+
+        Time.unscaledTime += 0.3f;
+        GameObject player = Go("Player");
+        PlayerInteractor interactor = player.AddComponent<PlayerInteractor>();
+        interactor.CurrentTarget = inter;
+        Tick(w, 0.01f); // 0.31 s after attach -> not retried yet (retry window 0.5 s)
+        Check(!w.IsFocused, "late interactor: not looked up before 0.5 s");
+        Tick(w, 0.2f); // 0.51 s
+        Check(w.IsFocused, "late interactor: found at the 0.5 s retry");
+        NearC(Tm(w, "Prompt").color, WorldLabelStyle.PromptFocusedColor, 1e-4f, "late interactor: focused colours");
+    }
+
+    private static void TestViewerResolution()
+    {
+        ResetWorld();
+        GameObject root = Go("Darlene");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Talk";
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Darlene", "");
+        WorldLabelWidget w = MakeWidget(root, "Darlene", "", inter, tag);
+
+        // no camera at all: hidden, +inf distance, renderers off
+        Check(!w.IsVisible && !w.TitleVisible && !w.IsPromptVisible, "no viewer: hidden");
+        Check(float.IsPositiveInfinity(w.DistanceToViewer), "no viewer: DistanceToViewer +inf");
+        Check(!Rn(w, "Title").enabled && !Rn(w, "Pill").enabled, "no viewer: renderers off");
+
+        // 0.25 s later: still no retry (retry window 0.5 s)
+        Camera cam = MakeCamera(0f, 0f, -2f);
+        Tick(w, 0.25f);
+        Check(!w.IsVisible, "no viewer: camera appearing before 0.5 s is not picked up yet");
+        Tick(w, 0.26f); // 0.51 s
+        Check(w.IsVisible && w.TitleVisible && w.IsPromptVisible, "viewer: Camera.main resolved at the 0.5 s retry");
+        Near(w.DistanceToViewer, 2f, 1e-4f, "viewer: distance uses Camera.main position");
+
+        // explicit viewCamera wins over Camera.main
+        Camera other = Go("OtherCam", null, 0f, 0f, -5f).AddComponent<Camera>();
+        w.ViewCamera = other;
+        w.RefreshNow();
+        Near(w.DistanceToViewer, 5f, 1e-4f, "viewer: ViewCamera override used");
+        Check(!w.IsPromptVisible, "viewer: 5 m via override -> prompt hidden");
+        w.ViewCamera = null;
+
+        // playerOverride used when no viewCamera
+        GameObject eye = Go("Eye", null, 0f, 0f, -2.5f);
+        w.PlayerOverride = eye.transform;
+        w.RefreshNow();
+        Near(w.DistanceToViewer, 2.5f, 1e-4f, "viewer: PlayerOverride used");
+        Check(w.IsPromptVisible, "viewer: 2.5 m via override -> prompt visible");
+        w.PlayerOverride = null;
+        w.RefreshNow();
+        Near(w.DistanceToViewer, 2f, 1e-4f, "viewer: back to Camera.main");
+        Check(cam != null, "viewer: camera alive");
+    }
+
+    private static void TestOwnBodyAndPlayerRoot()
+    {
+        ResetWorld();
+        // player root: ProceduralCharacter.IsPlayer -> the director skips it entirely
+        GameObject playerRoot = Go("Player");
+        ProceduralCharacter playerPc = playerRoot.AddComponent<ProceduralCharacter>();
+        playerPc.IsPlayer = true;
+        playerPc.DisplayName = "Player";
+        WorldTitleTag tag = playerRoot.AddComponent<WorldTitleTag>();
+        tag.Configure("Me", "Player");
+        Camera cam = MakeCamera(0f, 1.6f, 0f, playerRoot.transform);
+        int created = WorldLabelDirector.Scan();
+        EqInt(created, 0, "own body: director creates nothing for the player root");
+        Check(FindT(playerRoot.transform, "WorldLabel") == null, "own body: no WorldLabel under the player root");
+
+        // own-body guard inside the widget: viewer inside the label root's hierarchy -> hidden
+        TestInteractable inter = playerRoot.AddComponent<TestInteractable>();
+        inter.PromptText = "Interact";
+        WorldLabelWidget w = MakeWidget(playerRoot, "Player", "", inter, tag);
+        Check(!w.IsVisible && !w.TitleVisible && !w.IsPromptVisible, "own body: widget hidden when the viewer is a child of the label root");
+        Check(!Rn(w, "Title").enabled && !Rn(w, "Pill").enabled && !Rn(w, "Prompt").enabled, "own body: renderers off");
+        Near(w.DistanceToViewer, 1.6f, 1e-4f, "own body: distance still reported");
+        Check(cam != null, "own body: camera alive");
+
+        // other NPC unaffected by the player's camera
+        GameObject npc = Go("Darlene", null, 0f, 0f, -3f);
+        TestInteractable npcInter = npc.AddComponent<TestInteractable>();
+        npcInter.PromptText = "Talk";
+        WorldLabelWidget w2 = MakeWidget(npc, "Darlene", "", npcInter);
+        Check(w2.TitleVisible && w2.IsPromptVisible, "own body: other NPC visible from the player camera");
+        Near(w2.DistanceToViewer, new Vector3(0f, 1.6f, 3f).magnitude, 1e-4f, "own body: other NPC distance 3.4 m (3 m + eye height 1.6)");
+
+        // label root under playerOverride -> hidden
+        GameObject sub = Go("Held", playerRoot.transform, 5f, 0f, 0f);
+        WorldLabelWidget w3 = MakeWidget(sub, "Held", "", null);
+        w3.PlayerOverride = playerRoot.transform;
+        w3.RefreshNow();
+        Check(!w3.IsVisible, "own body: label root under playerOverride hidden");
+    }
+
+    private static void TestCharacterAnchorAndNameplateDisable()
+    {
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject npc = Go("Darlene");
+        NpcCharacterPresenter presenter = npc.AddComponent<NpcCharacterPresenter>();
+        presenter.Preset = NpcCharacterPreset.Darlene;
+        TestInteractable dialogue = npc.AddComponent<TestInteractable>();
+        dialogue.PromptText = "Talk to Darlene";
+        WorldTitleTag tag = npc.AddComponent<WorldTitleTag>();
+        tag.Configure("Darlene", "Back Room");
+
+        // generated body (child) + HeadAnchor + the T-021 nameplate the ProceduralCharacter would attach
+        GameObject body = Go("Darlene_Body", npc.transform);
+        ProceduralCharacter pc = body.AddComponent<ProceduralCharacter>();
+        pc.DisplayName = "Darlene";
+        Go("HeadAnchor", body.transform, 0.3f, 1.95f, 0f);
+        GameObject plateGo = Go("Nameplate", body.transform);
+        CharacterNameplate plate = plateGo.AddComponent<CharacterNameplate>();
+        Check(plate.enabled, "nameplate: enabled before the scan");
+        Renderer plateRenderer = FindT(plateGo.transform, "Label").GetComponent<Renderer>();
+        Check(plateRenderer.enabled, "nameplate: its label renderer is on before the scan");
+
+        int created = WorldLabelDirector.Scan();
+        EqInt(created, 1, "character: one widget for the NPC root");
+        WorldLabelWidget w = npc.GetComponentInChildren<WorldLabelWidget>(true);
+        Check(w != null, "character: widget created");
+        Check(ReferenceEquals(w.LabelRoot, npc.transform), "character: label root is the NPC root (not the generated body)");
+        EqStr(w.Title, "Darlene", "character: title from tag");
+        EqStr(w.Subtitle, "Back Room", "character: subtitle from tag");
+        Check(ReferenceEquals(w.BoundInteractable, dialogue), "character: interactable = DialogueRunner on the root");
+
+        // nameplate component disabled (not destroyed), its renderers off
+        Check(!plate.enabled, "nameplate: CharacterNameplate component disabled");
+        Check(plateGo != null && FindT(npc.transform, "Darlene_Body/Nameplate") != null, "nameplate: object still exists");
+        Check(!plateRenderer.enabled, "nameplate: its label renderer disabled by OnDisable");
+        Check(plateRenderer.StubDestroyed == false, "nameplate: renderer not destroyed");
+        Check(ReferenceEquals(plateGo.GetComponent<CharacterNameplate>(), plate), "nameplate: component still findable for EditMode tests");
+        EqStr(Tm(w, "Title").text, "Darlene", "character: widget title text");
+        Check(w.TitleVisible && w.IsPromptVisible, "character: widget visible at 3 m");
+
+        // anchor = HeadAnchor (0.3, 1.95, 0)
+        Check(ReferenceEquals(w.AnchorTransform, FindT(npc.transform, "Darlene_Body/HeadAnchor")), "character: anchor = ProceduralCharacter HeadAnchor");
+        Transform bb = FindT(w.transform, "Billboard");
+        Check(bb.position == new Vector3(0.3f, 1.95f, 0f), "character: billboard at the HeadAnchor");
+        float expect = new Vector3(0.3f, 0.35f, -3f).magnitude;
+        Near(w.DistanceToViewer, expect, 1e-4f, "character: distance measured to the head anchor");
+        Vector3 toViewer = new Vector3(0f, 1.6f, -3f) - new Vector3(0.3f, 1.95f, 0f);
+        Near(Vector3.Dot(ReadableFace(w), toViewer.normalized), 1f, 1e-4f, "character: billboard faces the viewer");
+
+        // idle time: a few frames of steady state
+        for (int i = 0; i < 5; i++) { Time.unscaledTime += 0.01f; npc.TickLateUpdate(); }
+
+        // re-scan is idempotent: nothing new, nameplate stays disabled
+        EqInt(WorldLabelDirector.Scan(), 0, "character: second scan creates nothing");
+        EqInt(npc.GetComponentsInChildren<WorldLabelWidget>(true).Length, 1, "character: still one widget");
+    }
+
+    private static void TestAnchors()
+    {
+        // (b) collider bounds max.y
+        ResetWorld();
+        MakeCamera(5f, 1.6f, -3f);
+        GameObject crate = Go("Crate", null, 5f, 0f, 0f);
+        TestInteractable inter = crate.AddComponent<TestInteractable>();
+        inter.PromptText = "Collect 2 bottles";
+        BoxCollider box = crate.AddComponent<BoxCollider>();
+        box.bounds = new Bounds(new Vector3(5f, 1f, 0f), new Vector3(1f, 2f, 1f)); // top = y 2
+        WorldTitleTag tag = crate.AddComponent<WorldTitleTag>();
+        tag.Configure("Back-Room Crate", "Darlene's daily output");
+        WorldLabelWidget w = MakeWidget(crate, "Back-Room Crate", "Darlene's daily output", inter, tag);
+        Check(w.AnchorTransform == null, "collider anchor: no HeadAnchor");
+        Transform bb = FindT(w.transform, "Billboard");
+        Check(bb.position == new Vector3(5f, 2f, 0f), "collider anchor: billboard at (root.x, bounds.max.y, root.z)");
+        Near(w.DistanceToViewer, new Vector3(0f, 0.4f, -3f).magnitude, 1e-4f, "collider anchor: distance to the anchor");
+
+        // disabled collider is ignored -> falls back to root + heightOffset
+        box.enabled = false;
+        tag.HeightOffset = 0.5f;
+        w.RefreshNow();
+        Check(bb.position == new Vector3(5f, 0.5f, 0f), "collider anchor: disabled collider -> root + tag heightOffset");
+
+        // additional collider under a child raises the anchor
+        box.enabled = true;
+        GameObject lid = Go("Lid", crate.transform, 5f, 0f, 0f);
+        CapsuleCollider cap = lid.AddComponent<CapsuleCollider>();
+        cap.bounds = new Bounds(new Vector3(5f, 1.5f, 0f), new Vector3(1f, 1f, 1f)); // top = 2.0 equal
+        cap.bounds = new Bounds(new Vector3(5f, 2f, 0f), new Vector3(1f, 1f, 1f)); // top = 2.5
+        w.RefreshNow();
+        Check(bb.position == new Vector3(5f, 2.5f, 0f), "collider anchor: child collider included (max.y 2.5)");
+
+        // (c) no collider, no anchor -> root + heightOffset
+        ResetWorld();
+        MakeCamera(2f, 1.6f, -1f);
+        GameObject prop = Go("Prop", null, 2f, 0.1f, 2f);
+        WorldTitleTag tag2 = prop.AddComponent<WorldTitleTag>();
+        tag2.Configure("The Rusty Spur", "Dive bar — for sale $300 dirty", 0.5f);
+        WorldLabelWidget w2 = MakeWidget(prop, "The Rusty Spur", "Dive bar — for sale $300 dirty", null, tag2);
+        Transform bb2 = FindT(w2.transform, "Billboard");
+        Check(bb2.position == new Vector3(2f, 0.6f, 2f), "height offset anchor: root + tag heightOffset");
+        Check(!w2.IsPromptVisible, "tag-only root: no pill");
+        Check(w2.TitleVisible, "tag-only root: title visible");
+        Check(w2.Subtitle.Length > 0, "tag-only root: subtitle set");
+        Near(Tm(w2, "Subtitle").color.a, 1f, 1e-5f, "tag-only root: subtitle at alpha 1 inside 5 m");
+
+        // anchor found by child name "HeadAnchor" even without a ProceduralCharacter
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject npc = Go("PlainNpc");
+        Go("Body", npc.transform).transform.SetParent(npc.transform, false);
+        Go("HeadAnchor", npc.transform.GetChild(0), 0f, 1.9f, 0f);
+        WorldLabelWidget w3 = MakeWidget(npc, "Regular", "", null);
+        Check(w3.AnchorTransform != null && w3.AnchorTransform.name == "HeadAnchor", "anchor: child named HeadAnchor found without ProceduralCharacter");
+        Check(FindT(w3.transform, "Billboard").position == new Vector3(0f, 1.9f, 0f), "anchor: named HeadAnchor position used");
+
+        // root-position fallback with widget heightOffset serialized override (no tag)
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject bare = Go("Bare", null, 0f, 0.25f, 0f);
+        WorldLabelWidget w4 = MakeWidget(bare, "Bare", "", null);
+        Check(FindT(w4.transform, "Billboard").position == new Vector3(0f, 0.25f, 0f), "anchor: root position when nothing else");
+    }
+
+    private static void TestBillboardMath()
+    {
+        ResetWorld();
+        Camera cam = MakeCamera(0f, 0f, 0f);
+        GameObject root = Go("Root", null, 0f, 0f, 0f);
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Sign", "");
+        WorldLabelWidget w = MakeWidget(root, "Sign", "", null, tag);
+        Transform bb = FindT(w.transform, "Billboard");
+
+        // viewer east: readable face looks toward the viewer
+        cam.transform.position = new Vector3(3f, 0f, 0f);
+        w.RefreshNow();
+        Near(Vector3.Dot(ReadableFace(w), new Vector3(1f, 0f, 0f)), 1f, 1e-4f, "billboard: viewer east");
+        Near(Vector3.Dot(bb.up, Vector3.up), 1f, 1e-4f, "billboard: upright for level viewer (east)");
+
+        cam.transform.position = new Vector3(-3f, 0f, 0f);
+        w.RefreshNow();
+        Near(Vector3.Dot(ReadableFace(w), new Vector3(-1f, 0f, 0f)), 1f, 1e-4f, "billboard: viewer west");
+
+        cam.transform.position = new Vector3(0f, 0f, -3f);
+        w.RefreshNow();
+        Near(Vector3.Dot(ReadableFace(w), new Vector3(0f, 0f, -1f)), 1f, 1e-4f, "billboard: viewer south");
+
+        cam.transform.position = new Vector3(2f, 0f, 2f);
+        w.RefreshNow();
+        Near(Vector3.Dot(ReadableFace(w), new Vector3(1f, 0f, 1f).normalized), 1f, 1e-4f, "billboard: viewer north-east");
+
+        // viewer above: pitch leans toward the viewer, clamped to 25 degrees
+        cam.transform.position = new Vector3(0f, 6f, -3f);
+        w.RefreshNow();
+        Vector3 dir = (new Vector3(0f, 6f, -3f) - new Vector3(0f, 0f, 0f)).normalized;
+        // true elevation atan2(6, 3) = 63.4 deg, clamped to 25 -> 38.4 deg off the viewer direction
+        Near(Vector3.Dot(ReadableFace(w), dir), Mathf.Cos((float)((Math.Atan2(6f, 3f) * 180.0 / Math.PI - 25.0) * Math.PI / 180.0)), 1e-3f, "billboard: readable face leans up toward a viewer above (clamped at 25 deg)");
+        Near(Vector3.Dot(bb.up, Vector3.up), Mathf.Cos(25f * Mathf.Deg2Rad), 1e-3f, "billboard: pitch clamped to 25 deg");
+        float upNoRoll = Vector3.Dot(bb.up, Cross(dir, Vector3.up).normalized);
+        Near(Math.Abs(upNoRoll), 0f, 1e-4f, "billboard: no roll (up stays in the vertical plane)");
+
+        // slight rise: pitch = atan2(rise, horizontal) = atan2(0.5, 2) = 14.0 deg (inside the clamp)
+        cam.transform.position = new Vector3(0f, 0.5f, -2f);
+        w.RefreshNow();
+        Vector3 dir2 = (new Vector3(0f, 0.5f, -2f) - new Vector3(0f, 0f, 0f)).normalized;
+        Near(Vector3.Dot(ReadableFace(w), dir2), 1f, 1e-4f, "billboard: exact aim within the pitch clamp");
+    }
+
+    private static void TestScaledRoot()
+    {
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject root = Go("Scaled", null, 0f, 0f, 0f);
+        root.transform.localScale = new Vector3(2f, 2f, 2f);
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Big", "");
+        WorldLabelWidget w = MakeWidget(root, "Big", "", null, tag);
+        Transform bb = FindT(w.transform, "Billboard");
+        Near(bb.localScale.x, 0.5f, 1e-5f, "scaled root: billboard localScale x 0.5 (world 2 * 0.5 = 1)");
+        Near(bb.lossyScale.x, 1f, 1e-5f, "scaled root: billboard world scale 1");
+        root.transform.localScale = new Vector3(0.5f, 0.5f, 0.5f);
+        w.RefreshNow();
+        Near(bb.localScale.x, 2f, 1e-5f, "scaled root: re-applied when parent scale changes");
+    }
+
+    private static void TestSteadyStateAndAllocations()
+    {
+        ResetWorld();
+        Camera cam = MakeCamera(0f, 1.6f, -3f);
+        GameObject root = Go("Darlene");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Talk to Darlene";
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Darlene", "Back Room");
+        GameObject player = Go("Player");
+        PlayerInteractor interactor = player.AddComponent<PlayerInteractor>();
+        interactor.CurrentTarget = inter;
+        WorldLabelWidget w = MakeWidget(root, "Darlene", "Back Room", inter, tag);
+
+        // settle
+        for (int i = 0; i < 20; i++) Tick(w, 0.016f);
+
+        Transform bb = FindT(w.transform, "Billboard");
+        int cTitle = Tm(w, "Title").ColorWriteCount, cTitleO = Tm(w, "TitleOutline").ColorWriteCount;
+        int cSub = Tm(w, "Subtitle").ColorWriteCount, cSubO = Tm(w, "SubtitleOutline").ColorWriteCount;
+        int cPrompt = Tm(w, "Prompt").ColorWriteCount, cPromptO = Tm(w, "PromptOutline").ColorWriteCount;
+        int tTitle = Tm(w, "Title").TextWriteCount, tPrompt = Tm(w, "Prompt").TextWriteCount;
+        int pos = bb.PositionWriteCount, rot = bb.RotationWriteCount, scl = bb.LocalScaleWriteCount;
+        Mesh mesh = Field<Mesh>(w, "_pillMesh");
+        int builds = mesh.VerticesWriteCount;
+        Texture2D texBefore = (Texture2D)Field<Material>(w, "_pillMaterial").textures["_BaseMap"];
+
+        for (int i = 0; i < 30; i++) Tick(w, 0.016f); // 0.48 s: 2 prompt polls, no change
+
+        EqInt(Tm(w, "Title").ColorWriteCount, cTitle, "steady: no title colour writes");
+        EqInt(Tm(w, "TitleOutline").ColorWriteCount, cTitleO, "steady: no title outline colour writes");
+        EqInt(Tm(w, "Subtitle").ColorWriteCount, cSub, "steady: no subtitle colour writes");
+        EqInt(Tm(w, "SubtitleOutline").ColorWriteCount, cSubO, "steady: no subtitle outline colour writes");
+        EqInt(Tm(w, "Prompt").ColorWriteCount, cPrompt, "steady: no prompt colour writes");
+        EqInt(Tm(w, "PromptOutline").ColorWriteCount, cPromptO, "steady: no prompt outline colour writes");
+        EqInt(Tm(w, "Title").TextWriteCount, tTitle, "steady: no title text writes");
+        EqInt(Tm(w, "Prompt").TextWriteCount, tPrompt, "steady: no prompt text writes");
+        EqInt(bb.PositionWriteCount, pos, "steady: no billboard position writes");
+        EqInt(bb.RotationWriteCount, rot, "steady: no billboard rotation writes");
+        EqInt(bb.LocalScaleWriteCount, scl, "steady: no billboard scale writes");
+        EqInt(mesh.VerticesWriteCount, builds, "steady: no pill mesh rebuilds");
+        Check(ReferenceEquals(Field<Material>(w, "_pillMaterial").textures["_BaseMap"], texBefore), "steady: texture not re-set");
+
+        // moving the viewer sideways: rotation written once, then quiet again
+        cam.transform.position = new Vector3(1.5f, 1.6f, -3f);
+        Tick(w, 0.016f);
+        EqInt(bb.RotationWriteCount, rot + 1, "moving viewer: rotation written once");
+        Tick(w, 0.016f);
+        Tick(w, 0.016f);
+        EqInt(bb.RotationWriteCount, rot + 1, "moving viewer: quiet afterwards");
+
+        // moving closer through the title (still outside prompt range): colours written only while alpha moves
+        int colBefore = Tm(w, "Prompt").ColorWriteCount;
+        int titleColBefore = Tm(w, "Title").ColorWriteCount;
+        cam.transform.position = new Vector3(1.5f, 1.6f, -4f); // ~4.2 m -> alpha 1
+        Tick(w, 0.016f);
+        Check(Tm(w, "Title").ColorWriteCount >= titleColBefore, "fade: colour writes allowed when alpha changes");
+        int titleColAfter = Tm(w, "Title").ColorWriteCount;
+        for (int i = 0; i < 10; i++) Tick(w, 0.016f);
+        EqInt(Tm(w, "Title").ColorWriteCount, titleColAfter, "fade: quiet after alpha settled");
+        EqInt(Tm(w, "Prompt").ColorWriteCount, colBefore, "fade: prompt colour untouched while out of range");
+
+        // no allocations over 1000 steady frames (16 s, ~80 prompt polls); first run warms up JIT / tiering
+        for (int i = 0; i < 1000; i++) Tick(w, 0.016f);
+        inter.PromptTextCalls = 0;
+        long bytes0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) Tick(w, 0.016f);
+        long bytes1 = GC.GetAllocatedBytesForCurrentThread();
+        EqInt((int)(bytes1 - bytes0), 0, "alloc: 0 bytes over 1000 steady frames");
+        Check(inter.PromptTextCalls >= 70 && inter.PromptTextCalls <= 90, "alloc: ~5 polls/s during the 16 s run (got " + inter.PromptTextCalls + ")");
+
+        // hidden steady state: 0 bytes as well
+        cam.transform.position = new Vector3(0f, 1.6f, -30f);
+        Tick(w, 0.016f);
+        Check(!w.IsVisible, "hidden steady: hidden at 30 m");
+        for (int i = 0; i < 200; i++) Tick(w, 0.016f); // warm-up again for the hidden path
+        bytes0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) Tick(w, 0.016f);
+        bytes1 = GC.GetAllocatedBytesForCurrentThread();
+        EqInt((int)(bytes1 - bytes0), 0, "alloc: 0 bytes over 1000 hidden frames");
+    }
+
+    private static void TestDirectorScan()
+    {
+        ResetWorld();
+        Camera cam = MakeCamera(0f, 1.6f, -3f);
+        GameObject runtimeRoot = Go("RuntimeRoot");
+        GameObject directorGo = Go("WorldLabels", runtimeRoot.transform);
+        WorldLabelDirector director = directorGo.AddComponent<WorldLabelDirector>();
+
+        // NPC root with presenter + tag + DialogueRunner-like interactable + generated body
+        GameObject darlene = Go("Darlene", runtimeRoot.transform, 0f, 0f, 0f);
+        NpcCharacterPresenter dPres = darlene.AddComponent<NpcCharacterPresenter>();
+        dPres.Preset = NpcCharacterPreset.Darlene;
+        TestInteractable dTalk = darlene.AddComponent<TestInteractable>();
+        dTalk.PromptText = "Talk to Darlene";
+        WorldTitleTag dTag = darlene.AddComponent<WorldTitleTag>();
+        dTag.Configure("Darlene", "Back Room");
+        GameObject dBody = Go("Darlene_Body", darlene.transform);
+        ProceduralCharacter dPc = dBody.AddComponent<ProceduralCharacter>();
+        dPc.DisplayName = "Darlene";
+        Go("HeadAnchor", dBody.transform, 0f, 1.95f, 0f);
+        CharacterNameplate dPlate = Go("Nameplate", dBody.transform).AddComponent<CharacterNameplate>();
+
+        // NPC without a tag: title from ProceduralCharacter.DisplayName
+        GameObject randy = Go("Randy", runtimeRoot.transform, 1f, 0f, -2f);
+        NpcCharacterPresenter rPres = randy.AddComponent<NpcCharacterPresenter>();
+        rPres.Preset = NpcCharacterPreset.Randy;
+        ProceduralCharacter rPc = Go("Randy_Body", randy.transform).AddComponent<ProceduralCharacter>();
+        rPc.DisplayName = "Randy";
+        Transform rHead = Go("HeadAnchor", rPc.transform, 1f, 1.95f, -2f).transform;
+        rPc.HeadAnchor = rHead;
+        CharacterNameplate rPlate = Go("Nameplate", rPc.transform).AddComponent<CharacterNameplate>();
+
+        // presenter without a built body and without a tag: NpcCharacterPresenter.DisplayNameFor fallback
+        GameObject shopkeeper = Go("Shopkeeper", runtimeRoot.transform, 2f, 0f, 0f);
+        NpcCharacterPresenter sPres = shopkeeper.AddComponent<NpcCharacterPresenter>();
+        sPres.Preset = NpcCharacterPreset.Shopkeeper;
+        WorldTitleTag sTag = shopkeeper.AddComponent<WorldTitleTag>();
+        sTag.Configure("Shopkeeper", "Ashford Hardware");
+
+        // site marker: tag only, no interactable, no character
+        GameObject sites = Go("Sites", runtimeRoot.transform);
+        GameObject spurSite = Go("Site_ashford_spur", sites.transform, 21f, 0.1f, 15f);
+        WorldTitleTag spurTag = spurSite.AddComponent<WorldTitleTag>();
+        spurTag.Configure("The Rusty Spur", "Dive bar — for sale $300 dirty");
+
+        // interactable-only root: pill, no title
+        GameObject propOnly = Go("LooseCrate", runtimeRoot.transform, -5f, 0f, 0f);
+        TestInteractable propInter = propOnly.AddComponent<TestInteractable>();
+        propInter.PromptText = "Open";
+
+        // presenter without body or tag -> presenter-name fallback
+        GameObject nameless = Go("Unbuilt", runtimeRoot.transform, 9f, 0f, 0f);
+        NpcCharacterPresenter nPres = nameless.AddComponent<NpcCharacterPresenter>();
+        nPres.Preset = NpcCharacterPreset.Randy;
+
+        // a root with nothing on it: ignored
+        Go("Empty", runtimeRoot.transform, 12f, 0f, 0f);
+
+        // Start() runs the scan and fills Widgets
+        StubLifecycle.Call(director, "Start");
+        EqInt(director.Widgets.Count, 6, "director: 6 widgets after Start (Darlene, Randy, Shopkeeper, spur site, crate, unbuilt)");
+        WorldLabelWidget dW = darlene.GetComponentInChildren<WorldLabelWidget>(true);
+        Check(dW != null, "director: widget under Darlene root");
+        Check(dW.LabelRoot == darlene.transform, "director: Darlene widget parented to the NPC root");
+        EqStr(dW.Title, "Darlene", "director: Darlene title = tag");
+        EqStr(dW.Subtitle, "Back Room", "director: Darlene subtitle = tag");
+        Check(ReferenceEquals(dW.BoundInteractable, dTalk), "director: Darlene interactable bound");
+        Check(!dPlate.enabled, "director: Darlene CharacterNameplate disabled");
+        Check(dW.AnchorTransform != null && dW.AnchorTransform.name == "HeadAnchor", "director: Darlene anchored at the body HeadAnchor");
+        Check(dW.TitleVisible && dW.IsPromptVisible, "director: Darlene title + prompt visible at 3 m");
+
+        WorldLabelWidget rW = randy.GetComponentInChildren<WorldLabelWidget>(true);
+        Check(rW != null, "director: widget under Randy root");
+        EqStr(rW.Title, "Randy", "director: Randy title = ProceduralCharacter.DisplayName");
+        EqStr(rW.Subtitle, "", "director: Randy subtitle empty (no tag)");
+        Check(rW.BoundInteractable == null, "director: Randy has no interactable");
+        Check(!rW.IsPromptVisible, "director: Randy shows no pill");
+        Check(!rPlate.enabled, "director: Randy CharacterNameplate disabled");
+        Check(ReferenceEquals(rW.AnchorTransform, rHead), "director: Randy anchor = ProceduralCharacter.HeadAnchor");
+        Check(FindT(rW.transform, "Billboard").position == new Vector3(1f, 1.95f, -2f), "director: Randy billboard at the HeadAnchor (1, 1.95, -2)");
+
+        WorldLabelWidget sW = shopkeeper.GetComponentInChildren<WorldLabelWidget>(true);
+        Check(sW != null, "director: widget under Shopkeeper root");
+        EqStr(sW.Title, "Shopkeeper", "director: Shopkeeper title = tag");
+        EqStr(sW.Subtitle, "Ashford Hardware", "director: Shopkeeper subtitle = tag");
+        Check(sW.BoundInteractable == null && !sW.IsPromptVisible, "director: Shopkeeper (no interactable) shows no pill");
+
+        WorldLabelWidget siteW = spurSite.GetComponentInChildren<WorldLabelWidget>(true);
+        Check(siteW != null, "director: widget under the site marker");
+        EqStr(siteW.Title, "The Rusty Spur", "director: site title");
+        EqStr(siteW.Subtitle, "Dive bar — for sale $300 dirty", "director: site subtitle");
+        Check(siteW.BoundInteractable == null, "director: site has no interactable");
+        Check(!siteW.IsPromptVisible, "director: site shows no pill");
+        Check(!siteW.TitleVisible, "director: site too far at Start (21 m)");
+        cam.transform.position = new Vector3(21f, 1.6f, 11f); // 4.27 m from the site marker (inside 5 m)
+        siteW.RefreshNow();
+        Check(siteW.TitleVisible, "director: site title visible when the viewer is near");
+        Near(Tm(siteW, "Subtitle").color.a, siteW.Opacity, 1e-4f, "director: site subtitle alpha follows the ramp");
+
+        WorldLabelWidget pW = propOnly.GetComponentInChildren<WorldLabelWidget>(true);
+        Check(pW != null, "director: widget under the interactable-only root");
+        EqStr(pW.Title, "", "director: interactable-only root has no title");
+        Check(!pW.TitleVisible, "director: no title rendered for the interactable-only root");
+        Check(ReferenceEquals(pW.BoundInteractable, propInter), "director: interactable-only root bound");
+        EqStr(pW.PromptLine, "[E] Open", "director: interactable-only root prompt line");
+        cam.transform.position = new Vector3(-5f, 1.6f, -2.5f);
+        pW.RefreshNow();
+        Check(pW.IsPromptVisible && !pW.TitleVisible, "director: interactable-only root shows the pill alone at 2.5 m");
+
+        WorldLabelWidget nW = nameless.GetComponentInChildren<WorldLabelWidget>(true);
+        Check(nW != null, "director: widget under the unbuilt presenter root");
+        EqStr(nW.Title, "Randy", "director: presenter-name fallback (NpcCharacterPresenter.DisplayNameFor)");
+
+        // second Start / Scan: idempotent
+        EqInt(WorldLabelDirector.Scan(), 0, "director: second scan creates nothing");
+        EqInt(director.Widgets.Count, 6, "director: Widgets list unchanged after re-scan");
+        int totalWidgets = UnityEngine.Object.FindObjectsByType<WorldLabelWidget>(FindObjectsInactive.Exclude).Length;
+        EqInt(totalWidgets, 6, "director: six widgets in the whole scene");
+
+        // subtree scan from a fresh director on a not-yet-scanned branch
+        GameObject branch = Go("Branch", runtimeRoot.transform, 30f, 0f, 0f);
+        GameObject taggedChild = Go("Counter", branch.transform, 30f, 0f, 0f);
+        WorldTitleTag cTag = taggedChild.AddComponent<WorldTitleTag>();
+        cTag.Configure("Hardware Store Counter", "Buy base & ingredients");
+        TestInteractable cInter = Go("CounterTop", taggedChild.transform, 30f, 1.2f, 0f).AddComponent<TestInteractable>();
+        cInter.PromptText = "Buy Bourbon";
+        BoxCollider cBox = cInter.gameObject.AddComponent<BoxCollider>();
+        cBox.bounds = new Bounds(new Vector3(30f, 1.5f, 0f), new Vector3(1.6f, 0.4f, 0.8f));
+        EqInt(WorldLabelDirector.Scan(branch.transform), 1, "director: subtree scan creates 1 widget");
+        WorldLabelWidget cW = taggedChild.GetComponentInChildren<WorldLabelWidget>(true);
+        Check(cW != null, "director: widget created under the tagged parent");
+        EqStr(cW.Title, "Hardware Store Counter", "director: parent tag title");
+        EqStr(cW.Subtitle, "Buy base & ingredients", "director: parent tag subtitle");
+        Check(ReferenceEquals(cW.BoundInteractable, cInter), "director: interactable on a child under the tagged parent is bound to the parent's widget");
+        EqInt(director.Widgets.Count, 7, "director: Widgets list synced after the subtree scan");
+        EqInt(WorldLabelDirector.Scan(branch.transform), 0, "director: subtree re-scan idempotent");
+
+        // collider on a child under the tagged parent feeds the anchor (max.y 1.7)
+        cam.transform.position = new Vector3(30f, 1.6f, -2f);
+        cW.RefreshNow();
+        Check(FindT(cW.transform, "Billboard").position == new Vector3(30f, 1.7f, 0f), "director: anchor uses a child collider's top (1.7)");
+        Check(cW.TitleVisible && cW.IsPromptVisible, "director: counter title + prompt visible at 2 m");
+    }
+
+    private static void TestTwoInteractablesOneRoot()
+    {
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -2.5f);
+        GameObject root = Go("Multi");
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Multi", "two interactables");
+        TestInteractable first = root.AddComponent<TestInteractable>();
+        first.PromptText = "First";
+        GameObject child = Go("Child", root.transform);
+        TestInteractable second = child.AddComponent<TestInteractable>();
+        second.PromptText = "Second";
+
+        EqInt(WorldLabelDirector.Scan(), 1, "two interactables: one widget for the root");
+        EqInt(root.GetComponentsInChildren<WorldLabelWidget>(true).Length, 1, "two interactables: exactly one widget object");
+        WorldLabelWidget w = root.GetComponentInChildren<WorldLabelWidget>(true);
+        Check(ReferenceEquals(w.BoundInteractable, first), "two interactables: first interactable on the root bound");
+        EqStr(w.PromptLine, "[E] First", "two interactables: prompt from the bound interactable");
+        EqInt(WorldLabelDirector.Scan(), 0, "two interactables: re-scan creates nothing");
+    }
+
+    private static void TestRuntimeChangesAndDestroy()
+    {
+        ResetWorld();
+        Camera cam = MakeCamera(0f, 1.6f, -2.5f);
+        GameObject root = Go("Crate");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Collect 1 bottle";
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Back-Room Crate", "Darlene's daily output", 0.2f);
+        BoxCollider box = root.AddComponent<BoxCollider>();
+        box.bounds = new Bounds(new Vector3(0f, 0.8f, 0f), new Vector3(1f, 0.8f, 1f)); // top 1.2
+        WorldLabelWidget w = MakeWidget(root, "Back-Room Crate", "Darlene's daily output", inter, tag);
+        Check(FindT(w.transform, "Billboard").position == new Vector3(0f, 1.2f, 0f), "runtime: collider anchor at start");
+
+        // tag.showPrompt = false hides the pill while the title stays
+        tag.ShowPrompt = false;
+        w.RefreshNow();
+        Check(w.TitleVisible && !w.IsPromptVisible, "runtime: tag.ShowPrompt false hides the pill, keeps the title");
+        Check(!Rn(w, "Pill").enabled, "runtime: pill renderer off when ShowPrompt false");
+        tag.ShowPrompt = true;
+        w.RefreshNow();
+        Check(w.IsPromptVisible, "runtime: tag.ShowPrompt true shows the pill again");
+
+        // tag.promptRange overrides the widget range
+        tag.PromptRange = 2.0f;
+        cam.transform.position = new Vector3(0f, 1.6f, -2.5f); // distance to anchor (0,1.2,0) = sqrt(2.5^2+0.4^2) = 2.532
+        w.RefreshNow();
+        Near(w.DistanceToViewer, 2.532f, 2e-3f, "runtime: 2.53 m to the anchor");
+        Check(!w.IsPromptVisible, "runtime: tag.promptRange 2.0 hides the pill at 2.53 m");
+        cam.transform.position = new Vector3(0f, 1.2f, -1.9f); // 1.9 m, still inside the title range and the collider anchor height
+        w.RefreshNow();
+        Check(w.IsPromptVisible, "runtime: pill visible inside tag.promptRange");
+        tag.PromptRange = 3.4f;
+
+        // second Attach with new text swaps the TextMeshes (and clears with null)
+        w.Attach(tag, inter, "Renamed Crate", null);
+        EqStr(w.Title, "Renamed Crate", "reattach: new title");
+        EqStr(w.Subtitle, "", "reattach: null subtitle -> empty");
+        EqStr(Tm(w, "Title").text, "Renamed Crate", "reattach: TextMesh title updated");
+        EqStr(Tm(w, "TitleOutline").text, "Renamed Crate", "reattach: TextMesh outline updated");
+        EqStr(Tm(w, "Subtitle").text, "", "reattach: TextMesh subtitle cleared");
+        Check(!Rn(w, "Subtitle").enabled && !Rn(w, "SubtitleOutline").enabled, "reattach: subtitle renderers off");
+        // subtitle gone -> pill moves up under the title
+        float titleH = 0.022f * 56f * 0.13f;
+        float expectPillY = 0.20f - titleH * 0.5f - WorldLabelStyle.PillGapMeters - WorldLabelStyle.PillHeightMeters * 0.5f;
+        Near(FindT(w.transform, "Billboard/Pill").localPosition.y, expectPillY, 1e-4f, "reattach: pill moves up when the subtitle is removed");
+
+        // Attach with no interactable: pill disappears, prompt cleared
+        w.Attach(tag, null, "Title only", "");
+        Check(!w.HasPrompt && !w.IsPromptVisible, "reattach: no interactable -> no prompt");
+        EqStr(w.PromptLine, "", "reattach: PromptLine cleared");
+
+        // Attach with a tag and null texts: title/subtitle empty, tag kept
+        WorldLabelWidget w2 = MakeWidget(Go("Other", null, 0f, 1.2f, -2f), null, null, inter, tag);
+        EqStr(w2.Title, "", "attach: null title -> empty");
+        EqStr(w2.Subtitle, "", "attach: null subtitle -> empty");
+        Check(ReferenceEquals(w2.Tag, tag), "attach: tag kept");
+        Check(w2.IsPromptVisible && !w2.TitleVisible, "attach: prompt-only label at 2 m");
+        // pill-only layout: no title/subtitle -> pill centre 0.14 above the anchor
+        Near(FindT(w2.transform, "Billboard/Pill").localPosition.y, WorldLabelStyle.PillCenterAboveAnchorWithoutTitleMeters, 1e-5f, "pill-only layout y = 0.14");
+
+        // destroyed interactable (fake-null): prompt cleared, pill hidden, no exception
+        UnityEngine.Object.Destroy(inter);
+        w2.RefreshNow();
+        Check(!w2.HasPrompt && !w2.IsPromptVisible, "destroyed interactable: prompt cleared and pill hidden");
+        EqStr(w2.PromptLine, "", "destroyed interactable: PromptLine cleared");
+
+        // OnDestroy destroys the created material, textures and mesh (no leaks)
+        Material m = Field<Material>(w, "_pillMaterial");
+        Texture2D t1 = Field<Texture2D>(w, "_pillTexIdle"), t2 = Field<Texture2D>(w, "_pillTexFocus");
+        Mesh mesh = Field<Mesh>(w, "_pillMesh");
+        StubLifecycle.Call(w, "OnDestroy");
+        Check(m.StubDestroyed && t1.StubDestroyed && t2.StubDestroyed && mesh.StubDestroyed, "OnDestroy: material, textures and mesh destroyed");
+    }
+
+    private static void TestDisableEnableAndNoFont()
+    {
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -2.5f);
+        GameObject root = Go("Crate");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Collect";
+        WorldLabelWidget w = MakeWidget(root, "Crate", "sub", inter);
+        Check(w.TitleVisible && w.IsPromptVisible, "enable: visible before disabling");
+        w.enabled = false; // stub Behaviour setter calls OnDisable
+        Check(!w.IsVisible && !w.TitleVisible && !w.IsPromptVisible, "disable: flags cleared");
+        Check(!Rn(w, "Title").enabled && !Rn(w, "Subtitle").enabled && !Rn(w, "Prompt").enabled && !Rn(w, "Pill").enabled, "disable: all renderers off");
+        w.enabled = true; // OnEnable
+        Tick(w, 0.01f);   // next LateUpdate
+        Check(w.TitleVisible && w.IsPromptVisible && Rn(w, "Title").enabled && Rn(w, "Pill").enabled, "enable: visible again after OnEnable");
+        Near(Tm(w, "Title").color.a, 1f, 1e-5f, "enable: title colour rewritten");
+        Check(Tm(w, "Prompt").text == "[E] Collect", "enable: prompt line kept");
+
+        // no font available: labels stay blank but nothing throws; one warning only
+        ResetWorld();
+        Resources.Handler = delegate(string path) { return null; };
+        MakeCamera(0f, 1.6f, -2.5f);
+        root = Go("Crate");
+        inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Collect";
+        w = MakeWidget(root, "Crate", "sub", inter);
+        Check(Tm(w, "Title").font == null, "no font: font stays null");
+        EqStr(Debug.LastWarning != null ? "warned" : "none", "warned", "no font: warning logged once");
+        EqInt(Debug.WarningCount, 1, "no font: exactly one warning");
+        MakeWidget(Go("Second"), "Second", "", null);
+        EqInt(Debug.WarningCount, 1, "no font: still one warning for the next label");
+
+        // legacy Arial fallback when LegacyRuntime is missing
+        ResetWorld();
+        Resources.Handler = delegate(string path)
+        {
+            if (path == "Arial.ttf") { Font f = new Font(); f.name = "Arial.ttf"; return f; }
+            return null;
+        };
+        MakeCamera(0f, 1.6f, -2.5f);
+        root = Go("Crate");
+        w = MakeWidget(root, "Crate", "", null);
+        Check(Tm(w, "Title").font != null && Tm(w, "Title").font.name == "Arial.ttf", "font fallback: Arial.ttf");
+        EqInt(Debug.WarningCount, 0, "font fallback: no warning when Arial works");
+    }
+
+    private static void TestMeasureFallback()
+    {
+        ResetWorld();
+        TextMesh.BuildMeshBounds = false; // mesh bounds unreadable -> per-char estimate
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject root = Go("Darlene");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Talk to Darlene";
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Darlene", "Back Room");
+        WorldLabelWidget w = MakeWidget(root, "Darlene", "Back Room", inter, tag);
+
+        float estTitleW = WorldLabelStyle.EstimateTextWidth("Darlene".Length, 56, 0.022f);
+        float estPromptW = WorldLabelStyle.EstimateTextWidth("[E] Talk to Darlene".Length, 56, 0.022f * 0.80f);
+        float expectPillW = WorldLabelStyle.PillWidth(estPromptW, WorldLabelStyle.PillPaddingHorizontalMeters, WorldLabelStyle.PillMinWidthMeters);
+        Near(w.PillWidthMeters, expectPillW, 1e-5f, "fallback: pill width from per-char estimate");
+        Check(estTitleW > 0f, "fallback: title estimate > 0");
+
+        // vertical layout uses the nominal line heights
+        float expectSubY = 0.20f - WorldLabelStyle.TitleLineHeightMeters * 0.5f - WorldLabelStyle.SubtitleGapMeters - WorldLabelStyle.SubtitleLineHeightMeters * 0.5f;
+        Near(Tm(w, "Subtitle").transform.localPosition.y, expectSubY, 1e-5f, "fallback: subtitle y from nominal title line height");
+        float expectPillY = 0.20f - WorldLabelStyle.TitleLineHeightMeters * 0.5f - WorldLabelStyle.SubtitleGapMeters - WorldLabelStyle.SubtitleLineHeightMeters - WorldLabelStyle.PillGapMeters - WorldLabelStyle.PillHeightMeters * 0.5f;
+        Near(Tm(w, "Prompt").transform.localPosition.y, expectPillY, 1e-5f, "fallback: pill y from nominal heights");
+
+        // pill never narrower than the capsule minimum
+        inter.PromptText = "E";
+        w.RefreshNow();
+        Check(w.PillWidthMeters >= WorldLabelStyle.PillMinWidthMeters - 1e-6f, "fallback: pill width >= minimum for short text");
+    }
+
+    private static void TestPromptKeyLabel()
+    {
+        ResetWorld();
+        MakeCamera(0f, 0f, -2f);
+        GameObject root = Go("Crate");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "LOAD BASE";
+        WorldLabelWidget w = MakeWidget(root, "Alley Still", "Load base · pour · shake · collect", inter);
+        EqStr(w.PromptLine, "[E] LOAD BASE", "default key label E");
+
+        ResetWorld();
+        MakeCamera(0f, 0f, -2f);
+        root = Go("Crate");
+        inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Shake";
+        GameObject wg = Go("WorldLabel", root.transform);
+        WorldLabelWidget w2 = wg.AddComponent<WorldLabelWidget>();
+        typeof(WorldLabelWidget).GetField("promptKeyLabel", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(w2, "F");
+        w2.Attach(null, inter, "Still", "");
+        EqStr(w2.PromptLine, "[F] Shake", "custom key label F");
+        // empty key label falls back to "E"
+        typeof(WorldLabelWidget).GetField("promptKeyLabel", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(w2, "");
+        w2.RefreshNow();
+        EqStr(w2.PromptLine, "[F] Shake", "prompt line rebuilt only when the prompt text changes");
+        inter.PromptText = "Pour";
+        w2.RefreshNow();
+        EqStr(w2.PromptLine, "[E] Pour", "empty key label falls back to E");
+    }
+
+    // ==================================================================================== WorldLabelFit (world-label fit for long titles)
+
+    private static readonly string[] LiveTitles_Ashford = {
+        "Pressure Valve",
+        "Corner Store",
+        "Alley Still",
+        "Motel HQ",
+        "Rosa",
+        "June",
+        "Randy",
+        "Pack Cutter",
+        "Diner",
+        "Back-Room Crate",
+        "Shopkeeper",
+        "For Sale — Pack & Card Shop",
+        "Hardware Store Counter",
+        "Vape Counter",
+        "Car Wash",
+        "Lena",
+        "Darlene",
+        "Back-Room Grow",
+        "For Sale — Vape Kiosk",
+        "Rusty Spur Till",
+        "Motel Bed",
+        "The Rusty Spur",
+    };
+
+    private static readonly string[] LiveSubtitles_Ashford = {
+        "Steady the needle — vent in the green band",
+        "Store — for sale $350",
+        "Load base · pour · shake · collect",
+        "Headquarters",
+        "Botanist — Back-Room Grow",
+        "Pack runner",
+        "Owner, The Rusty Spur",
+        "Rip · peel · sleeve · reseal",
+        "Diner — for sale $400",
+        "Darlene's daily output",
+        "Ashford Hardware",
+        "Property sign · $360 dirty",
+        "Buy base & ingredients",
+        "Fill · wrap · label · distract",
+        "Car wash — for sale $500",
+        "Vape chemist",
+        "Back Room",
+        "Plant · care · harvest",
+        "Property sign · $300 dirty",
+        "Sell bottles to customers",
+        "Sleep to the next morning · saves",
+        "Dive bar — for sale $300 dirty",
+    };
+
+    private static readonly string[] LiveTitles_CityB = {
+        "Card Table",
+        "Motel",
+        "For Sale — Red Mesa VIP Lounge",
+        "Tobias",
+        "Mick",
+        "Corner Store",
+        "Vivian",
+        "Collection Round",
+        "For Sale — Vape Kiosk",
+        "Motel HQ",
+        "Dive Bar",
+        "VIP Lounge",
+        "For Sale — Back-Room Card Room",
+        "Vape Counter",
+        "For Sale — Protection Racket",
+    };
+
+    private static readonly string[] LiveSubtitles_CityB = {
+        "Shuffle · deal · read · cash out",
+        "Motel — for sale $350",
+        "Property sign · $520 dirty",
+        "Collector",
+        "Card sharp",
+        "Store — for sale $350",
+        "Lounge hostess",
+        "Knock · press · collect · leave",
+        "Property sign · $300 dirty",
+        "Headquarters",
+        "Bar — for sale $450",
+        "Greet · seat · pour · bill",
+        "Property sign · $420 dirty",
+        "Fill · wrap · label · distract",
+        "Property sign · $380 dirty",
+    };
+
+    private static void TestFitConstants()
+    {
+        EqInt(WorldLabelFit.TitleMaxChars, 30, "fit: TitleMaxChars 30");
+        EqInt(WorldLabelFit.SubtitleMaxChars, 44, "fit: SubtitleMaxChars 44");
+        EqInt(WorldLabelFit.PillMaxChars, 36, "fit: PillMaxChars 36");
+        EqInt(WorldLabelFit.CopyRuleTitleMaxChars, 16, "fit: copy-rule title 16 (guideline, not enforced)");
+        EqInt(WorldLabelFit.CopyRuleSubtitleMaxChars, 44, "fit: copy-rule subtitle 44");
+        EqInt(WorldLabelFit.CopyRulePillMaxChars, 36, "fit: copy-rule pill 36");
+        EqInt(WorldLabelFit.DefaultMaxLines, 2, "fit: DefaultMaxLines 2");
+        EqStr(WorldLabelFit.Ellipsis, "\u2026", "fit: ellipsis is U+2026");
+        EqStr(WorldLabelFit.DefaultKey, "E", "fit: default key E");
+        Check(WorldLabelFit.Pill("E", "x") == WorldLabelStyle.PromptPrefixOpen + "E" + WorldLabelStyle.PromptPrefixClose + "x", "fit: pill prefix matches WorldLabelStyle [E]_ format");
+    }
+
+    private static void TestFitNormalize()
+    {
+        EqStr(WorldLabelFit.Normalize(null), "", "norm: null -> empty");
+        EqStr(WorldLabelFit.Normalize(""), "", "norm: empty -> empty");
+        EqStr(WorldLabelFit.Normalize("   \t \n "), "", "norm: whitespace only -> empty");
+        EqStr(WorldLabelFit.Normalize("  Spaced   Out  "), "Spaced Out", "norm: trims + collapses");
+        EqStr(WorldLabelFit.Normalize("For   Sale —\tVape\nKiosk"), "For Sale — Vape Kiosk", "norm: tabs/newlines collapse to one space");
+        string plain = "Darlene";
+        Check(ReferenceEquals(WorldLabelFit.Normalize(plain), plain), "norm: already-normal text returns the same instance");
+        EqStr(WorldLabelFit.Title("  Darlene  "), "Darlene", "title: trims");
+        EqStr(WorldLabelFit.Subtitle(null), "", "subtitle: null -> empty");
+    }
+
+    private static void TestFitTitle()
+    {
+        // short / exact-cap text passes through unchanged
+        EqStr(WorldLabelFit.Title("Darlene"), "Darlene", "title: short unchanged");
+        EqStr(WorldLabelFit.Title("For Sale — Pack & Card Shop"), "For Sale — Pack & Card Shop", "title: 27 chars unchanged");
+        EqStr(WorldLabelFit.Title("For Sale — Red Mesa VIP Lounge"), "For Sale — Red Mesa VIP Lounge", "title: exactly 30 unchanged");
+        EqStr(WorldLabelFit.Title("Collection Round"), "Collection Round", "title: exactly 16 unchanged");
+        Check(ReferenceEquals(WorldLabelFit.Title("Darlene"), "Darlene"), "title: in-range literal returned as-is");
+        EqStr(WorldLabelFit.Title("For Sale — Back-Room Card Room", 30), "For Sale — Back-Room Card Room", "title: 30 at custom cap 30 unchanged");
+        EqStr(WorldLabelFit.Title("For Sale — Pack & Card Shop", 27), "For Sale — Pack & Card Shop", "title: 27 at custom cap 27 unchanged");
+        // over the cap: word-boundary ellipsis, never mid-word
+        EqStr(WorldLabelFit.Title("For Sale — Red Mesa VIP Lounge", 29), "For Sale — Red Mesa VIP…", "title: 30 -> cap 29 cuts at a word boundary");
+        EqStr(WorldLabelFit.Title("For Sale — Pack & Card Shop", 16), "For Sale — Pack…", "title: 27 -> cap 16 (word boundary)");
+        EqStr(WorldLabelFit.Title("Hardware Store Counter", 16), "Hardware Store…", "title: 22 -> cap 16");
+        EqStr(WorldLabelFit.Title("Front Desk Assistant", 12), "Front Desk…", "title: cap 12 word boundary");
+        EqStr(WorldLabelFit.Title("Pack & Card Shop — Open Late", 17), "Pack & Card Shop…", "title: cap 17 lands on a space");
+        EqStr(WorldLabelFit.Title("one two three four five six", 14), "one two three…", "title: cap 14 word boundary");
+        EqStr(WorldLabelFit.Title("one two three four five six", 15), "one two three…", "title: cap 15 leaves room for the ellipsis, not a partial word");
+        // dangling separator dropped instead of ending on "—…" / "·…"
+        EqStr(WorldLabelFit.Title("For Sale — Protection Racket", 20), "For Sale…", "title: dangling em-dash dropped at cut");
+        // single word longer than the cap: hard cut at the cap (only case allowed mid-word)
+        EqStr(WorldLabelFit.Title("Supercalifragilisticexpialidocious", 10), "Supercali…", "title: single long word hard-cut at 10");
+        EqStr(WorldLabelFit.Title("Extraordinary Thing", 10), "Extraordi…", "title: first word longer than the cap hard-cut");
+        EqStr(WorldLabelFit.Title("AB CDEFGHIJ", 4), "AB…", "title: second word too long -> cut after the first word");
+        EqStr(WorldLabelFit.Title("A BCDEFGH", 2), "A…", "title: cap 2 keeps one letter + ellipsis");
+        // tiny / invalid caps
+        EqStr(WorldLabelFit.Title("abc", 1), "…", "title: cap 1 -> ellipsis only");
+        EqStr(WorldLabelFit.Title("abc", 0), "", "title: cap 0 -> empty");
+        EqStr(WorldLabelFit.Title("abc", -3), "", "title: negative cap -> empty");
+        EqStr(WorldLabelFit.Title(null), "", "title: null -> empty");
+        EqStr(WorldLabelFit.Title("   "), "", "title: whitespace -> empty");
+        EqStr(WorldLabelFit.Title("For Sale — Red Mesa VIP Lounge With Extra Words"), "For Sale — Red Mesa VIP…", "title: default cap 30 on a 46-char title");
+        EqStr(WorldLabelFit.Title("An Extremely Long Title That Nobody Should Ever See On Screen"), "An Extremely Long Title That…", "title: 60-char title -> 29 chars");
+        Check(WorldLabelFit.Title("For Sale — Red Mesa VIP Lounge With Extra Words").Length <= WorldLabelFit.TitleMaxChars, "title: never exceeds the cap");
+        Check(WorldLabelFit.Title("An Extremely Long Title That Nobody Should Ever See On Screen").EndsWith("\u2026"), "title: over-cap result ends with U+2026");
+        Check(WorldLabelFit.Title("For Sale — Pack & Card Shop").IndexOf('\u2026') < 0, "title: in-cap result has no ellipsis");
+        // ASCII + em-dash + ampersand + middle dot preserved verbatim
+        EqStr(WorldLabelFit.Title("Rip & Tear — Live · Loud"), "Rip & Tear — Live · Loud", "title: & — · preserved");
+    }
+
+    private static void TestFitSubtitle()
+    {
+        EqStr(WorldLabelFit.Subtitle("Steady the needle — vent in the green band"), "Steady the needle — vent in the green band", "subtitle: live 42-char unchanged");
+        string exact44 = new string('A', 44);
+        EqStr(WorldLabelFit.Subtitle(exact44), exact44, "subtitle: exactly 44 unchanged");
+        string over45 = new string('A', 45);
+        EqStr(WorldLabelFit.Subtitle(over45), new string('A', 43) + "…", "subtitle: 45 -> 43 + ellipsis (44)");
+        Check(WorldLabelFit.Subtitle(over45).Length == 44, "subtitle: capped at 44");
+        EqStr(WorldLabelFit.Subtitle("Lieutenants · civic · convoys · market · quests"), "Lieutenants · civic · convoys · market…", "subtitle: 47-char example -> 39 (dangling dot dropped)");
+        EqStr(WorldLabelFit.Subtitle("State Troopers — inspections on the highway"), "State Troopers — inspections on the highway", "subtitle: §7 weigh station 43 unchanged");
+        EqStr(WorldLabelFit.Subtitle("Shuffle · deal · read · cash out", 20), "Shuffle · deal…", "subtitle: cap 20");
+        EqStr(WorldLabelFit.Subtitle(null), "", "subtitle: null -> empty");
+        EqStr(WorldLabelFit.Subtitle("   "), "", "subtitle: whitespace -> empty");
+        EqStr(WorldLabelFit.Subtitle("And a subtitle that also runs past the forty-four character cap."), "And a subtitle that also runs past the…", "subtitle: 64 -> 39 at default 44");
+    }
+
+    private static void TestFitPill()
+    {
+        EqStr(WorldLabelFit.Pill("E", "Talk to Darlene"), "[E] Talk to Darlene", "pill: short unchanged");
+        EqStr(WorldLabelFit.Pill("E", "LOAD BASE"), "[E] LOAD BASE", "pill: LOAD BASE");
+        EqStr(WorldLabelFit.Pill("E", "Read the Still Pressure Valve"), "[E] Read the Still Pressure Valve", "pill: 33-char valve prompt unchanged");
+        EqStr(WorldLabelFit.Pill("E", "Move Darlene to this back room"), "[E] Move Darlene to this back room", "pill: 34 unchanged");
+        EqStr(WorldLabelFit.Pill("E", "Stock bottle for sale — $300"), "[E] Stock bottle for sale — $300", "pill: 32 unchanged");
+        EqStr(WorldLabelFit.Pill("", "Collect 2 bottles"), "[E] Collect 2 bottles", "pill: empty key -> E");
+        EqStr(WorldLabelFit.Pill(null, "Collect 2 bottles"), "[E] Collect 2 bottles", "pill: null key -> E");
+        EqStr(WorldLabelFit.Pill("   ", "Collect 2 bottles"), "[E] Collect 2 bottles", "pill: whitespace key -> E");
+        EqStr(WorldLabelFit.Pill("F", "Shake"), "[F] Shake", "pill: custom key preserved");
+        EqStr(WorldLabelFit.Pill("E", null), "", "pill: null label -> empty");
+        EqStr(WorldLabelFit.Pill("E", "   "), "", "pill: whitespace label -> empty");
+        EqStr(WorldLabelFit.Pill("E", "  Collect   2   bottles "), "[E] Collect 2 bottles", "pill: label normalized");
+        EqStr(WorldLabelFit.Pill("E", "Talk", 0), "", "pill: cap 0 -> empty");
+        // over the cap: "[E] " always preserved, label best-fitted
+        EqStr(WorldLabelFit.Pill("E", "Put Darlene to work in the back room"), "[E] Put Darlene to work in the back…", "pill: 40 -> 36 (word boundary)");
+        Check(WorldLabelFit.Pill("E", "Put Darlene to work in the back room").Length == 36, "pill: capped at exactly 36");
+        EqStr(WorldLabelFit.Pill("E", "Buy Pack & Card Shop — $360 dirty"), "[E] Buy Pack & Card Shop — $360…", "pill: property sign, price kept, 'dirty' dropped");
+        EqStr(WorldLabelFit.Pill("E", "Buy Red Mesa VIP Lounge — $520 dirty"), "[E] Buy Red Mesa VIP Lounge — $520…", "pill: VIP Lounge sign kept through the price");
+        EqStr(WorldLabelFit.Pill("E", "Collect from the Collection Round"), "[E] Collect from the Collection…", "pill: live 37-char station collect prompt clamped to 32");
+        EqStr(WorldLabelFit.Pill("E", "Play the Collection Round"), "[E] Play the Collection Round", "pill: live 29-char station play prompt unchanged");
+        EqStr(WorldLabelFit.Pill("E", "Collect from the VIP Lounge"), "[E] Collect from the VIP Lounge", "pill: live 31-char VIP collect prompt unchanged");
+        EqStr(WorldLabelFit.Pill("E", "Check the still pressure"), "[E] Check the still pressure", "pill: live valve prompt 28 unchanged");
+        EqStr(WorldLabelFit.Pill("E", "Collect from the Pack Cutter"), "[E] Collect from the Pack Cutter", "pill: live pack station collect prompt 32 unchanged");
+        EqStr(WorldLabelFit.Pill("E", "Collect 2 bottles", 15), "[E] Collect 2…", "pill: custom cap 15");
+        EqStr(WorldLabelFit.Pill("E", "Talk", 4), "[E]", "pill: cap == prefix -> prefix only (trailing space trimmed)");
+        EqStr(WorldLabelFit.Pill("E", "Talk", 5), "[E] …", "pill: cap == prefix + 1 -> prefix + ellipsis");
+        EqStr(WorldLabelFit.Pill("E", "Talk", 2), "[E]", "pill: cap below prefix keeps [E]");
+        string exact36 = "12345678901234567890123456789012";   // 32 chars + "[E] " = 36
+        EqStr(WorldLabelFit.Pill("E", exact36), "[E] " + exact36, "pill: exactly 36 unchanged");
+        EqStr(WorldLabelFit.Pill("E", exact36 + "X"), "[E] " + "1234567890123456789012345678901…", "pill: 37 -> label hard-cut to 31 + ellipsis");
+        Check(WorldLabelFit.Pill("E", exact36 + "X").Length == 36, "pill: 37-char input capped at 36");
+        Check(WorldLabelFit.Pill("E", "Supercalifragilisticexpialidocious").StartsWith("[E] "), "pill: prefix always preserved");
+        EqStr(WorldLabelFit.Pill("E", "Supercalifragilisticexpialidocious"), "[E] Supercalifragilisticexpialidoci…", "pill: single long word hard-cut inside the label budget (32)");
+        Check(WorldLabelFit.Pill("E", "Supercalifragilisticexpialidocious").Length == 36, "pill: single long word result is exactly 36");
+        // all §7 planned pills fit
+        EqStr(WorldLabelFit.Pill("E", "Union Boss in your pocket — 50"), "[E] Union Boss in your pocket — 50", "pill: §7 longest planned unchanged");
+        EqStr(WorldLabelFit.Pill("E", "Lab at max level — Level 3"), "[E] Lab at max level — Level 3", "pill: §7 lab pill unchanged");
+        EqStr(WorldLabelFit.Pill("E", "Buy Chop Shop — $480 dirty"), "[E] Buy Chop Shop — $480 dirty", "pill: §7 chop shop sign unchanged");
+    }
+
+    private static void TestFitWrap()
+    {
+        string[] w1 = WorldLabelFit.Wrap("For Sale — Back-Room Card Room", 16, 2);
+        EqInt(w1.Length, 2, "wrap: 2 lines");
+        EqStr(w1[0], "For Sale —", "wrap: line 1");
+        EqStr(w1[1], "Back-Room Card…", "wrap: last line ellipsized");
+
+        string[] w2 = WorldLabelFit.Wrap("For Sale — Red Mesa VIP Lounge", 16, 2);
+        EqInt(w2.Length, 2, "wrap: 2 lines (Red Mesa)");
+        EqStr(w2[0], "For Sale — Red", "wrap: Red Mesa line 1");
+        EqStr(w2[1], "Mesa VIP Lounge", "wrap: Red Mesa line 2 fits whole -> no ellipsis");
+
+        string[] w3 = WorldLabelFit.Wrap("Hardware Store Counter", 16, 2);
+        EqInt(w3.Length, 2, "wrap: Hardware Store Counter -> 2 lines");
+        EqStr(w3[0], "Hardware Store", "wrap: HSC line 1");
+        EqStr(w3[1], "Counter", "wrap: HSC line 2");
+
+        string[] w4 = WorldLabelFit.Wrap("one two three four five six seven eight", 12, 2);
+        EqInt(w4.Length, 2, "wrap: limited to maxLines 2");
+        EqStr(w4[0], "one two", "wrap: greedy line 1");
+        EqStr(w4[1], "three four…", "wrap: last line fitted with ellipsis");
+
+        string[] w5 = WorldLabelFit.Wrap("one two three four five six seven eight", 12, 3);
+        EqInt(w5.Length, 3, "wrap: 3 lines allowed");
+        EqStr(w5[2], "five six…", "wrap: 3rd line ellipsized");
+
+        string[] w6 = WorldLabelFit.Wrap("Supercalifragilistic ok then", 8, 2);
+        EqInt(w6.Length, 2, "wrap: long word -> own line + rest");
+        EqStr(w6[0], "Superca…", "wrap: over-long word hard-cut on its own line");
+        EqStr(w6[1], "ok then", "wrap: words after the long word continue");
+
+        string[] w7 = WorldLabelFit.Wrap("short", 16, 2);
+        EqInt(w7.Length, 1, "wrap: short text -> one line");
+        EqStr(w7[0], "short", "wrap: short text unchanged");
+
+        string[] w8 = WorldLabelFit.Wrap("For Sale — Pack & Card Shop", 16, 1);
+        EqInt(w8.Length, 1, "wrap: maxLines 1 -> single line");
+        EqStr(w8[0], "For Sale — Pack…", "wrap: maxLines 1 == Title(cap)");
+
+        string[] w9 = WorldLabelFit.Wrap(null, 16, 2);
+        EqInt(w9.Length, 0, "wrap: null -> empty array");
+        EqInt(WorldLabelFit.Wrap("   ", 16, 2).Length, 0, "wrap: whitespace -> empty array");
+        EqInt(WorldLabelFit.Wrap("abc def", 0, 2).Length, 0, "wrap: maxChars 0 -> empty array");
+        EqInt(WorldLabelFit.Wrap("abc def", 5, 0).Length, 0, "wrap: maxLines 0 -> empty array");
+
+        string[] w10 = WorldLabelFit.Wrap("a b c d e f g h i j", 3, 3);
+        EqInt(w10.Length, 3, "wrap: 3 lines of 1-letter words");
+        EqStr(w10[0], "a b", "wrap: cap 3 line 1");
+        EqStr(w10[2], "e…", "wrap: last line fitted");
+
+        // invariants over a spread of inputs: every line <= maxChars, never an empty line, last line ellipsized iff cut
+        string[] samples = {
+            "For Sale — Pack & Card Shop", "Steady the needle — vent in the green band", "Load base · pour · shake · collect",
+            "one two three four five six seven eight nine ten", "Supercalifragilisticexpialidocious is a word", "a b c"
+        };
+        bool allOk = true, noEmpty = true;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            for (int cap = 4; cap <= 24; cap += 3)
+            {
+                for (int lines = 1; lines <= 4; lines++)
+                {
+                    string[] r = WorldLabelFit.Wrap(samples[i], cap, lines);
+                    if (r.Length == 0 || r.Length > lines) { allOk = false; continue; }
+                    for (int k = 0; k < r.Length; k++)
+                    {
+                        if (r[k].Length > cap) allOk = false;
+                        if (r[k].Length == 0) noEmpty = false;
+                    }
+                }
+            }
+        }
+        Check(allOk, "wrap: every line <= maxChars and <= maxLines for all samples/caps");
+        Check(noEmpty, "wrap: never emits an empty line");
+    }
+
+    private static void TestFitsAndLiveLabels()
+    {
+        Check(WorldLabelFit.Fits("For Sale — Pack & Card Shop", 30), "fits: 27 <= 30");
+        Check(WorldLabelFit.Fits("For Sale — Red Mesa VIP Lounge", 30), "fits: 30 <= 30");
+        Check(!WorldLabelFit.Fits("For Sale — Pack & Card Shop", 16), "fits: 27 > 16 (copy rule not met)");
+        Check(WorldLabelFit.Fits("  Darlene  ", 7), "fits: normalized length used");
+        Check(WorldLabelFit.Fits(null, 0), "fits: null fits cap 0");
+        Check(WorldLabelFit.Fits("", 0), "fits: empty fits cap 0");
+        Check(!WorldLabelFit.Fits("abc", 2), "fits: 3 > 2");
+        Check(!WorldLabelFit.Fits("abc", -1), "fits: negative cap never fits");
+        Check(WorldLabelFit.Fits(new string('A', 44), 44), "fits: 44 <= 44");
+
+        // 37 live tags from the two scenes (City_Ashford 22 + City_B 15): the fit must leave every one untouched
+        int titles = 0, subtitles = 0, overCopy = 0, maxTitle = 0, maxSub = 0;
+        for (int scene = 0; scene < 2; scene++)
+        {
+            string[] ts = scene == 0 ? LiveTitles_Ashford : LiveTitles_CityB;
+            string[] ss = scene == 0 ? LiveSubtitles_Ashford : LiveSubtitles_CityB;
+            for (int i = 0; i < ts.Length; i++)
+            {
+                string t = ts[i];
+                titles++;
+                if (t.Length > maxTitle) maxTitle = t.Length;
+                if (t.Length > WorldLabelFit.CopyRuleTitleMaxChars) overCopy++;
+                EqStr(WorldLabelFit.Title(t), t, "live title unchanged: " + t);
+                Check(WorldLabelFit.Fits(t, WorldLabelFit.TitleMaxChars), "live title fits 30: " + t);
+            }
+            for (int i = 0; i < ss.Length; i++)
+            {
+                string sub = ss[i];
+                subtitles++;
+                if (sub.Length > maxSub) maxSub = sub.Length;
+                EqStr(WorldLabelFit.Subtitle(sub), sub, "live subtitle unchanged: " + sub);
+                Check(WorldLabelFit.Fits(sub, WorldLabelFit.SubtitleMaxChars), "live subtitle fits 44: " + sub);
+            }
+        }
+        EqInt(LiveTitles_Ashford.Length, 22, "live: 22 Ashford titles");
+        EqInt(LiveTitles_CityB.Length, 15, "live: 15 City B titles");
+        EqInt(titles, 37, "live: 37 titles audited");
+        EqInt(subtitles, 37, "live: 37 subtitles audited");
+        EqInt(maxTitle, 30, "live: longest title is 30 chars");
+        EqInt(maxSub, 42, "live: longest subtitle is 42 chars");
+        EqInt(overCopy, 7, "live: 7 of 37 titles exceed the 16-char copy rule (why it is not enforced)");
+
+        // planned L5–L7 copy from world-labels-spec.md §7: titles all fit, the one 47-char subtitle is fitted, pills fit
+        string[] plannedTitles = { "Sheriff's Desk", "Judge's Bench", "Mayor's Office", "Union Hall Desk", "Phone Junction", "Weigh Station", "Chop Bench", "Lab Bench", "Convoy Board", "Market Board", "Chop Shop", "War Room" };
+        for (int i = 0; i < plannedTitles.Length; i++)
+        {
+            EqStr(WorldLabelFit.Title(plannedTitles[i]), plannedTitles[i], "planned title unchanged: " + plannedTitles[i]);
+        }
+        string overLong = "Lieutenants · civic · convoys · market · quests"; // the superseded 47-char War Room wording, kept as a fit example
+        EqInt(overLong.Length, 47, "fit example: 47-char subtitle");
+        EqStr(WorldLabelFit.Subtitle(overLong), "Lieutenants · civic · convoys · market…", "fit example: 47-char subtitle fitted to 44 (dangling dot dropped)");
+        Check(WorldLabelFit.Subtitle(overLong).Length <= 44, "fit example: fitted <= 44");
+        EqStr(WorldLabelFit.Subtitle(WorldLabelPresets.WarRoomSubtitle), WorldLabelPresets.WarRoomSubtitle, "planned: WarRoom preset subtitle fits 44 unchanged");
+        string[] plannedSubs = { "Civic pillar — county law", "Civic pillar — the docket", "Civic pillar — City Hall", "Civic pillar — the docks", "Upgrade the lab (L1–L3)", "Dispatch · track · inspect", "Demand · prices · crazes", "Wiretap — listen or leave it", "State Troopers — inspections on the highway", "Hot Parts — for sale $480 dirty", "Chop Shop — yours" };
+        for (int i = 0; i < plannedSubs.Length; i++)
+        {
+            EqStr(WorldLabelFit.Subtitle(plannedSubs[i]), plannedSubs[i], "planned subtitle unchanged: " + plannedSubs[i]);
+        }
+        EqStr(WorldLabelFit.Pill("E", "Union Boss in your pocket — 50"), "[E] Union Boss in your pocket — 50", "planned pill: Union Boss unchanged");
+        EqStr(WorldLabelFit.Pill("E", "Sheriff in your pocket — 64"), "[E] Sheriff in your pocket — 64", "planned pill: Sheriff unchanged");
+        EqStr(WorldLabelFit.Pill("E", "Read the Still Pressure Valve"), "[E] Read the Still Pressure Valve", "live pill: valve unchanged (33)");
+    }
+
+    private static void TestFitWiring()
+    {
+        // widget: Attach fits title/subtitle; prompt line is fitted through WorldLabelFit.Pill; pill width follows the fitted line
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject root = Go("Darlene");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Put Darlene to work in the back room";
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("For Sale — Red Mesa VIP Lounge With Extra Words", "Steady the needle — vent in the green band and keep it there for a while");
+        WorldLabelWidget w = MakeWidget(root, tag.Title, tag.Subtitle, inter, tag);
+
+        EqStr(w.Title, "For Sale — Red Mesa VIP…", "fitW: widget title fitted at Attach");
+        Check(w.Title.Length <= WorldLabelFit.TitleMaxChars, "fitW: widget title <= 30");
+        EqStr(Tm(w, "Title").text, w.Title, "fitW: Title TextMesh carries the fitted title");
+        EqStr(Tm(w, "TitleOutline").text, w.Title, "fitW: TitleOutline carries the fitted title");
+        EqStr(w.Subtitle, "Steady the needle — vent in the green band…", "fitW: widget subtitle fitted at Attach");
+        Check(w.Subtitle.Length <= WorldLabelFit.SubtitleMaxChars, "fitW: widget subtitle <= 44");
+        EqStr(Tm(w, "Subtitle").text, w.Subtitle, "fitW: Subtitle TextMesh carries the fitted subtitle");
+        EqStr(w.PromptLine, "[E] Put Darlene to work in the back…", "fitW: prompt pill fitted at 36 chars");
+        Check(w.PromptLine.Length == WorldLabelFit.PillMaxChars, "fitW: prompt line exactly 36");
+        EqStr(Tm(w, "Prompt").text, w.PromptLine, "fitW: Prompt TextMesh carries the fitted line");
+        EqStr(Tm(w, "PromptOutline").text, w.PromptLine, "fitW: PromptOutline carries the fitted line");
+        float expectPillW = w.PromptLine.Length * WorldLabelStyle.PromptCharacterSize * 56f * 0.06f + 2f * WorldLabelStyle.PillPaddingHorizontalMeters;
+        Near(w.PillWidthMeters, expectPillW, 1e-3f, "fitW: pill width measured from the fitted line (not the raw 40-char prompt)");
+        Near(Field<Mesh>(w, "_pillMesh").bounds.size.x, expectPillW, 1e-3f, "fitW: pill mesh matches the fitted line width");
+
+        // prompt change to a property-sign style prompt: polled, clamped, price kept
+        inter.PromptText = "Buy Red Mesa VIP Lounge — $520 dirty";
+        w.RefreshNow();
+        EqStr(w.PromptLine, "[E] Buy Red Mesa VIP Lounge — $520…", "fitW: sign pill fitted on poll (price kept)");
+        Check(w.PromptLine.Length <= 36, "fitW: sign pill <= 36");
+
+        // a short label is unchanged by the fit
+        inter.PromptText = "Talk to Darlene";
+        w.Attach(tag, inter, "Darlene", "Back Room");
+        EqStr(w.Title, "Darlene", "fitW: short title unchanged");
+        EqStr(w.Subtitle, "Back Room", "fitW: short subtitle unchanged");
+        EqStr(w.PromptLine, "[E] Talk to Darlene", "fitW: short prompt unchanged");
+        EqStr(Tm(w, "Title").text, "Darlene", "fitW: TextMesh short title unchanged");
+        // null-safe
+        w.Attach(null, null, null, null);
+        EqStr(w.Title, "", "fitW: null title -> empty");
+        EqStr(w.Subtitle, "", "fitW: null subtitle -> empty");
+        Check(!w.TitleVisible && !w.IsPromptVisible, "fitW: null texts hide title and prompt");
+
+        // director: over-long tag text reaches the widget fitted
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject npc = Go("LongName");
+        NpcCharacterPresenter npcPresenter = npc.AddComponent<NpcCharacterPresenter>();
+        npcPresenter.Preset = NpcCharacterPreset.Darlene;
+        WorldTitleTag ltag = npc.AddComponent<WorldTitleTag>();
+        ltag.Configure("An Extremely Long Title That Nobody Should Ever See On Screen", "And a subtitle that also runs past the forty-four character cap.");
+        ProceduralCharacter pc = Go("Body", npc.transform).AddComponent<ProceduralCharacter>();
+        pc.DisplayName = "Darlene";
+        EqInt(WorldLabelDirector.Scan(), 1, "fitW: director creates one widget");
+        WorldLabelWidget lw = npc.GetComponentInChildren<WorldLabelWidget>(true);
+        EqStr(lw.Title, "An Extremely Long Title That…", "fitW: director tag title fitted (29)");
+        EqStr(lw.Subtitle, "And a subtitle that also runs past the…", "fitW: director tag subtitle fitted (39)");
+        EqStr(Tm(lw, "Title").text, lw.Title, "fitW: director widget TextMesh fitted");
+
+        // no tag: title comes from the character DisplayName and is fitted the same way
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject npc2 = Go("Bartholomew");
+        ProceduralCharacter bodyPc = Go("Body", npc2.transform).AddComponent<ProceduralCharacter>();
+        bodyPc.DisplayName = "Bartholomew Montgomery Fitzgerald III";
+        EqInt(WorldLabelDirector.Scan(), 1, "fitW: director creates one widget for the untagged character");
+        WorldLabelWidget lw2 = npc2.GetComponentInChildren<WorldLabelWidget>(true);
+        EqStr(lw2.Title, "Bartholomew Montgomery…", "fitW: long DisplayName title fitted (23)");
+        EqStr(lw2.Subtitle, "", "fitW: no subtitle");
+        EqStr(Tm(lw2, "Title").text, "Bartholomew Montgomery…", "fitW: untagged character TextMesh fitted");
+    }
+
+    // ==================================================================================== WorldLabelPresets (Leap 2 L5–L7 label presets)
+
+    private static void CheckPreset(WorldLabelPresets.Copy c, string wantTitle, string wantSubtitle, string what)
+    {
+        EqStr(c.Title, wantTitle, what + ": title");
+        EqStr(c.Subtitle, wantSubtitle, what + ": subtitle");
+        Check(!string.IsNullOrEmpty(c.Title) && !string.IsNullOrEmpty(c.Subtitle), what + ": non-empty");
+        Check(c.Title.Length <= WorldLabelFit.TitleMaxChars, what + ": title <= 30");
+        Check(c.Subtitle.Length <= WorldLabelFit.SubtitleMaxChars, what + ": subtitle <= 44");
+        EqStr(c.Title, WorldLabelFit.Title(c.Title), what + ": title already fitted");
+        EqStr(c.Subtitle, WorldLabelFit.Subtitle(c.Subtitle), what + ": subtitle already fitted");
+    }
+
+    private static void TestPresetsTable()
+    {
+        // Every L5–L7 preset pair, exact copy from world-labels-spec.md §7 / frankie.md Leap 2 sheet (fitted through WorldLabelFit)
+        CheckPreset(WorldLabelPresets.WarRoom, "War Room", "Crew · civic · convoys · market · quests", "preset WarRoom");
+        CheckPreset(WorldLabelPresets.ChopBench, "Chop Bench", "Strip · sort · re-shell", "preset ChopBench");
+        CheckPreset(WorldLabelPresets.ChopShop, "Chop Shop", "Hot Parts — for sale $480 dirty", "preset ChopShop");
+        CheckPreset(WorldLabelPresets.ChopShopOwned, "Chop Shop", "Chop Shop — yours", "preset ChopShopOwned");
+        CheckPreset(WorldLabelPresets.LabBench, "Lab Bench", "Upgrade the lab (L1–L3)", "preset LabBench");
+        CheckPreset(WorldLabelPresets.ConvoyBoard, "Convoy Board", "Dispatch · track · inspect", "preset ConvoyBoard");
+        CheckPreset(WorldLabelPresets.MarketBoard, "Market Board", "Demand · prices · crazes", "preset MarketBoard");
+        CheckPreset(WorldLabelPresets.Wiretap, "Phone Junction", "Wiretap — listen or leave it", "preset Wiretap");
+        CheckPreset(WorldLabelPresets.WeighStation, "Weigh Station", "State Troopers — inspections on the highway", "preset WeighStation");
+
+        // §7 raw copy constants: copy-conformance pass — WarRoomSubtitle is now <= 44 chars so nothing is trimmed
+        EqStr(WorldLabelPresets.WarRoomTitle, "War Room", "raw WarRoomTitle");
+        EqStr(WorldLabelPresets.WarRoomSubtitle, "Crew · civic · convoys · market · quests", "raw WarRoomSubtitle (copy-conformance wording)");
+        EqInt(WorldLabelPresets.WarRoomSubtitle.Length, 40, "raw WarRoomSubtitle is 40 chars (<= 44)");
+        Check(WorldLabelFit.Fits(WorldLabelPresets.WarRoomSubtitle, 44), "raw WarRoomSubtitle fits the 44 cap untrimmed");
+        Check(WorldLabelPresets.WarRoomSubtitle.IndexOf('…') < 0, "raw copy carries no ellipsis");
+        Check(WorldLabelPresets.WarRoom.Subtitle == WorldLabelPresets.WarRoomSubtitle, "WarRoom accessor subtitle == raw constant (nothing trimmed)");
+        EqInt(WorldLabelPresets.WarRoom.Subtitle.Length, 40, "WarRoom Copy subtitle is 40 chars");
+        Check(WorldLabelPresets.WarRoomSubtitle != "Lieutenants · civic · convoys · market · quests", "old 47-char WarRoom wording superseded");
+
+        Check(WorldLabelPresets.WarRoom.Subtitle == WorldLabelFit.Subtitle(WorldLabelPresets.WarRoomSubtitle), "WarRoom accessor subtitle == WorldLabelFit.Subtitle(raw)");
+        Check(WorldLabelPresets.ChopBench.Title == WorldLabelFit.Title(WorldLabelPresets.ChopBenchTitle), "ChopBench accessor == WorldLabelFit.Title(raw)");
+        Check(WorldLabelPresets.LabBench.Subtitle == "Upgrade the lab (L1\u2013L3)", "LabBench subtitle uses the en dash L1–L3 (U+2013)");
+        EqInt(WorldLabelPresets.LabBench.Subtitle[19], (int)'\u2013', "LabBench subtitle char 19 is U+2013");
+
+        // every raw title / subtitle constant fits its cap untrimmed (copy-conformance: nothing is over any more)
+        string[] rawTitles = { WorldLabelPresets.WarRoomTitle, WorldLabelPresets.ChopBenchTitle, WorldLabelPresets.ChopShopTitle, WorldLabelPresets.ChopShopSignTitle,
+            WorldLabelPresets.CivicSheriffTitle, WorldLabelPresets.CivicJudgeTitle, WorldLabelPresets.CivicMayorTitle, WorldLabelPresets.CivicUnionBossTitle,
+            WorldLabelPresets.CivicFallbackTitle, WorldLabelPresets.LabBenchTitle, WorldLabelPresets.ConvoyBoardTitle, WorldLabelPresets.MarketBoardTitle,
+            WorldLabelPresets.WiretapTitle, WorldLabelPresets.WeighStationTitle };
+        bool rawTitlesFit = true;
+        for (int i = 0; i < rawTitles.Length; i++) if (!WorldLabelFit.Fits(rawTitles[i], WorldLabelFit.TitleMaxChars)) rawTitlesFit = false;
+        Check(rawTitlesFit, "all raw title constants fit 30");
+        string[] rawSubs = { WorldLabelPresets.WarRoomSubtitle, WorldLabelPresets.ChopBenchSubtitle, WorldLabelPresets.ChopShopSubtitle, WorldLabelPresets.ChopShopOwnedSubtitle, WorldLabelPresets.ChopShopSignSubtitle,
+            WorldLabelPresets.CivicSheriffSubtitle, WorldLabelPresets.CivicJudgeSubtitle, WorldLabelPresets.CivicMayorSubtitle, WorldLabelPresets.CivicUnionBossSubtitle,
+            WorldLabelPresets.CivicFallbackSubtitle, WorldLabelPresets.LabBenchSubtitle, WorldLabelPresets.ConvoyBoardSubtitle, WorldLabelPresets.MarketBoardSubtitle,
+            WorldLabelPresets.WiretapSubtitle, WorldLabelPresets.WeighStationSubtitle };
+        bool rawSubsFit = true;
+        for (int i = 0; i < rawSubs.Length; i++) if (!WorldLabelFit.Fits(rawSubs[i], WorldLabelFit.SubtitleMaxChars)) rawSubsFit = false;
+        Check(rawSubsFit, "all raw subtitle constants (WarRoom included) fit 44");
+        EqInt(WorldLabelPresets.WeighStationSubtitle.Length, 43, "Weigh Station subtitle is 43 chars (fits 44)");
+
+        // Copy struct is null-safe and printable
+        WorldLabelPresets.Copy empty = new WorldLabelPresets.Copy(null, null);
+        EqStr(empty.Title, "", "Copy: null title -> empty");
+        EqStr(empty.Subtitle, "", "Copy: null subtitle -> empty");
+        EqStr(WorldLabelPresets.ConvoyBoard.ToString(), "[Convoy Board | Dispatch · track · inspect]", "Copy: ToString");
+    }
+
+    private static void TestPresetsCivicDesk()
+    {
+        CheckPreset(WorldLabelPresets.CivicDesk("sheriff"), "Sheriff's Desk", "Civic pillar — county law", "civic sheriff");
+        CheckPreset(WorldLabelPresets.CivicDesk("judge"), "Judge's Bench", "Civic pillar — the docket", "civic judge");
+        CheckPreset(WorldLabelPresets.CivicDesk("mayor"), "Mayor's Office", "Civic pillar — City Hall", "civic mayor");
+        CheckPreset(WorldLabelPresets.CivicDesk("union_boss"), "Union Hall Desk", "Civic pillar — the docks", "civic union_boss");
+
+        // the four pillar ids of the Leap 2 sheet in order
+        string[] ids = WorldLabelPresets.PillarIds();
+        EqInt(ids.Length, 4, "PillarIds: 4 ids");
+        EqStr(ids[0], "sheriff", "PillarIds[0]");
+        EqStr(ids[1], "judge", "PillarIds[1]");
+        EqStr(ids[2], "mayor", "PillarIds[2]");
+        EqStr(ids[3], "union_boss", "PillarIds[3]");
+        ids[0] = "mutated";
+        EqStr(WorldLabelPresets.PillarIds()[0], "sheriff", "PillarIds returns a fresh array");
+        EqStr(WorldLabelPresets.PillarSheriff, "sheriff", "PillarSheriff const");
+        EqStr(WorldLabelPresets.PillarJudge, "judge", "PillarJudge const");
+        EqStr(WorldLabelPresets.PillarMayor, "mayor", "PillarMayor const");
+        EqStr(WorldLabelPresets.PillarUnionBoss, "union_boss", "PillarUnionBoss const");
+
+        // case / whitespace tolerant, matching CivicDeskInteractable.pillarId use
+        CheckPreset(WorldLabelPresets.CivicDesk("  Sheriff  "), "Sheriff's Desk", "Civic pillar — county law", "civic '  Sheriff  '");
+        CheckPreset(WorldLabelPresets.CivicDesk("UNION_BOSS"), "Union Hall Desk", "Civic pillar — the docks", "civic UNION_BOSS");
+        CheckPreset(WorldLabelPresets.CivicDesk("Judge"), "Judge's Bench", "Civic pillar — the docket", "civic Judge");
+
+        bool known = true;
+        for (int i = 0; i < 4; i++)
+        {
+            string id = WorldLabelPresets.PillarIds()[i];
+            if (!WorldLabelPresets.IsKnownPillar(id)) known = false;
+            WorldLabelPresets.Copy c = WorldLabelPresets.CivicDesk(id);
+            if (c.Title.Length == 0 || c.Subtitle.Length == 0 || c.Title.Length > 30 || c.Subtitle.Length > 44) known = false;
+        }
+        Check(known, "IsKnownPillar true and CivicDesk non-empty/in-cap for all 4 ids");
+        Check(!WorldLabelPresets.IsKnownPillar("treasurer"), "IsKnownPillar false for unknown id");
+        Check(!WorldLabelPresets.IsKnownPillar(null), "IsKnownPillar false for null");
+        Check(!WorldLabelPresets.IsKnownPillar(""), "IsKnownPillar false for empty");
+
+        // unknown / null / whitespace pillar -> safe fallback (never null, always fits), never a wrong pillar
+        CheckPreset(WorldLabelPresets.CivicDesk("treasurer"), "Civic Desk", "Civic pillar", "civic unknown 'treasurer'");
+        CheckPreset(WorldLabelPresets.CivicDesk("sherif"), "Civic Desk", "Civic pillar", "civic typo 'sherif'");
+        CheckPreset(WorldLabelPresets.CivicDesk(null), "Civic Desk", "Civic pillar", "civic null");
+        CheckPreset(WorldLabelPresets.CivicDesk(""), "Civic Desk", "Civic pillar", "civic empty");
+        CheckPreset(WorldLabelPresets.CivicDesk("   "), "Civic Desk", "Civic pillar", "civic whitespace");
+        EqStr(WorldLabelPresets.CivicFallbackTitle, "Civic Desk", "CivicFallbackTitle const");
+        EqStr(WorldLabelPresets.CivicFallbackSubtitle, "Civic pillar", "CivicFallbackSubtitle const");
+
+        // the four presets are distinct
+        string[] titles = { WorldLabelPresets.CivicDesk("sheriff").Title, WorldLabelPresets.CivicDesk("judge").Title, WorldLabelPresets.CivicDesk("mayor").Title, WorldLabelPresets.CivicDesk("union_boss").Title };
+        bool distinct = true;
+        for (int i = 0; i < titles.Length; i++)
+            for (int j = i + 1; j < titles.Length; j++)
+                if (titles[i] == titles[j]) distinct = false;
+        Check(distinct, "civic desk titles are distinct");
+    }
+
+    private static void TestPresetsChopShopSign()
+    {
+        CheckPreset(WorldLabelPresets.ChopShopSign(), "For Sale — Chop Shop", "Property sign · $480 dirty", "chop sign default");
+        CheckPreset(WorldLabelPresets.ChopShopSign(null), "For Sale — Chop Shop", "Property sign · $480 dirty", "chop sign null city");
+        CheckPreset(WorldLabelPresets.ChopShopSign(""), "For Sale — Chop Shop", "Property sign · $480 dirty", "chop sign empty city");
+        CheckPreset(WorldLabelPresets.ChopShopSign("   "), "For Sale — Chop Shop", "Property sign · $480 dirty", "chop sign whitespace city");
+        CheckPreset(WorldLabelPresets.ChopShopSign("Ashford"), "For Sale — Ashford Chop Shop", "Property sign · $480 dirty", "chop sign Ashford");
+        CheckPreset(WorldLabelPresets.ChopShopSign("Red Mesa"), "For Sale — Red Mesa Chop Shop", "Property sign · $480 dirty", "chop sign Red Mesa");
+        CheckPreset(WorldLabelPresets.ChopShopSign("Millport"), "For Sale — Millport Chop Shop", "Property sign · $480 dirty", "chop sign Millport");
+        CheckPreset(WorldLabelPresets.ChopShopSign("  Red   Mesa "), "For Sale — Red Mesa Chop Shop", "Property sign · $480 dirty", "chop sign normalizes the city");
+        EqInt(WorldLabelPresets.ChopShopSign("Red Mesa").Title.Length, 29, "chop sign Red Mesa title is 29 chars (<= 30)");
+        EqInt(WorldLabelPresets.ChopShopSign("Ashford").Title.Length, 28, "chop sign Ashford title is 28 chars");
+        EqInt(WorldLabelPresets.ChopShopSign("Millport").Title.Length, 29, "chop sign Millport title is 29 chars");
+
+        // a city name long enough to overflow is fitted, never over the cap
+        WorldLabelPresets.Copy longCity = WorldLabelPresets.ChopShopSign("San Cristobal de la Frontera");
+        Check(longCity.Title.Length <= WorldLabelFit.TitleMaxChars, "chop sign long city title <= 30");
+        Check(longCity.Title.EndsWith("…"), "chop sign long city title fitted with ellipsis");
+        Check(longCity.Title.StartsWith("For Sale — San"), "chop sign long city keeps the For Sale — prefix and city start");
+        EqStr(longCity.Subtitle, "Property sign · $480 dirty", "chop sign long city subtitle unchanged");
+
+        // constants behind the sign
+        EqStr(WorldLabelPresets.ChopShopSignTitle, "For Sale — Chop Shop", "ChopShopSignTitle const");
+        EqStr(WorldLabelPresets.SignPrefix, "For Sale — ", "SignPrefix const");
+        Check(WorldLabelPresets.ChopShopSignTitle == WorldLabelPresets.SignPrefix + WorldLabelPresets.ChopShopTitle, "ChopShopSignTitle == SignPrefix + ChopShopTitle");
+        EqStr(WorldLabelPresets.ChopShopSignSubtitle, "Property sign · $480 dirty", "ChopShopSignSubtitle const");
+        EqInt(WorldLabelPresets.ChopShopPriceDirty, 480, "ChopShopPriceDirty const");
+        Check(WorldLabelPresets.ChopShopSign().Subtitle.IndexOf("$480", StringComparison.Ordinal) >= 0, "sign subtitle carries the $480 price");
+    }
+
+    private static void TestPresetsPrompts()
+    {
+        // §7 prompt overrides for the Leap 2 interactable copy-table fields
+        EqStr(WorldLabelPresets.ConvoyBoardPrompt, "Open the convoy board", "ConvoyBoardPrompt const (promptDispatch)");
+        EqStr(WorldLabelPresets.MarketBoardPrompt, "Read the market board", "MarketBoardPrompt const (prompt)");
+        EqStr(WorldLabelPresets.WiretapPromptPlace, "Plant a wiretap", "WiretapPromptPlace const (promptPlace)");
+        EqStr(WorldLabelPresets.WiretapPromptActive, "Check the wiretap", "WiretapPromptActive const (promptActive)");
+        EqStr(WorldLabelPresets.LabBenchPromptUpgrade, "Upgrade the lab", "LabBenchPromptUpgrade const (promptUpgrade)");
+        EqStr(WorldLabelPresets.LabBenchPromptMaxed, "Lab at max level — Level {level}", "LabBenchPromptMaxed template (promptMaxed)");
+        EqStr(WorldLabelPresets.CivicDeskPromptBribe, "Court the {name}", "CivicDeskPromptBribe template (promptBribe)");
+        EqStr(WorldLabelPresets.CivicDeskPromptInPocket, "{name} in your pocket — {favor}", "CivicDeskPromptInPocket template (promptInPocket)");
+        EqStr(WorldLabelPresets.WarRoomPrompt, "Open the War Room", "WarRoomPrompt const");
+        EqStr(WorldLabelPresets.ChopBenchPrompt, "Play the Chop Bench", "ChopBenchPrompt const");
+        EqStr(WorldLabelPresets.ChopShopPromptBuy, "Buy Chop Shop — $480 dirty", "ChopShopPromptBuy const");
+        EqStr(WorldLabelPresets.ChopShopPromptOwned, "Chop Shop — yours", "ChopShopPromptOwned const");
+        EqStr(WorldLabelPresets.WeighStationPrompt, "Face the inspection", "WeighStationPrompt const");
+
+        // every non-template prompt fits a 36-char pill unchanged
+        string[] prompts =
+        {
+            WorldLabelPresets.ConvoyBoardPrompt, WorldLabelPresets.MarketBoardPrompt, WorldLabelPresets.WiretapPromptPlace, WorldLabelPresets.WiretapPromptActive,
+            WorldLabelPresets.LabBenchPromptUpgrade, WorldLabelPresets.WarRoomPrompt, WorldLabelPresets.ChopBenchPrompt, WorldLabelPresets.ChopShopPromptBuy,
+            WorldLabelPresets.ChopShopPromptOwned, WorldLabelPresets.WeighStationPrompt
+        };
+        bool allFit = true;
+        for (int i = 0; i < prompts.Length; i++)
+        {
+            string line = WorldLabelFit.Pill("E", prompts[i]);
+            if (line != "[E] " + prompts[i]) allFit = false;
+            if (line.Length > WorldLabelFit.PillMaxChars) allFit = false;
+        }
+        Check(allFit, "all non-template prompt constants fit '[E] ' + prompt within 36 unchanged");
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.ConvoyBoardPrompt), "[E] Open the convoy board", "pill: [E] Open the convoy board");
+        EqInt(WorldLabelFit.Pill("E", WorldLabelPresets.ConvoyBoardPrompt).Length, 25, "pill: convoy prompt is 25 chars");
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.MarketBoardPrompt), "[E] Read the market board", "pill: [E] Read the market board");
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.ChopShopPromptBuy), "[E] Buy Chop Shop — $480 dirty", "pill: chop shop buy line is 30 chars");
+        EqInt(WorldLabelFit.Pill("E", WorldLabelPresets.ChopShopPromptBuy).Length, 30, "pill: chop shop buy line length 30");
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.WeighStationPrompt), "[E] Face the inspection", "pill: weigh station prompt");
+
+        // templates filled with the worst-case §7 examples still fit 36
+        EqStr(WorldLabelFit.Pill("E", "Court the Union Boss"), "[E] Court the Union Boss", "pill: filled Court the {name} (Union Boss)");
+        EqStr(WorldLabelFit.Pill("E", "Union Boss in your pocket — 50"), "[E] Union Boss in your pocket — 50", "pill: filled in-pocket template with Union Boss / 50 (34)");
+        EqInt(WorldLabelFit.Pill("E", "Union Boss in your pocket — 50").Length, 34, "pill: in-pocket worst case is 34 <= 36");
+        EqStr(WorldLabelFit.Pill("E", "Lab at max level — Level 3"), "[E] Lab at max level — Level 3", "pill: filled LabBenchPromptMaxed with level 3");
+        EqInt(WorldLabelFit.Pill("E", "Lab at max level — Level 3").Length, 30, "pill: lab maxed line is 30 chars (<= 36)");
+        EqInt(WorldLabelFit.Pill("E", "Lab at max level — Level 12").Length, 31, "pill: lab maxed line with a two-digit level is 31 chars (<= 36)");
+        EqStr(WorldLabelFit.Pill("E", "Court the Sheriff"), "[E] Court the Sheriff", "pill: filled Court the Sheriff");
+    }
+
+    // ==================================================================================== WorldLabelPresets — L8–L10 (Leap 3, spec §8)
+
+    private static readonly string[] L8NemesisIds = { "nem_01", "nem_02", "nem_03", "nem_04", "nem_05", "nem_06" };
+
+    // Canonical = the seeded Core Nemesis data (Data/Core/Nemeses/Nem01..06.asset, CoreDataSeeder.cs SetNemesis,
+    // Resources/Characters/nemeses.json): Don Marchetti kingpin/skimmer/Ashford; Sylvia Vane fixer/grudge_keeper/city_b
+    // (Red Mesa); Big Earl butcher/snitch/Millport; The Ghost ghost/coup_plotter/st_jude (St. Jude); Warden Kroll
+    // warden/kingmaker/Timberline; Heiress Calloway heiress/cold_blooded/new_york (New York).
+    private static readonly string[] L8NemesisSubtitles = {
+        "Don Marchetti · Ashford · Skimmer",
+        "Sylvia Vane · Red Mesa · Grudge Keeper",
+        "Big Earl · Millport · Snitch",
+        "The Ghost · St. Jude · Coup Plotter",
+        "Warden Kroll · Timberline · Kingmaker",
+        "Heiress Calloway · New York · Cold Blooded",
+    };
+
+    private static readonly string[] L8NemesisArchetypes = { "kingpin", "fixer", "butcher", "ghost", "warden", "heiress" };
+
+    private static readonly string[] L8EvidenceIds = { "ev_01", "ev_02", "ev_03", "ev_04", "ev_05", "ev_06", "ev_07", "ev_08", "ev_09", "ev_10" };
+
+    // Core canonical: CaseFileRules.Labels ("wiretap transcript" ... "booking sheet") + BalanceConfig.evidenceWeights
+    // {3,2,2,3,2,2,2,2,1,1} (sum 20). Subtitle = "<label, first letter capitalised> · weight N".
+    private static readonly string[] L8EvidenceSubtitles = {
+        "Wiretap transcript · weight 3",
+        "Undercover buyer · weight 2",
+        "Convoy manifest · weight 2",
+        "Informant statement · weight 3",
+        "Shell ledger · weight 2",
+        "Bribe receipts · weight 2",
+        "RICO seizure record · weight 2",
+        "Coup witness statement · weight 2",
+        "Sit-down witness · weight 1",
+        "Booking sheet · weight 1",
+    };
+
+    private static readonly int[] L8EvidenceWeights = { 3, 2, 2, 3, 2, 2, 2, 2, 1, 1 };
+
+    /// <summary>CheckPreset plus the §8 title rule (title &lt;= 16 chars) that every L8–L10 title keeps.</summary>
+    private static void CheckPreset8(WorldLabelPresets.Copy c, string wantTitle, string wantSubtitle, string what)
+    {
+        CheckPreset(c, wantTitle, wantSubtitle, what);
+        Check(c.Title.Length <= 16, what + ": §8 title <= 16");
+    }
+
+    private static void TestL8FixedPresets()
+    {
+        CheckPreset8(WorldLabelPresets.SitDownBooth, "Sit-Down Booth", "Talk it out · or don't", "L8 SitDownBooth");
+        CheckPreset8(WorldLabelPresets.ShellOffice, "Shell Office", "Paper companies, clean money", "L8 ShellOffice");
+        CheckPreset8(WorldLabelPresets.CashDrop, "Cash Drop", "Shell laundry · Tier II capacity", "L8 CashDrop");
+        CheckPreset8(WorldLabelPresets.CaseFileBoard, "Case File Board", "Known evidence · 3 of 10 · weight 7/20", "L8 CaseFileBoard");
+        CheckPreset8(WorldLabelPresets.NoticeBoard, "Notice Board", "Side work, odd jobs, small wars", "L8 NoticeBoard");
+        CheckPreset8(WorldLabelPresets.NewYorkGate, "New York Gate", "The old neighborhood — Act IV", "L8 NewYorkGate");
+        CheckPreset8(WorldLabelPresets.CommissionPhone, "Commission Phone", "The East Coast wants its cut", "L8 CommissionPhone");
+        CheckPreset8(WorldLabelPresets.ModTerminal, "Mod Terminal", "Loaded overrides from Mods/", "L8 ModTerminal");
+
+        // §8 raw copy constants match the fitted Copy for the static labels (all within caps)
+        EqStr(WorldLabelPresets.SitDownBoothTitle, "Sit-Down Booth", "raw SitDownBoothTitle");
+        EqStr(WorldLabelPresets.SitDownBoothSubtitle, "Talk it out · or don't", "raw SitDownBoothSubtitle");
+        EqStr(WorldLabelPresets.ShellOfficeTitle, "Shell Office", "raw ShellOfficeTitle");
+        EqStr(WorldLabelPresets.ShellOfficeSubtitle, "Paper companies, clean money", "raw ShellOfficeSubtitle");
+        EqStr(WorldLabelPresets.CashDropTitle, "Cash Drop", "raw CashDropTitle");
+        EqStr(WorldLabelPresets.CashDropSubtitle, "Shell laundry · Tier II capacity", "raw CashDropSubtitle");
+        EqStr(WorldLabelPresets.CaseFileBoardTitle, "Case File Board", "raw CaseFileBoardTitle");
+        EqStr(WorldLabelPresets.CaseFileBoardSubtitle, "Known evidence · 3 of 10 · weight 7/20", "raw CaseFileBoardSubtitle (weight-based)");
+        EqStr(WorldLabelPresets.NoticeBoardTitle, "Notice Board", "raw NoticeBoardTitle");
+        EqStr(WorldLabelPresets.NoticeBoardSubtitle, "Side work, odd jobs, small wars", "raw NoticeBoardSubtitle");
+        EqStr(WorldLabelPresets.NewYorkGateTitle, "New York Gate", "raw NewYorkGateTitle");
+        EqStr(WorldLabelPresets.NewYorkGateSubtitle, "The old neighborhood — Act IV", "raw NewYorkGateSubtitle");
+        EqStr(WorldLabelPresets.CommissionPhoneTitle, "Commission Phone", "raw CommissionPhoneTitle");
+        EqStr(WorldLabelPresets.CommissionPhoneSubtitle, "The East Coast wants its cut", "raw CommissionPhoneSubtitle");
+        EqStr(WorldLabelPresets.ModTerminalTitle, "Mod Terminal", "raw ModTerminalTitle");
+        EqStr(WorldLabelPresets.ModTerminalSubtitle, "Loaded overrides from Mods/", "raw ModTerminalSubtitle");
+
+        // Case File Board: weight-based (Core RICO case weight 0..20; thresholds lawTierRicoCaseWeight 12, caseWeightFallThreshold 18)
+        EqInt(WorldLabelPresets.CaseFileBoard.Subtitle.Length, 38, "L8 CaseFileBoard example subtitle is 38 chars");
+        EqInt(WorldLabelPresets.CaseFileWeightTotal, 20, "L8 CaseFileWeightTotal const 20");
+        Check(WorldLabelPresets.CaseFileBoardSubtitle.IndexOf("%") < 0 && WorldLabelPresets.CaseFileBoardSubtitleTemplate.IndexOf("%") < 0, "L8 CaseFileBoard copy is weight-based, no percent sign");
+        EqStr(WorldLabelPresets.CaseFileBoardSubtitleTemplate, "Known evidence · {known} of {total} · weight {weight}/20", "L8 CaseFileBoard subtitle template (weight)");
+        // filled template corners: known 0..10, total 10, weight 0..20 - every combination fits 44 untrimmed
+        string c0 = "Known evidence · 0 of 10 · weight 0/20";
+        string cWorst = "Known evidence · 10 of 10 · weight 20/20";
+        string cMid = "Known evidence · 3 of 10 · weight 7/20";
+        EqInt(c0.Length, 38, "CaseFileBoard filled template (0/10, 0/20) is 38");
+        EqInt(cMid.Length, 38, "CaseFileBoard filled template (3/10, 7/20) is 38");
+        EqInt(cWorst.Length, 40, "CaseFileBoard filled template worst case (10/10, 20/20) is 40");
+        Check(WorldLabelFit.Fits(c0, 44) && WorldLabelFit.Fits(cMid, 44) && WorldLabelFit.Fits(cWorst, 44), "CaseFileBoard filled template fits 44 in every corner");
+        EqStr(WorldLabelFit.Subtitle(cWorst), cWorst, "CaseFileBoard worst case unchanged by WorldLabelFit.Subtitle");
+        EqStr(WorldLabelFit.Subtitle("Known evidence · 5 of 10 · weight 12/20"), "Known evidence · 5 of 10 · weight 12/20", "CaseFileBoard two-digit weight (12/20) fits 44 unchanged");
+        EqInt(WorldLabelPresets.CommissionPhone.Title.Length, 16, "L8 CommissionPhone title is exactly 16");
+        EqStr(WorldLabelPresets.ShellOfficeSubtitleFormed, "2 of 4 shells formed", "L8 ShellOffice formed state copy");
+        EqStr(WorldLabelPresets.CashDropSubtitleNoShell, "No shell formed yet", "L8 CashDrop no-shell state copy");
+        Check(WorldLabelFit.Fits(WorldLabelPresets.ShellOfficeSubtitleFormed, 44), "L8 ShellOffice formed state fits 44");
+
+        // §8 state templates (braces mark owning-component tokens; the example values above fit the caps)
+        EqStr(WorldLabelPresets.ShellOfficeSubtitleFormedTemplate, "{formed} of {total} shells formed", "L8 ShellOffice formed template");
+        EqStr(WorldLabelPresets.EvidenceStateKnown, "Known", "L8 EvidenceStateKnown");
+        EqStr(WorldLabelPresets.EvidenceStateDismissed, "Dismissed", "L8 EvidenceStateDismissed");
+
+        // every raw §8 title / static subtitle constant is non-empty and inside the enforced caps
+        string[] titles = { WorldLabelPresets.RivalTableTitle, WorldLabelPresets.SitDownBoothTitle, WorldLabelPresets.ShellOfficeTitle, WorldLabelPresets.CashDropTitle,
+            WorldLabelPresets.CaseFileBoardTitle, WorldLabelPresets.EvidenceTitle, WorldLabelPresets.NoticeBoardTitle, WorldLabelPresets.NewYorkGateTitle,
+            WorldLabelPresets.CommissionPhoneTitle, WorldLabelPresets.ModTerminalTitle };
+        bool titlesOk = true;
+        for (int i = 0; i < titles.Length; i++)
+        {
+            if (string.IsNullOrEmpty(titles[i])) titlesOk = false;
+            if (!WorldLabelFit.Fits(titles[i], 16)) titlesOk = false;      // §8 title rule
+            if (!WorldLabelFit.Fits(titles[i], WorldLabelFit.TitleMaxChars)) titlesOk = false;
+        }
+        Check(titlesOk, "L8: all 10 §8 titles non-empty and <= 16 (<= 30 enforced cap)");
+        EqInt(titles.Length, 10, "L8: 10 §8 title constants");
+
+        string[] subtitles = { WorldLabelPresets.SitDownBoothSubtitle, WorldLabelPresets.ShellOfficeSubtitle, WorldLabelPresets.ShellOfficeSubtitleFormed,
+            WorldLabelPresets.CashDropSubtitle, WorldLabelPresets.CashDropSubtitleNoShell, WorldLabelPresets.CaseFileBoardSubtitle,
+            WorldLabelPresets.NoticeBoardSubtitle, WorldLabelPresets.NewYorkGateSubtitle, WorldLabelPresets.CommissionPhoneSubtitle, WorldLabelPresets.ModTerminalSubtitle,
+            WorldLabelPresets.RivalTableSubtitleRequested, WorldLabelPresets.RivalTablePromptSitDown, WorldLabelPresets.RivalTablePromptAtWar,
+            WorldLabelPresets.ShellOfficePromptOpen, WorldLabelPresets.CashDropPromptLaunder, WorldLabelPresets.CashDropPromptNoShell,
+            WorldLabelPresets.CaseFileBoardPromptRead, WorldLabelPresets.EvidencePromptWork, WorldLabelPresets.EvidencePromptDismissed,
+            WorldLabelPresets.NoticeBoardPromptCheck, WorldLabelPresets.NewYorkGatePromptFly, WorldLabelPresets.CommissionPhonePromptAnswer,
+            WorldLabelPresets.ModTerminalPromptView };
+        bool subsOk = true;
+        for (int i = 0; i < subtitles.Length; i++)
+        {
+            if (string.IsNullOrEmpty(subtitles[i])) subsOk = false;
+            if (!WorldLabelFit.Fits(subtitles[i], 44)) subsOk = false;
+        }
+        Check(subsOk, "L8: all §8 static subtitle/state/prompt constants non-empty and <= 44");
+    }
+
+    private static void TestL8RivalTable()
+    {
+        // the six nemeses: id -> §8 subtitle pattern "<Boss> · <City> · <Trait>" (level8-10-syndicate.md §1)
+        for (int i = 0; i < 6; i++)
+        {
+            string id = L8NemesisIds[i];
+            string sub = L8NemesisSubtitles[i];
+            int n = i + 1;
+            CheckPreset8(WorldLabelPresets.RivalTable(id), "Rival's Table", sub, "L8 RivalTable(" + id + ")");
+            CheckPreset8(WorldLabelPresets.RivalTable(n), "Rival's Table", sub, "L8 RivalTable(" + n + ")");
+            CheckPreset8(WorldLabelPresets.RivalTable(L8NemesisArchetypes[i]), "Rival's Table", sub, "L8 RivalTable archetype " + L8NemesisArchetypes[i]);
+            Check(WorldLabelPresets.IsKnownNemesis(id), "L8 IsKnownNemesis " + id);
+            Check(WorldLabelPresets.IsKnownNemesis(L8NemesisArchetypes[i]), "L8 IsKnownNemesis archetype " + L8NemesisArchetypes[i]);
+            Check(WorldLabelPresets.RivalTable(id).Subtitle.Split('·').Length == 3, "L8 RivalTable " + id + " has Boss · City · Trait (two separators)");
+            Check(WorldLabelPresets.RivalTable(id).Subtitle.Length <= 44, "L8 RivalTable " + id + " subtitle <= 44");
+            Check(WorldLabelPresets.RivalTable(id).Title.Length <= 16, "L8 RivalTable " + id + " title <= 16");
+        }
+        EqStr(WorldLabelPresets.RivalTable(1).Subtitle, "Don Marchetti · Ashford · Skimmer", "L8 nem_01 Don Marchetti Ashford Skimmer (kingpin)");
+        EqStr(WorldLabelPresets.RivalTable(2).Subtitle, "Sylvia Vane · Red Mesa · Grudge Keeper", "L8 nem_02 Sylvia Vane Red Mesa Grudge Keeper (fixer)");
+        EqStr(WorldLabelPresets.RivalTable(3).Subtitle, "Big Earl · Millport · Snitch", "L8 nem_03 Big Earl Millport Snitch (butcher)");
+        EqStr(WorldLabelPresets.RivalTable(4).Subtitle, "The Ghost · St. Jude · Coup Plotter", "L8 nem_04 The Ghost St. Jude Coup Plotter (ghost)");
+        EqStr(WorldLabelPresets.RivalTable(5).Subtitle, "Warden Kroll · Timberline · Kingmaker", "L8 nem_05 Warden Kroll Timberline Kingmaker (warden)");
+        EqStr(WorldLabelPresets.RivalTable(6).Subtitle, "Heiress Calloway · New York · Cold Blooded", "L8 nem_06 Heiress Calloway New York Cold Blooded (heiress)");
+        // archetype aliases follow the canonical nem_01..06 order (kingpin=1, fixer=2, butcher=3, ghost=4, warden=5, heiress=6)
+        EqStr(WorldLabelPresets.RivalTable("kingpin").Subtitle, "Don Marchetti · Ashford · Skimmer", "L8 archetype kingpin -> nem_01");
+        EqStr(WorldLabelPresets.RivalTable("fixer").Subtitle, "Sylvia Vane · Red Mesa · Grudge Keeper", "L8 archetype fixer -> nem_02");
+        EqStr(WorldLabelPresets.RivalTable("butcher").Subtitle, "Big Earl · Millport · Snitch", "L8 archetype butcher -> nem_03");
+        EqStr(WorldLabelPresets.RivalTable("ghost").Subtitle, "The Ghost · St. Jude · Coup Plotter", "L8 archetype ghost -> nem_04");
+        EqStr(WorldLabelPresets.RivalTable("warden").Subtitle, "Warden Kroll · Timberline · Kingmaker", "L8 archetype warden -> nem_05");
+        EqStr(WorldLabelPresets.RivalTable("heiress").Subtitle, "Heiress Calloway · New York · Cold Blooded", "L8 archetype heiress -> nem_06");
+        EqStr(WorldLabelPresets.RivalTableTitle, "Rival's Table", "raw RivalTableTitle");
+        EqInt(WorldLabelPresets.RivalTableTitle.Length, 13, "Rival's Table title is 13 chars (<= 16)");
+        EqStr(WorldLabelPresets.RivalTableSubtitleRequested, "Sit-Down requested", "raw RivalTableSubtitleRequested");
+        EqStr(WorldLabelPresets.RivalTableFallbackSubtitle, "Unknown rival", "raw RivalTableFallbackSubtitle");
+        EqStr(WorldLabelPresets.Nem01Subtitle, "Don Marchetti · Ashford · Skimmer", "raw Nem01Subtitle");
+        EqStr(WorldLabelPresets.Nem02Subtitle, "Sylvia Vane · Red Mesa · Grudge Keeper", "raw Nem02Subtitle");
+        EqStr(WorldLabelPresets.Nem03Subtitle, "Big Earl · Millport · Snitch", "raw Nem03Subtitle");
+        EqStr(WorldLabelPresets.Nem04Subtitle, "The Ghost · St. Jude · Coup Plotter", "raw Nem04Subtitle");
+        EqStr(WorldLabelPresets.Nem05Subtitle, "Warden Kroll · Timberline · Kingmaker", "raw Nem05Subtitle");
+        EqStr(WorldLabelPresets.Nem06Subtitle, "Heiress Calloway · New York · Cold Blooded", "raw Nem06Subtitle");
+        Check(WorldLabelPresets.RivalTable(1).Subtitle == WorldLabelPresets.Nem01Subtitle && WorldLabelPresets.RivalTable("nem_06").Subtitle == WorldLabelPresets.Nem06Subtitle,
+            "L8 RivalTable subtitles equal the raw NemXXSubtitle constants");
+
+        // lengths: all <= 44, distinct
+        int[] expectedLengths = { 33, 38, 28, 35, 37, 42 };
+        bool lenOk = true, distinct = true;
+        for (int i = 0; i < 6; i++)
+        {
+            if (WorldLabelPresets.RivalTable(i + 1).Subtitle.Length != expectedLengths[i]) lenOk = false;
+            for (int j = i + 1; j < 6; j++)
+                if (L8NemesisSubtitles[i] == L8NemesisSubtitles[j]) distinct = false;
+        }
+        Check(lenOk, "L8 nemesis subtitle lengths are 33/38/28/35/37/42");
+        EqInt(WorldLabelPresets.RivalTable(6).Subtitle.Length, 42, "L8 nem_06 subtitle is 42 chars (closest to the 44 cap)");
+        Check(WorldLabelPresets.RivalTable(6).Subtitle.Length <= 44 && !WorldLabelPresets.RivalTable(6).Subtitle.EndsWith("…"), "L8 nem_06 fits 44 whole (no ellipsis)");
+        Check(distinct, "L8 nemesis subtitles are distinct");
+
+        // id list
+        string[] ids = WorldLabelPresets.NemesisIds();
+        EqInt(ids.Length, 6, "L8 NemesisIds: 6 ids");
+        EqInt(WorldLabelPresets.NemesisCount, 6, "L8 NemesisCount const");
+        bool idsOk = true;
+        for (int i = 0; i < 6; i++) if (ids[i] != L8NemesisIds[i]) idsOk = false;
+        Check(idsOk, "L8 NemesisIds order nem_01..nem_06");
+        ids[0] = "mutated";
+        EqStr(WorldLabelPresets.NemesisIds()[0], "nem_01", "L8 NemesisIds returns a fresh array");
+
+        // case / whitespace tolerant
+        CheckPreset8(WorldLabelPresets.RivalTable("  NEM_03  "), "Rival's Table", "Big Earl · Millport · Snitch", "L8 RivalTable('  NEM_03  ')");
+        CheckPreset8(WorldLabelPresets.RivalTable("Kingpin"), "Rival's Table", "Don Marchetti · Ashford · Skimmer", "L8 RivalTable('Kingpin')");
+
+        // §8 state: Sit-Down requested replaces the subtitle
+        CheckPreset8(WorldLabelPresets.RivalTable("nem_01", true), "Rival's Table", "Sit-Down requested", "L8 RivalTable nem_01 requested");
+        CheckPreset8(WorldLabelPresets.RivalTable(6, true), "Rival's Table", "Sit-Down requested", "L8 RivalTable(6) requested");
+
+        // unknown / null / empty / out-of-range -> safe fallback ("Rival's Table" / "Unknown rival")
+        string[] bad = { "nem_00", "nem_07", "nem_1", "nem_10", "kingpinn", "tull", "", "   " };
+        for (int i = 0; i < bad.Length; i++)
+            CheckPreset8(WorldLabelPresets.RivalTable(bad[i]), "Rival's Table", "Unknown rival", "L8 RivalTable fallback '" + bad[i] + "'");
+        CheckPreset8(WorldLabelPresets.RivalTable((string)null), "Rival's Table", "Unknown rival", "L8 RivalTable(null)");
+        CheckPreset8(WorldLabelPresets.RivalTable(0), "Rival's Table", "Unknown rival", "L8 RivalTable(0) fallback");
+        CheckPreset8(WorldLabelPresets.RivalTable(-1), "Rival's Table", "Unknown rival", "L8 RivalTable(-1) fallback");
+        CheckPreset8(WorldLabelPresets.RivalTable(7), "Rival's Table", "Unknown rival", "L8 RivalTable(7) fallback");
+        CheckPreset8(WorldLabelPresets.RivalTable("nem_07", true), "Rival's Table", "Sit-Down requested", "L8 RivalTable unknown + requested keeps the state copy");
+        Check(!WorldLabelPresets.IsKnownNemesis("nem_07"), "L8 IsKnownNemesis false for nem_07");
+        Check(!WorldLabelPresets.IsKnownNemesis("tull"), "L8 IsKnownNemesis false for 'tull'");
+        Check(!WorldLabelPresets.IsKnownNemesis(null), "L8 IsKnownNemesis false for null");
+        Check(!WorldLabelPresets.IsKnownNemesis(""), "L8 IsKnownNemesis false for empty");
+    }
+
+    private static void TestL8Evidence()
+    {
+        int weightSum = 0;
+        for (int i = 0; i < L8EvidenceWeights.Length; i++) weightSum += L8EvidenceWeights[i];
+        EqInt(weightSum, 20, "L8 evidence weights sum to 20 (Core evidenceWeights {3,2,2,3,2,2,2,2,1,1})");
+        EqInt(WorldLabelPresets.EvidenceWeightTotal, 20, "L8 EvidenceWeightTotal const 20");
+
+        for (int i = 0; i < 10; i++)
+        {
+            string id = L8EvidenceIds[i];
+            string sub = L8EvidenceSubtitles[i];
+            CheckPreset8(WorldLabelPresets.Evidence(id), "Evidence", sub, "L8 Evidence(" + id + ")");
+            Check(WorldLabelPresets.IsKnownEvidence(id), "L8 IsKnownEvidence " + id);
+            Check(WorldLabelPresets.Evidence(id).Subtitle.Length <= 36, "L8 Evidence " + id + " base subtitle <= 36");
+            Check(WorldLabelPresets.Evidence(id).Subtitle.EndsWith("weight " + L8EvidenceWeights[i].ToString()), "L8 Evidence " + id + " ends with its Core weight " + L8EvidenceWeights[i]);
+            // dismissed: "<label> · Dismissed" (weight dropped; the appended-weight form reached 45 on ev_08)
+            string label = sub.Substring(0, sub.LastIndexOf(" · ", StringComparison.Ordinal));
+            string dismissed = label + " · Dismissed";
+            CheckPreset8(WorldLabelPresets.Evidence(id, true), "Evidence", dismissed, "L8 Evidence(" + id + ", dismissed)");
+            Check(WorldLabelPresets.Evidence(id, true).Subtitle.Length <= 44, "L8 Evidence " + id + " dismissed subtitle <= 44");
+            Check(WorldLabelPresets.Evidence(id, true).Subtitle.IndexOf("weight", StringComparison.Ordinal) < 0, "L8 Evidence " + id + " dismissed drops the weight");
+        }
+        // Core CaseFileRules.Labels + evidenceWeights, ev_01..ev_10
+        EqStr(WorldLabelPresets.Evidence("ev_01").Subtitle, "Wiretap transcript · weight 3", "L8 ev_01 wiretap transcript weight 3");
+        EqStr(WorldLabelPresets.Evidence("ev_02").Subtitle, "Undercover buyer · weight 2", "L8 ev_02 undercover buyer weight 2");
+        EqStr(WorldLabelPresets.Evidence("ev_03").Subtitle, "Convoy manifest · weight 2", "L8 ev_03 convoy manifest weight 2");
+        EqStr(WorldLabelPresets.Evidence("ev_04").Subtitle, "Informant statement · weight 3", "L8 ev_04 informant statement weight 3");
+        EqStr(WorldLabelPresets.Evidence("ev_05").Subtitle, "Shell ledger · weight 2", "L8 ev_05 shell ledger weight 2");
+        EqStr(WorldLabelPresets.Evidence("ev_06").Subtitle, "Bribe receipts · weight 2", "L8 ev_06 bribe receipts weight 2");
+        EqStr(WorldLabelPresets.Evidence("ev_07").Subtitle, "RICO seizure record · weight 2", "L8 ev_07 RICO seizure record weight 2");
+        EqStr(WorldLabelPresets.Evidence("ev_08").Subtitle, "Coup witness statement · weight 2", "L8 ev_08 coup witness statement weight 2");
+        EqStr(WorldLabelPresets.Evidence("ev_09").Subtitle, "Sit-down witness · weight 1", "L8 ev_09 sit-down witness weight 1");
+        EqStr(WorldLabelPresets.Evidence("ev_10").Subtitle, "Booking sheet · weight 1", "L8 ev_10 booking sheet weight 1");
+        // dismissed (weight swapped for the state word)
+        EqStr(WorldLabelPresets.Evidence("ev_01", true).Subtitle, "Wiretap transcript · Dismissed", "L8 ev_01 dismissed");
+        EqStr(WorldLabelPresets.Evidence("ev_02", true).Subtitle, "Undercover buyer · Dismissed", "L8 ev_02 dismissed");
+        EqStr(WorldLabelPresets.Evidence("ev_03", true).Subtitle, "Convoy manifest · Dismissed", "L8 ev_03 dismissed");
+        EqStr(WorldLabelPresets.Evidence("ev_04", true).Subtitle, "Informant statement · Dismissed", "L8 ev_04 dismissed");
+        EqStr(WorldLabelPresets.Evidence("ev_05", true).Subtitle, "Shell ledger · Dismissed", "L8 ev_05 dismissed");
+        EqStr(WorldLabelPresets.Evidence("ev_06", true).Subtitle, "Bribe receipts · Dismissed", "L8 ev_06 dismissed");
+        EqStr(WorldLabelPresets.Evidence("ev_07", true).Subtitle, "RICO seizure record · Dismissed", "L8 ev_07 dismissed");
+        EqStr(WorldLabelPresets.Evidence("ev_08", true).Subtitle, "Coup witness statement · Dismissed", "L8 ev_08 dismissed");
+        EqStr(WorldLabelPresets.Evidence("ev_09", true).Subtitle, "Sit-down witness · Dismissed", "L8 ev_09 dismissed");
+        EqStr(WorldLabelPresets.Evidence("ev_10", true).Subtitle, "Booking sheet · Dismissed", "L8 ev_10 dismissed");
+        EqInt(WorldLabelPresets.Evidence("ev_08", true).Subtitle.Length, 34, "L8 ev_08 dismissed is 34 chars (longest dismissed line; was 45 with the weight kept)");
+        Check(WorldLabelFit.Fits("Coup witness statement · weight 2 · Dismissed", 44) == false, "L8 the old weight + Dismissed form would have overflowed 44 (45)");
+        EqInt(WorldLabelPresets.Evidence("ev_08").Subtitle.Length, 33, "L8 ev_08 base subtitle is the longest at 33 chars");
+        EqInt(WorldLabelPresets.Evidence("ev_05").Subtitle.Length, 23, "L8 ev_05 base subtitle is the shortest at 23 chars");
+        EqStr(WorldLabelPresets.EvidenceTitle, "Evidence", "raw EvidenceTitle");
+        EqStr(WorldLabelPresets.EvidenceFallbackSubtitle, "Unknown evidence", "raw EvidenceFallbackSubtitle");
+        EqStr(WorldLabelPresets.Ev01Subtitle, "Wiretap transcript · weight 3", "raw Ev01Subtitle");
+        EqStr(WorldLabelPresets.Ev02Subtitle, "Undercover buyer · weight 2", "raw Ev02Subtitle");
+        EqStr(WorldLabelPresets.Ev03Subtitle, "Convoy manifest · weight 2", "raw Ev03Subtitle");
+        EqStr(WorldLabelPresets.Ev04Subtitle, "Informant statement · weight 3", "raw Ev04Subtitle");
+        EqStr(WorldLabelPresets.Ev05Subtitle, "Shell ledger · weight 2", "raw Ev05Subtitle");
+        EqStr(WorldLabelPresets.Ev06Subtitle, "Bribe receipts · weight 2", "raw Ev06Subtitle");
+        EqStr(WorldLabelPresets.Ev07Subtitle, "RICO seizure record · weight 2", "raw Ev07Subtitle");
+        EqStr(WorldLabelPresets.Ev08Subtitle, "Coup witness statement · weight 2", "raw Ev08Subtitle");
+        EqStr(WorldLabelPresets.Ev09Subtitle, "Sit-down witness · weight 1", "raw Ev09Subtitle");
+        EqStr(WorldLabelPresets.Ev10Subtitle, "Booking sheet · weight 1", "raw Ev10Subtitle");
+        Check(WorldLabelPresets.Evidence("ev_10").Subtitle == WorldLabelPresets.Ev10Subtitle, "L8 Evidence(ev_10) == Ev10Subtitle");
+        Check(WorldLabelPresets.Evidence("ev_07").Subtitle == WorldLabelPresets.Ev07Subtitle, "L8 Evidence(ev_07) == Ev07Subtitle");
+        EqInt(WorldLabelPresets.EvidenceNodeCount, 10, "L8 EvidenceNodeCount const");
+
+        // id list ev_01..ev_10, fresh array
+        string[] ids = WorldLabelPresets.EvidenceNodeIds();
+        EqInt(ids.Length, 10, "L8 EvidenceNodeIds: 10 ids");
+        bool idsOk = true;
+        for (int i = 0; i < 10; i++) if (ids[i] != L8EvidenceIds[i]) idsOk = false;
+        Check(idsOk, "L8 EvidenceNodeIds order ev_01..ev_10");
+        ids[0] = "mutated";
+        EqStr(WorldLabelPresets.EvidenceNodeIds()[0], "ev_01", "L8 EvidenceNodeIds returns a fresh array");
+
+        // case / whitespace tolerant
+        CheckPreset8(WorldLabelPresets.Evidence("  EV_05 "), "Evidence", "Shell ledger · weight 2", "L8 Evidence('  EV_05 ')");
+
+        // unknown / null / empty -> fallback (dismissed flag does not leak into the fallback)
+        string[] bad = { "ev_00", "ev_11", "ev_1", "ev_010", "ev_99", "", "   " };
+        for (int i = 0; i < bad.Length; i++)
+        {
+            CheckPreset8(WorldLabelPresets.Evidence(bad[i]), "Evidence", "Unknown evidence", "L8 Evidence fallback '" + bad[i] + "'");
+            CheckPreset8(WorldLabelPresets.Evidence(bad[i], true), "Evidence", "Unknown evidence", "L8 Evidence fallback dismissed '" + bad[i] + "'");
+        }
+        CheckPreset8(WorldLabelPresets.Evidence(null), "Evidence", "Unknown evidence", "L8 Evidence(null) fallback");
+        CheckPreset8(WorldLabelPresets.Evidence(null, true), "Evidence", "Unknown evidence", "L8 Evidence(null, dismissed) fallback");
+        Check(!WorldLabelPresets.IsKnownEvidence("ev_11"), "L8 IsKnownEvidence false for ev_11");
+        Check(!WorldLabelPresets.IsKnownEvidence("ev_1"), "L8 IsKnownEvidence false for ev_1");
+        Check(!WorldLabelPresets.IsKnownEvidence(null), "L8 IsKnownEvidence false for null");
+        Check(!WorldLabelPresets.IsKnownEvidence(""), "L8 IsKnownEvidence false for empty");
+    }
+
+    private static void TestL8Prompts()
+    {
+        // §8 prompt copy constants (no "[E] " prefix — WorldLabelFit.Pill adds it)
+        EqStr(WorldLabelPresets.RivalTablePromptSitDown, "Call a Sit-Down", "L8 RivalTablePromptSitDown");
+        EqStr(WorldLabelPresets.RivalTablePromptAtWar, "Call a Sit-Down — at war", "L8 RivalTablePromptAtWar");
+        EqStr(WorldLabelPresets.RivalTablePromptDefeated, "Empty table — {city} is yours", "L8 RivalTablePromptDefeated template");
+        EqStr(WorldLabelPresets.SitDownBoothPromptTake, "Take the booth", "L8 SitDownBoothPromptTake");
+        EqStr(WorldLabelPresets.SitDownBoothPromptFree, "The booth is free tonight", "L8 SitDownBoothPromptFree");
+        EqStr(WorldLabelPresets.ShellOfficePromptOpen, "Open the shell office", "L8 ShellOfficePromptOpen");
+        EqStr(WorldLabelPresets.CashDropPromptLaunder, "Launder cash", "L8 CashDropPromptLaunder");
+        EqStr(WorldLabelPresets.CashDropPromptNoShell, "No shell — form a Corner Store", "L8 CashDropPromptNoShell");
+        EqStr(WorldLabelPresets.CaseFileBoardPromptRead, "Read the case file", "L8 CaseFileBoardPromptRead");
+        EqStr(WorldLabelPresets.EvidencePromptWork, "Work the evidence", "L8 EvidencePromptWork");
+        EqStr(WorldLabelPresets.EvidencePromptDismissed, "Dismissed — sweep the tap", "L8 EvidencePromptDismissed");
+        EqStr(WorldLabelPresets.NoticeBoardPromptCheck, "Check the notice board", "L8 NoticeBoardPromptCheck");
+        EqStr(WorldLabelPresets.NoticeBoardPromptActive, "Notice board — {count} active", "L8 NoticeBoardPromptActive template");
+        EqStr(WorldLabelPresets.NewYorkGatePromptFly, "Fly east — New York", "L8 NewYorkGatePromptFly");
+        EqStr(WorldLabelPresets.NewYorkGatePromptLocked, "New York — requires Level {level}", "L8 NewYorkGatePromptLocked template");
+        EqStr(WorldLabelPresets.CommissionPhonePromptAnswer, "Answer the Commission", "L8 CommissionPhonePromptAnswer");
+        EqStr(WorldLabelPresets.ModTerminalPromptView, "View loaded mods", "L8 ModTerminalPromptView");
+        EqStr(WorldLabelPresets.ModTerminalPromptNone, "View loaded mods — {count} loaded", "L8 ModTerminalPromptNone template");
+
+        // every non-template prompt fits a 36-char pill unchanged
+        string[] prompts =
+        {
+            WorldLabelPresets.RivalTablePromptSitDown, WorldLabelPresets.RivalTablePromptAtWar, WorldLabelPresets.SitDownBoothPromptTake,
+            WorldLabelPresets.SitDownBoothPromptFree, WorldLabelPresets.ShellOfficePromptOpen, WorldLabelPresets.CashDropPromptLaunder,
+            WorldLabelPresets.CashDropPromptNoShell, WorldLabelPresets.CaseFileBoardPromptRead, WorldLabelPresets.EvidencePromptWork,
+            WorldLabelPresets.EvidencePromptDismissed, WorldLabelPresets.NoticeBoardPromptCheck, WorldLabelPresets.NewYorkGatePromptFly,
+            WorldLabelPresets.CommissionPhonePromptAnswer, WorldLabelPresets.ModTerminalPromptView
+        };
+        bool allFit = true;
+        for (int i = 0; i < prompts.Length; i++)
+        {
+            string line = WorldLabelFit.Pill("E", prompts[i]);
+            if (line != "[E] " + prompts[i]) allFit = false;
+            if (line.Length > WorldLabelFit.PillMaxChars) allFit = false;
+        }
+        Check(allFit, "L8: all 14 non-template prompts fit '[E] ' + prompt within 36 unchanged");
+        EqInt(prompts.Length, 14, "L8: 14 non-template prompt constants");
+
+        // exact §8 pill lines
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.RivalTablePromptSitDown), "[E] Call a Sit-Down", "L8 pill Call a Sit-Down");
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.RivalTablePromptAtWar), "[E] Call a Sit-Down — at war", "L8 pill at war (28)");
+        EqInt(WorldLabelFit.Pill("E", WorldLabelPresets.RivalTablePromptAtWar).Length, 28, "L8 at-war pill length 28");
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.SitDownBoothPromptFree), "[E] The booth is free tonight", "L8 pill booth free");
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.CashDropPromptNoShell), "[E] No shell — form a Corner Store", "L8 pill no shell (34)");
+        EqInt(WorldLabelFit.Pill("E", WorldLabelPresets.CashDropPromptNoShell).Length, 34, "L8 no-shell pill length 34");
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.EvidencePromptDismissed), "[E] Dismissed — sweep the tap", "L8 pill dismissed evidence");
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.NewYorkGatePromptFly), "[E] Fly east — New York", "L8 pill fly east");
+        EqStr(WorldLabelFit.Pill("E", WorldLabelPresets.CommissionPhonePromptAnswer), "[E] Answer the Commission", "L8 pill answer the Commission");
+
+        // templates filled with the §8 example values
+        EqStr(WorldLabelFit.Pill("E", "Empty table — Red Mesa is yours"), "[E] Empty table — Red Mesa is yours", "L8 pill defeated Red Mesa (35)");
+        EqInt(WorldLabelFit.Pill("E", "Empty table — Red Mesa is yours").Length, 35, "L8 defeated Red Mesa pill length 35");
+        EqStr(WorldLabelFit.Pill("E", "Notice board — 2 active"), "[E] Notice board — 2 active", "L8 pill notice board 2 active");
+        EqInt(WorldLabelFit.Pill("E", "Notice board — 2 active").Length, 27, "L8 notice board 2 active length 27");
+        EqStr(WorldLabelFit.Pill("E", "New York — requires Level 8"), "[E] New York — requires Level 8", "L8 pill New York locked");
+        EqInt(WorldLabelFit.Pill("E", "New York — requires Level 8").Length, 31, "L8 New York locked length 31");
+        EqStr(WorldLabelFit.Pill("E", "View loaded mods — 0 loaded"), "[E] View loaded mods — 0 loaded", "L8 pill mods 0 loaded");
+        EqInt(WorldLabelFit.Pill("E", "View loaded mods — 0 loaded").Length, 31, "L8 mods 0 loaded length 31");
+        // a long city name in the defeated template is still bounded by the pill cap (never over 36)
+        string caldera = WorldLabelFit.Pill("E", "Empty table — Caldera City is yours");
+        Check(caldera.Length <= 36 && caldera.StartsWith("[E] Empty table"), "L8 defeated template with a long city stays <= 36");
+        Check(caldera.EndsWith("…"), "L8 defeated template with a long city is ellipsized");
+        Check(WorldLabelFit.Fits("Empty table — Red Mesa is yours", 44), "L8 defeated template example fits 44");
+        Check(WorldLabelFit.Fits("Notice board — 2 active", 44), "L8 notice board example fits 44");
+        Check(WorldLabelFit.Fits("New York — requires Level 8", 44), "L8 New York locked example fits 44");
+        Check(WorldLabelFit.Fits("View loaded mods — 0 loaded", 44), "L8 mods example fits 44");
+        Check(WorldLabelFit.Fits("2 of 4 shells formed", 44), "L8 shell formed example fits 44");
+    }
+
+    // ==================================================================================== WorldLabelPresets — Hands loop (Wave A)
+
+    private static readonly string[] HandsKeyList =
+    {
+        "grow_tent", "shroom_chamber", "chem_station", "lab_oven", "shatter_bench", "soak_vat", "brick_press",
+        "trash_collector", "trash_bag", "stash_locker", "storage_locker", "room_stash", "warehouse_stash", "trunk",
+        "checkpoint", "your_car", "dealer_post"
+    };
+
+    private static void TestHandsPresets()
+    {
+        // (copy accessor, title, subtitle, prompt const) — copy from the Hands loop plan; titles <= 16, pills <= 36
+        WorldLabelPresets.Copy[] copies =
+        {
+            WorldLabelPresets.GrowTent, WorldLabelPresets.ShroomChamber, WorldLabelPresets.ChemStation, WorldLabelPresets.LabOven,
+            WorldLabelPresets.ShatterBench, WorldLabelPresets.SoakVat, WorldLabelPresets.BrickPress,
+            WorldLabelPresets.TrashCollector, WorldLabelPresets.TrashBag, WorldLabelPresets.StashLocker, WorldLabelPresets.StorageLocker,
+            WorldLabelPresets.RoomStash, WorldLabelPresets.WarehouseStash, WorldLabelPresets.Trunk,
+            WorldLabelPresets.Checkpoint, WorldLabelPresets.YourCar, WorldLabelPresets.DealerPost
+        };
+        string[] titles =
+        {
+            "Grow Tent", "Shroom Chamber", "Chem Station", "Lab Oven", "Shatter Bench", "Soak Vat", "Brick Press",
+            "Trash Collector", "Trash Bag", "Stash Locker", "Storage Locker", "Room Stash", "Warehouse Stash", "Trunk",
+            "Checkpoint", "Your Car", "Dealer Post"
+        };
+        string[] subtitles =
+        {
+            "Water · feed · watch the light", "Mist · vent · flush", "Measure · mix · heat", "Bake · watch the gauge",
+            "Scrape · shatter · brick", "Soak · strain · press", "Load · press · cure",
+            "Bag it · recycle it · get paid", "Bag the waste", "Store · take · count", "Store what you can't carry",
+            "Your room · limited space", "Big space · big rent", "In the car · small stash",
+            "Troopers — bags and trunks", "Trunk · fuel · drive", "Assign a dealer route"
+        };
+        string[] prompts =
+        {
+            "Tend the Grow Tent", "Mist the Shroom Chamber", "Cook at the Chem Station", "Bake in the Lab Oven",
+            "Work the Shatter Bench", "Soak at the Vat", "Press a Brick",
+            "Recycle the trash", "Grab the trash bag", "Open the stash locker", "Open the storage locker",
+            "Open your room stash", "Open the warehouse stash", "Open the trunk",
+            "Stop at the checkpoint", "Get in your car", "Assign a dealer route"
+        };
+        EqInt(copies.Length, 17, "hands: 17 presets");
+        EqInt(WorldLabelPresets.HandsPresetCount, 17, "hands: HandsPresetCount const 17");
+        EqInt(titles.Length, 17, "hands: 17 title expectations");
+        EqInt(subtitles.Length, 17, "hands: 17 subtitle expectations");
+        EqInt(prompts.Length, 17, "hands: 17 prompt expectations");
+
+        int maxTitle = 0, maxSubtitle = 0, maxPill = 0;
+        for (int i = 0; i < copies.Length; i++)
+        {
+            string what = "hands[" + HandsKeyList[i] + "]";
+            CheckPreset8(copies[i], titles[i], subtitles[i], what);
+            CheckPreset8(WorldLabelPresets.Hands(HandsKeyList[i]), titles[i], subtitles[i], what + " via Hands(key)");
+            Check(WorldLabelPresets.IsKnownHands(HandsKeyList[i]), what + ": IsKnownHands true");
+            // prompt constant + pill fit (<= 36 including "[E] ")
+            string line = WorldLabelFit.Pill("E", prompts[i]);
+            EqStr(line, "[E] " + prompts[i], what + ": pill");
+            Check(line.Length <= WorldLabelFit.PillMaxChars, what + ": pill <= 36");
+            Check(!copies[i].Title.EndsWith("…") && !copies[i].Subtitle.EndsWith("…"), what + ": neither line is trimmed");
+            if (copies[i].Title.Length > maxTitle) maxTitle = copies[i].Title.Length;
+            if (copies[i].Subtitle.Length > maxSubtitle) maxSubtitle = copies[i].Subtitle.Length;
+            if (line.Length > maxPill) maxPill = line.Length;
+        }
+
+        // raw constants match the Copy accessors (nothing trimmed by the fit)
+        EqStr(WorldLabelPresets.GrowTentTitle, "Grow Tent", "raw GrowTentTitle");
+        EqStr(WorldLabelPresets.GrowTentSubtitle, "Water · feed · watch the light", "raw GrowTentSubtitle");
+        EqStr(WorldLabelPresets.GrowTentPrompt, "Tend the Grow Tent", "raw GrowTentPrompt");
+        EqStr(WorldLabelPresets.ShroomChamberTitle, "Shroom Chamber", "raw ShroomChamberTitle");
+        EqStr(WorldLabelPresets.ShroomChamberSubtitle, "Mist · vent · flush", "raw ShroomChamberSubtitle");
+        EqStr(WorldLabelPresets.ShroomChamberPrompt, "Mist the Shroom Chamber", "raw ShroomChamberPrompt");
+        EqStr(WorldLabelPresets.ChemStationTitle, "Chem Station", "raw ChemStationTitle");
+        EqStr(WorldLabelPresets.ChemStationSubtitle, "Measure · mix · heat", "raw ChemStationSubtitle");
+        EqStr(WorldLabelPresets.ChemStationPrompt, "Cook at the Chem Station", "raw ChemStationPrompt");
+        EqStr(WorldLabelPresets.LabOvenTitle, "Lab Oven", "raw LabOvenTitle");
+        EqStr(WorldLabelPresets.LabOvenSubtitle, "Bake · watch the gauge", "raw LabOvenSubtitle");
+        EqStr(WorldLabelPresets.LabOvenPrompt, "Bake in the Lab Oven", "raw LabOvenPrompt");
+        EqStr(WorldLabelPresets.ShatterBenchTitle, "Shatter Bench", "raw ShatterBenchTitle");
+        EqStr(WorldLabelPresets.ShatterBenchSubtitle, "Scrape · shatter · brick", "raw ShatterBenchSubtitle");
+        EqStr(WorldLabelPresets.ShatterBenchPrompt, "Work the Shatter Bench", "raw ShatterBenchPrompt");
+        EqStr(WorldLabelPresets.SoakVatTitle, "Soak Vat", "raw SoakVatTitle");
+        EqStr(WorldLabelPresets.SoakVatSubtitle, "Soak · strain · press", "raw SoakVatSubtitle");
+        EqStr(WorldLabelPresets.SoakVatPrompt, "Soak at the Vat", "raw SoakVatPrompt");
+        EqStr(WorldLabelPresets.BrickPressTitle, "Brick Press", "raw BrickPressTitle");
+        EqStr(WorldLabelPresets.BrickPressSubtitle, "Load · press · cure", "raw BrickPressSubtitle");
+        EqStr(WorldLabelPresets.BrickPressPrompt, "Press a Brick", "raw BrickPressPrompt");
+        EqStr(WorldLabelPresets.TrashCollectorTitle, "Trash Collector", "raw TrashCollectorTitle");
+        EqStr(WorldLabelPresets.TrashCollectorSubtitle, "Bag it · recycle it · get paid", "raw TrashCollectorSubtitle");
+        EqStr(WorldLabelPresets.TrashCollectorPrompt, "Recycle the trash", "raw TrashCollectorPrompt");
+        EqStr(WorldLabelPresets.TrashBagTitle, "Trash Bag", "raw TrashBagTitle");
+        EqStr(WorldLabelPresets.TrashBagSubtitle, "Bag the waste", "raw TrashBagSubtitle");
+        EqStr(WorldLabelPresets.TrashBagPrompt, "Grab the trash bag", "raw TrashBagPrompt");
+        EqStr(WorldLabelPresets.StashLockerTitle, "Stash Locker", "raw StashLockerTitle");
+        EqStr(WorldLabelPresets.StashLockerSubtitle, "Store · take · count", "raw StashLockerSubtitle");
+        EqStr(WorldLabelPresets.StashLockerPrompt, "Open the stash locker", "raw StashLockerPrompt");
+        EqStr(WorldLabelPresets.StorageLockerTitle, "Storage Locker", "raw StorageLockerTitle");
+        EqStr(WorldLabelPresets.StorageLockerSubtitle, "Store what you can't carry", "raw StorageLockerSubtitle");
+        EqStr(WorldLabelPresets.StorageLockerPrompt, "Open the storage locker", "raw StorageLockerPrompt");
+        EqStr(WorldLabelPresets.RoomStashTitle, "Room Stash", "raw RoomStashTitle");
+        EqStr(WorldLabelPresets.RoomStashSubtitle, "Your room · limited space", "raw RoomStashSubtitle");
+        EqStr(WorldLabelPresets.RoomStashPrompt, "Open your room stash", "raw RoomStashPrompt");
+        EqStr(WorldLabelPresets.WarehouseStashTitle, "Warehouse Stash", "raw WarehouseStashTitle");
+        EqStr(WorldLabelPresets.WarehouseStashSubtitle, "Big space · big rent", "raw WarehouseStashSubtitle");
+        EqStr(WorldLabelPresets.WarehouseStashPrompt, "Open the warehouse stash", "raw WarehouseStashPrompt");
+        EqStr(WorldLabelPresets.TrunkTitle, "Trunk", "raw TrunkTitle");
+        EqStr(WorldLabelPresets.TrunkSubtitle, "In the car · small stash", "raw TrunkSubtitle");
+        EqStr(WorldLabelPresets.TrunkPrompt, "Open the trunk", "raw TrunkPrompt");
+        EqStr(WorldLabelPresets.CheckpointTitle, "Checkpoint", "raw CheckpointTitle");
+        EqStr(WorldLabelPresets.CheckpointSubtitle, "Troopers — bags and trunks", "raw CheckpointSubtitle");
+        EqStr(WorldLabelPresets.CheckpointPrompt, "Stop at the checkpoint", "raw CheckpointPrompt");
+        EqStr(WorldLabelPresets.YourCarTitle, "Your Car", "raw YourCarTitle");
+        EqStr(WorldLabelPresets.YourCarSubtitle, "Trunk · fuel · drive", "raw YourCarSubtitle");
+        EqStr(WorldLabelPresets.YourCarPrompt, "Get in your car", "raw YourCarPrompt");
+        EqStr(WorldLabelPresets.DealerPostTitle, "Dealer Post", "raw DealerPostTitle");
+        EqStr(WorldLabelPresets.DealerPostSubtitle, "Assign a dealer route", "raw DealerPostSubtitle");
+        EqStr(WorldLabelPresets.DealerPostPrompt, "Assign a dealer route", "raw DealerPostPrompt");
+        Check(WorldLabelPresets.GrowTent.Title == WorldLabelPresets.GrowTentTitle && WorldLabelPresets.DealerPost.Subtitle == WorldLabelPresets.DealerPostSubtitle, "hands: Copy accessors equal the raw constants (untrimmed)");
+
+        // distinct titles, pairs and prompts
+        bool distinctTitles = true, distinctPairs = true, distinctPrompts = true;
+        for (int i = 0; i < titles.Length; i++)
+        {
+            for (int j = i + 1; j < titles.Length; j++)
+            {
+                if (titles[i] == titles[j]) distinctTitles = false;
+                if (subtitles[i] == subtitles[j]) distinctPairs = false;
+                if (prompts[i] == prompts[j]) distinctPrompts = false;
+            }
+        }
+        Check(distinctTitles, "hands: 17 distinct titles");
+        Check(distinctPairs, "hands: 17 distinct subtitles");
+        Check(distinctPrompts, "hands: 17 distinct prompts");
+
+        // caps: every title <= 16 (§ copy rule), every subtitle <= 44, every pill <= 36; record the section maxima
+        EqInt(maxTitle, 15, "hands: longest title is 15 (Trash Collector / Warehouse Stash)");
+        EqInt(maxSubtitle, 30, "hands: longest subtitle is 30 (Grow Tent / Trash Collector)");
+        EqInt(maxPill, 28, "hands: longest pill is 28 (Chem Station / Warehouse Stash)");
+        // exact-cap edges: a 16-char title in the same style lands exactly on the cap; an over-cap suffix is trimmed
+        EqStr(WorldLabelFit.Title("Trash Collector Annex", 16), "Trash Collector…", "hands edge: 16-char title cap lands on the word boundary");
+        EqInt(WorldLabelFit.Title("Trash Collector Annex", 16).Length, 16, "hands edge: 16-char result");
+        Check(WorldLabelFit.Fits(WorldLabelPresets.WarehouseStashPrompt, 32) && WorldLabelFit.Pill("E", WorldLabelPresets.WarehouseStashPrompt).Length == 28, "hands edge: prompt fits the 32-char label budget of the 36 pill");
+        Check(WorldLabelFit.Fits(WorldLabelPresets.TrashCollectorSubtitle, 44) && !WorldLabelFit.Fits("Bag it · recycle it · get paid today", 30), "hands edge: subtitle 30 fits 44; a longer variant exceeds 30");
+        Check(WorldLabelFit.Fits(WorldLabelPresets.CheckpointSubtitle, 44), "hands edge: Checkpoint subtitle (em dash) fits 44");
+        Check(WorldLabelPresets.CheckpointSubtitle[9] == '\u2014', "hands: Checkpoint subtitle uses the em dash U+2014");
+
+        // keyed lookup: order, freshness, case/whitespace tolerance, unknown fallback
+        string[] keys = WorldLabelPresets.HandsKeys();
+        EqInt(keys.Length, 17, "hands: HandsKeys 17");
+        bool keysOk = true;
+        for (int i = 0; i < 17; i++) if (keys[i] != HandsKeyList[i]) keysOk = false;
+        Check(keysOk, "hands: HandsKeys order matches the 17 presets");
+        keys[0] = "mutated";
+        EqStr(WorldLabelPresets.HandsKeys()[0], "grow_tent", "hands: HandsKeys returns a fresh array");
+        CheckPreset8(WorldLabelPresets.Hands("  GROW_TENT  "), "Grow Tent", "Water · feed · watch the light", "hands lookup '  GROW_TENT  '");
+        CheckPreset8(WorldLabelPresets.Hands("Dealer_Post"), "Dealer Post", "Assign a dealer route", "hands lookup 'Dealer_Post'");
+        string[] badKeys = { "nope", "grow-tent", "growtent", "cash_drop", "cashdrop", "property_sign", "grow_tent_2", "", "   " };
+        foreach (string k in badKeys)
+        {
+            CheckPreset8(WorldLabelPresets.Hands(k), "Station", "Unknown station", "hands unknown '" + k + "'");
+            Check(!WorldLabelPresets.IsKnownHands(k), "hands: IsKnownHands false for '" + k + "'");
+        }
+        CheckPreset8(WorldLabelPresets.Hands((string)null), "Station", "Unknown station", "hands null fallback");
+        Check(!WorldLabelPresets.IsKnownHands(null), "hands: IsKnownHands false for null");
+        Check(WorldLabelPresets.Hands("trunk ").Title == "Trunk", "hands: 'trunk ' normalises to trunk");
+        Check(WorldLabelPresets.Hands("cash_drop").Title == "Station" && WorldLabelPresets.CashDrop.Title == "Cash Drop", "hands: §8 Cash Drop is not duplicated in the Hands keyed lookup (unknown -> fallback)");
+    }
+
+    // ==================================================================================== main
+
+    private static int Main()
+    {
+        TestStyleConstants();
+        TestPureHelpers();
+        TestPillTextureAndMesh();
+        TestTagApi();
+        TestAttachAndStructure();
+        TestMaterial();
+        TestDistanceGating();
+        TestEmptyPromptAndPolling();
+        TestFocus();
+        TestInteractorLookupLater();
+        TestViewerResolution();
+        TestOwnBodyAndPlayerRoot();
+        TestCharacterAnchorAndNameplateDisable();
+        TestAnchors();
+        TestBillboardMath();
+        TestScaledRoot();
+        TestSteadyStateAndAllocations();
+        TestDirectorScan();
+        TestTwoInteractablesOneRoot();
+        TestRuntimeChangesAndDestroy();
+        TestDisableEnableAndNoFont();
+        TestMeasureFallback();
+        TestPromptKeyLabel();
+        TestFitConstants();
+        TestFitNormalize();
+        TestFitTitle();
+        TestFitSubtitle();
+        TestFitPill();
+        TestFitWrap();
+        TestFitsAndLiveLabels();
+        TestFitWiring();
+        TestPresetsTable();
+        TestPresetsCivicDesk();
+        TestPresetsChopShopSign();
+        TestPresetsPrompts();
+        TestL8FixedPresets();
+        TestL8RivalTable();
+        TestL8Evidence();
+        TestL8Prompts();
+        TestHandsPresets();
+        Console.WriteLine("TOTAL PASSED " + _pass + " FAILED " + _fail);
+        return _fail == 0 ? 0 : 1;
+    }
+}

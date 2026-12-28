@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: PriyaRaman
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: priya_raman
+  displayName: Priya Raman
+  shortName: Priya
+  roleTag: The Disgraced Professor
+  age: 33
+  pronoun: she/her
+  familyId: halloran
+  familyDisplay: Halloran
+  mainScheme: 1
+  homeProductId: herb
+  startCityId: cedar_crest
+  tier: 3
+  standingBand: Upper
+  standingLine: "a tenure-track lab, a good address, a bright future \u2014 until the college took it all back"
+  skill: World-class (biochemistry; a published researcher)
+  boonId: lab_method
+  boonName: Lab Method
+  boonText: Bonus effect / mutation chance +10% on new recipes; starts with one recipe card.
+  bondName: Kiran Raman
+  bondCityId: cedar_crest
+  bondId: kiran_raman
+  bondIsPlayable: 0
+  bondDisplayName: Kiran Raman
+  bondModelKey: Char_kiran_raman
+  bondGlance: Her brother, the grad student
+  secret: "Her original research shows how to make a batch that never loses quality \u2014 the \"amber notebook\" everyone is hunting."
+  bio: A young biochemist at Cedar Crest College whose lab was quietly shut down when her heirloom-botanical research stopped being funded. She went to the Hallorans for funding, got used as a scapegoat, and lost tenure; now she runs a tiny grow shop off-campus and waits for the university to blink.
+  voiceLine: Your sample's contaminated, your syntax is sloppy, and those are the nicest things I'll say today.
+  modelKey: Char_priya_raman

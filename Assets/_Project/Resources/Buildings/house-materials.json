@@ -1,0 +1,210 @@
+{
+  "materials": {
+    "Asphalt": {
+      "hex": "#3A3A40",
+      "lineage": "Detail",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Brick_01": {
+      "hex": "#9A5744",
+      "lineage": "Detail",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Brick_02": {
+      "hex": "#7C6A5C",
+      "lineage": "Detail",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Door_01": {
+      "hex": "#8E3528",
+      "lineage": "Door",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Door_02": {
+      "hex": "#2F6B6B",
+      "lineage": "Door",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Door_03": {
+      "hex": "#2E4059",
+      "lineage": "Door",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Door_04": {
+      "hex": "#C99A3E",
+      "lineage": "Door",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Door_05": {
+      "hex": "#6B4A2E",
+      "lineage": "Door",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Foundation": {
+      "hex": "#8A8780",
+      "lineage": "Detail",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Glass_Dark": {
+      "hex": "#2C3947",
+      "lineage": "Detail",
+      "emissive": false,
+      "smoothness": 0.45
+    },
+    "Glass_Lit": {
+      "hex": "#F2C46A",
+      "lineage": "Detail",
+      "emissive": true,
+      "smoothness": 0.45
+    },
+    "Metal": {
+      "hex": "#9AA0A6",
+      "lineage": "Detail",
+      "emissive": false,
+      "smoothness": 0.4
+    },
+    "Metal_Dark": {
+      "hex": "#4A4E55",
+      "lineage": "Detail",
+      "emissive": false,
+      "smoothness": 0.4
+    },
+    "Porch": {
+      "hex": "#8C6F50",
+      "lineage": "Detail",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "PorchStep": {
+      "hex": "#9A8062",
+      "lineage": "Detail",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Roof_01": {
+      "hex": "#3F3E44",
+      "lineage": "Roof",
+      "emissive": false,
+      "smoothness": 0.16
+    },
+    "Roof_02": {
+      "hex": "#5A4032",
+      "lineage": "Roof",
+      "emissive": false,
+      "smoothness": 0.16
+    },
+    "Roof_03": {
+      "hex": "#44506A",
+      "lineage": "Roof",
+      "emissive": false,
+      "smoothness": 0.16
+    },
+    "Roof_04": {
+      "hex": "#A0563C",
+      "lineage": "Roof",
+      "emissive": false,
+      "smoothness": 0.16
+    },
+    "Roof_05": {
+      "hex": "#4E6152",
+      "lineage": "Roof",
+      "emissive": false,
+      "smoothness": 0.16
+    },
+    "Siding_01": {
+      "hex": "#E3D8C0",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Siding_02": {
+      "hex": "#9BAE94",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Siding_03": {
+      "hex": "#8FA7BD",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Siding_04": {
+      "hex": "#C4704E",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Siding_05": {
+      "hex": "#D2A24C",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Siding_06": {
+      "hex": "#9E3B30",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Siding_07": {
+      "hex": "#B7B2A8",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Siding_08": {
+      "hex": "#C8B08A",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Siding_09": {
+      "hex": "#A9C4B2",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Siding_10": {
+      "hex": "#E4CF8F",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Siding_11": {
+      "hex": "#EFEAE0",
+      "lineage": "Siding",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Trim_01": {
+      "hex": "#EFE9DC",
+      "lineage": "Trim",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Trim_02": {
+      "hex": "#D8CBAE",
+      "lineage": "Trim",
+      "emissive": false,
+      "smoothness": 0.12
+    },
+    "Trim_03": {
+      "hex": "#4A382C",
+      "lineage": "Trim",
+      "emissive": false,
+      "smoothness": 0.12
+    }
+  },
+  "houses": "houses.json",
+  "note": "Shared URP Lit materials for House_01..64 (FBX slots M_<role>); colour hex, smoothness, emissive flag."
+}

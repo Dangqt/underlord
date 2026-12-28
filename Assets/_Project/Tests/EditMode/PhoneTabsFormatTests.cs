@@ -1,0 +1,417 @@
+#if UNITY_EDITOR
+// UNITY_EDITOR guard (same as WarRoomFormatTests / SyndicateFormatTests / CharacterSelectFormatTests):
+// PhoneTabsFormat lives in Scripts/UI/PhoneTabsFormat.cs (assembly UL.UI, namespace Underlord.UI).
+// Tools/CoreVerifier compiles Tests/EditMode/** engine-free WITHOUT the gameplay/UI assemblies, so
+// this file is compiled out there (a [Test] method body does not need usings to resolve at parse
+// time; Unity's EditMode assembly references UL.UI, so the fixture runs in Unity's Test Runner).
+using System.Collections.Generic;
+using NUnit.Framework;
+using Underlord.UI;
+
+namespace Underlord.Core.Tests
+{
+    /// <summary>Pure text tests for PhoneTabsFormat (Wave B phone tab strip shell, hands-loop §2.2).</summary>
+    [TestFixture]
+    public class PhoneTabsFormatTests
+    {
+        [Test]
+        public void Tabs_SixTabsCopyAndIndexes()
+        {
+            Assert.AreEqual(6, PhoneTabsFormat.TabCount);
+            Assert.AreEqual(0, PhoneTabsFormat.TabMessages);
+            Assert.AreEqual(1, PhoneTabsFormat.TabProducts);
+            Assert.AreEqual(2, PhoneTabsFormat.TabDeliveries);
+            Assert.AreEqual(3, PhoneTabsFormat.TabMap);
+            Assert.AreEqual(4, PhoneTabsFormat.TabDealers);
+            Assert.AreEqual(5, PhoneTabsFormat.TabBank);
+            Assert.AreEqual(6, PhoneTabsFormat.TabNames.Length);
+            Assert.AreEqual("Messages", PhoneTabsFormat.TabNames[0]);
+            Assert.AreEqual("Products", PhoneTabsFormat.TabNames[1]);
+            Assert.AreEqual("Deliveries", PhoneTabsFormat.TabNames[2]);
+            Assert.AreEqual("Map", PhoneTabsFormat.TabNames[3]);
+            Assert.AreEqual("Dealers", PhoneTabsFormat.TabNames[4]);
+            Assert.AreEqual("Bank", PhoneTabsFormat.TabNames[5]);
+            Assert.AreEqual("Messages", PhoneTabsFormat.TabWord(0));
+            Assert.AreEqual("Dealers", PhoneTabsFormat.TabWord(4));
+            Assert.AreEqual("Bank", PhoneTabsFormat.TabWord(5));
+            Assert.AreEqual("", PhoneTabsFormat.TabWord(-1));
+            Assert.AreEqual("", PhoneTabsFormat.TabWord(6));
+            Assert.AreEqual("> Messages", PhoneTabsFormat.TabLabel(0, true));
+            Assert.AreEqual("Messages", PhoneTabsFormat.TabLabel(0, false));
+            Assert.AreEqual("> Dealers", PhoneTabsFormat.TabLabel(4, true));
+            Assert.AreEqual("> Bank", PhoneTabsFormat.TabLabel(5, true));
+            Assert.AreEqual("Bank", PhoneTabsFormat.TabLabel(5, false));
+            Assert.AreEqual("Products", PhoneTabsFormat.TabLabel(1, false));
+            Assert.AreEqual("", PhoneTabsFormat.TabLabel(6, true));
+        }
+
+        [Test]
+        public void Tabs_PageTitles()
+        {
+            Assert.AreEqual("MESSAGES", PhoneTabsFormat.PageTitle(0));
+            Assert.AreEqual("PRODUCTS", PhoneTabsFormat.PageTitle(1));
+            Assert.AreEqual("DELIVERIES", PhoneTabsFormat.PageTitle(2));
+            Assert.AreEqual("MAP", PhoneTabsFormat.PageTitle(3));
+            Assert.AreEqual("DEALERS", PhoneTabsFormat.PageTitle(4));
+            Assert.AreEqual("BANK", PhoneTabsFormat.PageTitle(5));
+            Assert.AreEqual("", PhoneTabsFormat.PageTitle(9));
+        }
+
+        [Test]
+        public void Tabs_PrefabNodeNames()
+        {
+            Assert.AreEqual(6, PhoneTabsFormat.PageNodeNames.Length);
+            Assert.AreEqual("PHONE_Feed", PhoneTabsFormat.PageNodeName(0));
+            Assert.AreEqual("PHONE_Page_Products", PhoneTabsFormat.PageNodeName(1));
+            Assert.AreEqual("PHONE_Page_Deliveries", PhoneTabsFormat.PageNodeName(2));
+            Assert.AreEqual("PHONE_Page_Map", PhoneTabsFormat.PageNodeName(3));
+            Assert.AreEqual("PHONE_Page_Dealers", PhoneTabsFormat.PageNodeName(4));
+            Assert.AreEqual("PHONE_Page_Bank", PhoneTabsFormat.PageNodeName(5));
+            Assert.AreEqual("", PhoneTabsFormat.PageNodeName(-1));
+            Assert.AreEqual("PHONE_Tab_1", PhoneTabsFormat.TabNodeName(0));
+            Assert.AreEqual("PHONE_Tab_5", PhoneTabsFormat.TabNodeName(4));
+            Assert.AreEqual("PHONE_Tab_6", PhoneTabsFormat.TabNodeName(5));
+            Assert.AreEqual("PHONE_Tab_6_Label", PhoneTabsFormat.TabLabelNodeName(5));
+            Assert.AreEqual("PHONE_Tab_3_Label", PhoneTabsFormat.TabLabelNodeName(2));
+            Assert.AreEqual("", PhoneTabsFormat.TabNodeName(6));
+            Assert.AreEqual("", PhoneTabsFormat.TabLabelNodeName(-1));
+        }
+
+        [Test]
+        public void Tabs_NextTabWraps()
+        {
+            Assert.AreEqual(1, PhoneTabsFormat.NextTab(0, 1));
+            Assert.AreEqual(4, PhoneTabsFormat.NextTab(3, 1));
+            Assert.AreEqual(5, PhoneTabsFormat.NextTab(4, 1));
+            Assert.AreEqual(0, PhoneTabsFormat.NextTab(5, 1));
+            Assert.AreEqual(5, PhoneTabsFormat.NextTab(0, -1));
+            Assert.AreEqual(0, PhoneTabsFormat.NextTab(1, -1));
+            Assert.AreEqual(2, PhoneTabsFormat.NextTab(0, 2));
+            Assert.AreEqual(4, PhoneTabsFormat.NextTab(0, -2));
+            Assert.AreEqual(2, PhoneTabsFormat.NextTab(2, 0));
+            Assert.AreEqual(0, PhoneTabsFormat.NextTab(99, 0));
+            Assert.AreEqual(1, PhoneTabsFormat.NextTab(-7, 1));
+            Assert.AreEqual(3, PhoneTabsFormat.NextTab(0, 9));
+            Assert.AreEqual(0, PhoneTabsFormat.NextTab(0, 12));
+            Assert.AreEqual(5, PhoneTabsFormat.NextTab(4, 7));
+        }
+
+        [Test]
+        public void Hints_NavAndPerTab()
+        {
+            Assert.AreEqual("[A/D] tab · [Tab] close", PhoneTabsFormat.NavHint);
+            Assert.AreEqual("[A/D] tab · [C] Crew · [Tab] close", PhoneTabsFormat.NavHintWithCrew);
+            Assert.AreEqual("[Enter] Open map", PhoneTabsFormat.MapActionHint);
+            Assert.AreEqual("Open map", PhoneTabsFormat.MapOpenLabel);
+            Assert.AreEqual("Messages · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(0));
+            Assert.AreEqual("Products · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(1));
+            Assert.AreEqual("Deliveries · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(2));
+            Assert.AreEqual("Map · [A/D] tab · [Enter] Open map · [Tab] close", PhoneTabsFormat.TabHint(3));
+            Assert.AreEqual("Dealers · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(4));
+            Assert.AreEqual("Bank · [A/D] tab · [W/S] row · [Enter] confirm · [Tab] close", PhoneTabsFormat.TabHint(5));
+            Assert.AreEqual("[W/S] row · [Enter] confirm", PhoneTabsFormat.BankActionHint);
+            Assert.AreEqual("Messages · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(99));
+        }
+
+        [Test]
+        public void Hints_WithCrewInsert()
+        {
+            Assert.AreEqual("Products · [A/D] tab · [C] Crew · [Tab] close", PhoneTabsFormat.TabHint(1, true));
+            Assert.AreEqual("Map · [A/D] tab · [Enter] Open map · [C] Crew · [Tab] close", PhoneTabsFormat.TabHint(3, true));
+            Assert.AreEqual("Messages · [A/D] tab · [C] Crew · [Tab] close", PhoneTabsFormat.TabHint(0, true));
+            Assert.AreEqual("Bank · [A/D] tab · [W/S] row · [Enter] confirm · [C] Crew · [Tab] close", PhoneTabsFormat.TabHint(5, true));
+        }
+
+        [Test]
+        public void Placeholders_ExactCopy()
+        {
+            Assert.AreEqual("No deals yet — offers arrive daily.", PhoneTabsFormat.NoDealsLine);
+            Assert.AreEqual("No deliveries — the phone stays quiet.", PhoneTabsFormat.NoDeliveriesLine);
+            Assert.AreEqual("Deal map — open the map screen.", PhoneTabsFormat.DealMapLine);
+            Assert.AreEqual("No dealers on the street yet.", PhoneTabsFormat.NoDealersLine);
+            Assert.AreEqual(PhoneTabsFormat.NoDealsLine, PhoneTabsFormat.ProductsEmptyLine);
+            Assert.AreEqual(PhoneTabsFormat.NoDeliveriesLine, PhoneTabsFormat.DeliveriesEmptyLine);
+            Assert.AreEqual(PhoneTabsFormat.NoDealersLine, PhoneTabsFormat.DealersEmptyLine);
+            Assert.AreEqual(PhoneTabsFormat.DealMapLine, PhoneTabsFormat.MapText());
+        }
+
+        [Test]
+        public void Products_MoneyAndLine()
+        {
+            Assert.AreEqual("$24", PhoneTabsFormat.Money(24));
+            Assert.AreEqual("$1,200", PhoneTabsFormat.Money(1200));
+            Assert.AreEqual("$0", PhoneTabsFormat.Money(0));
+            Assert.AreEqual("Heartland Green · $24 · stack 0", PhoneTabsFormat.ProductLine("Heartland Green", 24, 0));
+            Assert.AreEqual("Sealed Packs · $20 · stack 6", PhoneTabsFormat.ProductLine("Sealed Packs", 20, 6));
+            Assert.AreEqual("Hot Parts · $46 · stack 0", PhoneTabsFormat.ProductLine("  Hot Parts  ", 46, -3));
+            Assert.AreEqual("", PhoneTabsFormat.ProductLine("", 24, 1));
+            Assert.AreEqual("", PhoneTabsFormat.ProductLine(null, 24, 1));
+        }
+
+        [Test]
+        public void Products_HeaderAndText()
+        {
+            Assert.AreEqual("Products · 4 in hand", PhoneTabsFormat.ProductsHeader(4));
+            Assert.AreEqual("Products · 0 in hand", PhoneTabsFormat.ProductsHeader(-2));
+            List<string> lines = new List<string>();
+            lines.Add("Heartland Green · $24 · stack 3");
+            lines.Add("Sealed Packs · $20 · stack 1");
+            Assert.AreEqual("Products · 4 in hand\nHeartland Green · $24 · stack 3\nSealed Packs · $20 · stack 1", PhoneTabsFormat.ProductsText(lines, 4));
+            Assert.AreEqual(PhoneTabsFormat.ProductsEmptyLine, PhoneTabsFormat.ProductsText(null, 0));
+            Assert.AreEqual(PhoneTabsFormat.ProductsEmptyLine, PhoneTabsFormat.ProductsText(new List<string>(), 0));
+            Assert.AreEqual(PhoneTabsFormat.ProductsEmptyLine, PhoneTabsFormat.ProductsText(new List<string> { "", "  " }, 0));
+            Assert.AreEqual("Products · 1 in hand\nA · $1 · stack 1", PhoneTabsFormat.ProductsText(new List<string> { "A · $1 · stack 1", "" }, 1));
+        }
+
+        [Test]
+        public void Deliveries_HeaderAndPlaceholder()
+        {
+            Assert.AreEqual("Deliveries · 2 open", PhoneTabsFormat.DeliveriesHeader(2));
+            Assert.AreEqual("Deliveries · 0 open", PhoneTabsFormat.DeliveriesHeader(-1));
+            Assert.AreEqual("No deliveries — the phone stays quiet.", PhoneTabsFormat.DeliveriesText(0, null));
+            Assert.AreEqual("No deliveries — the phone stays quiet.", PhoneTabsFormat.DeliveriesText(2, null));
+            Assert.AreEqual("No deliveries — the phone stays quiet.", PhoneTabsFormat.DeliveriesText(2, new List<string>()));
+            Assert.AreEqual("No deliveries — the phone stays quiet.", PhoneTabsFormat.DeliveriesText(-3, new List<string> { "x" }));
+        }
+
+        [Test]
+        public void Deliveries_OpenRows()
+        {
+            List<string> rows = new List<string> { "Delivery: Sealed Packs ×6 → Downtown · $28/unit · 4h left", "Delivery: Hot Parts ×2 → The Docks · $52/unit · 2h left" };
+            Assert.AreEqual("Deliveries · 2 open\nDelivery: Sealed Packs ×6 → Downtown · $28/unit · 4h left\nDelivery: Hot Parts ×2 → The Docks · $52/unit · 2h left",
+                PhoneTabsFormat.DeliveriesText(2, rows));
+        }
+
+        [Test]
+        public void Dealers_HeaderAndLine()
+        {
+            Assert.AreEqual("Dealers · 1 on the street", PhoneTabsFormat.DealersHeader(1));
+            Assert.AreEqual("Dealers · 0 on the street", PhoneTabsFormat.DealersHeader(-1));
+            Assert.AreEqual("Rosa · Botanist", PhoneTabsFormat.DealerLine("Rosa", "Botanist"));
+            Assert.AreEqual("Vince Marlow · Handler", PhoneTabsFormat.DealerLine("  Vince Marlow ", " Handler "));
+            Assert.AreEqual("Rosa", PhoneTabsFormat.DealerLine("Rosa", ""));
+            Assert.AreEqual("Rosa", PhoneTabsFormat.DealerLine("Rosa", null));
+            Assert.AreEqual("", PhoneTabsFormat.DealerLine("", "Botanist"));
+            Assert.AreEqual("", PhoneTabsFormat.DealerLine(null, "Botanist"));
+        }
+
+        [Test]
+        public void Dealers_TextRowsAndPlaceholder()
+        {
+            Assert.AreEqual("No dealers on the street yet.", PhoneTabsFormat.DealersText(null));
+            Assert.AreEqual("No dealers on the street yet.", PhoneTabsFormat.DealersText(new List<string>()));
+            Assert.AreEqual("No dealers on the street yet.", PhoneTabsFormat.DealersText(new List<string> { "", "  " }));
+            Assert.AreEqual("Dealers · 1 on the street\nRosa · Botanist", PhoneTabsFormat.DealersText(new List<string> { "Rosa · Botanist" }));
+            Assert.AreEqual("Dealers · 2 on the street\nRosa · Botanist\nVince Marlow · Handler",
+                PhoneTabsFormat.DealersText(new List<string> { "Rosa · Botanist", "Vince Marlow · Handler" }));
+        }
+
+        [Test]
+        public void Map_TextAndActionCopy()
+        {
+            Assert.AreEqual("Deal map — open the map screen.", PhoneTabsFormat.MapText());
+            Assert.AreEqual(PhoneTabsFormat.MapText(), PhoneTabsFormat.DealMapLine);
+            Assert.IsTrue(PhoneTabsFormat.TabHint(3).IndexOf("[Enter] Open map", System.StringComparison.Ordinal) >= 0);
+            Assert.IsTrue(PhoneTabsFormat.TabHint(0).IndexOf("[Enter] Open map", System.StringComparison.Ordinal) < 0);
+        }
+
+        [Test]
+        public void Deals_OfferLinesAndHours()
+        {
+            Assert.AreEqual("Offer: 3 Heartland Green → Red Mesa · $27 each · expires in 4h", PhoneTabsFormat.OfferLine(3, "Heartland Green", "Red Mesa", "", 27, 4));
+            Assert.AreEqual("Offer: 1 Sealed Packs → Ashford · Downtown · $20 each · expires in 12h", PhoneTabsFormat.OfferLine(1, "Sealed Packs", "Ashford", "Downtown", 20, 12));
+            Assert.AreEqual("> Offer: 3 Heartland Green → Red Mesa · $27 each · expires in 4h", PhoneTabsFormat.OfferLine(3, "Heartland Green", "Red Mesa", null, 27, 4, true));
+            Assert.AreEqual("Offer: 3 Heartland Green → Red Mesa · $27 each · expired", PhoneTabsFormat.OfferLine(3, "Heartland Green", "Red Mesa", "", 27, 0));
+            Assert.AreEqual("Offer: 1 Heartland Green → Red Mesa · $27 each · expired", PhoneTabsFormat.OfferLine(0, "Heartland Green", "Red Mesa", "", 27, -2));
+            Assert.AreEqual("", PhoneTabsFormat.OfferLine(3, "", "Red Mesa", "", 27, 4));
+            Assert.AreEqual("4h", PhoneTabsFormat.HoursText(4));
+            Assert.AreEqual("0h", PhoneTabsFormat.HoursText(-3));
+            Assert.AreEqual("Red Mesa", PhoneTabsFormat.Destination("Red Mesa", ""));
+            Assert.AreEqual("Red Mesa · The Strip", PhoneTabsFormat.Destination("Red Mesa", "The Strip"));
+            Assert.AreEqual("The Strip", PhoneTabsFormat.Destination("", "The Strip"));
+            Assert.AreEqual("Offers (2)", PhoneTabsFormat.OffersHeader(2));
+            Assert.AreEqual("Deals (1)", PhoneTabsFormat.DealsHeader(1));
+            Assert.AreEqual("Offers (0)", PhoneTabsFormat.OffersHeader(-1));
+        }
+
+        [Test]
+        public void Deals_PendingRowsLateAndCourtesy()
+        {
+            Assert.AreEqual("Take 3 Heartland Green to Red Mesa — 2h left · on time +1 courtesy", PhoneTabsFormat.PendingDealLine(3, "Heartland Green", "Red Mesa", "", 2, 1));
+            Assert.AreEqual("> Take 3 Heartland Green to Red Mesa — 2h left · on time +1 courtesy", PhoneTabsFormat.PendingDealLine(3, "Heartland Green", "Red Mesa", "", 2, 1, true));
+            Assert.AreEqual("Take 2 Sealed Packs to Ashford — LATE", PhoneTabsFormat.PendingDealLine(2, "Sealed Packs", "Ashford", "", -1, 1));
+            Assert.AreEqual("Take 2 Sealed Packs to Ashford — 0h left · on time +1 courtesy", PhoneTabsFormat.PendingDealLine(2, "Sealed Packs", "Ashford", "", 0, 1));
+            Assert.AreEqual("Take 2 Sealed Packs to Ashford — 3h left", PhoneTabsFormat.PendingDealLine(2, "Sealed Packs", "Ashford", "", 3, 0));
+            Assert.AreEqual("", PhoneTabsFormat.PendingDealLine(2, "", "Ashford", "", 3, 1));
+        }
+
+        [Test]
+        public void Deals_LastLineAndActions()
+        {
+            Assert.AreEqual("Last: sold 3 Heartland Green — $81 + $8 curfew + 1 courtesy", PhoneTabsFormat.LastDealLine(3, "Heartland Green", 81, 8, 1));
+            Assert.AreEqual("Last: sold 3 Heartland Green — $81 + 1 courtesy", PhoneTabsFormat.LastDealLine(3, "Heartland Green", 81, 0, 1));
+            Assert.AreEqual("Last: sold 3 Heartland Green — $89", PhoneTabsFormat.LastDealLine(3, "Heartland Green", 89, 0, 0));
+            Assert.AreEqual("Last: sold 0 Heartland Green — $0", PhoneTabsFormat.LastDealLine(-2, "Heartland Green", -5, 0, 0));
+            Assert.AreEqual("", PhoneTabsFormat.LastDealLine(3, "", 81, 8, 1));
+            Assert.AreEqual("[Enter] Accept offer · [D] Decline", PhoneTabsFormat.DealActionsLine(true, false));
+            Assert.AreEqual("[Enter] Complete deal", PhoneTabsFormat.DealActionsLine(false, true));
+            Assert.AreEqual("", PhoneTabsFormat.DealActionsLine(false, false));
+            Assert.AreEqual("[Enter] Accept offer", PhoneTabsFormat.AcceptOfferAction);
+            Assert.AreEqual("[Enter] Complete deal", PhoneTabsFormat.CompleteDealAction);
+            Assert.AreEqual("[D] Decline", PhoneTabsFormat.DeclineOfferAction);
+            Assert.AreEqual("No open deals — accept an offer to take one on.", PhoneTabsFormat.NoOpenDealsLine);
+        }
+
+        [Test]
+        public void Deals_DeliveriesTextComposition()
+        {
+            Assert.AreEqual("No deliveries — the phone stays quiet.", PhoneTabsFormat.DeliveriesText(null, null));
+            Assert.AreEqual("No deliveries — the phone stays quiet.", PhoneTabsFormat.DeliveriesText(new List<string>(), new List<string>(), "", "", ""));
+            string offersOnly = PhoneTabsFormat.DeliveriesText(new List<string> { "Offer: 3 Heartland Green → Red Mesa · $27 each · expires in 4h" }, null, "", "", "[Enter] Accept offer · [D] Decline");
+            Assert.AreEqual("Offers (1)\nOffer: 3 Heartland Green → Red Mesa · $27 each · expires in 4h\nDeals (0)\nNo open deals — accept an offer to take one on.\n[Enter] Accept offer · [D] Decline", offersOnly);
+            string dealsOnly = PhoneTabsFormat.DeliveriesText(null, new List<string> { "Take 3 Heartland Green to Red Mesa — 2h left · on time +1 courtesy" }, null, null, "[Enter] Complete deal");
+            Assert.AreEqual("Offers (0)\nNo deals yet — offers arrive daily.\nDeals (1)\nTake 3 Heartland Green to Red Mesa — 2h left · on time +1 courtesy\n[Enter] Complete deal", dealsOnly);
+            string full = PhoneTabsFormat.DeliveriesText(new List<string> { "Offer: 1 Sealed Packs → Ashford · $20 each · expires in 3h" }, new List<string> { "Take 2 Sealed Packs to Ashford — 1h left · on time +1 courtesy" }, "Last: sold 3 Heartland Green — $81 + $8 curfew + 1 courtesy", "Not enough 'packs' carried: need 2, have 0.", "");
+            Assert.AreEqual("Offers (1)\nOffer: 1 Sealed Packs → Ashford · $20 each · expires in 3h\nDeals (1)\nTake 2 Sealed Packs to Ashford — 1h left · on time +1 courtesy\nLast: sold 3 Heartland Green — $81 + $8 curfew + 1 courtesy\nNot enough 'packs' carried: need 2, have 0.", full);
+            string withErrorOnly = PhoneTabsFormat.DeliveriesText(null, null, null, "Deal offer expired: 'offer_3'.", null);
+            Assert.IsTrue(withErrorOnly.StartsWith("Offers (0)\nNo deals yet — offers arrive daily.\nDeals (0)\nNo open deals — accept an offer to take one on.\nDeal offer expired: 'offer_3'.", System.StringComparison.Ordinal));
+        }
+
+        [Test]
+        public void Dealers_RegularsAndStaffRows()
+        {
+            Assert.AreEqual("Regular: Della Mae · Red Mesa · hooked on House Pods (72)", PhoneTabsFormat.RegularLine("Della Mae", "Red Mesa", "House Pods", 72));
+            Assert.AreEqual("Regular: Della Mae · Red Mesa · hooked on House Pods (72) · demanding", PhoneTabsFormat.RegularLine("Della Mae", "Red Mesa", "House Pods", 72, true));
+            Assert.AreEqual("Regular: Bo · Ashford · hooked on Sealed Packs (0)", PhoneTabsFormat.RegularLine("Bo", "Ashford", "Sealed Packs", -5));
+            Assert.AreEqual("Regular: Bo · Ashford · hooked on Sealed Packs (100)", PhoneTabsFormat.RegularLine("Bo", "Ashford", "Sealed Packs", 140));
+            Assert.AreEqual("", PhoneTabsFormat.RegularLine("", "Ashford", "Sealed Packs", 5));
+            Assert.AreEqual("Regulars · 1", PhoneTabsFormat.RegularsHeader(1));
+            Assert.AreEqual("Regulars · 1\nRegular: Della Mae · Red Mesa · hooked on House Pods (72)", PhoneTabsFormat.RegularsText(new List<string> { "Regular: Della Mae · Red Mesa · hooked on House Pods (72)" }));
+            Assert.AreEqual("", PhoneTabsFormat.RegularsText(null));
+            Assert.AreEqual("", PhoneTabsFormat.RegularsText(new List<string>()));
+            Assert.AreEqual("Botanist", PhoneTabsFormat.StaffRoleWord("botanist"));
+            Assert.AreEqual("Handler", PhoneTabsFormat.StaffRoleWord("handler"));
+            Assert.AreEqual("Dealer", PhoneTabsFormat.StaffRoleWord("dealer"));
+            Assert.AreEqual("", PhoneTabsFormat.StaffRoleWord("bogus"));
+            Assert.AreEqual("Active", PhoneTabsFormat.StaffStatusWord(true, 0, 100));
+            Assert.AreEqual("Active", PhoneTabsFormat.StaffStatusWord(true, 100, 100));
+            Assert.AreEqual("Under arrest", PhoneTabsFormat.StaffStatusWord(true, 101, 100));
+            Assert.AreEqual("Quit", PhoneTabsFormat.StaffStatusWord(false, 500, 100));
+            Assert.AreEqual("Rosa · Botanist · Ashford · $30/day · Active", PhoneTabsFormat.StaffLine("Rosa", "Botanist", "Ashford", 30, "Active"));
+            Assert.AreEqual("Botanist 1 · Botanist · Millport · $30/day · Under arrest", PhoneTabsFormat.StaffLine("Botanist 1", "Botanist", "Millport", 30, "Under arrest"));
+            Assert.AreEqual("Dealer 1 · $0/day", PhoneTabsFormat.StaffLine("Dealer 1", "", "", -4, ""));
+            Assert.AreEqual("", PhoneTabsFormat.StaffLine("", "Botanist", "Ashford", 30, "Active"));
+            Assert.AreEqual("Staff · 1 hired", PhoneTabsFormat.StaffHeader(1));
+            Assert.AreEqual("", PhoneTabsFormat.StaffText(null));
+            Assert.AreEqual("Staff · 2 hired\nRosa · Botanist · Ashford · $30/day · Active\nDealer 1 · Dealer · Red Mesa · $40/day · Active", PhoneTabsFormat.StaffText(new List<string> { "Rosa · Botanist · Ashford · $30/day · Active", "Dealer 1 · Dealer · Red Mesa · $40/day · Active" }));
+        }
+
+        [Test]
+        public void Products_MarketTagOverload()
+        {
+            Assert.AreEqual("— steady", PhoneTabsFormat.MarketTag(1f));
+            Assert.AreEqual("— steady", PhoneTabsFormat.MarketTag(1.004f));
+            Assert.AreEqual("— steady", PhoneTabsFormat.MarketTag(float.NaN));
+            Assert.AreEqual("▲ +12%", PhoneTabsFormat.MarketTag(1.12f));
+            Assert.AreEqual("▲ +15%", PhoneTabsFormat.MarketTag(1.15f));
+            Assert.AreEqual("▼ -20%", PhoneTabsFormat.MarketTag(0.80f));
+            Assert.AreEqual("▼ -5%", PhoneTabsFormat.MarketTag(0.95f));
+            Assert.AreEqual("Heartland Green · $24 · stack 0 · — steady", PhoneTabsFormat.ProductLine("Heartland Green", 24, 0, 1f));
+            Assert.AreEqual("Heartland Green · $24 · stack 3 · ▲ +12%", PhoneTabsFormat.ProductLine("Heartland Green", 24, 3, 1.12f));
+            Assert.AreEqual("Sealed Packs · $20 · stack 0 · ▼ -20%", PhoneTabsFormat.ProductLine("Sealed Packs", 20, 0, 0.8f));
+            Assert.AreEqual("", PhoneTabsFormat.ProductLine("", 24, 0, 1.12f));
+        }
+
+        [Test]
+        public void Bank_RowsAndSelection()
+        {
+            Assert.AreEqual(4, PhoneTabsFormat.BankRowCount);
+            Assert.AreEqual(0, PhoneTabsFormat.BankRowDeposit);
+            Assert.AreEqual(1, PhoneTabsFormat.BankRowWithdraw);
+            Assert.AreEqual(2, PhoneTabsFormat.BankRowDepositAll);
+            Assert.AreEqual(3, PhoneTabsFormat.BankRowWithdrawAll);
+            Assert.AreEqual(100, PhoneTabsFormat.BankQuickAmount);
+            Assert.AreEqual("Deposit $100", PhoneTabsFormat.BankRowLabel(0));
+            Assert.AreEqual("Withdraw $100", PhoneTabsFormat.BankRowLabel(1));
+            Assert.AreEqual("Deposit all", PhoneTabsFormat.BankRowLabel(2));
+            Assert.AreEqual("Withdraw all", PhoneTabsFormat.BankRowLabel(3));
+            Assert.AreEqual("", PhoneTabsFormat.BankRowLabel(-1));
+            Assert.AreEqual("", PhoneTabsFormat.BankRowLabel(4));
+            Assert.AreEqual("> Deposit $100", PhoneTabsFormat.BankRowLine(0, true));
+            Assert.AreEqual("Deposit $100", PhoneTabsFormat.BankRowLine(0, false));
+            Assert.AreEqual("> Withdraw all", PhoneTabsFormat.BankRowLine(3, true));
+            Assert.AreEqual("", PhoneTabsFormat.BankRowLine(9, true));
+            Assert.AreEqual("Deposit $100\n> Withdraw $100\nDeposit all\nWithdraw all", PhoneTabsFormat.BankRowsText(1));
+        }
+
+        [Test]
+        public void Bank_BalanceInterestAndCleanLines()
+        {
+            Assert.AreEqual("Bank balance: $0", PhoneTabsFormat.BankBalanceLine(0));
+            Assert.AreEqual("Bank balance: $1,240", PhoneTabsFormat.BankBalanceLine(1240));
+            Assert.AreEqual("Bank balance: $0", PhoneTabsFormat.BankBalanceLine(-50));
+            Assert.AreEqual("Interest: +$6/day (cap $250)", PhoneTabsFormat.BankInterestLine(6, 250));
+            Assert.AreEqual("Interest: +$1,200/day (cap $250)", PhoneTabsFormat.BankInterestLine(1200, 250));
+            Assert.AreEqual("Interest: +$3/day", PhoneTabsFormat.BankInterestLine(3, 0));
+            Assert.AreEqual("Interest starts at $100", PhoneTabsFormat.BankInterestLine(0, 250));
+            Assert.AreEqual("Interest starts at $50", PhoneTabsFormat.BankInterestLine(0, 250, 50));
+            Assert.AreEqual("Interest starts at $0", PhoneTabsFormat.BankInterestLine(0, 250, -3));
+            Assert.AreEqual("Clean cash: $310", PhoneTabsFormat.BankCleanLine(310));
+            Assert.AreEqual("Clean cash: $0", PhoneTabsFormat.BankCleanLine(-9));
+            Assert.AreEqual(100, PhoneTabsFormat.BankInterestStartsAt);
+        }
+
+        [Test]
+        public void Bank_FeedbackAndErrorCopy()
+        {
+            Assert.AreEqual("Deposited $100", PhoneTabsFormat.BankDepositedLine(100));
+            Assert.AreEqual("Deposited $1,240", PhoneTabsFormat.BankDepositedLine(1240));
+            Assert.AreEqual("Deposited $0", PhoneTabsFormat.BankDepositedLine(-4));
+            Assert.AreEqual("Withdrew $100", PhoneTabsFormat.BankWithdrewLine(100));
+            Assert.AreEqual("Withdrew $310", PhoneTabsFormat.BankWithdrewLine(310));
+            Assert.AreEqual("Not enough clean cash.", PhoneTabsFormat.NotEnoughCleanLine);
+            Assert.AreEqual("Not enough in the bank.", PhoneTabsFormat.NotEnoughBankLine);
+            Assert.AreEqual("The bank is not open yet.", PhoneTabsFormat.BankUnavailableLine);
+        }
+
+        [Test]
+        public void Bank_TextComposition()
+        {
+            string body = PhoneTabsFormat.BankText(1240, 6, 250, 310, 0);
+            Assert.AreEqual("Bank balance: $1,240\nInterest: +$6/day (cap $250)\nClean cash: $310\n> Deposit $100\nWithdraw $100\nDeposit all\nWithdraw all", body);
+            string withFeedback = PhoneTabsFormat.BankText(1240, 6, 250, 310, 1, "Withdrew $100");
+            Assert.AreEqual("Bank balance: $1,240\nInterest: +$6/day (cap $250)\nClean cash: $310\nDeposit $100\n> Withdraw $100\nDeposit all\nWithdraw all\nWithdrew $100", withFeedback);
+            string error = PhoneTabsFormat.BankText(40, 0, 250, 310, 0, "Not enough in the bank.", "[Enter] Confirm");
+            Assert.AreEqual("Bank balance: $40\nInterest starts at $100\nClean cash: $310\n> Deposit $100\nWithdraw $100\nDeposit all\nWithdraw all\nNot enough in the bank.\n[Enter] Confirm", error);
+            string zero = PhoneTabsFormat.BankText(0, 0, 0, 0, 2);
+            Assert.AreEqual("Bank balance: $0\nInterest starts at $100\nClean cash: $0\nDeposit $100\nWithdraw $100\n> Deposit all\nWithdraw all", zero);
+        }
+
+        [Test]
+        public void Bank_SelectedRowMovesMarker()
+        {
+            string r3 = PhoneTabsFormat.BankText(500, 2, 250, 700, 3);
+            Assert.IsTrue(r3.Contains("\nDeposit all\n> Withdraw all"));
+            Assert.IsFalse(r3.Contains("> Deposit $100"));
+        }
+
+        [Test]
+        public void NullAndBogusInputsAreSafe()
+        {
+            Assert.AreEqual("", PhoneTabsFormat.TabWord(-5));
+            Assert.AreEqual("", PhoneTabsFormat.TabWord(100));
+            Assert.AreEqual("", PhoneTabsFormat.PageTitle(null == null ? -1 : 0));
+            Assert.AreEqual("", PhoneTabsFormat.TabLabel(-3, true));
+            Assert.AreEqual("", PhoneTabsFormat.PageNodeName(6));
+            Assert.AreEqual("", PhoneTabsFormat.TabNodeName(-1));
+            Assert.AreEqual("", PhoneTabsFormat.TabLabelNodeName(100));
+            Assert.AreEqual("", PhoneTabsFormat.ProductLine(null, 0, 0));
+            Assert.AreEqual("Products · 0 in hand", PhoneTabsFormat.ProductsHeader(-99));
+            Assert.AreEqual(PhoneTabsFormat.NoDeliveriesLine, PhoneTabsFormat.DeliveriesText(-1, null));
+            Assert.AreEqual(PhoneTabsFormat.NoDealersLine, PhoneTabsFormat.DealersText(null));
+            Assert.AreEqual(0, PhoneTabsFormat.NextTab(0, 0));
+            Assert.AreEqual("Messages · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(-4));
+        }
+    }
+}
+#endif

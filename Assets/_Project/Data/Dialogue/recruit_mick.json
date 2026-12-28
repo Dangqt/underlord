@@ -1,0 +1,130 @@
+{
+  "treeId": "recruit_mick",
+  "nodes": [
+    {
+      "id": "start",
+      "speaker": "Mick",
+      "text": "You're standing in the smoke. That means you either play cards or you're looking for the man who runs them. I'm the man. Two decks, one shuffle, and nobody's counted a card past me yet. What's your game, suit?",
+      "options": [
+        {
+          "text": "You deal a clean deck and the house still won't pay you what a hand is worth.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "None",
+          "nextId": "offer"
+        },
+        {
+          "text": "Just looking for the exit. Keep your cards, Mick.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "offer",
+      "speaker": "Mick",
+      "text": "Clean deck, cold hand, and I'm still renting a bench in the back of somebody else's room. I want a card room with my name on the felt and a cut of every shuffle. No shares, no favors — just a stake and a table of my own.",
+      "options": [
+        {
+          "text": "[Charm · Requires Respect 30] Coolest hand in Ashford and you're dealing off a steamer trunk. Front me a card room and the table is yours — I'll pay like a pro and the house never cools.",
+          "requiresRespect": 30,
+          "cashDelta": 0,
+          "respectDelta": 10,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "charm_accept"
+        },
+        {
+          "text": "[Cut Them In · $100 cash] A hundred up front, cash on the felt, and a card room with a door that locks. Stack my tables, keep your fingers off the pot, and nobody needs to know where the house lives.",
+          "requiresRespect": 0,
+          "cashDelta": -100,
+          "respectDelta": 5,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "cut_accept"
+        },
+        {
+          "text": "[Intimidate] Nice little shuffle. Shame if the sheriff started counting the house's cards from the doorway.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 15,
+          "action": "None",
+          "nextId": "intimidated"
+        },
+        {
+          "text": "Let me think about it, Mick.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "charm_accept",
+      "speaker": "Mick",
+      "text": "Huh. You didn't say 'partnership.' You said 'paid.' ... All right, suit. I'll run your card room — three tables, a cold deck, and I keep my cool and my cut to myself.",
+      "options": [
+        {
+          "text": "Welcome aboard, Mick. (Shake on it and mean it.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "cut_accept",
+      "speaker": "Mick",
+      "text": "A hundred. Cash. Now, not 'after the first hand.' ... You've got a dealer, suit. I'll stack your tables and sweat your marks. Just keep the smoke on your side of the felt.",
+      "options": [
+        {
+          "text": "A hundred, as promised. (Hand it over.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "intimidated",
+      "speaker": "Mick",
+      "text": "That's a fine threat. Here's what happens: I deal the next hand at the room across town, and you learn what a cold deck feels like when it isn't friendly. Door's that way.",
+      "options": [
+        {
+          "text": "Fair enough. I'll find another dealer.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        },
+        {
+          "text": "Tell the sheriff whatever you like.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    }
+  ]
+}

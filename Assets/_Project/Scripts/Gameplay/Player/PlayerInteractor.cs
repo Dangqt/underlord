@@ -1,0 +1,194 @@
+using Underlord.Core;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Underlord.Gameplay
+{
+    /// <summary>
+    /// "What am I looking at?" (plan.html section 07). A ray of 3 m from the view camera along
+    /// its forward axis; the first hit collider that has an IInteractable on itself or a parent
+    /// becomes the current target. Its prompt goes to the HUD through
+    /// GameEvents.RaiseInteractionPrompt(string) — only when the target or its prompt text
+    /// changes, never every frame. Pressing Interact (the "Interact" action: E / gamepad
+    /// south) or calling Interact() from UI/tests runs the target's Interact().
+    ///
+    /// Inspector wiring:
+    ///   inputActions   the PlayerControls.inputactions asset (optional; without it only
+    ///                  Interact() calls work)
+    ///   viewCamera     the first-person camera (defaults to a child Camera, then Camera.main)
+    ///   range          3 m (plan section 07)
+    ///   interactableMask  the "Interactable" layer once it exists: create it in
+    ///                  Project Settings > Tags and Layers (a user layer named exactly
+    ///                  "Interactable"), put every interactable's collider on it, and set this
+    ///                  mask to that layer only. Default is Everything, which still works in a
+    ///                  greybox scene because colliders without an IInteractable produce no prompt.
+    /// </summary>
+    public sealed class PlayerInteractor : MonoBehaviour
+    {
+        private const string InteractActionName = "Interact";
+
+        [Header("Input")]
+        [Tooltip("Assets/_Project/Settings/Input/PlayerControls.inputactions — needs the 'Interact' action. Optional: without it only Interact() from UI/tests works.")]
+        [SerializeField] private InputActionAsset inputActions;
+
+        [Header("Raycast")]
+        [Tooltip("Ray origin and direction. Defaults to a Camera in children, then Camera.main, then this transform.")]
+        [SerializeField] private Camera viewCamera;
+        [Tooltip("Plan section 07: 3 metres.")]
+        [SerializeField] private float range = 3f;
+        [Tooltip("Layers that count as interactables. Assign only the 'Interactable' layer once it is defined in Project Settings > Tags and Layers.")]
+        [SerializeField] private LayerMask interactableMask = ~0;
+        [Tooltip("Draw the interaction ray in the Scene view while this object is selected.")]
+        [SerializeField] private bool drawDebugRay = false;
+
+        private InputAction _interactAction;
+        private IInteractable _currentTarget;
+        private string _lastPrompt = "";
+        private bool _missingActionLogged;
+
+        /// <summary>The interactable currently under the ray; null when nothing is targeted.</summary>
+        public IInteractable CurrentTarget { get { return _currentTarget; } }
+
+        /// <summary>The last prompt string raised on GameEvents ("" when nothing is targeted).</summary>
+        public string CurrentPrompt { get { return _lastPrompt; } }
+
+        private void Awake()
+        {
+            if (viewCamera == null)
+            {
+                viewCamera = GetComponentInChildren<Camera>();
+                if (viewCamera == null) viewCamera = Camera.main;
+            }
+            ResolveAction();
+        }
+
+        private void OnEnable()
+        {
+            ResolveAction();
+            if (_interactAction != null)
+            {
+                _interactAction.performed += OnInteractPerformed;
+                _interactAction.Enable();
+            }
+            else if (inputActions != null && !_missingActionLogged)
+            {
+                _missingActionLogged = true;
+                Debug.LogWarning("PlayerInteractor: the InputActionAsset has no '" + InteractActionName + "' action; keyboard/gamepad interaction is off.", this);
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (_interactAction != null)
+            {
+                _interactAction.performed -= OnInteractPerformed;
+                _interactAction.Disable();
+            }
+            _currentTarget = null;
+            _lastPrompt = "";
+            GameEvents.RaiseInteractionPrompt(""); // HUD hides the prompt while the interactor is off
+        }
+
+        private void Update()
+        {
+            RefreshTarget();
+            if (drawDebugRay)
+            {
+                Transform origin = RayOrigin();
+                Debug.DrawRay(origin.position, origin.forward * NonNegativeRange(), _currentTarget != null ? Color.green : Color.red);
+            }
+        }
+
+        /// <summary>
+        /// Runs the current target's Interact(). Edge-triggered: the "Interact" action calls
+        /// this once per press (Input System Button "performed"), and UI/tests may call it once
+        /// themselves. Does nothing when nothing (alive) is targeted.
+        /// </summary>
+        public void Interact()
+        {
+            // While a template minigame is running (MinigameDirector, T-069) the world behind the
+            // minigame is untouchable: Interact (E / gamepad south) must not trigger anything.
+            if (MinigameDirector.IsActive) return;
+            IInteractable target = _currentTarget;
+            if (!IsAlive(target)) return;
+            target.Interact();
+        }
+
+        private void OnInteractPerformed(InputAction.CallbackContext context)
+        {
+            Interact();
+        }
+
+        private void RefreshTarget()
+        {
+            IInteractable found = null;
+
+            // While a template minigame is running (MinigameDirector, T-069) there is no world
+            // target: no raycast, no prompt — the target clears and the HUD prompt hides.
+            if (!MinigameDirector.IsActive)
+            {
+                Transform origin = RayOrigin();
+                float distance = NonNegativeRange();
+
+                RaycastHit hit;
+                if (distance > 0f && Physics.Raycast(origin.position, origin.forward, out hit, distance, interactableMask.value, QueryTriggerInteraction.Collide))
+                {
+                    Collider hitCollider = hit.collider;
+                    if (hitCollider != null)
+                    {
+                        found = hitCollider.GetComponentInParent<IInteractable>();
+                        if (!IsAlive(found)) found = null;
+                    }
+                }
+            }
+
+            string prompt = found != null ? (found.GetPromptText() ?? "") : "";
+            if (!ReferenceEquals(found, _currentTarget) || prompt != _lastPrompt)
+            {
+                _currentTarget = found;
+                _lastPrompt = prompt;
+                GameEvents.RaiseInteractionPrompt(prompt);
+            }
+        }
+
+        private void ResolveAction()
+        {
+            if (_interactAction == null && inputActions != null)
+            {
+                _interactAction = inputActions.FindAction(InteractActionName, false);
+            }
+        }
+
+        private Transform RayOrigin()
+        {
+            return viewCamera != null ? viewCamera.transform : transform;
+        }
+
+        private float NonNegativeRange()
+        {
+            return range > 0f ? range : 0f;
+        }
+
+        /// <summary>False for null and for destroyed UnityEngine.Object implementors (fake-null).</summary>
+        private static bool IsAlive(IInteractable target)
+        {
+            if (ReferenceEquals(target, null)) return false;
+            if (target is Object)
+            {
+                Object unityObject = (Object)target;
+                return unityObject != null;
+            }
+            return true;
+        }
+
+        private void OnDrawGizmosSelected()
+        {
+            Transform origin = RayOrigin();
+            float distance = NonNegativeRange();
+            Gizmos.color = Color.yellow;
+            Vector3 end = origin.position + origin.forward * distance;
+            Gizmos.DrawLine(origin.position, end);
+            Gizmos.DrawWireSphere(end, 0.05f);
+        }
+    }
+}

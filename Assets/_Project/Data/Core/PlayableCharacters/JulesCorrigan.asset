@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: JulesCorrigan
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: jules_corrigan
+  displayName: Julian "Jules" Corrigan
+  shortName: Jules
+  roleTag: The Campus Wholesaler
+  age: 58
+  pronoun: he/him
+  familyId: okane
+  familyDisplay: O'Kane
+  mainScheme: 0
+  homeProductId: bourbon
+  startCityId: cedar_crest
+  tier: 3
+  standingBand: Middle
+  standingLine: a modest house, the van, fifteen years of clean books
+  skill: "Trade \u2014 salesman's patter, thirty years of it"
+  boonId: frat_route
+  boonName: Frat Route
+  boonText: Night sales +10%; starts with a crate of bourbon and one known customer.
+  bondName: Gwen Corrigan
+  bondCityId: cedar_crest
+  bondId: gwen_corrigan
+  bondIsPlayable: 0
+  bondDisplayName: Gwen Corrigan
+  bondModelKey: Char_gwen_corrigan
+  bondGlance: His ex-wife, the bookstore
+  secret: He has the bank slips showing the freeze was a Kessler office set-up.
+  bio: The O'Kanes' man in the college town for fifteen years after thirty years selling party bottles to fraternities. A new family bookkeeper found a rounding error and froze everything he had; he is back with one van, one loyal driver, and a memory for what every club president still owes him.
+  voiceLine: "Fifteen years of clean books in this town \u2014 and I still never had to sell a lie, just a bottle."
+  modelKey: Char_jules_corrigan

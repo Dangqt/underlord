@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>Leap2Verifier</AssemblyName>
+    <RootNamespace>Underlord.Leap2Verifier</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Harness: assert helper, reflection-free runner, UnityEngine stubs + MinigameDirector stub, tests. -->
+    <Compile Include="*.cs" Exclude="bin/**;obj/**" />
+    <!-- Pure engine-free Core (compiled here WITHOUT UnityEngine, exactly like Tools/CoreVerifier). -->
+    <Compile Include="../../Assets/_Project/Scripts/Core/Sim/**/*.cs" />
+    <!-- The Leap 2 files under test (the real sources; UnityEngine + MinigameDirector are stubbed above). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Interactables/Leap2/*.cs" />
+    <!-- Real engine-free UI formatters under test (they live in the UL.UI asmdef but use only System + Underlord.Core). -->
+    <Compile Include="../../Assets/_Project/Scripts/UI/HudFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/UI/PhoneFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/UI/DigestFormat.cs" />
+  </ItemGroup>
+
+</Project>

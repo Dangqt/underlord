@@ -1,0 +1,97 @@
+{
+  "props": {
+    "Prop_Bottle_Bourbon": {
+      "key": "Prop_Bottle_Bourbon",
+      "tris": 1048,
+      "bounds": {
+        "x": [
+          -0.048,
+          0.048
+        ],
+        "y": [
+          -0.053,
+          0.048
+        ],
+        "z": [
+          0.0,
+          0.328
+        ]
+      },
+      "roles": [
+        "Bottle_Amber",
+        "Bottle_AmberHi",
+        "Bottle_Cork",
+        "Bottle_Foil",
+        "Bottle_Ink",
+        "Bottle_Label"
+      ]
+    },
+    "Prop_Bottle_Case": {
+      "key": "Prop_Bottle_Case",
+      "tris": 3428,
+      "bounds": {
+        "x": [
+          -0.247,
+          0.247
+        ],
+        "y": [
+          -0.167,
+          0.167
+        ],
+        "z": [
+          0.0,
+          0.33
+        ]
+      },
+      "roles": [
+        "Bottle_Amber",
+        "Bottle_AmberHi",
+        "Bottle_Cork",
+        "Bottle_Foil",
+        "Bottle_Ink",
+        "Bottle_Label",
+        "Bottle_Wood",
+        "Bottle_WoodDark"
+      ]
+    },
+    "Prop_Bottle_Crate": {
+      "key": "Prop_Bottle_Crate",
+      "tris": 2896,
+      "bounds": {
+        "x": [
+          -0.251,
+          0.251
+        ],
+        "y": [
+          -0.18,
+          0.176
+        ],
+        "z": [
+          0.0,
+          0.358
+        ]
+      },
+      "roles": [
+        "Bottle_Amber",
+        "Bottle_AmberHi",
+        "Bottle_Cork",
+        "Bottle_Foil",
+        "Bottle_Ink",
+        "Bottle_Label",
+        "Bottle_Wood",
+        "Bottle_WoodDark"
+      ]
+    }
+  },
+  "palette": {
+    "Bottle_Amber": "#8A4A1E",
+    "Bottle_AmberHi": "#B8662A",
+    "Bottle_Label": "#E3D2AE",
+    "Bottle_Ink": "#3A2A20",
+    "Bottle_Cap": "#2B2320",
+    "Bottle_Foil": "#C99A3E",
+    "Bottle_Wood": "#8A6A46",
+    "Bottle_WoodDark": "#5A3E2B",
+    "Bottle_Cork": "#B08A55"
+  }
+}

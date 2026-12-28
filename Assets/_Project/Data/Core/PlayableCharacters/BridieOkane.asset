@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: BridieOkane
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: bridie_okane
+  displayName: Bridie O'Kane
+  shortName: Bridie
+  roleTag: The Golden Distiller
+  age: 23
+  pronoun: she/her
+  familyId: okane
+  familyDisplay: O'Kane
+  mainScheme: 0
+  homeProductId: bourbon
+  startCityId: ashford
+  tier: 1
+  standingBand: Top 10%
+  standingLine: 'Siobhan''s youngest granddaughter: doctorate, trust fund, lab with her name on the door'
+  skill: "World-class on paper (chemistry), untested \u2014 never poured a bottle for anyone not paid to drink it"
+  boonId: chemists_palette
+  boonName: Chemist's Palette
+  boonText: Product quality +10%; the still names every recipe variant at a glance (proposal).
+  bondName: Griff Doyle
+  bondCityId: ashford
+  bondId: griff_doyle
+  bondIsPlayable: 0
+  bondDisplayName: Griff Doyle
+  bondModelKey: Char_griff_doyle
+  bondGlance: The cousin who really runs her still
+  secret: The recipe book's last page is a partnership clause with the old Underlord; Bridie is heir to the original wash.
+  bio: The O'Kane family's crown jewel, back from Cambridge with a chemistry doctorate and a thesis nobody saw her bench-test. Siobhan says the only way to inherit the chair is to build something with her own hands, so Bridie has chosen the alley behind The Rusty Spur.
+  voiceLine: "Show me the wash and I'll show you the ester profile \u2014 then we'll see who's been reading their own labels."
+  modelKey: Char_bridie_okane

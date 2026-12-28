@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: SyMcAllister
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: sy_mcallister
+  displayName: Silas "Sy" McAllister
+  shortName: Sy
+  roleTag: The Bunker Runner
+  age: 61
+  pronoun: he/him
+  familyId: halloran
+  familyDisplay: Halloran
+  mainScheme: 1
+  homeProductId: herb
+  startCityId: timberline
+  tier: 1
+  standingBand: Lower
+  standingLine: a trailer at the foot of the pass, a bad knee and a county record for a raid he was only driving through
+  skill: "Rusty trade \u2014 mountain guide, tracker, twenty years of pass runs"
+  boonId: pass_runner
+  boonName: Pass Runner
+  boonText: "Convoys and travel take 1 tick less (minimum 1); smuggling risk \u221210%."
+  bondName: Tam Weir
+  bondCityId: timberline
+  bondId: tam_weir
+  bondIsPlayable: 0
+  bondDisplayName: Tam Weir
+  bondModelKey: Char_tam_weir
+  bondGlance: The Last Chance's owner
+  secret: "The old smugglers' tunnel under the pass is still open \u2014 Sy can move anything anywhere."
+  bio: A mountain guide and ex-militia tracker who ran grow crates over the snowbound pass for twenty years. Charged as the mastermind of a raid he was only driving through, he did four years in county while the real owners stayed warm.
+  voiceLine: Road's closed by the pass, they say. Never been a road yet that couldn't be walked.
+  modelKey: Char_sy_mcallister

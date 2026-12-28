@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: HartWinslow
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: hart_winslow
+  displayName: Hartley "Hart" Winslow
+  shortName: Hart
+  roleTag: The Old Lion
+  age: 70
+  pronoun: he/him
+  familyId: okane
+  familyDisplay: O'Kane
+  mainScheme: 0
+  homeProductId: bourbon
+  startCityId: caldera
+  tier: 5
+  standingBand: Top 10%
+  standingLine: a townhouse on the square, a Rolodex of every favour, a name that still opens doors
+  skill: World-class (law, statehouse politics, knowing who holds the paper)
+  boonId: courtroom_read
+  boonName: Courtroom Read
+  boonText: Bribes and civic-pillar favours cost 15% less; starts with 20 Respect.
+  bondName: Lavinia Cross
+  bondCityId: caldera
+  bondId: lavinia_cross
+  bondIsPlayable: 0
+  bondDisplayName: Lavinia Cross
+  bondModelKey: Char_lavinia_cross
+  bondGlance: The court reporter who typed his trial
+  secret: The sealed exhibit is the original Caldera transfer order with Kessler's signature.
+  bio: The O'Kanes' lawyer at the statehouse for thirty years, till a manufactured audit and eighteen months in minimum security took his licence. Back in the capital with a bus ticket and a suit, he still knows how to walk into a room and know who is lying.
+  voiceLine: Your Honour, let's not pretend either of us has to be told who holds the paper.
+  modelKey: Char_hart_winslow

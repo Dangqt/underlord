@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: RozKavanagh
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: roz_kavanagh
+  displayName: Rosalind "Roz" Kavanagh
+  shortName: Roz
+  roleTag: The Dockman's Daughter
+  age: 44
+  pronoun: she/her
+  familyId: okane
+  familyDisplay: O'Kane
+  mainScheme: 0
+  homeProductId: bourbon
+  startCityId: millport
+  tier: 4
+  standingBand: Middle
+  standingLine: a union pension, a ridge house, a reputation that survives
+  skill: "Trade \u2014 accounting, shipping, union hall"
+  boonId: the_clipboard
+  boonName: The Clipboard
+  boonText: Site buyouts cost 10% less; information from city fixers costs 25% less.
+  bondName: Hattie Brennan
+  bondCityId: millport
+  bondId: hattie_brennan
+  bondIsPlayable: 0
+  bondDisplayName: Hattie Brennan
+  bondModelKey: Char_hattie_brennan
+  bondGlance: The steward who trained her
+  secret: Original pension books in her coat lining.
+  bio: O'Kane's Millport shipping clerk for ten years, she kept the corridor's crates moving through Local 312 until she found the pension skim ran through her own family. Exiled to rail accounts, she is back on the waterfront with a clipboard and a bus ticket.
+  voiceLine: I don't want a favour, I want a manifest that adds up.
+  modelKey: Char_roz_kavanagh

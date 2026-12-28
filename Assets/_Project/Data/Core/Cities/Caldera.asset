@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5fd3314da1bd146ada0b8ffadd862970, type: 3}
+  m_Name: Caldera
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.CityAsset
+  id: caldera
+  displayName: Caldera City
+  sceneName: 
+  unlockLevel: 7
+  neighbors:
+  - cedar_crest
+  - new_york
+  startingFactionId: iron_hogs
+  businessSites:
+  - caldera_hq
+  - caldera_protection
+  - caldera_card_room
+  mapPosition: {x: 0.2, y: 0.34}
+  threat: 4
+  districts:
+  - id: capitol
+    displayName: Capitol
+    kind: civic
+  - id: crater
+    displayName: The Crater
+    kind: industrial
+  - id: foundry
+    displayName: Foundry Row
+    kind: industrial

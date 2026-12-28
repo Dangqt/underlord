@@ -1,0 +1,1237 @@
+using System;
+using System.Collections.Generic;
+using Underlord.Core;
+using Underlord.Gameplay;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.UI;
+
+namespace Underlord.UI
+{
+    /// <summary>
+    /// World map screen (map update): the corridor map — one node per catalog city laid out from
+    /// CityData.mapPosition into the map area, corridor lines between CityData.neighbors, a
+    /// details panel for the selected city and a toggleable city view of the current city's
+    /// districts and business sites. Legacy uGUI only (UnityEngine.UI.Text / Image / Button) via
+    /// UiKit; no TextMeshPro.
+    ///
+    /// Two paths, same logic:
+    ///   - prefab nodes: serialized `panelRoot` + `mapArea` + `nodes` (MapNodeView[] for the
+    ///     MAP_Node_1..n widgets) + `titleText` / `errorText` / `hintText` are used when assigned.
+    ///     Missing pieces (corridor links container, details panel, city-view text, error, hint)
+    ///     are built at runtime under panelRoot by BuildRuntimeExtras.
+    ///   - runtime screen: when `panelRoot` is null and `buildRuntimeWhenMissing` is true,
+    ///     BuildRuntimeScreen builds MAP_Panel in code (full-screen #0F0D0C alpha 0.94 backdrop +
+    ///     ui_outline_16 frame, MAP_Title "HEARTLAND CORRIDOR", MAP_Nodes area, MAP_Links
+    ///     corridor bars, one MAP_Node_i pill per city with a ui_disc marker + name + state text,
+    ///     MAP_DetailPanel / MAP_Details right-hand panel, MAP_CityView page, MAP_Error, MAP_Hint).
+    ///     Node widgets are grown lazily as cities are known (EnsureNodeCapacity).
+    ///
+    /// Node state (text + colour, never colour-only): Current = amber marker ("You are here"),
+    /// Unlocked/captured = cream ("Unlocked"), Locked = muted ("Locked — unlocks at level N").
+    /// Selection is the leading "&gt; " on the label. Nodes show name · T&lt;unlockLevel&gt; ·
+    /// owned/total sites (WorldCatalog.sites in the city whose BusinessState.owner is the player).
+    ///
+    /// Details panel (selected city): title "Name · T#", state line, "Sites: o/t owned", heat +
+    /// wanted label ("Heat 20 · Wanted" / "Wanted: dead or alive"), districts list, "[Enter] Travel"
+    /// when travel would be accepted, and a muted refusal line (last Core error, "Jailed — cannot
+    /// travel", or the lock line). Travel goes through the serialized `travelService`
+    /// (CityTravelService.TryTravel — GameManager.Travel + scene load) when assigned, else
+    /// directly through GameManager.Instance.Travel(cityId). Success closes the map; failure shows
+    /// the Core / service error in MAP_Error. Locked and current-city nodes never call travel;
+    /// a direct TryTravel on them only shows the lock line / nothing.
+    ///
+    /// City view ([C]): page of the CURRENT city — districts (name · kind · sites o/t, counted
+    /// from BusinessSiteData.districtId; a single "—" row for single-district cities) and sites
+    /// (business name · district · Owned / For sale $X / Other). W/S (Up/Down) scrolls the page
+    /// (CityViewRows rows visible, readout via WindowReadout); [C] or [Esc] returns to the
+    /// corridor map; [Esc] on the map closes.
+    ///
+    /// Controls (legacy Input under #if ENABLE_LEGACY_INPUT_MANAGER; the public API and Buttons
+    /// work under New-only too): toggleKey (default M) or Open()/Close()/Toggle(); on the map
+    /// A/D (Left/Right/W/S/Up/Down) cycles the selection over every city, Enter/KeypadEnter/Space
+    /// travels to the selected city, C opens the city view, Esc closes. Clicking a node selects
+    /// it; clicking the already-selected node travels. Esc is NOT bound to Tab here because Tab is
+    /// PhoneController's phone toggle key (documented deviation: the hint reads "[Esc] Back").
+    ///
+    /// Core is read-only (state, catalog, level, current city, heat, wanted, sites) except
+    /// travel. No Time.timeScale change. IsVisible mirrors IsOpen so the host can append this
+    /// component to WorldTicker.pauseWhileOpen.
+    /// </summary>
+    public sealed class WorldMapController : MonoBehaviour
+    {
+        [Serializable]
+        public sealed class MapNodeView
+        {
+            [Tooltip("MAP_Node_i root object (toggled for cities beyond the catalog and in city view).")]
+            public GameObject root;
+            [Tooltip("RectTransform of the node; anchored (0.5, 0.5) inside MAP_Nodes, position set from mapPosition.")]
+            public RectTransform rect;
+            [Tooltip("Button on the node (click selects; click again travels).")]
+            public Button button;
+            [Tooltip("MAP_Node_i/MAP_Node_i_Name (name · T# · owned/total sites).")]
+            public Text nameText;
+            [Tooltip("MAP_Node_i/MAP_Node_i_State (You are here / Unlocked / Locked — unlocks at level N).")]
+            public Text stateText;
+            [Tooltip("MAP_Node_i/MAP_Node_i_Detail (optional faction/threat line).")]
+            public Text detailText;
+            [Tooltip("Optional ui_disc marker (runtime nodes set it).")]
+            public Image marker;
+            [Tooltip("Optional pill background (runtime nodes set it).")]
+            public Image pill;
+        }
+
+        /// <summary>Rows visible at once in the city view (W/S scrolls the rest).</summary>
+        public const int CityViewRows = 18;
+
+        private const float NodePadding = 72f;
+        private const float NodeWidth = 280f;
+        private const float NodeHeight = 64f;
+
+        [Header("Panel")]
+        [Tooltip("MAP_Panel. Built at runtime when null and buildRuntimeWhenMissing is true.")]
+        [SerializeField] private GameObject panelRoot;
+        [Tooltip("Key that toggles the map. KeyCode.None disables keyboard toggling (use Open()/Close()).")]
+        [SerializeField] private KeyCode toggleKey = KeyCode.M;
+        [Tooltip("Build the full map screen in code when no panelRoot is assigned.")]
+        [SerializeField] private bool buildRuntimeWhenMissing = true;
+
+        [Header("Texts (optional; runtime-built when missing)")]
+        [SerializeField] private Text titleText;    // MAP_Title
+        [SerializeField] private Text errorText;    // MAP_Error
+        [SerializeField] private Text hintText;     // MAP_Hint
+        [SerializeField] private Text detailText;   // MAP_Details (details panel body)
+        [SerializeField] private Text cityText;     // MAP_CityView (city view page)
+
+        [Header("Map area and nodes (one MapNodeView per MAP_Node_1..n, in catalog order)")]
+        [SerializeField] private RectTransform mapArea;    // MAP_Nodes
+        [SerializeField] private RectTransform linksRoot;  // MAP_Links (corridor bars; runtime-built when null)
+        [SerializeField] private MapNodeView[] nodes;
+
+        [Header("Travel (optional scene loader)")]
+        [Tooltip("Optional CityTravelService on the runtime/bootstrap root. When assigned, TryTravel calls travelService.TryTravel(cityId, out error) (state + scene load) and ignores travel while IsTravelling. When null, GameManager.Travel(cityId) is called directly.")]
+        [SerializeField] private CityTravelService travelService;
+
+        [Header("Colours (state is always written in text too)")]
+        [SerializeField] private Color nodeNameColor = new Color(0.96078f, 0.94510f, 0.90196f, 1f);       // #F5F1E6
+        [SerializeField] private Color highlightNameColor = new Color(1f, 0.82353f, 0.47843f, 1f);         // #FFD27A
+        [SerializeField] private Color availableStateColor = new Color(1f, 0.82353f, 0.47843f, 1f);        // #FFD27A
+        [SerializeField] private Color currentStateColor = new Color(0.89020f, 0.82353f, 0.68235f, 1f);    // #E3D2AE
+        [SerializeField] private Color lockedStateColor = new Color(0.72549f, 0.67451f, 0.60784f, 1f);     // #B9AC9B
+
+        private UnityAction[] _buttonActions;
+        private readonly List<GameObject> _runtimeLinks = new List<GameObject>();
+        private readonly List<string> _cityLines = new List<string>();
+        private string[] _cityIds = new string[0];
+        private string[] _cityNames = new string[0];
+        private int _cityCount;
+        private int _selected = -1;
+        private int _cityViewScroll;
+        private bool _cityView;
+        private bool _uiReady;
+        private bool _runtimeBuilt;
+        private bool _warnedMissingRefs;
+        private bool _subscribed;
+        private bool _travelSubscribed;
+        private bool _buttonsBound;
+        private GameObject _detailPanel;
+        private float _areaWidth;
+        private float _areaHeight;
+        private string _hintValue = "";
+        private string _detailValue = "";
+        private string _errorValue = "";
+        private string _cityValue = "";
+        private int _linkSignature = -1;
+
+        /// <summary>True while the map panel is open.</summary>
+        public bool IsOpen { get; private set; }
+
+        /// <summary>Same as IsOpen — public visibility flag for WorldTicker.pauseWhileOpen (reflection).</summary>
+        public bool IsVisible { get { return IsOpen; } }
+
+        /// <summary>Key that toggles the map (KeyCode.None = keyboard toggle disabled).</summary>
+        public KeyCode ToggleKey { get { return toggleKey; } }
+
+        /// <summary>Number of catalog cities currently shown (0 without a game).</summary>
+        public int CityCount { get { return _cityCount; } }
+
+        /// <summary>Selected city index (0..CityCount-1, -1 when none).</summary>
+        public int SelectedIndex { get { return _selected; } }
+
+        /// <summary>City id of the selected node ("" when none).</summary>
+        public string SelectedCityId { get { return _selected >= 0 && _selected < _cityIds.Length ? (_cityIds[_selected] ?? "") : ""; } }
+
+        /// <summary>Display name of the selected node ("" when none).</summary>
+        public string SelectedCityName { get { return _selected >= 0 && _selected < _cityNames.Length ? (_cityNames[_selected] ?? "") : ""; } }
+
+        /// <summary>Last details-panel body written to MAP_Details.</summary>
+        public string DetailsText { get { return _detailValue; } }
+
+        /// <summary>Last hint line written to MAP_Hint.</summary>
+        public string HintLine { get { return _hintValue; } }
+
+        /// <summary>Last error / refusal line written to MAP_Error ("" when clean).</summary>
+        public string LastError { get { return _errorValue; } }
+
+        /// <summary>True while the city view page is showing instead of the corridor map.</summary>
+        public bool CityView { get { return _cityView; } }
+
+        /// <summary>Visible city-view page text (CityViewRows rows from CityScroll).</summary>
+        public string CityViewText { get { return _cityValue; } }
+
+        /// <summary>Full city-view page lines (before the scroll window).</summary>
+        public IList<string> CityViewLines { get { return _cityLines; } }
+
+        /// <summary>Current city-view scroll offset (first visible row of CityViewLines).</summary>
+        public int CityScroll { get { return _cityViewScroll; } }
+
+        /// <summary>True when the runtime screen was built in code (serialized panelRoot was null).</summary>
+        public bool UsesRuntimeMap { get { return _runtimeBuilt; } }
+
+        // ------------------------------------------------------------------ lifecycle
+
+        private void OnEnable()
+        {
+            Subscribe();
+            BindButtons();
+            Close();
+            Refresh();
+        }
+
+        private void Start()
+        {
+            WarnMissingRefsOnce();
+            Subscribe();
+            EnsureUi();
+            BindButtons();
+            ApplyStaticText();
+            if (!IsOpen)
+            {
+                SetActiveSafe(panelRoot, false);
+                SetError("");
+            }
+            Refresh();
+        }
+
+        private void OnDisable()
+        {
+            Unsubscribe();
+            UnbindButtons();
+            Close();
+        }
+
+        private void Subscribe()
+        {
+            if (!_subscribed)
+            {
+                GameEvents.OnStateReplaced += HandleStateReplaced;
+                GameEvents.OnXpChanged += HandleXpChanged;
+                GameEvents.OnLevelUp += HandleLevelUp;
+                GameEvents.OnCashChanged += HandleCashChanged;
+                GameEvents.OnWorldEvent += HandleWorldEvent;
+                _subscribed = true;
+            }
+            if (!_travelSubscribed && travelService != null)
+            {
+                travelService.TravelCompleted += HandleTravelCompleted;
+                _travelSubscribed = true;
+            }
+        }
+
+        private void Unsubscribe()
+        {
+            if (_subscribed)
+            {
+                GameEvents.OnStateReplaced -= HandleStateReplaced;
+                GameEvents.OnXpChanged -= HandleXpChanged;
+                GameEvents.OnLevelUp -= HandleLevelUp;
+                GameEvents.OnCashChanged -= HandleCashChanged;
+                GameEvents.OnWorldEvent -= HandleWorldEvent;
+                _subscribed = false;
+            }
+            if (_travelSubscribed)
+            {
+                if (travelService != null) travelService.TravelCompleted -= HandleTravelCompleted;
+                _travelSubscribed = false;
+            }
+        }
+
+        private void BindButtons()
+        {
+            if (_buttonsBound || nodes == null) return;
+            if (_buttonActions == null || _buttonActions.Length < nodes.Length) _buttonActions = new UnityAction[nodes.Length];
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                MapNodeView view = nodes[i];
+                if (view == null || view.button == null) continue;
+                int index = i;
+                UnityAction action = _buttonActions[i];
+                if (action == null)
+                {
+                    action = () => OnNodeClicked(index);
+                    _buttonActions[i] = action;
+                }
+                view.button.onClick.RemoveListener(action);
+                view.button.onClick.AddListener(action);
+            }
+            _buttonsBound = true;
+        }
+
+        private void UnbindButtons()
+        {
+            if (!_buttonsBound) return;
+            _buttonsBound = false;
+            if (nodes == null || _buttonActions == null) return;
+            int count = nodes.Length < _buttonActions.Length ? nodes.Length : _buttonActions.Length;
+            for (int i = 0; i < count; i++)
+            {
+                MapNodeView view = nodes[i];
+                if (view != null && view.button != null && _buttonActions[i] != null)
+                {
+                    view.button.onClick.RemoveListener(_buttonActions[i]);
+                }
+            }
+        }
+
+        private void ApplyStaticText()
+        {
+            if (titleText != null && titleText.text != MapScreenFormat.Title) titleText.text = MapScreenFormat.Title;
+        }
+
+        // ------------------------------------------------------------------ events
+
+        private void HandleStateReplaced()
+        {
+            SetError("");
+            _cityView = false;
+            _cityViewScroll = 0;
+            _selected = DefaultSelection(GameManager.Instance);
+            Refresh();
+        }
+
+        private void HandleXpChanged(int xp, int level)
+        {
+            Refresh();
+        }
+
+        private void HandleLevelUp(int newLevel)
+        {
+            SetError("");
+            Refresh();
+        }
+
+        private void HandleCashChanged(int cleanCash, int dirtyCash)
+        {
+            if (IsOpen) Refresh();
+        }
+
+        private void HandleWorldEvent(WorldEvent evt)
+        {
+            if (IsOpen) Refresh();
+        }
+
+        private void HandleTravelCompleted(string cityId, string sceneName)
+        {
+            SetError("");
+            Refresh();
+        }
+
+        /// <summary>True while the optional CityTravelService has a scene load in flight.</summary>
+        private bool IsTravelInProgress
+        {
+            get { return travelService != null && travelService.IsTravelling; }
+        }
+
+        private void OnNodeClicked(int index)
+        {
+            if (!IsOpen || _cityView) return;
+            bool wasSelected = index == _selected;
+            SelectCity(index);
+            if (wasSelected) TryTravel(index);
+        }
+
+        // ------------------------------------------------------------------ open / close / keys
+
+        /// <summary>Opens the map on the corridor view with the player's current city selected and refreshes everything from Core.</summary>
+        public void Open()
+        {
+            EnsureUi();
+            IsOpen = true;
+            _cityView = false;
+            _cityViewScroll = 0;
+            SetError("");
+            _selected = DefaultSelection(GameManager.Instance);
+            SetActiveSafe(panelRoot, true);
+            Refresh();
+        }
+
+        /// <summary>Closes the map, leaves the city view and clears the error line.</summary>
+        public void Close()
+        {
+            IsOpen = false;
+            _cityView = false;
+            _cityViewScroll = 0;
+            SetError("");
+            if (panelRoot != null) SetActiveSafe(panelRoot, false);
+        }
+
+        /// <summary>Toggles the map open/closed.</summary>
+        public void Toggle()
+        {
+            if (IsOpen) Close();
+            else Open();
+        }
+
+        /// <summary>Back: leaves the city view when it is showing, else closes the map.</summary>
+        public void Back()
+        {
+            if (!IsOpen) return;
+            if (_cityView)
+            {
+                SetCityView(false);
+                return;
+            }
+            Close();
+        }
+
+        private void Update()
+        {
+#if ENABLE_LEGACY_INPUT_MANAGER
+            // Legacy Input Manager enabled (Active Input Handling = Old or Both). Under New-only
+            // this block is compiled out: use the node Buttons or the public API.
+            if (toggleKey != KeyCode.None && Input.GetKeyDown(toggleKey))
+            {
+                Toggle();
+                return;
+            }
+            if (!IsOpen) return;
+
+            if (_cityView)
+            {
+                if (Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.Escape)) { Back(); return; }
+                if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { MoveCityScroll(-1); return; }
+                if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { MoveCityScroll(1); return; }
+                return;
+            }
+
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                Close();
+                return;
+            }
+            if (Input.GetKeyDown(KeyCode.C))
+            {
+                SetCityView(true);
+                return;
+            }
+            if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.UpArrow)
+                || Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.W))
+            {
+                MoveSelection(-1);
+            }
+            else if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.DownArrow)
+                || Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.S))
+            {
+                MoveSelection(1);
+            }
+            else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+            {
+                if (!IsTravelInProgress) TryTravelSelected();
+            }
+#endif
+        }
+
+        // ------------------------------------------------------------------ selection
+
+        /// <summary>Moves the selection by delta with wrap-around over every catalog city (A/D, arrows, W/S).</summary>
+        public void MoveSelection(int delta)
+        {
+            if (_cityCount <= 0) return;
+            int current = _selected < 0 ? 0 : _selected;
+            int next = ((current + delta) % _cityCount + _cityCount) % _cityCount;
+            if (next == _selected) return;
+            _selected = next;
+            SetError("");
+            Refresh();
+        }
+
+        /// <summary>Selects the city at `index` (clamped to 0..CityCount-1); clears the error line when it changes.</summary>
+        public void SelectCity(int index)
+        {
+            if (_cityCount <= 0) return;
+            int next = index < 0 ? 0 : (index >= _cityCount ? _cityCount - 1 : index);
+            if (next == _selected) return;
+            _selected = next;
+            SetError("");
+            Refresh();
+        }
+
+        /// <summary>Selects the city with the given id; false when the catalog has no such city.</summary>
+        public bool SelectCityById(string cityId)
+        {
+            if (_cityIds == null || string.IsNullOrEmpty(cityId)) return false;
+            for (int i = 0; i < _cityCount && i < _cityIds.Length; i++)
+            {
+                if (_cityIds[i] == cityId) { SelectCity(i); return true; }
+            }
+            return false;
+        }
+
+        /// <summary>Travels to the selected city (Enter on the corridor map).</summary>
+        public bool TryTravelSelected()
+        {
+            return TryTravel(_selected);
+        }
+
+        // ------------------------------------------------------------------ city view
+
+        /// <summary>Switches between the corridor map and the city view of the player's current city ([C]).</summary>
+        public void ToggleCityView()
+        {
+            SetCityView(!_cityView);
+        }
+
+        /// <summary>Shows or hides the city view; opening it resets the scroll to the top and rebuilds it from Core.</summary>
+        public void SetCityView(bool on)
+        {
+            if (!on)
+            {
+                _cityView = false;
+                _cityViewScroll = 0;
+                if (IsOpen) Refresh();
+                return;
+            }
+            _cityView = true;
+            _cityViewScroll = 0;
+            if (IsOpen) Refresh();
+        }
+
+        /// <summary>Scrolls the city view by delta rows (W/S, clamped to the page).</summary>
+        public void MoveCityScroll(int delta)
+        {
+            if (!_cityView) return;
+            int next = MapScreenFormat.ClampScroll(_cityViewScroll + delta, _cityLines.Count, CityViewRows);
+            if (next == _cityViewScroll) return;
+            _cityViewScroll = next;
+            if (IsOpen) Refresh();
+        }
+
+        // ------------------------------------------------------------------ travel
+
+        /// <summary>
+        /// Read-only gate: true when cityId exists in the catalog, is not the player's current
+        /// city and CharacterSelectRules.IsCityUnlocked(player, city) allows it.
+        /// </summary>
+        public bool CanTravel(string cityId)
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.State.player == null || gm.Catalog == null || string.IsNullOrEmpty(cityId)) return false;
+            CityData city = gm.Catalog.FindCity(cityId);
+            if (city == null) return false;
+            if (string.Equals(city.id, gm.State.player.currentCityId, StringComparison.Ordinal)) return false;
+            return CharacterSelectRules.IsCityUnlocked(gm.State.player, city);
+        }
+
+        /// <summary>
+        /// Travels to the city shown on node `index`: through the serialized `travelService`
+        /// (CityTravelService.TryTravel — GameManager.Travel + scene load) when assigned, else
+        /// directly through GameManager.Instance.Travel(cityId). While travelService.IsTravelling
+        /// the call is refused (no Core call, error line set). Current-city / unknown nodes do
+        /// nothing; a locked node only shows the lock line; a failure (locked city, jail, ...)
+        /// shows Core's/service's error in MAP_Error; success closes the map. Returns true only
+        /// when the travel started/succeeded.
+        /// </summary>
+        public bool TryTravel(int index)
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.State.player == null || gm.Catalog == null) return false;
+            if (_cityIds == null || index < 0 || index >= _cityCount || index >= _cityIds.Length) return false;
+
+            string cityId = _cityIds[index];
+            if (string.IsNullOrEmpty(cityId)) return false;
+
+            if (IsTravelInProgress)
+            {
+                string busy = travelService.LastError;
+                SetError(MapFormat.ErrorLine(string.IsNullOrEmpty(busy) ? "travel already in progress" : busy));
+                Refresh();
+                return false;
+            }
+
+            CityData city = gm.Catalog.FindCity(cityId);
+            if (city == null)
+            {
+                SetError(MapFormat.ErrorLine("unknown city: '" + cityId + "'"));
+                Refresh();
+                return false;
+            }
+
+            bool isCurrent = string.Equals(city.id, gm.State.player.currentCityId, StringComparison.Ordinal);
+            bool unlocked = CharacterSelectRules.IsCityUnlocked(gm.State.player, city);
+            MapNodeStatus status = MapFormat.StatusOf(isCurrent, unlocked);
+
+            if (status == MapNodeStatus.Current)
+            {
+                SetError("");
+                Refresh();
+                return false;
+            }
+            if (status == MapNodeStatus.Locked)
+            {
+                SetError(MapScreenFormat.LockLine(city.unlockLevel));
+                Refresh();
+                return false;
+            }
+
+            if (travelService != null)
+            {
+                string serviceError;
+                bool started = travelService.TryTravel(cityId, out serviceError);
+                if (!started)
+                {
+                    string message = string.IsNullOrEmpty(serviceError) ? travelService.LastError : serviceError;
+                    SetError(MapFormat.ErrorLine(message));
+                    Refresh();
+                    return false;
+                }
+                SetError("");
+                Close();
+                return true;
+            }
+
+            CoreResult result = gm.Travel(cityId);
+            if (!result.success)
+            {
+                SetError(MapFormat.ErrorLine(result.error));
+                Refresh();
+                return false;
+            }
+
+            Close();
+            return true;
+        }
+
+        // ------------------------------------------------------------------ refresh
+
+        private void Refresh()
+        {
+            EnsureUi();
+            ApplyStaticText();
+            GameManager gm = GameManager.Instance;
+            bool hasGame = gm != null && gm.State != null && gm.State.player != null && gm.Catalog != null;
+            IList<CityData> cities = hasGame ? gm.Catalog.cities : null;
+            int cityCount = cities != null ? cities.Count : 0;
+            if (hasGame && cityCount > 0) EnsureNodeCapacity(cityCount);
+            EnsureCityArrays(cityCount);
+
+            if (!hasGame || cityCount == 0)
+            {
+                _cityCount = 0;
+                _selected = -1;
+                HideAllNodes();
+                ClearLinks();
+                SetHint(MapScreenFormat.MapHint);
+                SetDetailText("");
+                SetDetailVisible(false);
+                SetCityPanel(false, "");
+                SetError("");
+                return;
+            }
+
+            if (_selected < 0 || _selected >= cityCount) _selected = DefaultSelection(gm);
+            _cityCount = cityCount;
+
+            float areaW, areaH;
+            ResolveAreaSize(out areaW, out areaH);
+
+            string currentId = gm.State.player.currentCityId ?? "";
+            List<CorridorNode> corridor = new List<CorridorNode>();
+
+            for (int i = 0; i < cityCount; i++)
+            {
+                CityData city = cities[i];
+                MapNodeView view = nodes != null && i < nodes.Length ? nodes[i] : null;
+                if (city == null || string.IsNullOrEmpty(city.id) || view == null)
+                {
+                    if (i < _cityIds.Length) { _cityIds[i] = null; _cityNames[i] = null; }
+                    HideNode(i);
+                    continue;
+                }
+
+                CityState cs = gm.State.FindCity(city.id);
+                int owned, total;
+                SiteCounts(gm, city, cs, out owned, out total);
+                bool isCurrent = string.Equals(city.id, currentId, StringComparison.Ordinal);
+                bool unlocked = CharacterSelectRules.IsCityUnlocked(gm.State.player, city);
+                MapNodeTone tone = MapScreenFormat.NodeToneOf(isCurrent, unlocked);
+                bool selected = i == _selected;
+                string displayName = CityDisplayName(city);
+
+                _cityIds[i] = city.id;
+                _cityNames[i] = displayName;
+
+                MapScreenPoint point = MapScreenFormat.NodePosition(city.mapPosition.x, city.mapPosition.y, areaW, areaH, NodePadding);
+                corridor.Add(new CorridorNode
+                {
+                    id = city.id,
+                    x = point.x,
+                    y = point.y,
+                    neighbors = city.neighbors != null ? city.neighbors.ToArray() : new string[0]
+                });
+
+                if (view.root != null) SetActiveSafe(view.root, !_cityView);
+                if (view.rect != null) view.rect.anchoredPosition = new Vector2(point.x, point.y);
+
+                if (view.nameText != null)
+                {
+                    string label = MapScreenFormat.NodeLabel(displayName, city.unlockLevel, owned, total, selected);
+                    if (view.nameText.text != label) view.nameText.text = label;
+                    view.nameText.color = selected ? highlightNameColor : ToneColor(tone);
+                }
+                if (view.stateText != null)
+                {
+                    string state = MapScreenFormat.StateLabel(isCurrent, unlocked, city.unlockLevel);
+                    if (view.stateText.text != state) view.stateText.text = state;
+                    view.stateText.color = StateColor(tone);
+                }
+                if (view.detailText != null)
+                {
+                    string detail = MapFormat.NodeDetailText(OwnerFactionName(gm, city), city.threat);
+                    if (view.detailText.text != detail) view.detailText.text = detail;
+                }
+                if (view.marker != null) UiKit.Style(view.marker, UiKit.Disc(), ToneColor(tone), false);
+                if (view.pill != null) UiKit.Style(view.pill, UiKit.Pill(), selected ? UiKit.Line : UiKit.Panel2, true);
+                if (view.button != null) view.button.interactable = true;
+            }
+
+            for (int i = cityCount; i < nodes.Length; i++)
+            {
+                if (i < _cityIds.Length) { _cityIds[i] = null; _cityNames[i] = null; }
+                HideNode(i);
+            }
+
+            RenderLinks(corridor);
+
+            // Details panel for the selected city.
+            string selId = _cityIds[_selected] ?? "";
+            CityData selCity = gm.Catalog.FindCity(selId);
+            if (selCity != null)
+            {
+                CityState selCs = gm.State.FindCity(selId);
+                int selOwned, selTotal;
+                SiteCounts(gm, selCity, selCs, out selOwned, out selTotal);
+                bool selCurrent = string.Equals(selId, currentId, StringComparison.Ordinal);
+                bool selUnlocked = CharacterSelectRules.IsCityUnlocked(gm.State.player, selCity);
+                SetDetailText(BuildDetail(gm, selCity, selCs, selOwned, selTotal, selCurrent, selUnlocked));
+            }
+            else
+            {
+                SetDetailText("");
+            }
+
+            // City view page.
+            if (_cityView)
+            {
+                BuildCityView(gm);
+                SetCityPanel(true, _cityValue);
+            }
+            else
+            {
+                SetCityPanel(false, "");
+            }
+
+            SetDetailVisible(!_cityView && _detailValue.Length > 0);
+            SetActiveSafe(linksRoot != null ? linksRoot.gameObject : null, !_cityView);
+            SetHint(_cityView ? MapScreenFormat.CityHint : MapScreenFormat.MapHint);
+        }
+
+        private string BuildDetail(GameManager gm, CityData city, CityState cs, int owned, int total, bool isCurrent, bool unlocked)
+        {
+            string name = CityDisplayName(city);
+            string title = MapScreenFormat.DetailTitle(name, city.unlockLevel);
+            string state = MapScreenFormat.StateLabel(isCurrent, unlocked, city.unlockLevel);
+            string sites = MapScreenFormat.SitesLine(owned, total);
+            string wanted = MapScreenFormat.WantedLabel(gm.IsWanted, gm.IsWantedDeadOrAlive);
+            int heat = cs != null ? cs.heat : 0;
+            string heatLine = MapScreenFormat.HeatLine(heat, wanted);
+            string districts = MapScreenFormat.DistrictsLine(DistrictNames(city));
+            bool traveling = IsTravelInProgress;
+            bool jailed = gm.IsJailed;
+            bool canTravel = unlocked && !isCurrent;
+            string action = MapScreenFormat.TravelActionLine(canTravel, isCurrent, jailed, traveling);
+            string refusal = MapScreenFormat.RefusalLine(isCurrent, jailed, _errorValue);
+            return MapScreenFormat.DetailText(title, state, sites, heatLine, districts, action, refusal);
+        }
+
+        private void BuildCityView(GameManager gm)
+        {
+            _cityLines.Clear();
+            string cityId = gm.State.player.currentCityId ?? "";
+            CityData city = gm.Catalog.FindCity(cityId);
+            if (city == null)
+            {
+                _cityLines.Add(MapScreenFormat.NoSitesLine);
+                _cityViewScroll = 0;
+                _cityValue = MapScreenFormat.CityViewText(_cityLines, _cityViewScroll, CityViewRows);
+                return;
+            }
+
+            CityState cs = gm.State.FindCity(city.id);
+            List<BusinessSiteData> sites = new List<BusinessSiteData>();
+            if (gm.Catalog.sites != null)
+            {
+                for (int i = 0; i < gm.Catalog.sites.Count; i++)
+                {
+                    BusinessSiteData site = gm.Catalog.sites[i];
+                    if (site != null && site.cityId == city.id) sites.Add(site);
+                }
+            }
+
+            bool[] ownedFlags = new bool[sites.Count];
+            string[] owners = new string[sites.Count];
+            int ownedTotal = 0;
+            for (int i = 0; i < sites.Count; i++)
+            {
+                CityState siteCity;
+                BusinessState bs = gm.State.FindBusiness(sites[i].siteId, out siteCity);
+                string owner = bs != null ? (bs.owner ?? "") : "";
+                owners[i] = owner;
+                bool owned = owner == OwnerIds.Player;
+                ownedFlags[i] = owned;
+                if (owned) ownedTotal++;
+            }
+
+            // Districts (name · kind · sites owned/total, counted by BusinessSiteData.districtId).
+            List<string> districtLines = new List<string>();
+            if (city.districts != null && city.districts.Count > 0)
+            {
+                for (int d = 0; d < city.districts.Count; d++)
+                {
+                    DistrictData district = city.districts[d];
+                    if (district == null) continue;
+                    int dOwned = 0, dTotal = 0;
+                    for (int i = 0; i < sites.Count; i++)
+                    {
+                        if (sites[i].districtId != district.id) continue;
+                        dTotal++;
+                        if (ownedFlags[i]) dOwned++;
+                    }
+                    string dName = !string.IsNullOrEmpty(district.displayName) ? district.displayName : district.id;
+                    districtLines.Add(MapScreenFormat.DistrictLine(dName, district.kind, dOwned, dTotal));
+                }
+            }
+            else
+            {
+                // Single-district city: one row for the whole city (district "—").
+                districtLines.Add(MapScreenFormat.DistrictLine(MapScreenFormat.NoneMark, "", ownedTotal, sites.Count));
+            }
+
+            // Sites (business name · district · Owned / For sale $X / Other).
+            List<string> siteLines = new List<string>();
+            for (int i = 0; i < sites.Count; i++)
+            {
+                BusinessSiteData site = sites[i];
+                BusinessData business = !string.IsNullOrEmpty(site.kind) ? gm.Catalog.FindBusinessByKind(site.kind) : null;
+                string businessName = business != null && !string.IsNullOrEmpty(business.displayName)
+                    ? business.displayName
+                    : (!string.IsNullOrEmpty(site.kind) ? site.kind : site.siteId);
+                string districtName = DistrictDisplayName(city, site.districtId);
+                int askPrice = business != null ? business.askPrice : 0;
+                string status = MapScreenFormat.SiteStatus(owners[i], askPrice);
+                string line = MapScreenFormat.SiteLine(businessName, districtName, status);
+                if (line.Length > 0) siteLines.Add(line);
+            }
+
+            string header = MapScreenFormat.CityHeader(CityDisplayName(city), ownedTotal, sites.Count);
+            _cityLines.AddRange(MapScreenFormat.CityPageLines(header, districtLines, siteLines));
+            _cityViewScroll = MapScreenFormat.ClampScroll(_cityViewScroll, _cityLines.Count, CityViewRows);
+            _cityValue = MapScreenFormat.CityViewText(_cityLines, _cityViewScroll, CityViewRows);
+        }
+
+        // ------------------------------------------------------------------ core helpers
+
+        private int DefaultSelection(GameManager gm)
+        {
+            if (gm == null || gm.State == null || gm.State.player == null || gm.Catalog == null || gm.Catalog.cities == null) return -1;
+            string currentId = gm.State.player.currentCityId ?? "";
+            int count = gm.Catalog.cities.Count;
+            for (int i = 0; i < count; i++)
+            {
+                CityData c = gm.Catalog.cities[i];
+                if (c != null && c.id == currentId) return i;
+            }
+            return count > 0 ? 0 : -1;
+        }
+
+        private static string CityDisplayName(CityData city)
+        {
+            if (city == null) return "";
+            return !string.IsNullOrEmpty(city.displayName) ? city.displayName : (city.id ?? "");
+        }
+
+        /// <summary>Sites owned by the player / catalog sites in the city (falls back to CityData.businessSites count when the catalog has no site rows).</summary>
+        private static void SiteCounts(GameManager gm, CityData city, CityState cs, out int owned, out int total)
+        {
+            owned = 0;
+            total = 0;
+            if (gm == null || gm.Catalog == null || city == null) return;
+            int catalogSites = 0;
+            if (gm.Catalog.sites != null)
+            {
+                for (int i = 0; i < gm.Catalog.sites.Count; i++)
+                {
+                    BusinessSiteData site = gm.Catalog.sites[i];
+                    if (site == null || site.cityId != city.id) continue;
+                    catalogSites++;
+                    CityState siteCity;
+                    BusinessState bs = gm.State != null ? gm.State.FindBusiness(site.siteId, out siteCity) : null;
+                    if (bs != null && bs.owner == OwnerIds.Player) owned++;
+                }
+            }
+            if (catalogSites > 0)
+            {
+                total = catalogSites;
+                return;
+            }
+            // No catalog site rows: count from CityState businesses if present, else the city's site ids.
+            if (cs != null && cs.businesses != null && cs.businesses.Count > 0)
+            {
+                for (int i = 0; i < cs.businesses.Count; i++)
+                {
+                    BusinessState bs = cs.businesses[i];
+                    if (bs == null) continue;
+                    total++;
+                    if (bs.owner == OwnerIds.Player) owned++;
+                }
+                return;
+            }
+            total = city.businessSites != null ? city.businessSites.Count : 0;
+        }
+
+        private static List<string> DistrictNames(CityData city)
+        {
+            List<string> names = new List<string>();
+            if (city == null || city.districts == null) return names;
+            for (int i = 0; i < city.districts.Count; i++)
+            {
+                DistrictData d = city.districts[i];
+                if (d == null) continue;
+                string name = !string.IsNullOrEmpty(d.displayName) ? d.displayName : d.id;
+                if (!string.IsNullOrEmpty(name)) names.Add(name);
+            }
+            return names;
+        }
+
+        private static string DistrictDisplayName(CityData city, string districtId)
+        {
+            if (city == null || string.IsNullOrEmpty(districtId)) return "";
+            if (city.districts != null)
+            {
+                for (int i = 0; i < city.districts.Count; i++)
+                {
+                    DistrictData d = city.districts[i];
+                    if (d != null && d.id == districtId) return !string.IsNullOrEmpty(d.displayName) ? d.displayName : d.id;
+                }
+            }
+            return districtId;
+        }
+
+        private string OwnerFactionName(GameManager gm, CityData city)
+        {
+            CityState cityState = gm.State.FindCity(city.id);
+            string factionId = cityState != null && !string.IsNullOrEmpty(cityState.ownerFactionId)
+                ? cityState.ownerFactionId
+                : city.startingFactionId;
+            if (string.IsNullOrEmpty(factionId)) return "";
+            if (factionId == OwnerIds.Neutral) return "Neutral";
+            if (factionId == OwnerIds.Player) return "Yours";
+            return gm.FactionName(factionId);
+        }
+
+        private Color ToneColor(MapNodeTone tone)
+        {
+            switch (tone)
+            {
+                case MapNodeTone.Current: return highlightNameColor;
+                case MapNodeTone.Unlocked: return nodeNameColor;
+                default: return lockedStateColor;
+            }
+        }
+
+        private Color StateColor(MapNodeTone tone)
+        {
+            switch (tone)
+            {
+                case MapNodeTone.Current: return currentStateColor;
+                case MapNodeTone.Unlocked: return availableStateColor;
+                default: return lockedStateColor;
+            }
+        }
+
+        // ------------------------------------------------------------------ ui build / wiring
+
+        private void EnsureUi()
+        {
+            if (_uiReady && panelRoot != null) return;
+            if (panelRoot == null)
+            {
+                if (!buildRuntimeWhenMissing) return;
+                BuildRuntimeScreen();
+                _uiReady = true;
+                return;
+            }
+            BuildRuntimeExtras(panelRoot.transform);
+            _uiReady = true;
+        }
+
+        /// <summary>
+        /// Builds the full runtime map screen under this transform: MAP_Panel (full-screen
+        /// #0F0D0C alpha 0.94, raycast target) + MAP_Frame (ui_outline_16) + the extras.
+        /// </summary>
+        public void BuildRuntimeScreen()
+        {
+            GameObject panel = UiKit.NewUiObject("MAP_Panel", transform);
+            panelRoot = panel;
+            UiKit.Stretch(UiKit.RectOf(panel));
+            Image bg = panel.AddComponent<Image>();
+            Color dusk = new Color(UiKit.Bg.r, UiKit.Bg.g, UiKit.Bg.b, 0.94f);
+            UiKit.Style(bg, UiKit.Round16(), dusk, true);
+            UiKit.MakeImage(panel.transform, "MAP_Frame", UiKit.Outline16(), UiKit.Line,
+                Vector2.zero, new Vector2(1f, 1f), new Vector2(20f, 20f), new Vector2(-20f, -20f), false);
+            _runtimeBuilt = true;
+            BuildRuntimeExtras(panel.transform);
+        }
+
+        /// <summary>Creates the parts a prefab (or the runtime panel) does not supply: title, map area, links, details panel, city view, error, hint.</summary>
+        private void BuildRuntimeExtras(Transform panel)
+        {
+            if (panel == null) return;
+
+            if (titleText == null)
+            {
+                titleText = UiKit.MakeText(panel, "MAP_Title", MapScreenFormat.Title, 32, UiKit.Amber, true, TextAnchor.MiddleLeft,
+                    0f, 1f, 0f, 1f, 60f, -44f, 1200f, 44f);
+            }
+
+            if (mapArea == null)
+            {
+                GameObject areaGo = UiKit.NewUiObject("MAP_Nodes", panel);
+                RectTransform art = UiKit.RectOf(areaGo);
+                UiKit.Place(art, 0f, 1f, 0f, 1f, 60f, -110f, 1180f, 660f);
+                mapArea = art;
+                _areaWidth = 1180f;
+                _areaHeight = 660f;
+            }
+
+            if (linksRoot == null)
+            {
+                GameObject linksGo = UiKit.NewUiObject("MAP_Links", mapArea);
+                RectTransform lrt = UiKit.RectOf(linksGo);
+                UiKit.Stretch(lrt);
+                linksRoot = lrt;
+            }
+
+            if (detailText == null)
+            {
+                Image detailPanel = UiKit.MakeSizedImage(panel, "MAP_DetailPanel", UiKit.Round16(), UiKit.Panel,
+                    0f, 1f, 0f, 1f, 1280f, -110f, 584f, 560f, false);
+                _detailPanel = detailPanel.gameObject;
+                detailText = UiKit.MakeText(detailPanel.transform, "MAP_Details", "", 20, UiKit.Cream, false, TextAnchor.UpperLeft,
+                    0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, true);
+                UiKit.Stretch(UiKit.RectOf(detailText.gameObject), 22f, 22f, 22f, 22f);
+            }
+
+            if (cityText == null)
+            {
+                cityText = UiKit.MakeText(panel, "MAP_CityView", "", 18, UiKit.Cream, false, TextAnchor.UpperLeft,
+                    0f, 1f, 0f, 1f, 60f, -110f, 1804f, 660f, true);
+            }
+
+            if (errorText == null)
+            {
+                errorText = UiKit.MakeText(panel, "MAP_Error", "", 18, UiKit.Red, true, TextAnchor.MiddleLeft,
+                    0f, 1f, 0f, 1f, 60f, -786f, 1804f, 28f);
+            }
+
+            if (hintText == null)
+            {
+                hintText = UiKit.MakeText(panel, "MAP_Hint", MapScreenFormat.MapHint, 18, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                    0f, 1f, 0f, 1f, 60f, -822f, 1804f, 28f);
+            }
+
+            if (nodes == null) nodes = new MapNodeView[0];
+        }
+
+        private void EnsureCityArrays(int count)
+        {
+            if (_cityIds == null || _cityIds.Length != count)
+            {
+                _cityIds = new string[count];
+                _cityNames = new string[count];
+            }
+        }
+
+        private void EnsureNodeCapacity(int count)
+        {
+            int have = nodes != null ? nodes.Length : 0;
+            if (count <= have) return;
+            if (mapArea == null) return;
+            MapNodeView[] grown = new MapNodeView[count];
+            if (nodes != null) Array.Copy(nodes, grown, nodes.Length);
+            for (int i = have; i < count; i++) grown[i] = CreateRuntimeNode(i);
+            nodes = grown;
+            _buttonActions = null;
+            _buttonsBound = false;
+            BindButtons();
+        }
+
+        private MapNodeView CreateRuntimeNode(int index)
+        {
+            string node = "MAP_Node_" + (index + 1);
+            MapNodeView view = new MapNodeView();
+            Image pill = UiKit.MakeSizedImage(mapArea, node, UiKit.Pill(), UiKit.Panel2,
+                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, NodeWidth, NodeHeight, true);
+            view.pill = pill;
+            view.root = pill.gameObject;
+            view.rect = UiKit.RectOf(pill.gameObject);
+            view.button = pill.gameObject.AddComponent<Button>();
+            view.marker = UiKit.MakeSizedImage(pill.transform, node + "_Marker", UiKit.Disc(), UiKit.Cream,
+                0f, 0.5f, 0f, 0.5f, 14f, 0f, 14f, 14f, false);
+            view.nameText = UiKit.MakeText(pill.transform, node + "_Name", "", 17, UiKit.Cream, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 38f, -6f, NodeWidth - 50f, 30f);
+            view.stateText = UiKit.MakeText(pill.transform, node + "_State", "", 12, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 0f, 0f, 0f, 38f, 6f, NodeWidth - 50f, 20f);
+            view.detailText = null;
+            return view;
+        }
+
+        private void ResolveAreaSize(out float width, out float height)
+        {
+            if (_areaWidth > 0f && _areaHeight > 0f)
+            {
+                width = _areaWidth;
+                height = _areaHeight;
+                return;
+            }
+            if (mapArea != null)
+            {
+                Rect r = mapArea.rect;
+                width = r.width;
+                height = r.height;
+                return;
+            }
+            width = 0f;
+            height = 0f;
+        }
+
+        private void RenderLinks(List<CorridorNode> corridor)
+        {
+            if (linksRoot == null) return;
+            List<CorridorSegment> segments = MapScreenFormat.CorridorSegments(corridor);
+            Color linkColor = new Color(UiKit.Line.r, UiKit.Line.g, UiKit.Line.b, 0.8f);
+
+            while (_runtimeLinks.Count < segments.Count)
+            {
+                Image img = UiKit.MakeSizedImage(linksRoot, "MAP_Link_" + _runtimeLinks.Count, UiKit.Round8(), linkColor,
+                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 10f, 4f, false);
+                _runtimeLinks.Add(img.gameObject);
+            }
+
+            for (int i = 0; i < _runtimeLinks.Count; i++)
+            {
+                GameObject go = _runtimeLinks[i];
+                if (go == null) continue;
+                if (i >= segments.Count)
+                {
+                    if (go.activeSelf) go.SetActive(false);
+                    continue;
+                }
+                CorridorSegment s = segments[i];
+                RectTransform rt = UiKit.RectOf(go);
+                UiKit.Place(rt, 0.5f, 0.5f, 0.5f, 0.5f, s.midX, s.midY, Math.Max(1f, s.length), 4f);
+                if (rt != null) rt.localRotation = Quaternion.Euler(0f, 0f, s.angleDeg);
+                if (!go.activeSelf) go.SetActive(true);
+            }
+            _linkSignature = segments.Count;
+        }
+
+        private void ClearLinks()
+        {
+            for (int i = 0; i < _runtimeLinks.Count; i++)
+            {
+                if (_runtimeLinks[i] != null && _runtimeLinks[i].activeSelf) _runtimeLinks[i].SetActive(false);
+            }
+            _linkSignature = 0;
+        }
+
+        private void HideAllNodes()
+        {
+            if (nodes == null) return;
+            for (int i = 0; i < nodes.Length; i++) HideNode(i);
+        }
+
+        private void HideNode(int index)
+        {
+            if (nodes == null || index < 0 || index >= nodes.Length) return;
+            MapNodeView view = nodes[index];
+            if (view == null) return;
+            if (view.nameText != null && view.nameText.text.Length > 0) view.nameText.text = "";
+            if (view.stateText != null && view.stateText.text.Length > 0) view.stateText.text = "";
+            if (view.detailText != null && view.detailText.text.Length > 0) view.detailText.text = "";
+            if (view.button != null) view.button.interactable = false;
+            if (view.root != null) SetActiveSafe(view.root, false);
+        }
+
+        private void SetDetailText(string text)
+        {
+            _detailValue = text ?? "";
+            if (detailText != null && detailText.text != _detailValue) detailText.text = _detailValue;
+        }
+
+        private void SetDetailVisible(bool visible)
+        {
+            if (_detailPanel != null) SetActiveSafe(_detailPanel, visible);
+            if (detailText != null) SetActiveSafe(detailText.gameObject, visible);
+        }
+
+        private void SetCityPanel(bool visible, string text)
+        {
+            if (cityText == null) return;
+            if (cityText.text != (text ?? "")) cityText.text = text ?? "";
+            SetActiveSafe(cityText.gameObject, visible);
+        }
+
+        private void SetHint(string text)
+        {
+            _hintValue = text ?? "";
+            if (hintText != null && hintText.text != _hintValue) hintText.text = _hintValue;
+        }
+
+        private void SetError(string text)
+        {
+            _errorValue = text ?? "";
+            if (errorText == null) return;
+            if (errorText.text != _errorValue) errorText.text = _errorValue;
+            bool visible = _errorValue.Length > 0;
+            if (errorText.gameObject != null && errorText.gameObject.activeSelf != visible)
+            {
+                errorText.gameObject.SetActive(visible);
+            }
+        }
+
+        private static void SetActiveSafe(GameObject go, bool active)
+        {
+            if (go != null && go.activeSelf != active) go.SetActive(active);
+        }
+
+        private void WarnMissingRefsOnce()
+        {
+            if (_warnedMissingRefs) return;
+            _warnedMissingRefs = true;
+            if (panelRoot == null && !buildRuntimeWhenMissing)
+            {
+                Debug.LogWarning("WorldMapController: no panelRoot assigned and buildRuntimeWhenMissing is off; the map screen will not show.");
+            }
+        }
+    }
+}

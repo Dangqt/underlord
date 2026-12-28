@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5fd3314da1bd146ada0b8ffadd862970, type: 3}
+  m_Name: NewYork
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.CityAsset
+  id: new_york
+  displayName: New York
+  sceneName: 
+  unlockLevel: 8
+  neighbors:
+  - caldera
+  startingFactionId: iron_hogs
+  businessSites:
+  - new_york_hq
+  - new_york_club
+  - new_york_pack_shop
+  - new_york_protection
+  mapPosition: {x: 0.92, y: 0.22}
+  threat: 5
+  districts:
+  - id: midtown
+    displayName: Midtown
+    kind: commercial
+  - id: penthouse_row
+    displayName: Penthouse Row
+    kind: hospitality
+  - id: harbor_yard
+    displayName: Harbor Yard
+    kind: industrial
+  - id: subway_row
+    displayName: Subway Row
+    kind: underground

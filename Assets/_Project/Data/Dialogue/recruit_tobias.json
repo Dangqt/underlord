@@ -1,0 +1,130 @@
+{
+  "treeId": "recruit_tobias",
+  "nodes": [
+    {
+      "id": "start",
+      "speaker": "Tobias",
+      "text": "Evening. You're new on this block. I keep a ledger for the block — who pays, who forgets, who needs a reminder on the doorstep. I'm Tobias. I collect. You look like a man who wants something collected.",
+      "options": [
+        {
+          "text": "You've been collecting this block for years and nobody even pays you a retainer.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "None",
+          "nextId": "offer"
+        },
+        {
+          "text": "Just walking the block, Tobias. Nice evening.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "offer",
+      "speaker": "Tobias",
+      "text": "Twenty doors on my ledger. I knock polite, fold the envelope, write the date. But a notebook doesn't buy a quiet room and a big lock. I want a proper office and a wage, not envelopes in an old coat. You offering?",
+      "options": [
+        {
+          "text": "[Charm · Requires Respect 30] The whole block pays on time and it's all in your head. Front me a protection office — I'll keep the ledger, the knock and the quiet, and pay you like a professional.",
+          "requiresRespect": 30,
+          "cashDelta": 0,
+          "respectDelta": 10,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "charm_accept"
+        },
+        {
+          "text": "[Cut Them In · $100 cash] A hundred up front, cash in an envelope, and an office with a door worth knocking on. Keep my ledger straight and nobody needs to know who pays for the book.",
+          "requiresRespect": 0,
+          "cashDelta": -100,
+          "respectDelta": 5,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "cut_accept"
+        },
+        {
+          "text": "[Intimidate] Nice ledger. Shame if a city inspector asked what it costs to keep a door quiet these days.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 15,
+          "action": "None",
+          "nextId": "intimidated"
+        },
+        {
+          "text": "Let me think about it, Tobias.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "charm_accept",
+      "speaker": "Tobias",
+      "text": "You didn't raise your voice once. That's rare on this block. ... All right. I'll keep your ledger: every door, every date, every envelope. I knock quiet and I pay nobody's share but my own.",
+      "options": [
+        {
+          "text": "Welcome aboard, Tobias. (Shake on it and mean it.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "cut_accept",
+      "speaker": "Tobias",
+      "text": "A hundred. Cash. Fits in an envelope. ... You've got a collector, suit. I'll keep the ledger straight, the rounds quiet, and every door in your name.",
+      "options": [
+        {
+          "text": "A hundred, as promised. (Hand it over.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "intimidated",
+      "speaker": "Tobias",
+      "text": "Threats are loud. Collection is quiet. ... I'll take my ledger to a block that pays in cash and not in speeches. Good evening.",
+      "options": [
+        {
+          "text": "Fair enough. I'll find another collector.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        },
+        {
+          "text": "Tell the inspector whatever you like.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    }
+  ]
+}

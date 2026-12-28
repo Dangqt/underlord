@@ -1,0 +1,345 @@
+using System.Collections.Generic;
+using Underlord.Core;
+using Underlord.Gameplay.Characters;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace Underlord.Gameplay
+{
+    /// <summary>
+    /// Spawns bar customers on a day / night cadence (night is faster, plan.html section 05),
+    /// capped at maxConcurrent live customers and pooled through CustomerBrain.ReturnToPool.
+    ///
+    /// Per spawn it:
+    ///   1. picks the next spawnPoint and a pooled (or newly created) customer,
+    ///   2. rolls the budget deterministically with CustomerDecision.RollBudget(cityId,
+    ///      WorldState.tickIndex, BalanceConfig, spawnSequence) - read-only state access, no
+    ///      dice here. spawnSequence is a monotonically increasing customer number (0, 1, 2, ...)
+    ///      passed as Core's per-customer salt, so customers spawned in the same tick get
+    ///      different budgets; salt 0 (the first customer) equals the 3-argument roll,
+    ///   3. calls SalePoint.RegisterCustomer so the customer walks to its queue slot.
+    /// Cadence switches phase from GameClock.IsNight(WorldState.tickIndex, BalanceConfig).
+    ///
+    /// Bodies (T-022) - two modes, chosen by `proceduralBodies` (default true):
+    ///   * PROCEDURAL (default): each newly created customer is a procedurally generated character
+    ///     from CharacterAssembler.SpawnCustomer(seed, ...) with seed = CustomerSeedFor(spawnSequence)
+    ///     = spawnSequence * CustomerSeedStride (so the k-th body created is always the same
+    ///     recipe/name). The spawned object is a WRAPPER ROOT ("Customer_<Name>") that carries the
+    ///     NavMeshAgent + CustomerEffects + CustomerBrain; the assembled character
+    ///     (ProceduralCharacter, body/head meshes, CapsuleCollider, nameplate) is a CHILD named
+    ///     "Character_Customer_<Name>" at local zero. CustomerEffects.Bind(character) therefore
+    ///     targets the character child for head scale, glow renderers AND hop - the Hoppy effect
+    ///     hops the visual child and never writes the NavMeshAgent root. ProceduralCharacter.Build()
+    ///     attaches the nameplate once on the character (never called again here). Assigned
+    ///     `customerPrefabs` are ignored in this mode.
+    ///   * PREFAB: instantiate customerPrefabs (hand-made prefabs carrying CustomerBrain +
+    ///     NavMeshAgent; CustomerEffects targets assigned in the Inspector); `Enqueue`-free.
+    /// Pooling: customers are pooled by instance. A recycled customer keeps its body, recipe and
+    /// nameplate (same regular, same seed); a new instance is only created when the pool is
+    /// empty, and it takes its seed from the spawn sequence that created it. RecycleAll keeps
+    /// the monotonic spawn sequence.
+    ///
+    /// dayIntervalSec / nightIntervalSec are AI-side scene tunables (starting guesses 10 s / 6 s,
+    /// night shorter per plan section 05) until BalanceConfig gains spawn-rate fields (Sal/Ada
+    /// one-home finding); they are not Core balance numbers and are tuned in the Inspector.
+    ///
+    /// Inspector wiring (Mika): attach where Customer_Spawn_A is the first spawnPoint; assign
+    /// salePoint (Spur_SaleCounter), spawnPoints (Customer_Spawn_A + optional more) and exitPoint
+    /// (where Leaving customers walk before being pooled, e.g. a sidewalk end). Leave
+    /// customerPrefabs empty for procedural customers (default) or assign prefabs and uncheck
+    /// proceduralBodies. Needs an edit-time baked NavMesh (NavMeshSurface) at the spawn points;
+    /// nothing rebakes at runtime.
+    /// </summary>
+    public sealed class CustomerSpawner : MonoBehaviour
+    {
+        /// <summary>Seed stride between consecutive procedurally created customers (prime, spreads the generator's height/name draws).</summary>
+        public const int CustomerSeedStride = 7919;
+
+        [Header("Bodies (T-022)")]
+        [Tooltip("True (default): newly created customers are procedurally generated characters (CharacterAssembler.SpawnCustomer, seeded by the spawn sequence) with a nameplate; customerPrefabs is ignored. False: instantiate customerPrefabs (hand-made prefabs carrying CustomerBrain + NavMeshAgent).")]
+        [SerializeField] private bool proceduralBodies = true;
+
+        [Header("Wiring")]
+        [Tooltip("The sale counter customers queue at (Spur_SaleCounter).")]
+        [SerializeField] private SalePoint salePoint;
+        [Tooltip("Customer entry transforms (Customer_Spawn_A first). Spawns rotate through them.")]
+        [SerializeField] private Transform[] spawnPoints = new Transform[0];
+        [Tooltip("Customer prefabs used only when proceduralBodies is off (CustomerBrain + optional CustomerEffects + optional NavMeshAgent). Rotates through them.")]
+        [SerializeField] private GameObject[] customerPrefabs = new GameObject[0];
+        [Tooltip("Where a Leaving customer walks before it is pooled. Empty: the customer is pooled as soon as it decides to leave.")]
+        [SerializeField] private Transform exitPoint;
+        [Tooltip("Optional parent for pooled customer instances. Empty: this transform.")]
+        [SerializeField] private Transform poolRoot;
+
+        [Header("Cadence")]
+        [Tooltip("Maximum customers alive at once (active pool + queue).")]
+        [SerializeField] private int maxConcurrent = 6;
+        [Tooltip("Real seconds between spawns during the day (07:00-19:00). AI-side scene tunable (starting guess 10 s) until BalanceConfig gains spawn-rate fields; not from BalanceConfig.")]
+        [SerializeField] private float dayIntervalSec = 10f;
+        [Tooltip("Real seconds between spawns at night (19:00-07:00). AI-side scene tunable (starting guess 6 s, shorter than day per plan section 05) until BalanceConfig gains spawn-rate fields; not from BalanceConfig.")]
+        [SerializeField] private float nightIntervalSec = 6f;
+
+        private readonly Queue<CustomerBrain> _pool = new Queue<CustomerBrain>();
+        private readonly List<CustomerBrain> _active = new List<CustomerBrain>();
+        private float _accumulator;
+        private int _nextSpawnIndex;
+        private int _nextPrefabIndex;
+        private int _spawnSequence;
+        private int _proceduralCreated;
+
+        /// <summary>Customers spawned and not yet returned to the pool.</summary>
+        public int ActiveCount { get { return _active.Count; } }
+
+        /// <summary>Customers parked in the pool waiting for reuse.</summary>
+        public int PooledCount { get { return _pool.Count; } }
+
+        public int MaxConcurrent { get { return maxConcurrent; } }
+
+        public float DayIntervalSec { get { return dayIntervalSec; } }
+
+        public float NightIntervalSec { get { return nightIntervalSec; } }
+
+        /// <summary>True: spawn procedurally generated characters; false: instantiate customerPrefabs.</summary>
+        public bool ProceduralBodies
+        {
+            get { return proceduralBodies; }
+            set { proceduralBodies = value; }
+        }
+
+        /// <summary>Procedural character bodies created so far (pool misses only; reused customers keep their body).</summary>
+        public int ProceduralCharactersCreated { get { return _proceduralCreated; } }
+
+        /// <summary>Seconds accumulated towards the next spawn.</summary>
+        public float Accumulator { get { return _accumulator; } }
+
+        /// <summary>
+        /// Customers spawned since this spawner was created (= the salt the next spawn will use:
+        /// 0, 1, 2, ...). Never reset by RecycleAll, so the monotonic sequence keeps giving
+        /// different budgets within a tick.
+        /// </summary>
+        public int SpawnSequence { get { return _spawnSequence; } }
+
+        /// <summary>Customers spawned and not yet returned to the pool (read-only view).</summary>
+        public IReadOnlyList<CustomerBrain> ActiveCustomers { get { return _active; } }
+
+        /// <summary>Deterministic recipe seed for the customer created by spawn-sequence number <paramref name="spawnSequence"/> (0, 1, 2, ...).</summary>
+        public static int CustomerSeedFor(int spawnSequence)
+        {
+            return unchecked(spawnSequence * CustomerSeedStride);
+        }
+
+        /// <summary>Programmatic wiring (tests / runtime setup); the Inspector fields are what Mika assigns.</summary>
+        public void Configure(SalePoint point, Transform[] spawns, GameObject[] prefabs, Transform exit, int max, float dayInterval, float nightInterval)
+        {
+            salePoint = point;
+            spawnPoints = spawns ?? new Transform[0];
+            customerPrefabs = prefabs ?? new GameObject[0];
+            exitPoint = exit;
+            maxConcurrent = max < 1 ? 1 : max;
+            dayIntervalSec = dayInterval;
+            nightIntervalSec = nightInterval;
+        }
+
+        private void Update()
+        {
+            Tick(Time.deltaTime);
+        }
+
+        private void OnDisable()
+        {
+            RecycleAll();
+        }
+
+        /// <summary>
+        /// Advances the cadence by deltaTime and spawns at most one customer. Public so tests and
+        /// scripted flows can drive it with fixed steps.
+        /// </summary>
+        public void Tick(float deltaTime)
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.Config == null) return;
+            if (salePoint == null || spawnPoints == null || spawnPoints.Length == 0 || !HasBodySource()) return;
+
+            bool night = GameClock.IsNight(gm.State.tickIndex, gm.Config);
+            float interval = SpawnCadence.IntervalFor(night, dayIntervalSec, nightIntervalSec);
+            if (interval <= 0f)
+            {
+                _accumulator = 0f;
+                return;
+            }
+
+            if (_active.Count >= maxConcurrent)
+            {
+                // At the cap: stay primed so the next slot opens immediately when someone leaves.
+                _accumulator = interval;
+                return;
+            }
+
+            bool spawn;
+            _accumulator = SpawnCadence.Advance(_accumulator, deltaTime, night, dayIntervalSec, nightIntervalSec, out spawn);
+            if (spawn) SpawnOne();
+        }
+
+        /// <summary>
+        /// Spawns one customer immediately, ignoring the cadence timer (cap still applies).
+        /// Returns null when nothing could be spawned. Used by Tick and by tests / debug keys.
+        /// </summary>
+        public CustomerBrain SpawnOne()
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.Config == null) return null;
+            if (salePoint == null || spawnPoints == null || spawnPoints.Length == 0 || !HasBodySource()) return null;
+            if (_active.Count >= maxConcurrent) return null;
+
+            Transform point = NextSpawnPoint();
+            if (point == null) return null;
+
+            int salt = _spawnSequence;
+            CustomerBrain customer = RentCustomer(salt, point);
+            if (customer == null) return null;
+            _spawnSequence = salt == int.MaxValue ? 0 : salt + 1;
+
+            customer.transform.SetPositionAndRotation(point.position, point.rotation);
+            customer.gameObject.SetActive(true);
+
+            string cityId = gm.State.player != null ? (gm.State.player.currentCityId ?? "") : "";
+            int budget = CustomerDecision.RollBudget(cityId, gm.State.tickIndex, gm.Config, salt);
+            customer.PrepareForVisit(budget, exitPoint);
+            customer.LeaveCompleted += HandleCustomerLeft;
+
+            if (!salePoint.RegisterCustomer(customer))
+            {
+                customer.LeaveCompleted -= HandleCustomerLeft;
+                customer.ReturnToPool();
+                _pool.Enqueue(customer);
+                return null;
+            }
+
+            _active.Add(customer);
+            return customer;
+        }
+
+        /// <summary>Returns every active customer to the pool and unregisters it from the SalePoint.</summary>
+        public void RecycleAll()
+        {
+            for (int i = _active.Count - 1; i >= 0; i--)
+            {
+                CustomerBrain customer = _active[i];
+                _active.RemoveAt(i);
+                if (customer == null) continue;
+                customer.LeaveCompleted -= HandleCustomerLeft;
+                if (salePoint != null) salePoint.UnregisterCustomer(customer);
+                customer.ReturnToPool();
+                _pool.Enqueue(customer);
+            }
+        }
+
+        private bool HasBodySource()
+        {
+            if (proceduralBodies) return true;
+            return customerPrefabs != null && customerPrefabs.Length > 0;
+        }
+
+        private void HandleCustomerLeft(CustomerBrain customer)
+        {
+            if (customer == null) return;
+            customer.LeaveCompleted -= HandleCustomerLeft;
+            _active.Remove(customer);
+            customer.ReturnToPool();
+            _pool.Enqueue(customer);
+        }
+
+        private Transform NextSpawnPoint()
+        {
+            int count = spawnPoints.Length;
+            for (int i = 0; i < count; i++)
+            {
+                Transform candidate = spawnPoints[(_nextSpawnIndex + i) % count];
+                if (candidate == null) continue;
+                _nextSpawnIndex = (_nextSpawnIndex + i + 1) % count;
+                return candidate;
+            }
+            return null;
+        }
+
+        private CustomerBrain RentCustomer(int salt, Transform point)
+        {
+            while (_pool.Count > 0)
+            {
+                CustomerBrain pooled = _pool.Dequeue();
+                if (pooled != null) return pooled;
+            }
+
+            if (proceduralBodies) return CreateProceduralCustomer(salt, point);
+
+            int count = customerPrefabs.Length;
+            for (int i = 0; i < count; i++)
+            {
+                GameObject prefab = customerPrefabs[_nextPrefabIndex % count];
+                _nextPrefabIndex = (_nextPrefabIndex + 1) % count;
+                if (prefab == null) continue;
+
+                Transform parent = poolRoot != null ? poolRoot : transform;
+                GameObject instance = Instantiate(prefab, parent);
+                CustomerBrain brain = instance.GetComponent<CustomerBrain>();
+                if (brain == null)
+                {
+                    Debug.LogError("Underlord: customer prefab '" + prefab.name + "' has no CustomerBrain component.");
+                    instance.SetActive(false);
+                    continue;
+                }
+                instance.SetActive(false);
+                return brain;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Builds one procedurally generated customer: a wrapper root (NavMeshAgent +
+        /// CustomerEffects + CustomerBrain) with the assembled character as a CHILD
+        /// (ProceduralCharacter, meshes, CapsuleCollider, nameplate). Components are added to the
+        /// wrapper in an order that never duplicates what RequireComponent would add: NavMeshAgent
+        /// first, then CustomerEffects bound to the character child, then CustomerBrain. The
+        /// nameplate is attached once by ProceduralCharacter.Build() on the character.
+        /// </summary>
+        private CustomerBrain CreateProceduralCustomer(int salt, Transform point)
+        {
+            Transform parent = poolRoot != null ? poolRoot : transform;
+            int seed = CustomerSeedFor(salt);
+            float yaw = point.eulerAngles.y;
+
+            // Wrapper root = what moves on the NavMesh. The visual character is a child at local zero.
+            GameObject root = new GameObject("CustomerRoot");
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(point.position, point.rotation);
+
+            GameObject characterGo = CharacterAssembler.SpawnCustomer(seed, root.transform, point.position, yaw);
+            if (characterGo == null)
+            {
+                root.SetActive(false);
+                return null;
+            }
+            ProceduralCharacter character = characterGo.GetComponent<ProceduralCharacter>();
+            root.name = "Customer_" + (character != null ? character.DisplayName : "Generated");
+
+            if (root.GetComponent<NavMeshAgent>() == null) root.AddComponent<NavMeshAgent>();
+
+            CustomerEffects fx = root.GetComponent<CustomerEffects>();
+            if (fx == null) fx = root.AddComponent<CustomerEffects>();
+            if (fx != null && character != null) fx.Bind(character);
+
+            CustomerBrain brain = root.GetComponent<CustomerBrain>();
+            if (brain == null) brain = root.AddComponent<CustomerBrain>();
+            if (brain == null)
+            {
+                Debug.LogError("Underlord: procedural customer '" + root.name + "' could not be given a CustomerBrain.");
+                root.SetActive(false);
+                return null;
+            }
+
+            _proceduralCreated++;
+            root.SetActive(false);
+            return brain;
+        }
+    }
+}

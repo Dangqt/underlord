@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>HandsVerifier</AssemblyName>
+    <RootNamespace>Underlord.HandsVerifier</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WarningLevel>4</WarningLevel>
+    <!-- CS0649: [SerializeField] private fields assigned by Unity / reflection (WorldTicker, WorldCycleHud, interactables). -->
+    <NoWarn>CS0649</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Harness: assert helper + runner + UnityEngine / UL.UI / Gameplay stubs + tests. -->
+    <Compile Include="*.cs" Exclude="bin/**;obj/**" />
+    <!-- Real engine-free Core. -->
+    <Compile Include="../../Assets/_Project/Scripts/Core/Sim/**/*.cs" />
+    <!-- Real Wave A hands-loop interactables + their pure formatter. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Interactables/Hands/*.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/HandsPromptFormat.cs" />
+    <!-- Real ticker + pure report formatter. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/WorldTicker.cs" />
+    <!-- Pure Wave B effect timeline (EffectMotion.cs, BCL only) for the numeric timeline tests. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/EffectMotion.cs" />
+    <!-- Real MinigameDirector (H-16 production station chains; Core minigame engines are compiled via Core/Sim/**). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Minigames/MinigameDirector.cs" />
+    <!-- Pure demanding-regular state machine (system 4, DemandingCustomerDirector; no Unity types). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/DemandingFlow.cs" />
+    <!-- Pure checkpoint state machine + law-enforcement copy (system 8, CheckpointSpawner / SearchInteractable; no Unity types). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/CheckpointFlow.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/LawPromptFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/TickReportFormat.cs" />
+    <!-- Real shop counter (hours gate). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Interactables/ShopCounterInteractable.cs" />
+    <!-- Real HUD pieces: cycle strip + day-clock formatter. -->
+    <Compile Include="../../Assets/_Project/Scripts/UI/WorldCycleHud.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/UI/HudFormat.cs" />
+    <!-- Real label presets (engine-free) for the Hands title parity check. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelFit.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelPresets.cs" />
+  </ItemGroup>
+
+</Project>

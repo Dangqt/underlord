@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: LornaBouchard
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: lorna_bouchard
+  displayName: Lorna "Lucky" Bouchard
+  shortName: Lucky
+  roleTag: The River Rat
+  age: 19
+  pronoun: she/her
+  familyId: beaumont
+  familyDisplay: Beaumont
+  mainScheme: 2
+  homeProductId: chips
+  startCityId: millport
+  tier: 4
+  standingBand: Bottom 10%
+  standingLine: a duffel and her father's deck
+  skill: "Raw prodigy \u2014 six-deck count, a wrist that deals seconds"
+  boonId: second_deal
+  boonName: Second Deal
+  boonText: Card Stack window +15%; chips sell +10%.
+  bondName: Et Landry
+  bondCityId: millport
+  bondId: et_landry
+  bondIsPlayable: 0
+  bondDisplayName: Et Landry
+  bondModelKey: Char_et_landry
+  bondGlance: The croupier who taught her father
+  secret: She holds the original riverboat licence.
+  bio: Raised in the wash and noise of the St. Jude riverboats, she could count a six-deck shoe before she could ride a bike. After her croupier father drowned, she went on the road with his deck and a duffel bag, chasing the old croupier who taught him.
+  voiceLine: "The cards don't care how I look, they just tell me what they're doing \u2014 and they talk."
+  modelKey: Char_lorna_bouchard

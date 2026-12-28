@@ -1,0 +1,130 @@
+{
+  "treeId": "recruit_june",
+  "nodes": [
+    {
+      "id": "start",
+      "speaker": "June",
+      "text": "Don't touch that display! ... Okay. You can touch the corner. That's a first print, still in the foil, worth more than your shoes. I crack packs for a living — mostly my own. Buying, or just breathing on the stock?",
+      "options": [
+        {
+          "text": "You've got the best thumb on the block and you're cracking packs behind a folding table.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "None",
+          "nextId": "offer"
+        },
+        {
+          "text": "Just browsing. Easy, June.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "offer",
+      "speaker": "June",
+      "text": "I can smell a hit through the foil. Ask anybody. But a folding table in a hallway isn't a shop — I want shelves, a drawer with a lock, and a cut that doesn't go straight back into packs. Pack cutter or hobby, suit?",
+      "options": [
+        {
+          "text": "[Charm · Requires Respect 30] Best foil thumb in Ashford, and you're stacked on milk crates. Give me a pack shop with a real till — I'll crack and grade and pay you like a professional.",
+          "requiresRespect": 30,
+          "cashDelta": 0,
+          "respectDelta": 10,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "charm_accept"
+        },
+        {
+          "text": "[Cut Them In · $100 cash] A hundred up front, cash on the table, and a shop with a lock on the drawer. Crack my packs, sleeve my hits, and nobody needs to know whose folding table I paid for.",
+          "requiresRespect": 0,
+          "cashDelta": -100,
+          "respectDelta": 5,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "cut_accept"
+        },
+        {
+          "text": "[Intimidate] Shame if the tax office asked why a folding table sells sealed packs and does its sums in a lunchbox.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 15,
+          "action": "None",
+          "nextId": "intimidated"
+        },
+        {
+          "text": "Let me think about it, June.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "charm_accept",
+      "speaker": "June",
+      "text": "You didn't say 'collector's dream.' You said 'pay you like a professional.' ... All right, suit. I'll crack every pack myself. Sleeve the hits, grade the edges, and keep the till in a drawer with a lock.",
+      "options": [
+        {
+          "text": "Welcome aboard, June. (Shake on it and mean it.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "cut_accept",
+      "speaker": "June",
+      "text": "A hundred, cash, before I crack the first pack? ... Best offer I've had all month, and I once got offered a half-eaten sandwich for a foil. You've got a pack cutter, suit.",
+      "options": [
+        {
+          "text": "A hundred, as promised. (Hand it over.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "intimidated",
+      "speaker": "June",
+      "text": "Okay! Okay. No need to get the tax office involved. I'll take my packs and my lunchbox somewhere a nerd can grade in peace, and you can sell sealed nothing. Bye.",
+      "options": [
+        {
+          "text": "Fair enough. I'll find another pack cutter.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        },
+        {
+          "text": "Tell the tax office whatever you like.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 68d476f803ac940f997418b3c11f22d0, type: 3}
+  m_Name: CapsCellar
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.BusinessAsset
+  id: caps_cellar
+  displayName: Cellar
+  kind: caps_cellar
+  askPrice: 320
+  launderPerDay: 0
+  respectReqCharm: 40
+  intimidateDiscount: 100
+  heatOnIntimidate: 15
+  scheme: 1
+  perkId: 
+  perkValue: 0
+  hasLab: 0
+  lineId: shroom

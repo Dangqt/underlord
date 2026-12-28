@@ -1,0 +1,130 @@
+{
+  "treeId": "recruit_rosa",
+  "nodes": [
+    {
+      "id": "start",
+      "speaker": "Rosa",
+      "text": "Careful where you step. Those trays are cuttings, not salad, and the hardware store quit selling me nutrients a year ago. You're the suit from the motel. So what do you want, a plant or a proposition?",
+      "options": [
+        {
+          "text": "You've got a closet full of Heartland Green and nobody paying you to grow it.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "None",
+          "nextId": "offer"
+        },
+        {
+          "text": "Just looking for the motel. Carry on, Rosa.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "offer",
+      "speaker": "Rosa",
+      "text": "Everybody in Ashford walks right past that closet. Fine. Four trays of Heartland Green, one lamp older than Randy, and a lock that doesn't lock. I want a proper room and a cut that shows up on payday. No speeches.",
+      "options": [
+        {
+          "text": "[Charm · Requires Respect 30] Best green thumb in Ashford, and you're growing in a closet. Four cuttings a day under my roof — I'll pay you like a professional and the sign stays yours.",
+          "requiresRespect": 30,
+          "cashDelta": 0,
+          "respectDelta": 10,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "charm_accept"
+        },
+        {
+          "text": "[Cut Them In · $100 cash] A hundred up front, cash on the barrelhead, and a real room with a door that locks. Keep my jars full and nobody needs to know whose spare room you're using.",
+          "requiresRespect": 0,
+          "cashDelta": -100,
+          "respectDelta": 5,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "cut_accept"
+        },
+        {
+          "text": "[Intimidate] Shame if the sheriff got an anonymous tip about what's growing under that lamp in your closet.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 15,
+          "action": "None",
+          "nextId": "intimidated"
+        },
+        {
+          "text": "Let me think about it, Rosa.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "charm_accept",
+      "speaker": "Rosa",
+      "text": "Huh. You didn't say 'grow your dreams.' You said 'paid.' ... All right, suit. I'll put down four cuttings a day for your grow room. I keep my hands in the soil and out of your ledger.",
+      "options": [
+        {
+          "text": "Welcome aboard, Rosa. (Shake on it and mean it.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "cut_accept",
+      "speaker": "Rosa",
+      "text": "A hundred. Cash. Now, not 'after the first harvest.' ... All right. You've got a grower, suit. Four cuttings a day, so you'd better have a proper room before the jars fill up.",
+      "options": [
+        {
+          "text": "A hundred, as promised. (Hand it over.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "intimidated",
+      "speaker": "Rosa",
+      "text": "That's a fine threat for a man in a shiny suit. Here's what happens: I take my trays somewhere a grower isn't threatened over a lamp, and you go back to selling bourbon out of a bucket. Door's that way.",
+      "options": [
+        {
+          "text": "Fair enough. I'll find another grower.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        },
+        {
+          "text": "Tell the sheriff whatever you like.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    }
+  ]
+}

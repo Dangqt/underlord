@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: ConnieDuchamp
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: connie_duchamp
+  displayName: Constance "Connie" Duchamp
+  shortName: Connie
+  roleTag: The Cage Boss
+  age: 55
+  pronoun: she/her
+  familyId: beaumont
+  familyDisplay: Beaumont
+  mainScheme: 2
+  homeProductId: chips
+  startCityId: caldera
+  tier: 5
+  standingBand: Upper
+  standingLine: thirty years of cage money, a house off the square, a count to carry across a room
+  skill: "World-class \u2014 cash cages, card counts, odds"
+  boonId: cage_sense
+  boonName: Cage Sense
+  boonText: House-edge scheme income +10%; Click/Sort windows +10%.
+  bondName: Sylvie Marchand
+  bondCityId: caldera
+  bondId: sylvie_marchand
+  bondIsPlayable: 0
+  bondDisplayName: Sylvie Marchand
+  bondModelKey: Char_sylvie_marchand
+  bondGlance: The bank teller's daughter
+  secret: She knows Rollo Manning is Kessler's mole in the Beaumonts.
+  bio: "Beaumont's cage boss and a card-counter who counted herself out of poverty. She reported a discrepancy between the count and C\xE9leste's numbers and was banned from every Red Mesa table for it; now she runs the family's capital card room, harder and colder."
+  voiceLine: I don't guess. I count the shoe, the room, and you.
+  modelKey: Char_connie_duchamp

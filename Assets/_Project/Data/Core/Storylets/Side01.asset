@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a110d4dbf1b05498db98d7a083777493, type: 3}
+  m_Name: Side01
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.StoryletAsset
+  id: side_01
+  preconditions:
+  - day>=3
+  - sites>=1
+  cooldownTicks: 48
+  priority: 10
+  dialogueTreeId: 
+  worldEffects:
+  - dirty:+80
+  - alt:respect:+2

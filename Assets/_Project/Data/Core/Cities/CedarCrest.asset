@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5fd3314da1bd146ada0b8ffadd862970, type: 3}
+  m_Name: CedarCrest
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.CityAsset
+  id: cedar_crest
+  displayName: Cedar Crest
+  sceneName: 
+  unlockLevel: 6
+  neighbors:
+  - timberline
+  - caldera
+  startingFactionId: iron_hogs
+  businessSites:
+  - cedar_crest_hq
+  - cedar_crest_club
+  - cedar_crest_card_room
+  mapPosition: {x: 0.4, y: 0.84}
+  threat: 3
+  districts:
+  - id: campus
+    displayName: Campus
+    kind: college
+  - id: town_square
+    displayName: Town Square
+    kind: commercial
+  - id: hills
+    displayName: The Hills
+    kind: residential

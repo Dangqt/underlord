@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7f77a213b561441f9703afd0e3ac3c48, type: 3}
+  m_Name: Crisis07
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.CrisisAsset
+  data:
+    id: crisis_07
+    title: Loyalty test
+    description: The crew wants to see you show up for them.
+    choiceAText: Show up
+    choiceBText: Stay home
+    choiceA:
+      cleanCash: -100
+      dirtyCash: 0
+      heat: 0
+      auditHeat: 0
+      morale: 15
+      siteIntegrity: 0
+      unitLoss: 0
+    choiceB:
+      cleanCash: 0
+      dirtyCash: 0
+      heat: 0
+      auditHeat: 0
+      morale: -15
+      siteIntegrity: 0
+      unitLoss: 0

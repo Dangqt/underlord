@@ -1,0 +1,130 @@
+{
+  "treeId": "recruit_lena",
+  "nodes": [
+    {
+      "id": "start",
+      "speaker": "Lena",
+      "text": "Careful — that tray's mid-steep. I'm Lena. I mix the batches, the labels and the flavours — peach, mint, and one called 'Gas Station Sunset' nobody's asked about twice. You buying a pod, or sizing up the kiosk?",
+      "options": [
+        {
+          "text": "You mix the best batches in the mall and somebody else owns the kiosk.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "None",
+          "nextId": "offer"
+        },
+        {
+          "text": "Just browsing. Don't let the steep go cold, Lena.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "offer",
+      "speaker": "Lena",
+      "text": "A chemist with no kiosk of her own is a girl with a lunchbox and a lot of rules. I want a counter with my name on the sign, a lock on the sample drawer, and a real wage for the mixing. What's it going to be, suit?",
+      "options": [
+        {
+          "text": "[Charm · Requires Respect 30] Steadiest hands on the block, and you're mixing behind a folding table. Front me a vape kiosk — I'll mix the pods, label the batches and pay you like a professional.",
+          "requiresRespect": 30,
+          "cashDelta": 0,
+          "respectDelta": 10,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "charm_accept"
+        },
+        {
+          "text": "[Cut Them In · $100 cash] A hundred up front, cash on the counter, and a kiosk with a lock on the sample drawer. Mix my house pods and label the batches, and nobody needs to know who owns the tray.",
+          "requiresRespect": 0,
+          "cashDelta": -100,
+          "respectDelta": 5,
+          "heatDelta": 0,
+          "action": "RecruitWorker",
+          "nextId": "cut_accept"
+        },
+        {
+          "text": "[Intimidate] Shame if the mall's inspector wanted to see the paperwork behind a folding table of mixed batches.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 15,
+          "action": "None",
+          "nextId": "intimidated"
+        },
+        {
+          "text": "Let me think about it, Lena.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "charm_accept",
+      "speaker": "Lena",
+      "text": "You didn't say 'flavours of tomorrow.' You said 'paid.' ... All right, suit. I'll run your kiosk — steady hands, fresh labels, and the 'Gas Station Sunset' stays under the counter.",
+      "options": [
+        {
+          "text": "Welcome aboard, Lena. (Shake on it and mean it.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "cut_accept",
+      "speaker": "Lena",
+      "text": "A hundred, cash, before I steep anything? ... All right. You've got a chemist, suit. I'll mix the house pods, keep the drawer locked, and you keep the label neat.",
+      "options": [
+        {
+          "text": "A hundred, as promised. (Hand it over.)",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    },
+    {
+      "id": "intimidated",
+      "speaker": "Lena",
+      "text": "Fine. Fine. I'll take my trays to the cart by the bus stop — they only check the mall. And you can sell pods with no label and see how that goes. Good luck.",
+      "options": [
+        {
+          "text": "Fair enough. I'll find another chemist.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        },
+        {
+          "text": "Tell the inspector whatever you like.",
+          "requiresRespect": 0,
+          "cashDelta": 0,
+          "respectDelta": 0,
+          "heatDelta": 0,
+          "action": "End",
+          "nextId": ""
+        }
+      ]
+    }
+  ]
+}

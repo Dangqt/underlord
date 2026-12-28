@@ -1,0 +1,1011 @@
+// VisualToneBuilder.cs - UNDERLORD VT-01 (visual tone pass) + VT-06 (contrast / crush fixes).
+//
+// Menu:  Underlord/Apply Visual Tone Pass   (-executeMethod Underlord.EditorTools.VisualToneBuilder.Apply)
+//
+// Run order: LightingPassBuilder.Apply -> VisualToneBuilder.Apply -> BakeBuilder.BakeLighting -> BuildScript.BuildMac.
+// Also after CharacterImportBuilder.Build (that builder resets character materials to URP Lit) and after
+// GrowRoomBuilder.Build / SignageBuilder.Build. Idempotent: every material / asset / scene root is looked up by
+// name and updated in place; Lighting_Probes and Wet_Puddles are destroyed + rebuilt on every run.
+//
+// What Apply() does:
+//   1. Color space Gamma -> Linear (VT-06: ProjectSettings m_ActiveColorSpace was 0). First run reimports textures.
+//   2. Proc detail maps Art/Textures/Proc/T_PN_<S>_{Base,Normal,MRA}.png for S = Stucco, Brick, Wood, Corrugated,
+//      MetalRust, Asphalt, Sidewalk, DustGround, Siding, RoofShingle: Base sRGB, Normal NormalMap, MRA linear
+//      (sRGBTexture off), all Repeat / mips / aniso 4 / max 512 / CompressedHQ. URP Lit samples occlusion from G and
+//      the MRA layout is R = AO, G = roughness, B = 0, A = smoothness, so the builder derives T_PN_<S>_Occ.png
+//      (R = G = B = MRA.R = cavity AO) for _OcclusionMap; _MetallicGlossMap still gets the MRA (R = AO doubles as
+//      the metallic mask x _Metallic, A = smoothness x _Smoothness).
+//   3. World / home materials -> URP Lit + _BaseMap = Base (near-white detail, _BaseColor tint untouched),
+//      _BumpMap = Normal (_NORMALMAP, _BumpScale 0.7-1.1), _OcclusionMap = Occ (_OCCLUSIONMAP, 0.85-1.0),
+//      _MetallicGlossMap = MRA (_METALLICSPECGLOSSMAP, _SmoothnessTextureChannel 0, _Smoothness 1.0-1.35 scaling the
+//      map's A, _Metallic 0 / 0.6 / 0.65 for MetalRust / house metal). Tiling = the material's existing _BaseMap
+//      scale where it had one (greybox cubes have 0..1 per-face UVs, so tiling is face-relative); house materials
+//      (no prior map) get per-family tilings. Sky_*, *_Glow, *_Sign_Neon, glass and the Growroom materials are
+//      left alone (M_Grow_* only goes through the VT-06 albedo clamp).
+//   4. VT-06 albedo audit for Ashford_* / Kit_* / CityB_* / M_House_* / M_Grow_*: brightest sRGB channel > 0.82
+//      scaled to 0.82; luma < 0.07 lifted to 0.07 (hue kept); emissive / sky / glow / sign-neon skipped; each change
+//      logged (old -> new).
+//   5. Character materials Art/Materials/Characters/M_<Key>_<role>.mat: skin / cloth / hair roles switch to
+//      Shader "Underlord/CharacterTone" (Assets/_Project/Shaders/CharacterTone.shader) with the SSS + rim params;
+//      eye / sclera / mouth / stubble / shoes / belt / wood / metal / gold / lens / glasses / bottle / label stay on
+//      URP Lit, and any material with a _BaseMap (Darlene's plaid top) stays on URP Lit too.
+//   6. Post profile Settings/Lighting/Ashford_PostProfile.asset: ACES kept; ColorAdjustments +0.25 / +6 / -4 /
+//      #F4F1EE; WhiteBalance -6 / 0; Bloom 1.10 / 0.40 / 0.60; Vignette 0.22 / 0.40; ShadowsMidtonesHighlights
+//      shadows (0.94, 0.97, 1.08) highlights (1.06, 1.02, 0.95); + ScreenSpaceAmbientOcclusionVolumeOverride
+//      (the URP 17.7 SSAO driver): mode SSAO, quality High, intensity 1.4, radius 0.45, direct 0.35, falloffDistance
+//      12 m (URP's falloff is a distance, default 100 m), depth normals.
+//   7. Underlord_URP_Asset.asset: main light shadowmap 4096 (was 2048), soft shadows on, soft shadow quality High
+//      (3), shadowDistance 65 / 4 cascades untouched; Dusk_Sun shadows Soft, strength 0.90 (LightingPassBuilder).
+//   8. Underlord_URP_Renderer.asset: adds the ScreenSpaceAmbientOcclusion renderer feature once (m_RendererFeatures +
+//      m_RendererFeatureMap local file id, m_Settings serialized: Intensity 1.4, Radius 0.45, Falloff 0.35,
+//      DirectLightingStrength 0.35, Samples High, Source DepthNormals, BlueNoise, NormalSamples Medium). Guarded:
+//      any API difference -> "[VisualTone] ssao skipped: ..." note, the rest still applies.
+//   9. Scene City_Ashford.unity: scene root Lighting_Probes with 5 realtime box-projected ReflectionProbes (mode
+//      Realtime, refresh OnAwake, AllFacesAtOnce, 128 px, HDR, cullingMask ~(1<<4), near 0.1 / far 40): MotelRoom,
+//      SpurBar, Hardware, AlleyStill, GrowRoom; scene root Wet_Puddles with 6 flat quads Wet_Puddle_1..6 on layer 4
+//      (Water) with Art/Materials/M_Puddle.mat (Underlord/PuddleWet, Rocco VT-02) + PlanarReflectionSurface
+//      (resolved by name; a note when the type / shader is not there yet).
+//
+// Editor-only (UnityEditor + UnityEngine + URP runtime + UnityEngine.Rendering). NOT yet run in the Unity Editor:
+// compiled with csc against the real Unity 6000.7.1f1 assemblies + Library/ScriptAssemblies; the main agent runs the
+// chain, the probes and iterates on the numbers below.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+
+namespace Underlord.EditorTools
+{
+    /// <summary>VT-01 + VT-06: procedural detail maps, SSAO, soft shadows, ACES grade retune, CharacterTone shader,
+    /// Linear colour space, ambient / probes / puddles.</summary>
+    public static class VisualToneBuilder
+    {
+        public const string ScenePath = "Assets/_Project/Scenes/City_Ashford.unity";
+        public const string ArtFolder = "Assets/_Project/Art";
+        public const string ProcFolder = ArtFolder + "/Textures/Proc";
+        public const string MatFolder = ArtFolder + "/Materials";
+        public const string HousesMatFolder = MatFolder + "/Houses";
+        public const string GrowMatFolder = MatFolder + "/Growroom";
+        public const string CharMatFolder = MatFolder + "/Characters";
+        public const string ProfilePath = "Assets/_Project/Settings/Lighting/Ashford_PostProfile.asset";
+        public const string UrpAssetPath = "Assets/_Project/Settings/URP/Underlord_URP_Asset.asset";
+        public const string UrpRendererPath = "Assets/_Project/Settings/URP/Underlord_URP_Renderer.asset";
+        public const string CharacterToneShaderName = "Underlord/CharacterTone";
+        public const string CharacterToneShaderPath = "Assets/_Project/Shaders/CharacterTone.shader";
+        public const string PuddleMatPath = MatFolder + "/M_Puddle.mat";
+        public const string PuddleShaderName = "Underlord/PuddleWet";
+        public const string PuddleShaderPath = "Assets/_Project/Shaders/PuddleWet.shader";
+        public const string ProbesRootName = "Lighting_Probes";
+        public const string PuddlesRootName = "Wet_Puddles";
+        public const string LitShaderName = "Universal Render Pipeline/Lit";
+        public const string PlanarTypeName = "Underlord.Gameplay.PlanarReflectionSurface";
+        public const int WaterLayer = 4;
+
+        // ---- VT-06 albedo audit limits (raw _BaseColor, i.e. sRGB values as authored) ----
+        public const float AlbedoMaxChannel = 0.82f;
+        public const float AlbedoLiftLuma = 0.07f;
+
+        // ---- proc texture import ----
+        public const int ProcMaxSize = 512, ProcAniso = 4;
+
+        // ---- SSAO (renderer feature m_Settings + volume override) ----
+        public const float SsaoIntensity = 1.4f, SsaoRadius = 0.45f, SsaoFalloff = 0.35f, SsaoDirect = 0.35f;
+        public const float SsaoVolumeFalloffDistance = 12f; // URP 17.7 falloff is a distance in metres (default 100)
+
+        // ---- shadows ----
+        public const int MainLightShadowmapResolution = 4096;
+        public const int SoftShadowQualityHigh = 3; // URP SoftShadowQuality: 0 UsePipelineSettings, 1 Low, 2 Medium, 3 High
+
+        // ---- puddles (Rocco VT-02, Underlord/PuddleWet) ----
+        public const string PuddleTintHex = "#20242E";
+        public const float PuddleAlpha = 0.5f, PuddleCausticsStrength = 0.55f, PuddleFresnelPower = 2.5f, PuddleFresnelBoost = 1.2f;
+        public const float PuddleDistort = 0.012f, PuddleRippleSpeed = 0.35f, PuddleCausticsScale = 6f, PuddleCausticsSpeed = 0.25f;
+
+        // =====================================================================================================
+        //  DATA: surfaces, material specs, probes, puddles
+        // =====================================================================================================
+        private enum Surface { Stucco, Brick, Wood, Corrugated, MetalRust, Asphalt, Sidewalk, DustGround, Siding, RoofShingle }
+        private static readonly string[] SurfaceNames = { "Stucco", "Brick", "Wood", "Corrugated", "MetalRust", "Asphalt", "Sidewalk", "DustGround", "Siding", "RoofShingle" };
+
+        private sealed class MatSpec
+        {
+            public string Name, Folder, Family;
+            public Surface Surface;
+            public float TileX, TileY, Bump, Occlusion, Smoothness, Metallic;
+        }
+
+        private static MatSpec M(string name, string family, Surface s, float tileX, float tileY, float bump, float occl, float smoothness = 1f, float metallic = 0f, string folder = "")
+        {
+            MatSpec m = new MatSpec();
+            m.Name = name; m.Folder = folder; m.Family = family; m.Surface = s;
+            m.TileX = tileX; m.TileY = tileY; m.Bump = bump; m.Occlusion = occl; m.Smoothness = smoothness; m.Metallic = metallic;
+            return m;
+        }
+
+        private static List<MatSpec> BuildSpecs()
+        {
+            List<MatSpec> l = new List<MatSpec>();
+            // ---- world / kit materials (Art/Materials) - tiling = the existing _BaseMap scale (per-face UV cubes) ----
+            l.Add(M("Ashford_Wall_Primary",   "Wall",       Surface.Stucco,     4f, 4f, 0.85f, 0.90f));
+            l.Add(M("Ashford_Wall_Secondary", "Brick",      Surface.Brick,      8f, 4f, 1.00f, 0.95f));
+            l.Add(M("Ashford_Accent_Dust",    "Trim",       Surface.Stucco,     2f, 2f, 0.70f, 0.85f));
+            l.Add(M("Ashford_Accent_Rust",    "Rust",       Surface.MetalRust,  4f, 4f, 1.00f, 0.90f, 1.10f, 0.25f));
+            l.Add(M("Ashford_Ground_Dirt",    "Ground",     Surface.DustGround, 16f, 16f, 0.80f, 1.00f));
+            l.Add(M("Kit_Wall_Concrete",      "Wall",       Surface.Stucco,     4f, 4f, 0.90f, 0.90f));
+            l.Add(M("Kit_Concrete_Sidewalk",  "Ground",     Surface.Sidewalk,   8f, 8f, 0.90f, 0.90f));
+            l.Add(M("Kit_Asphalt",            "Road",       Surface.Asphalt,    8f, 8f, 1.10f, 1.00f, 1.35f));
+            l.Add(M("Kit_Wood_Dark",          "Wood",       Surface.Wood,       2f, 2f, 0.90f, 0.90f));
+            l.Add(M("Kit_Metal_Rust",         "MetalRust",  Surface.MetalRust,  2f, 2f, 1.00f, 0.90f, 1.15f, 0.60f));
+            l.Add(M("Kit_Trim_Dark",          "Trim",       Surface.Wood,       2f, 2f, 0.75f, 0.85f));
+            // City B shares the kit (same surfaces / tints differ) - mapped so the City B greybox stays consistent.
+            l.Add(M("CityB_Wall_Primary",     "Wall",       Surface.Stucco,     4f, 4f, 0.85f, 0.90f));
+            l.Add(M("CityB_Wall_Secondary",   "Brick",      Surface.Brick,      8f, 4f, 1.00f, 0.95f));
+            l.Add(M("CityB_Accent_A",         "Trim",       Surface.Stucco,     2f, 2f, 0.70f, 0.85f));
+            l.Add(M("CityB_Accent_B",         "Rust",       Surface.MetalRust,  4f, 4f, 1.00f, 0.90f, 1.10f, 0.25f));
+            l.Add(M("CityB_Ground_Dirt",      "Ground",     Surface.DustGround, 16f, 16f, 0.80f, 1.00f));
+            // ---- houses (Art/Materials/Houses) - no prior _BaseMap map -> per-family tiling for 0..1-per-face UVs ----
+            l.Add(M("M_House_Asphalt",        "Road",       Surface.Asphalt,    4f, 4f, 1.10f, 1.00f, 1.35f, 0f, "Houses"));
+            for (int i = 1; i <= 2; i++) l.Add(M("M_House_Brick_0" + i, "Brick", Surface.Brick, 2f, 2f, 1.00f, 0.95f, 1f, 0f, "Houses"));
+            for (int i = 1; i <= 5; i++) l.Add(M("M_House_Door_0" + i, "Trim", Surface.Wood, 1f, 1f, 0.80f, 0.85f, 1f, 0f, "Houses"));
+            l.Add(M("M_House_Foundation",     "Ground",     Surface.Sidewalk,   3f, 3f, 0.90f, 0.90f, 1f, 0f, "Houses"));
+            l.Add(M("M_House_Metal",          "Metal",      Surface.Corrugated, 1f, 1f, 0.90f, 0.90f, 1.10f, 0.65f, "Houses"));
+            l.Add(M("M_House_Metal_Dark",     "Metal",      Surface.Corrugated, 1f, 1f, 0.90f, 0.90f, 1.10f, 0.65f, "Houses"));
+            l.Add(M("M_House_Porch",          "Wood",       Surface.Wood,       2f, 2f, 0.90f, 0.90f, 1f, 0f, "Houses"));
+            l.Add(M("M_House_PorchStep",      "Wood",       Surface.Wood,       2f, 2f, 0.90f, 0.90f, 1f, 0f, "Houses"));
+            for (int i = 1; i <= 5; i++) l.Add(M("M_House_Roof_0" + i, "Roof", Surface.RoofShingle, 3f, 3f, 1.00f, 0.95f, 1f, 0f, "Houses"));
+            for (int i = 1; i <= 11; i++) l.Add(M("M_House_Siding_" + (i < 10 ? "0" + i : i.ToString()), "Siding", Surface.Siding, 2f, 2f, 0.90f, 0.90f, 1f, 0f, "Houses"));
+            for (int i = 1; i <= 3; i++) l.Add(M("M_House_Trim_0" + i, "Trim", Surface.Wood, 2f, 2f, 0.80f, 0.85f, 1f, 0f, "Houses"));
+            return l;
+        }
+
+        /// <summary>Scene-root-relative world boxes for the realtime reflection probes: Position = box centre.</summary>
+        private struct ProbeSpec
+        {
+            public string Name; public Vector3 Position, Size;
+            public ProbeSpec(string name, float x, float y, float z, float sx, float sy, float sz) { Name = name; Position = new Vector3(x, y, z); Size = new Vector3(sx, sy, sz); }
+        }
+
+        // Read from AshfordGreyboxBuilder.cs + GrowRoomBuilder.cs:
+        //   Motel room 8 interior x 39.1..43.8, z 50.2..55.8, floor 0.10, ceiling 3.30 -> centre (41.45, 1.70, 53.0)
+        //   Spur bar (x 6..30, z 11.1..21.75, ceiling 4.30; counter x 10..22, z 14.2..14.9, stools z 15.45): customer side
+        //     in front of the counter -> box x 11..22, y 0.1..3.5, z 15..21
+        //   Hardware (x 34.25..57.75, z 4.25..21.75, ceiling 5.10): centre (46, 2.35, 13), box x 42.25..49.75, z 9.75..16.25
+        //   Alley (x 30..34, z 6..22, floor 0.10, end wall 3.40; still prop at x 32.8..33.6, z 10.65..13.25): centre
+        //     (32.0, 1.70, 12.0), box x 30.25..33.75, z 9.5..14.5
+        //   GrowRoom interior x 44.7..47.9, z 53.0..57.6, floor 0.02, ceiling 2.82: centre (46.30, 1.32, 55.30)
+        private static readonly ProbeSpec[] Probes =
+        {
+            new ProbeSpec("ReflectionProbe_MotelRoom",  41.45f, 1.70f, 53.00f,  4.6f, 2.5f, 4.4f),
+            new ProbeSpec("ReflectionProbe_SpurBar",    16.50f, 1.80f, 18.00f, 11.0f, 3.4f, 6.0f),
+            new ProbeSpec("ReflectionProbe_Hardware",   46.00f, 2.35f, 13.00f,  7.5f, 4.5f, 6.5f),
+            new ProbeSpec("ReflectionProbe_AlleyStill", 32.00f, 1.70f, 12.00f,  3.5f, 3.2f, 5.0f),
+            new ProbeSpec("ReflectionProbe_GrowRoom",   46.30f, 1.32f, 55.30f,  3.0f, 2.6f, 4.4f),
+        };
+
+        private struct PuddleSpec
+        {
+            public string Name; public Vector3 Position; public float ScaleX, ScaleZ, Yaw;
+            public PuddleSpec(string name, float x, float y, float z, float sx, float sz, float yaw) { Name = name; Position = new Vector3(x, y, z); ScaleX = sx; ScaleZ = sz; Yaw = yaw; }
+        }
+
+        // Floor tops from AshfordGreyboxBuilder.cs / HouseDistrictBuilder.cs: alley floor 0.10, road 0.03, motel walkway
+        // slab 0.10, lane slabs 0.05; every puddle sits +0.012 above its surface.
+        //   1 alley near the still: (31.9, 0.112, 13.7) - x 30.8..33.0, z 13.0..14.4 (clear of the workbench x<=30.75 and
+        //     the crate z<=13.25)
+        //   2 main street in front of the Rusty Spur (x 6..30, front z 22): (17.0, 0.042, 25.4) on the road (z 24..36)
+        //   3 main street mid-block near the hardware door (door x 44.75..47.25 at z 22): (46.0, 0.042, 26.4)
+        //   4 motel walkway (slab x 4..44, z 47.4..50, vending at x 9.3..10.2 z 49.2..50, ice box x 24.6..25.5 z 49.2..50):
+        //     (24.0, 0.112, 48.5) -> z 47.85..49.15
+        //   5 residential lane A between House_06 (south row x 58.13..64.07) and House_44 (north row x 61.81..68.80):
+        //     (62.5, 0.062, 50.0) on the lane slab (x 44.4..105.4, z 48.5..51.5)
+        //   6 residential lane B (Residential_Lane_East x 90.4..119.4, z 13.2..16.2): (104.0, 0.062, 14.7)
+        private static readonly PuddleSpec[] Puddles =
+        {
+            new PuddleSpec("Wet_Puddle_1", 31.90f, 0.112f, 13.70f, 2.2f, 1.4f,  8f),
+            new PuddleSpec("Wet_Puddle_2", 17.00f, 0.042f, 25.40f, 3.2f, 1.6f,  3f),
+            new PuddleSpec("Wet_Puddle_3", 46.00f, 0.042f, 26.40f, 3.0f, 1.5f, -5f),
+            new PuddleSpec("Wet_Puddle_4", 24.00f, 0.112f, 48.50f, 2.8f, 1.3f,  0f),
+            new PuddleSpec("Wet_Puddle_5", 62.50f, 0.062f, 50.00f, 2.6f, 1.4f,  0f),
+            new PuddleSpec("Wet_Puddle_6", 104.0f, 0.062f, 14.70f, 2.6f, 1.2f,  0f),
+        };
+
+        // =====================================================================================================
+        //  MENU / ENTRY POINT
+        // =====================================================================================================
+        [MenuItem("Underlord/Apply Visual Tone Pass", false, 63)]
+        public static void Apply()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                Debug.LogWarning("[VisualTone] Exit Play Mode before running the visual tone pass.");
+                return;
+            }
+            int warnings = 0, errors = 0;
+            try
+            {
+                AssetDatabase.Refresh();
+
+                // ---- 1. Color space: Gamma -> Linear (VT-06 root cause candidate: crushed shadows / clipped highlights) ----
+                if (PlayerSettings.colorSpace != ColorSpace.Linear)
+                {
+                    PlayerSettings.colorSpace = ColorSpace.Linear;
+                    Debug.Log("[VisualTone] colorSpace Gamma -> Linear (textures reimport)");
+                }
+                else Debug.Log("[VisualTone] colorSpace: already Linear");
+
+                // ---- 2. Proc textures ----
+                string procNote = ImportProcTextures(ref warnings);
+
+                // ---- 3. World / home materials ----
+                string mapNote = MapWorldMaterials(ref warnings);
+
+                // ---- 4. VT-06 albedo audit ----
+                string albedoNote = AuditAlbedo(ref warnings);
+
+                // ---- 5. Characters -> Underlord/CharacterTone ----
+                string charNote = ApplyCharacterTone(ref warnings);
+
+                // ---- 6. Post profile (ACES grade retune + SMH + SSAO volume override) ----
+                string postNote = RetunePost(ref warnings, ref errors);
+
+                // ---- 7. URP shadows (4096 main shadowmap, soft shadows, soft shadow quality High) ----
+                string shadowNote = TuneUrpShadows(ref warnings);
+
+                // ---- 8. SSAO renderer feature ----
+                string ssaoNote = EnsureSsaoFeature(ref warnings);
+
+                // ---- 9. Scene: reflection probes + puddles ----
+                Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+                if (!scene.IsValid() || !scene.isLoaded)
+                {
+                    errors++;
+                    Debug.LogError("[VisualTone] could not open " + ScenePath);
+                    return;
+                }
+                string probeNote = BuildReflectionProbes(scene, ref warnings);
+                string puddleNote = BuildPuddles(scene, ref warnings);
+
+                AssetDatabase.SaveAssets();
+                EditorSceneManager.MarkSceneDirty(scene);
+                bool saved = EditorSceneManager.SaveScene(scene, ScenePath);
+
+                Debug.Log("[VisualTone] proc textures: " + procNote);
+                Debug.Log("[VisualTone] materials: " + mapNote);
+                Debug.Log("[VisualTone] albedo audit: " + albedoNote);
+                Debug.Log("[VisualTone] characters: " + charNote);
+                Debug.Log("[VisualTone] post: " + postNote);
+                Debug.Log("[VisualTone] shadows: " + shadowNote);
+                Debug.Log("[VisualTone] ssao: " + ssaoNote);
+                Debug.Log("[VisualTone] reflection probes: " + probeNote);
+                Debug.Log("[VisualTone] puddles: " + puddleNote);
+                Debug.Log("[VisualTone] applied: visual tone pass on " + ScenePath + " (scene saved " + saved + "); NEXT: re-bake lighting (Underlord.EditorTools.BakeBuilder.BakeLighting); warnings=" + warnings + " errors=" + errors);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[VisualTone] failed: " + ex.GetType().Name + ": " + ex.Message + "\n" + ex.StackTrace);
+            }
+        }
+
+        // =====================================================================================================
+        //  PROC TEXTURES (Base sRGB, Normal NormalMap, MRA linear + derived Occlusion (G = AO))
+        // =====================================================================================================
+        private static string ImportProcTextures(ref int warnings)
+        {
+            int baseOk = 0, normalOk = 0, mraOk = 0, occOk = 0, reimported = 0, occWritten = 0;
+            List<string> missing = new List<string>();
+            for (int i = 0; i < SurfaceNames.Length; i++)
+            {
+                string s = SurfaceNames[i];
+                string basePath = ProcFolder + "/T_PN_" + s + "_Base.png";
+                string normalPath = ProcFolder + "/T_PN_" + s + "_Normal.png";
+                string mraPath = ProcFolder + "/T_PN_" + s + "_MRA.png";
+                string occPath = ProcFolder + "/T_PN_" + s + "_Occ.png";
+                if (!File.Exists(FullPath(basePath))) { missing.Add(s + " Base"); } else if (ConfigureTexture(basePath, false, true, ref reimported)) baseOk++;
+                if (!File.Exists(FullPath(normalPath))) { missing.Add(s + " Normal"); } else if (ConfigureTexture(normalPath, true, false, ref reimported)) normalOk++;
+                if (!File.Exists(FullPath(mraPath))) { missing.Add(s + " MRA"); } else if (ConfigureTexture(mraPath, false, false, ref reimported)) mraOk++;
+                bool occ = EnsureOcclusionMap(s, ref occWritten);
+                if (occ && ConfigureTexture(occPath, false, false, ref reimported)) occOk++;
+                else if (!occ) missing.Add(s + " Occ (MRA unreadable)");
+            }
+            if (missing.Count > 0) { warnings += missing.Count; Debug.LogWarning("[VisualTone] proc textures missing/unreadable: " + string.Join(", ", missing.ToArray())); }
+            return SurfaceNames.Length + " surfaces (30 source PNGs): Base sRGB " + baseOk + "/" + SurfaceNames.Length + ", Normal NormalMap " + normalOk + "/" + SurfaceNames.Length
+                + ", MRA linear " + mraOk + "/" + SurfaceNames.Length + ", Occ (G = MRA.R AO) " + occOk + "/" + SurfaceNames.Length + " (" + occWritten + " written from MRA) - Repeat, mips, aniso " + ProcAniso
+                + ", max " + ProcMaxSize + ", CompressedHQ; " + reimported + " importer(s) updated";
+        }
+
+        /// <summary>One proc texture importer: Base = Default + sRGB, Normal = NormalMap, MRA / Occ = Default + linear.</summary>
+        private static bool ConfigureTexture(string assetPath, bool normalMap, bool srgb, ref int reimported)
+        {
+            TextureImporter ti = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (ti == null) return false;
+            bool dirty = false;
+            TextureImporterType wantType = normalMap ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (ti.textureType != wantType) { ti.textureType = wantType; dirty = true; }
+            bool wantSrgb = !normalMap && srgb;
+            if (ti.sRGBTexture != wantSrgb) { ti.sRGBTexture = wantSrgb; dirty = true; }
+            if (ti.wrapMode != TextureWrapMode.Repeat) { ti.wrapMode = TextureWrapMode.Repeat; dirty = true; }
+            if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; dirty = true; }
+            if (ti.anisoLevel != ProcAniso) { ti.anisoLevel = ProcAniso; dirty = true; }
+            if (ti.maxTextureSize != ProcMaxSize) { ti.maxTextureSize = ProcMaxSize; dirty = true; }
+            if (ti.textureCompression != TextureImporterCompression.CompressedHQ) { ti.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
+            if (ti.filterMode != FilterMode.Trilinear) { ti.filterMode = FilterMode.Trilinear; dirty = true; }
+            if (ti.alphaIsTransparency) { ti.alphaIsTransparency = false; dirty = true; }
+            if (!dirty) return true;
+            ti.SaveAndReimport();
+            reimported++;
+            return true;
+        }
+
+        /// <summary>URP Lit samples occlusion from the G channel; the main-authored MRA layout is R = AO, G = roughness,
+        /// B = 0, A = smoothness. Derive T_PN_&lt;S&gt;_Occ.png with R = G = B = MRA.R (cavity AO) for _OcclusionMap.</summary>
+        private static bool EnsureOcclusionMap(string surface, ref int written)
+        {
+            string mraPath = ProcFolder + "/T_PN_" + surface + "_MRA.png";
+            string occPath = ProcFolder + "/T_PN_" + surface + "_Occ.png";
+            string mraFull = FullPath(mraPath), occFull = FullPath(occPath);
+            if (!File.Exists(mraFull)) return false;
+            Texture2D src = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            bool loaded = false;
+            try
+            {
+                loaded = ImageConversion.LoadImage(src, File.ReadAllBytes(mraFull), false);
+                if (!loaded) return false;
+                Color32[] px = src.GetPixels32();
+                for (int i = 0; i < px.Length; i++)
+                {
+                    byte ao = px[i].r; // MRA R = ambient occlusion (cavity)
+                    px[i] = new Color32(ao, ao, ao, 255); // G = what URP Lit reads; R / B kept = AO for readability
+                }
+                src.SetPixels32(px);
+                byte[] png = ImageConversion.EncodeToPNG(src);
+                bool write = !File.Exists(occFull);
+                if (!write)
+                {
+                    byte[] old = File.ReadAllBytes(occFull);
+                    if (old.Length != png.Length) write = true;
+                    else
+                    {
+                        for (int i = 0; i < old.Length; i++) if (old[i] != png[i]) { write = true; break; }
+                    }
+                }
+                if (write)
+                {
+                    File.WriteAllBytes(occFull, png);
+                    AssetDatabase.ImportAsset(occPath, ImportAssetOptions.ForceUpdate);
+                    written++;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[VisualTone] could not derive occlusion map for " + surface + ": " + ex.GetType().Name + ": " + ex.Message);
+                return false;
+            }
+            finally
+            {
+                if (src != null) UnityEngine.Object.DestroyImmediate(src);
+            }
+        }
+
+        // =====================================================================================================
+        //  WORLD / HOME MATERIALS -> URP Lit + Base / Normal / Occ / MRA
+        // =====================================================================================================
+        private static readonly string[] StaleLitKeywords =
+        {
+            "_SPECULAR_COLOR", "_SPECULARHIGHLIGHTS_OFF", "_GLOSSINESS_FROM_BASE_ALPHA", "_SPECGLOSSMAP", "_ALPHATEST_ON",
+            "_ALPHAMODULATE_ON", "_ALPHAPREMULTIPLY_ON", "_SURFACE_TYPE_TRANSPARENT", "_RECEIVE_SHADOWS_OFF", "_PARALLAXMAP",
+            "_DETAIL_MULX2", "_DETAIL_SCALED", "_EMISSION", "_SPECULAR_SETUP", "_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A",
+            "_ENVIRONMENTREFLECTIONS_OFF", "_SCREENSPACEREFLECTIONS_OFF"
+        };
+
+        private static string MapWorldMaterials(ref int warnings)
+        {
+            Shader lit = Shader.Find(LitShaderName);
+            if (lit == null) { warnings++; Debug.LogError("[VisualTone] shader '" + LitShaderName + "' not found - world materials not mapped."); return "URP Lit shader missing"; }
+            List<MatSpec> specs = BuildSpecs();
+            Dictionary<string, List<string>> families = new Dictionary<string, List<string>>();
+            List<string> familyOrder = new List<string>();
+            List<string> missing = new List<string>();
+            int mapped = 0;
+            for (int i = 0; i < specs.Count; i++)
+            {
+                MatSpec spec = specs[i];
+                string path = spec.Folder.Length == 0 ? MatFolder + "/" + spec.Name + ".mat" : MatFolder + "/" + spec.Folder + "/" + spec.Name + ".mat";
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (mat == null) { missing.Add(spec.Name); continue; }
+                string s = SurfaceNames[(int)spec.Surface];
+                Texture baseTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + s + "_Base.png");
+                Texture nrmTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + s + "_Normal.png");
+                Texture mraTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + s + "_MRA.png");
+                Texture occTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + s + "_Occ.png");
+                if (baseTex == null || nrmTex == null || mraTex == null || occTex == null)
+                {
+                    warnings++;
+                    Debug.LogWarning("[VisualTone] " + spec.Name + ": proc textures for surface " + s + " missing - skipped");
+                    continue;
+                }
+                if (mat.shader != lit) mat.shader = lit; // Simple Lit (greybox) -> URP Lit
+                mat.SetTexture("_BaseMap", baseTex);
+                mat.SetTextureScale("_BaseMap", new Vector2(spec.TileX, spec.TileY));
+                mat.SetTexture("_BumpMap", nrmTex);
+                mat.SetFloat("_BumpScale", spec.Bump);
+                mat.SetTexture("_OcclusionMap", occTex);
+                mat.SetFloat("_OcclusionStrength", spec.Occlusion);
+                mat.SetTexture("_MetallicGlossMap", mraTex);
+                mat.SetFloat("_Metallic", spec.Metallic);
+                mat.SetFloat("_Smoothness", spec.Smoothness);
+                mat.SetFloat("_SmoothnessTextureChannel", 0f); // metallic alpha = MRA.A = smoothness
+                mat.SetFloat("_WorkflowMode", 1f);              // metallic workflow
+                mat.SetFloat("_SpecularHighlights", 1f);
+                mat.SetFloat("_EnvironmentReflections", 1f);
+                mat.SetFloat("_ReceiveShadows", 1f);
+                mat.SetFloat("_Surface", 0f);
+                mat.EnableKeyword("_NORMALMAP");
+                mat.EnableKeyword("_OCCLUSIONMAP");
+                mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                for (int k = 0; k < StaleLitKeywords.Length; k++) mat.DisableKeyword(StaleLitKeywords[k]);
+                EditorUtility.SetDirty(mat);
+                mapped++;
+                if (!families.ContainsKey(spec.Family)) { families[spec.Family] = new List<string>(); familyOrder.Add(spec.Family); }
+                families[spec.Family].Add(spec.Name + "(" + s + ")");
+            }
+            if (missing.Count > 0) { warnings += missing.Count; Debug.LogWarning("[VisualTone] mapped material files not found: " + string.Join(", ", missing.ToArray())); }
+            StringBuilder sb = new StringBuilder();
+            sb.Append(mapped).Append(" materials in ").Append(familyOrder.Count).Append(" families: ");
+            for (int f = 0; f < familyOrder.Count; f++)
+            {
+                if (f > 0) sb.Append("; ");
+                List<string> list = families[familyOrder[f]];
+                sb.Append(familyOrder[f]).Append(" ").Append(list.Count).Append(" [").Append(string.Join(", ", list.ToArray())).Append("]");
+            }
+            sb.Append(" | skipped (left untouched): Sky_Ashford_Dusk, Sky_Day, Sky_Dusk, Ashford_Sign_Neon, CityB_Sign_Neon, Kit_Glow_Warm, Kit_Glass_Dark, M_House_Glass_Dark, M_House_Glass_Lit (sky / emissive / glass) + 18 Growroom materials (left alone; albedo clamp only)");
+            return sb.ToString();
+        }
+
+        // =====================================================================================================
+        //  VT-06 ALBEDO AUDIT: clamp brightest channel to 0.82, lift luma below 0.07, skip sky / emissive
+        // =====================================================================================================
+        private static bool IsAlbedoFamily(string name)
+        {
+            return name.StartsWith("Ashford_", StringComparison.Ordinal) || name.StartsWith("Kit_", StringComparison.Ordinal)
+                || name.StartsWith("CityB_", StringComparison.Ordinal) || name.StartsWith("M_House_", StringComparison.Ordinal)
+                || name.StartsWith("M_Grow_", StringComparison.Ordinal);
+        }
+
+        private static string AuditAlbedo(ref int warnings)
+        {
+            // FindAssets(Material) is recursive under Art/Materials (top-level world materials + Houses + Growroom + Characters;
+            // the Characters materials are filtered out by IsAlbedoFamily, duplicates are skipped through seenPaths).
+            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { MatFolder });
+            HashSet<string> seenPaths = new HashSet<string>();
+            List<string> changed = new List<string>();
+            List<string> skippedEmissive = new List<string>();
+            int scanned = 0, unchanged = 0;
+            Array.Sort(guids, delegate(string a, string b) { return string.CompareOrdinal(a, b); });
+            for (int g = 0; g < guids.Length; g++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[g]);
+                if (!seenPaths.Add(path)) continue;
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (mat == null) continue;
+                string name = mat.name;
+                if (!IsAlbedoFamily(name)) continue;
+                scanned++;
+                if (name.StartsWith("Sky_", StringComparison.Ordinal) || name.Contains("_Glow") || name.Contains("Sign_Neon")) { skippedEmissive.Add(name); continue; }
+                if (!mat.HasProperty("_BaseColor")) { unchanged++; continue; }
+                Color e = mat.HasProperty("_EmissionColor") ? mat.GetColor("_EmissionColor") : Color.black;
+                if (Mathf.Max(Mathf.Abs(e.r), Mathf.Max(Mathf.Abs(e.g), Mathf.Abs(e.b))) > 0.001f) { skippedEmissive.Add(name); continue; } // emissive (Glass_Lit ...)
+                Color c = mat.GetColor("_BaseColor");
+                float mx = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+                float luma = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+                Color n = c;
+                if (mx > AlbedoMaxChannel)
+                {
+                    float s = AlbedoMaxChannel / mx;
+                    n = new Color(c.r * s, c.g * s, c.b * s, c.a);
+                }
+                else if (luma < AlbedoLiftLuma)
+                {
+                    if (luma > 0.0001f)
+                    {
+                        float s = AlbedoLiftLuma / luma;
+                        n = new Color(Mathf.Min(1f, c.r * s), Mathf.Min(1f, c.g * s), Mathf.Min(1f, c.b * s), c.a);
+                    }
+                    else n = new Color(AlbedoLiftLuma, AlbedoLiftLuma, AlbedoLiftLuma, c.a);
+                }
+                if (Mathf.Abs(n.r - c.r) + Mathf.Abs(n.g - c.g) + Mathf.Abs(n.b - c.b) < 0.0005f) { unchanged++; continue; }
+                mat.SetColor("_BaseColor", n);
+                EditorUtility.SetDirty(mat);
+                changed.Add(name + " " + ToHex(c) + " -> " + ToHex(n) + (mx > AlbedoMaxChannel ? " (clamped max 0.82)" : " (lifted luma 0.07)"));
+            }
+            string summary = changed.Count + " adjusted of " + scanned + " world/home/grow materials (" + unchanged + " unchanged";
+            if (skippedEmissive.Count > 0) summary += "; skipped emissive/sky: " + string.Join(", ", skippedEmissive.ToArray());
+            summary += ")";
+            if (changed.Count > 0) summary += ": " + string.Join("; ", changed.ToArray());
+            return summary;
+        }
+
+        // =====================================================================================================
+        //  CHARACTERS -> Underlord/CharacterTone (skin / cloth / hair), everything else stays URP Lit
+        // =====================================================================================================
+        private static readonly string[] ClothRoles =
+        {
+            "top", "topAccent", "apron", "bottom", "shirt", "undershirt", "cuff", "lapel", "hat", "hatMesh", "capBill", "patch", "accessory"
+        };
+        private static readonly Color RimColorDefault = new Color(1.0f, 0.851f, 0.690f, 1f);   // #FFD9B0
+        private static readonly Color SssColorDefault = new Color(0.878f, 0.376f, 0.290f, 1f); // #E0604A
+
+        private static string ApplyCharacterTone(ref int warnings)
+        {
+            Shader tone = Shader.Find(CharacterToneShaderName);
+            if (tone == null) tone = AssetDatabase.LoadAssetAtPath<Shader>(CharacterToneShaderPath);
+            if (tone == null)
+            {
+                warnings++;
+                Debug.LogWarning("[VisualTone] shader '" + CharacterToneShaderName + "' not found (" + CharacterToneShaderPath + ") - character materials left on URP Lit.");
+                return "shader missing - skipped";
+            }
+            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { CharMatFolder });
+            int skinCount = 0, clothCount = 0, hairCount = 0, keptLit = 0, keptMap = 0;
+            List<string> keptLitRoles = new List<string>();
+            List<string> keptMapped = new List<string>();
+            for (int g = 0; g < guids.Length; g++)
+            {
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guids[g]));
+                if (mat == null) continue;
+                string[] parts = mat.name.Split('_');            // M_<Key>_<role>
+                string role = parts.Length >= 3 ? parts[2] : "";
+                if (mat.GetTexture("_BaseMap") != null)          // textured (Darlene's plaid top) stays on URP Lit
+                {
+                    keptMap++;
+                    keptMapped.Add(mat.name);
+                    continue;
+                }
+                if (role == "skin") { ApplyToneMaterial(mat, tone, 0.18f, 0.30f, 1.0f, 0.50f); skinCount++; }
+                else if (role == "hair") { ApplyToneMaterial(mat, tone, 0.22f, 0.25f, 0.0f, 0.45f); hairCount++; }
+                else if (Array.IndexOf(ClothRoles, role) >= 0) { ApplyToneMaterial(mat, tone, 0.12f, 0.40f, 0.15f, 0.45f); clothCount++; }
+                else { keptLit++; if (!keptLitRoles.Contains(role)) keptLitRoles.Add(role); }
+            }
+            return (skinCount + clothCount + hairCount) + " switched to Underlord/CharacterTone (skin " + skinCount + " sss 1.0 / wrap 0.5 / rim 0.30 / smooth 0.18; cloth " + clothCount
+                + " sss 0.15 / wrap 0.45 / rim 0.40 / smooth 0.12; hair " + hairCount + " sss 0 / rim 0.25 / smooth 0.22); " + keptLit + " kept URP Lit (roles: "
+                + string.Join(", ", keptLitRoles.ToArray()) + "); " + keptMap + " kept URP Lit with _BaseMap (" + string.Join(", ", keptMapped.ToArray()) + ")"
+                + "; rim " + ToHex(RimColorDefault) + " power 3.0, sss " + ToHex(SssColorDefault);
+        }
+
+        private static void ApplyToneMaterial(Material mat, Shader tone, float smoothness, float rimIntensity, float sssStrength, float sssWrap)
+        {
+            if (mat.shader != tone) mat.shader = tone;
+            mat.SetFloat("_Smoothness", smoothness);
+            mat.SetColor("_RimColor", RimColorDefault);
+            mat.SetFloat("_RimPower", 3.0f);
+            mat.SetFloat("_RimIntensity", rimIntensity);
+            mat.SetColor("_SssColor", SssColorDefault);
+            mat.SetFloat("_SssStrength", sssStrength);
+            mat.SetFloat("_SssWrap", sssWrap);
+            EditorUtility.SetDirty(mat);
+        }
+
+        // =====================================================================================================
+        //  POST: ACES grade retune + ShadowsMidtonesHighlights + SSAO volume override (URP 17.7 SSAO driver)
+        // =====================================================================================================
+        private static string RetunePost(ref int warnings, ref int errors)
+        {
+            VolumeProfile profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(ProfilePath);
+            if (profile == null)
+            {
+                errors++;
+                Debug.LogError("[VisualTone] post profile not found: " + ProfilePath + " - run LightingPassBuilder.Apply first.");
+                return "profile missing (" + ProfilePath + ")";
+            }
+            Tonemapping tone = GetOrAdd<Tonemapping>(profile);
+            SetParam(tone.mode, TonemappingMode.ACES);
+
+            ColorAdjustments grade = GetOrAdd<ColorAdjustments>(profile);
+            SetParam(grade.postExposure, 0.25f);
+            SetParam(grade.contrast, 6f);
+            SetParam(grade.saturation, -4f);
+            SetParam(grade.colorFilter, Hex("#F4F1EE"));
+
+            WhiteBalance wb = GetOrAdd<WhiteBalance>(profile);
+            SetParam(wb.temperature, -6f);
+            SetParam(wb.tint, 0f);
+
+            Bloom bloom = GetOrAdd<Bloom>(profile);
+            SetParam(bloom.threshold, 1.10f);
+            SetParam(bloom.intensity, 0.40f);
+            SetParam(bloom.scatter, 0.60f);
+
+            Vignette vig = GetOrAdd<Vignette>(profile);
+            SetParam(vig.intensity, 0.22f);
+            SetParam(vig.smoothness, 0.40f);
+
+            ShadowsMidtonesHighlights smh = GetOrAdd<ShadowsMidtonesHighlights>(profile);
+            SetParam(smh.shadows, new Vector4(0.94f, 0.97f, 1.08f, 0f));
+            SetParam(smh.midtones, new Vector4(1f, 1f, 1f, 0f));
+            SetParam(smh.highlights, new Vector4(1.06f, 1.02f, 0.95f, 0f));
+            SetParam(smh.shadowsStart, 0f);
+            SetParam(smh.shadowsEnd, 0.3f);
+            SetParam(smh.highlightsStart, 0.55f);
+            SetParam(smh.highlightsEnd, 1f);
+
+            // SSAO volume override: URP 17.7 drives ScreenSpaceAmbientOcclusion exclusively through this volume component.
+            ScreenSpaceAmbientOcclusionVolumeOverride ssao = GetOrAdd<ScreenSpaceAmbientOcclusionVolumeOverride>(profile);
+            SerializedObject so = new SerializedObject(ssao);
+            List<string> missing = new List<string>();
+            SetVolumeParam(so, "m_Mode", 0f, missing);                     // SSAO
+            SetVolumeParam(so, "m_Quality", 2f, missing);                  // High preset (samples High, depth normals, blur High)
+            SetVolumeParam(so, "m_Intensity", SsaoIntensity, missing);
+            SetVolumeParam(so, "m_Radius", SsaoRadius, missing);
+            SetVolumeParam(so, "m_DirectLightingStrength", SsaoDirect, missing);
+            SetVolumeParam(so, "m_FalloffDistance", SsaoVolumeFalloffDistance, missing);
+            SetVolumeParam(so, "m_SampleCount", 2f, missing);              // High
+            SetVolumeParam(so, "m_Method", 0f, missing);                   // Blue Noise
+            SetVolumeParam(so, "m_DepthSource", 1f, missing);              // Depth Normals
+            SetVolumeParam(so, "m_NormalQuality", 1f, missing);            // Medium
+            SetVolumeParam(so, "m_BlurQuality", 2f, missing);              // High (bilateral)
+            SetVolumeParam(so, "m_Downsample", 0f, missing);
+            SetVolumeParam(so, "m_AfterOpaque", 0f, missing);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(ssao);
+            if (missing.Count > 0) { warnings++; Debug.LogWarning("[VisualTone] SSAO volume override properties not found: " + string.Join(", ", missing.ToArray())); }
+
+            EditorUtility.SetDirty(profile);
+            return "ACES; ColorAdjustments postExposure +0.25, contrast +6, saturation -4, filter #F4F1EE; WhiteBalance temp -6, tint 0; Bloom threshold 1.10, intensity 0.40, scatter 0.60; Vignette 0.22/0.40; ShadowsMidtonesHighlights shadows (0.94, 0.97, 1.08, 0) midtones (1, 1, 1, 0) highlights (1.06, 1.02, 0.95, 0) ranges 0-0.3 / 0.55-1; SSAO volume override mode SSAO, quality High, intensity "
+                + SsaoIntensity.ToString("F2") + ", radius " + SsaoRadius.ToString("F2") + ", direct " + SsaoDirect.ToString("F2") + ", falloffDistance " + SsaoVolumeFalloffDistance.ToString("F0")
+                + " m, samples High, depth normals, blue noise (" + profile.components.Count + " components)";
+        }
+
+        private static void SetVolumeParam(SerializedObject so, string propName, float value, List<string> missing)
+        {
+            SerializedProperty p = so.FindProperty(propName);
+            if (p == null) { missing.Add(propName); return; }
+            SerializedProperty over = p.FindPropertyRelative("m_OverrideState");
+            if (over != null) over.boolValue = true;
+            SerializedProperty val = p.FindPropertyRelative("m_Value");
+            if (val == null) { missing.Add(propName + ".m_Value"); return; }
+            if (val.propertyType == SerializedPropertyType.Float) val.floatValue = value;
+            else if (val.propertyType == SerializedPropertyType.Boolean) val.boolValue = value != 0f;
+            else val.intValue = Mathf.RoundToInt(value);
+        }
+
+        private static T GetOrAdd<T>(VolumeProfile profile) where T : VolumeComponent
+        {
+            T comp;
+            if (profile.TryGet<T>(out comp) && comp != null)
+            {
+                comp.active = true;
+                EditorUtility.SetDirty(comp);
+                return comp;
+            }
+            comp = profile.Add<T>(true);
+            comp.name = typeof(T).Name;
+            comp.hideFlags = HideFlags.HideInInspector | HideFlags.HideInHierarchy;
+            comp.active = true;
+            AssetDatabase.AddObjectToAsset(comp, profile);
+            EditorUtility.SetDirty(comp);
+            return comp;
+        }
+
+        private static void SetParam<T>(VolumeParameter<T> param, T value)
+        {
+            param.overrideState = true;
+            param.value = value;
+        }
+
+        // =====================================================================================================
+        //  URP SHADOWS: main light shadowmap 4096, soft shadows on, soft shadow quality High
+        // =====================================================================================================
+        private static string TuneUrpShadows(ref int warnings)
+        {
+            UniversalRenderPipelineAsset asset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(UrpAssetPath);
+            if (asset == null) { warnings++; Debug.LogWarning("[VisualTone] URP asset not found: " + UrpAssetPath + " (run Underlord/Setup Project)"); return "URP asset missing"; }
+            int oldRes = asset.mainLightShadowmapResolution;
+            SerializedObject so = new SerializedObject(asset);
+            SerializedProperty res = so.FindProperty("m_MainLightShadowmapResolution");
+            if (res != null) res.intValue = MainLightShadowmapResolution; else { warnings++; Debug.LogWarning("[VisualTone] URP asset has no 'm_MainLightShadowmapResolution' property"); }
+            SerializedProperty soft = so.FindProperty("m_SoftShadowsSupported");
+            if (soft != null) soft.boolValue = true; else { warnings++; Debug.LogWarning("[VisualTone] URP asset has no 'm_SoftShadowsSupported' property"); }
+            SerializedProperty quality = so.FindProperty("m_SoftShadowQuality");
+            if (quality != null) quality.intValue = SoftShadowQualityHigh; else { warnings++; Debug.LogWarning("[VisualTone] URP asset has no 'm_SoftShadowQuality' property"); }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(asset);
+            return "main light shadowmap " + asset.mainLightShadowmapResolution + " (was " + oldRes + "), soft shadows " + asset.supportsSoftShadows + ", soft shadow quality High (3; was 2 Medium), shadowDistance "
+                + asset.shadowDistance.ToString("F0") + " m, cascades " + asset.shadowCascadeCount + ", bias " + asset.shadowDepthBias.ToString("F1") + "/" + asset.shadowNormalBias.ToString("F1") + " (unchanged)";
+        }
+
+        // =====================================================================================================
+        //  SSAO RENDERER FEATURE (UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion)
+        // =====================================================================================================
+        private static string EnsureSsaoFeature(ref int warnings)
+        {
+            try
+            {
+                UnityEngine.Object renderer = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(UrpRendererPath);
+                if (renderer == null) { warnings++; Debug.LogWarning("[VisualTone] ssao skipped: renderer asset not found at " + UrpRendererPath); return "ssao skipped: renderer missing"; }
+                SerializedObject so = new SerializedObject(renderer);
+                SerializedProperty list = so.FindProperty("m_RendererFeatures");
+                SerializedProperty map = so.FindProperty("m_RendererFeatureMap");
+                if (list == null || map == null)
+                {
+                    warnings++;
+                    Debug.LogWarning("[VisualTone] ssao skipped: " + UrpRendererPath + " has no m_RendererFeatures / m_RendererFeatureMap property");
+                    return "ssao skipped: renderer asset has no feature list";
+                }
+                ScreenSpaceAmbientOcclusion feature = null;
+                for (int i = 0; i < list.arraySize; i++)
+                {
+                    UnityEngine.Object o = list.GetArrayElementAtIndex(i).objectReferenceValue;
+                    if (o is ScreenSpaceAmbientOcclusion) { feature = (ScreenSpaceAmbientOcclusion)o; break; }
+                }
+                bool added = false;
+                if (feature == null)
+                {
+                    feature = ScriptableObject.CreateInstance<ScreenSpaceAmbientOcclusion>();
+                    feature.name = "ScreenSpaceAmbientOcclusion";
+                    AssetDatabase.AddObjectToAsset(feature, renderer);
+                    string guid; long localId = 0;
+                    AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feature, out guid, out localId);
+                    int n = list.arraySize;
+                    list.arraySize = n + 1;
+                    list.GetArrayElementAtIndex(n).objectReferenceValue = feature;
+                    int m = map.arraySize;
+                    map.arraySize = m + 1;
+                    map.GetArrayElementAtIndex(m).longValue = localId;
+                    added = true;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    Debug.Log("[VisualTone] ssao: added ScreenSpaceAmbientOcclusion feature to " + UrpRendererPath + " (local file id " + localId + ")");
+                }
+                else so.ApplyModifiedPropertiesWithoutUndo();
+
+                // Feature settings (serialized ScreenSpaceAmbientOcclusionSettings m_Settings; inert data in URP 17.7 but kept
+                // in sync with the volume override so both places show the same numbers).
+                SerializedObject fso = new SerializedObject(feature);
+                SerializedProperty s = fso.FindProperty("m_Settings");
+                string miss = "";
+                if (s == null) miss = "m_Settings";
+                else
+                {
+                    SetRelInt(s, "AOMethod", 0, ref miss);                 // BlueNoise
+                    SetRelInt(s, "Downsample", 0, ref miss);
+                    SetRelInt(s, "AfterOpaque", 0, ref miss);
+                    SetRelInt(s, "Source", 1, ref miss);                   // DepthNormals
+                    SetRelInt(s, "NormalSamples", 1, ref miss);            // Medium
+                    SetRelFloat(s, "Intensity", SsaoIntensity, ref miss);
+                    SetRelFloat(s, "DirectLightingStrength", SsaoDirect, ref miss);
+                    SetRelFloat(s, "Radius", SsaoRadius, ref miss);
+                    SetRelInt(s, "Samples", 0, ref miss);                  // AOSampleOption.High = 0 (12 samples)
+                    SetRelInt(s, "BlurQuality", 0, ref miss);              // BlurQualityOptions.High = 0 (bilateral)
+                    SetRelFloat(s, "Falloff", SsaoFalloff, ref miss);
+                    SetRelInt(s, "SampleCount", -1, ref miss);
+                    SetRelInt(s, "Mode", 0, ref miss);                     // SSAO
+                }
+                fso.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(feature);
+                EditorUtility.SetDirty(renderer);
+                if (miss.Length > 0) { warnings++; Debug.LogWarning("[VisualTone] SSAO feature m_Settings fields not found: " + miss); }
+                return (added ? "renderer feature ScreenSpaceAmbientOcclusion added to Underlord_URP_Renderer" : "renderer feature ScreenSpaceAmbientOcclusion already present - settings updated")
+                    + " (intensity " + SsaoIntensity.ToString("F2") + ", radius " + SsaoRadius.ToString("F2") + ", falloff " + SsaoFalloff.ToString("F2") + " [legacy m_Settings; the volume override uses falloffDistance "
+                    + SsaoVolumeFalloffDistance.ToString("F0") + " m], direct " + SsaoDirect.ToString("F2") + ", samples High, source DepthNormals, blue noise, normal samples Medium, blur High" + (miss.Length > 0 ? "; missing: " + miss : "") + ")";
+            }
+            catch (Exception ex)
+            {
+                warnings++;
+                Debug.LogWarning("[VisualTone] ssao skipped: " + ex.GetType().Name + ": " + ex.Message);
+                return "ssao skipped: " + ex.GetType().Name + ": " + ex.Message;
+            }
+        }
+
+        private static void SetRelInt(SerializedProperty parent, string name, int value, ref string missing)
+        {
+            SerializedProperty p = parent.FindPropertyRelative(name);
+            if (p == null) { missing += name + " "; return; }
+            if (p.propertyType == SerializedPropertyType.Boolean) p.boolValue = value != 0;
+            else p.intValue = value;
+        }
+
+        private static void SetRelFloat(SerializedProperty parent, string name, float value, ref string missing)
+        {
+            SerializedProperty p = parent.FindPropertyRelative(name);
+            if (p == null) { missing += name + " "; return; }
+            p.floatValue = value;
+        }
+
+        // =====================================================================================================
+        //  SCENE: Lighting_Probes (realtime box-projected reflection probes)
+        // =====================================================================================================
+        private static string BuildReflectionProbes(Scene scene, ref int warnings)
+        {
+            Transform existing = null;
+            foreach (GameObject rootGo in scene.GetRootGameObjects())
+            {
+                if (rootGo.name == ProbesRootName) existing = rootGo.transform;
+            }
+            if (existing != null) UnityEngine.Object.DestroyImmediate(existing.gameObject);
+            GameObject rootGo2 = new GameObject(ProbesRootName);
+            SceneManager.MoveGameObjectToScene(rootGo2, scene);
+            rootGo2.transform.position = Vector3.zero;
+            rootGo2.transform.rotation = Quaternion.identity;
+            rootGo2.transform.localScale = Vector3.one;
+
+            StringBuilder sb = new StringBuilder();
+            sb.Append(Probes.Length).Append(" under ").Append(ProbesRootName).Append(" (scene root; realtime / OnAwake / AllFacesAtOnce, 128 px, box projection, HDR, intensity 1, importance 1, cullingMask ~(1<<4), near 0.1 / far 40): ");
+            for (int i = 0; i < Probes.Length; i++)
+            {
+                ProbeSpec spec = Probes[i];
+                GameObject go = new GameObject(spec.Name);
+                go.transform.SetParent(rootGo2.transform, false);
+                go.transform.position = spec.Position;
+                go.transform.rotation = Quaternion.identity;
+                go.layer = 0;
+                ReflectionProbe p = go.AddComponent<ReflectionProbe>();
+                p.mode = ReflectionProbeMode.Realtime;
+                p.refreshMode = ReflectionProbeRefreshMode.OnAwake;
+                p.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
+                p.resolution = 128;
+                p.boxProjection = true;
+                p.size = spec.Size;
+                p.center = Vector3.zero;
+                p.intensity = 1f;
+                p.importance = 1;
+                p.nearClipPlane = 0.1f;
+                p.farClipPlane = 40f;
+                p.hdr = true;
+                p.cullingMask = ~(1 << WaterLayer);
+                p.clearFlags = ReflectionProbeClearFlags.Skybox;
+                EditorUtility.SetDirty(p);
+                if (i > 0) sb.Append("; ");
+                sb.Append(spec.Name).Append(" (").Append(spec.Position.x.ToString("F2")).Append(", ").Append(spec.Position.y.ToString("F2")).Append(", ").Append(spec.Position.z.ToString("F2"))
+                    .Append(") size ").Append(spec.Size.x.ToString("F1")).Append(" x ").Append(spec.Size.y.ToString("F1")).Append(" x ").Append(spec.Size.z.ToString("F1"));
+            }
+            EditorUtility.SetDirty(rootGo2);
+            return sb.ToString();
+        }
+
+        // =====================================================================================================
+        //  SCENE: Wet_Puddles (6 flat quads on layer 4 Water, M_Puddle.mat = Underlord/PuddleWet)
+        // =====================================================================================================
+        private static string BuildPuddles(Scene scene, ref int warnings)
+        {
+            Shader puddleShader = Shader.Find(PuddleShaderName);
+            if (puddleShader == null) puddleShader = AssetDatabase.LoadAssetAtPath<Shader>(PuddleShaderPath);
+            if (puddleShader == null)
+            {
+                Debug.Log("[VisualTone] puddles skipped: shader '" + PuddleShaderName + "' not found yet (" + PuddleShaderPath + ", Rocco VT-02) - re-run after the shader lands");
+                return "skipped - shader '" + PuddleShaderName + "' missing (VT-02 not landed yet)";
+            }
+            EnsureFolder(MatFolder);
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(PuddleMatPath);
+            if (mat == null)
+            {
+                mat = new Material(puddleShader);
+                mat.name = "M_Puddle";
+                AssetDatabase.CreateAsset(mat, PuddleMatPath);
+            }
+            else if (mat.shader != puddleShader) mat.shader = puddleShader;
+            mat.SetColor("_Tint", Hex(PuddleTintHex));
+            mat.SetFloat("_Alpha", PuddleAlpha);
+            mat.SetFloat("_CausticsStrength", PuddleCausticsStrength);
+            mat.SetFloat("_FresnelPower", PuddleFresnelPower);
+            mat.SetFloat("_FresnelBoost", PuddleFresnelBoost);
+            mat.SetFloat("_DistortStrength", PuddleDistort);
+            mat.SetFloat("_RippleSpeed", PuddleRippleSpeed);
+            mat.SetFloat("_CausticsScale", PuddleCausticsScale);
+            mat.SetFloat("_CausticsSpeed", PuddleCausticsSpeed);
+            EditorUtility.SetDirty(mat);
+
+            Transform existing = null;
+            foreach (GameObject rootGo in scene.GetRootGameObjects())
+            {
+                if (rootGo.name == PuddlesRootName) existing = rootGo.transform;
+            }
+            if (existing != null) UnityEngine.Object.DestroyImmediate(existing.gameObject);
+            GameObject rootGo2 = new GameObject(PuddlesRootName);
+            SceneManager.MoveGameObjectToScene(rootGo2, scene);
+            rootGo2.transform.position = Vector3.zero;
+            rootGo2.transform.rotation = Quaternion.identity;
+            rootGo2.transform.localScale = Vector3.one;
+
+            Type planar = FindType(PlanarTypeName);
+            bool canAdd = planar != null && typeof(Component).IsAssignableFrom(planar);
+            int addedComponent = 0, placed = 0;
+            for (int i = 0; i < Puddles.Length; i++)
+            {
+                PuddleSpec spec = Puddles[i];
+                GameObject go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                if (go == null) { warnings++; Debug.LogWarning("[VisualTone] CreatePrimitive(Quad) returned null - " + spec.Name + " skipped"); continue; }
+                go.name = spec.Name;
+                Collider col = go.GetComponent<Collider>();
+                if (col != null) UnityEngine.Object.DestroyImmediate(col);
+                go.transform.SetParent(rootGo2.transform, false);
+                go.transform.position = spec.Position;
+                go.transform.rotation = Quaternion.Euler(90f, spec.Yaw, 0f); // flat on the ground (quad normal up)
+                go.transform.localScale = new Vector3(spec.ScaleX, spec.ScaleZ, 1f);
+                go.layer = WaterLayer;
+                MeshRenderer mr = go.GetComponent<MeshRenderer>();
+                if (mr != null) mr.sharedMaterial = mat;
+                if (canAdd)
+                {
+                    Component c = go.AddComponent(planar);
+                    if (c != null) addedComponent++;
+                }
+                EditorUtility.SetDirty(go);
+                placed++;
+            }
+            EditorUtility.SetDirty(rootGo2);
+            string compNote = canAdd ? ("PlanarReflectionSurface on " + addedComponent + "/" + placed) : ("PlanarReflectionSurface type '" + PlanarTypeName + "' not found yet - add the component after Rocco VT-02 lands (note only)");
+            return placed + "/" + Puddles.Length + " under " + PuddlesRootName + " (M_Puddle.mat = " + PuddleShaderName + ", tint " + PuddleTintHex + " alpha " + PuddleAlpha.ToString("F2")
+                + ", caustics " + PuddleCausticsStrength.ToString("F2") + ", fresnel " + PuddleFresnelPower.ToString("F1") + "/" + PuddleFresnelBoost.ToString("F1") + ", distort " + PuddleDistort.ToString("F3")
+                + ", ripple " + PuddleRippleSpeed.ToString("F2") + ", causticsScale " + PuddleCausticsScale.ToString("F0") + ", causticsSpeed " + PuddleCausticsSpeed.ToString("F2") + "; quads flat (x 90), layer 4 Water, MeshCollider removed; " + compNote + ")";
+        }
+
+        // =====================================================================================================
+        //  HELPERS
+        // =====================================================================================================
+        private static Type FindType(string fullName)
+        {
+            Assembly[] asms = AppDomain.CurrentDomain.GetAssemblies();
+            for (int i = 0; i < asms.Length; i++)
+            {
+                Type t = null;
+                try { t = asms[i].GetType(fullName, false); }
+                catch (Exception) { t = null; }
+                if (t != null) return t;
+            }
+            return null;
+        }
+
+        private static Color Hex(string hex)
+        {
+            if (!string.IsNullOrEmpty(hex))
+            {
+                string h = hex.Trim();
+                if (h.StartsWith("#")) h = h.Substring(1);
+                if (h.Length == 6)
+                {
+                    int r, g, b;
+                    if (int.TryParse(h.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out r)
+                        && int.TryParse(h.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out g)
+                        && int.TryParse(h.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b))
+                    {
+                        return new Color(r / 255f, g / 255f, b / 255f, 1f);
+                    }
+                }
+            }
+            Debug.LogWarning("[VisualTone] bad hex colour '" + hex + "' - magenta");
+            return Color.magenta;
+        }
+
+        private static string ToHex(Color c)
+        {
+            return "#" + Mathf.RoundToInt(Mathf.Clamp01(c.r) * 255f).ToString("X2") + Mathf.RoundToInt(Mathf.Clamp01(c.g) * 255f).ToString("X2") + Mathf.RoundToInt(Mathf.Clamp01(c.b) * 255f).ToString("X2");
+        }
+
+        private static string FullPath(string assetPath)
+        {
+            const string prefix = "Assets/";
+            if (assetPath != null && assetPath.StartsWith(prefix, StringComparison.Ordinal)) return Application.dataPath + "/" + assetPath.Substring(prefix.Length);
+            return assetPath;
+        }
+
+        private static void EnsureFolder(string assetFolder)
+        {
+            if (string.IsNullOrEmpty(assetFolder) || AssetDatabase.IsValidFolder(assetFolder)) return;
+            string[] parts = assetFolder.Split('/');
+            string current = parts[0];
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = current + "/" + parts[i];
+                if (!AssetDatabase.IsValidFolder(next)) AssetDatabase.CreateFolder(current, parts[i]);
+                current = next;
+            }
+        }
+    }
+}

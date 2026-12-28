@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: EzraColton
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: ezra_colton
+  displayName: Ezra "Preacher" Colton
+  shortName: Preacher
+  roleTag: The Banned Bookmaker
+  age: 62
+  pronoun: he/him
+  familyId: beaumont
+  familyDisplay: Beaumont
+  mainScheme: 2
+  homeProductId: chips
+  startCityId: timberline
+  tier: 1
+  standingBand: Middle
+  standingLine: a warm room, a little truck, a reputation as the best oddsman in the hills
+  skill: "Trade \u2014 odds, sports, reading a whole room's tells"
+  boonId: long_odds
+  boonName: Long Odds
+  boonText: Night sales +10%; a lucky token (one free retry of a failed minigame/day) (proposal).
+  bondName: Ruthie Callahan
+  bondCityId: timberline
+  bondId: ruthie_callahan
+  bondIsPlayable: 0
+  bondDisplayName: Ruthie Callahan
+  bondModelKey: Char_ruthie_callahan
+  bondGlance: The feed-store owner
+  secret: "He kept the Commission's election ledger \u2014 the real reason he was banned \u2014 under the feed-store cellar."
+  bio: Ezra ran the biggest sports book in the corridor out of a Red Mesa motel until the Commission shut it down over a statehouse election. He chose a mountain town with one traffic light, and has run a quiet poker game in the back of a feed store ever since.
+  voiceLine: Take your time, partner. The odds aren't going anywhere.
+  modelKey: Char_ezra_colton

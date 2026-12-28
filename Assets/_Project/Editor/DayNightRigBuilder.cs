@@ -1,0 +1,664 @@
+// DayNightRigBuilder.cs - UNDERLORD L3/L4: normalized day/night lighting rig ("Lighting_Rig") + light probe group +
+// ceiling / asphalt tone tweaks + reflection-probe check.
+//
+// Menu:  Underlord/Build Day Night Rig   (-executeMethod Underlord.EditorTools.DayNightRigBuilder.Build)
+//
+// Run order: LightingPassBuilder.Apply -> VisualToneBuilder.Apply -> CharacterImportBuilder.Build ->
+//            DayNightRigBuilder.Build -> BakeBuilder.BakeLighting -> RenderProbe.CaptureDayNight.
+// IMPORTANT: run this AFTER LightingPassBuilder.Apply (it records the 34 Lighting_Dusk light intensities as the rig's
+// base values and the same ambient hexes as the t = 0.30 reference) and AFTER VisualToneBuilder.Apply (which resets
+// Kit_Wall_Concrete._BumpScale and the asphalt _BaseColor). Re-running either of them requires re-running this builder.
+// Idempotent: the scene roots Lighting_Rig and Lighting_Probes_Group are destroyed + recreated; materials are updated
+// in place; the ReflectionProbes under Lighting_Probes are only checked (never duplicated).
+//
+// What Build() does (City_Ashford.unity, opened single + saved):
+//   1. Classification of the realtime lights under the scene root Lighting_Dusk (never adds / removes lights):
+//        sun          = Dusk_Sun (the one directional sun / moon);
+//        fill lights  = names containing "Fill" or "Bounce", or ending with "_Cool":
+//                       Dusk_Fill, Interior_SpurBar_Bounce, Interior_MotelRoom_Fill, Interior_MotelRoom_CoolFill,
+//                       Interior_AlleyStill_Cool, Interior_GrowRoom_Fill + the L3/L4 *_FillFloor bounce fills
+//                       (SpurBar, SpurBar_W, SpurBar_E, Hardware, Hardware_S, Hardware_W, Hardware_E, MotelRoom,
+//                       AlleyStill, AlleyStill_E, GrowRoom) = 17;
+//        practicals  = every other non-sun light (street lamps, sign pool points, interior practicals, car-wash front,
+//                       grow-room lights) = 22; 40 under Lighting_Dusk in total (LightingPassBuilder, 2026-12-28 retune).
+//      Each light's current intensity is recorded as its base (relative balance between lamps is preserved).
+//   2. Neon renderers (8 in Ashford): every renderer under the Signage root whose shared material name starts with
+//      "M_Sign_" AND has a non-black _EmissionColor (the 4 glowing faces: Sign_Spur_Board / Sign_Diner_Board /
+//      Sign_CarWash_Board / Sign_GrowRoom_Board -> M_Sign_Spur 1.9 / M_Sign_Diner 1.5 / M_Sign_CarWash 1.5 /
+//      M_Sign_GrowRoom 1.0; the keyword is NOT required - gate dnrig1 missed them because it gated on _EMISSION),
+//      or Ashford_Sign_Neon / CityB_Sign_Neon / *_Sign_Neon (the greybox neon faces: Spur_Sign_Neon,
+//      Spur_Jukebox_Glow, CarWash_SignFace, CarWash_ChangeMachine_Glow = 4), plus the fallback: any renderer whose
+//      name contains "Neon" or is one of the 4 Signage board renderers and that has a non-black _EmissionColor. The
+//      rig scales _EmissionColor through a MaterialPropertyBlock (shared materials are never mutated).
+//   3. Scene root Lighting_Rig (outside RuntimeRoot / Lighting_Dusk / Signage) with DayNightLightingRig; curves,
+//      gradients, ceilings and sunYaw are authored from the rig's own static defaults (single source of truth in
+//      Scripts/Gameplay/Presentation/DayNightLightingRig.cs); followGameClock = true; timeOfDay01 = 0.30.
+//      Gradients are validated before assignment: Unity's Gradient holds max 8 color keys and 8 alpha keys (the
+//      12-key tables threw "Max number of color keys is 8 (given 12)" at every PlayMode scene load - gate 17, 0/8).
+//      All four default gradients are 8 key / 2 alpha now; SetGradient runs DayNightLightingRig.SanitiseGradient as a
+//      guard and the built key counts are logged ([DayNightRig] gradients: ...).
+//   4. Scene root Lighting_Probes_Group with a LightProbeGroup: 8 probes per interior room (4 inset corners x low floor
+//      + high ceiling) for the Spur bar, Hardware, motel room 8, alley still bay and the grow room = 40 probes, so
+//      dynamic props pick up room light instead of black.
+//   5. Check of the realtime ReflectionProbes under Lighting_Probes: box projection on, importance 1, realtime (set by
+//      VisualToneBuilder.BuildReflectionProbes) - logs any mismatch, adds none.
+//   5b. Emissive glow shader (Leap 2 gate follow-up, Ada Gate C Major): the 10 emissive materials whose _EMISSION
+//      keyword cannot persist on URP 17 Lit (M_Sign_Spur/Diner/CarWash/GrowRoom, Ashford_Sign_Neon, CityB_Sign_Neon,
+//      Kit_Glow_Warm, M_Grow_Glow, M_Scheme_Glow, M_House_Glass_Lit) are switched to the unlit HDR shader
+//      Underlord/EmissiveGlow (Assets/_Project/Shaders/EmissiveGlow.shader: _BaseMap x _BaseColor x _EmissionColor +
+//      fog). _BaseColor is neutralised to white so the hue comes from _EmissionColor; _EmissionColor keeps its HDR
+//      value (the rig's neon MaterialPropertyBlock scaling still applies). Idempotent (already on it -> skipped).
+//   6. L3/L4 contact-sheet follow-up material tweaks (re-applied on every run, owned by this builder):
+//        Kit_Wall_Concrete.mat (the shared roof-slab underside material = the Spur bar, hardware, motel-room and
+//          grow-room ceilings): _BumpScale 0.90 -> 0.25; _BaseColor lifted to at least #3A3532 when its luma is below
+//          (the current #9A968C is already above the floor -> unchanged, logged);
+//        Kit_Asphalt.mat + Houses/M_House_Asphalt.mat: _BaseColor x 1.13 (+13 % lighter road / asphalt);
+//        Kit_Wood_Dark.mat (dark counter fronts / shelf panels / cabinets in the Spur bar and the hardware store):
+//          _BaseColor lifted to luma 0.3525 (x 1.35: #5A3E2B -> #7A543A, hue kept) when its luma is below - the dark
+//          counter fronts read < 12/255 in the hardware dolly shot; idempotent like the asphalt lift.
+//   7. Logs: [DayNightRig] lights: sun 1, fills 17, practicals 22 (40 under Lighting_Dusk); [DayNightRig] neon: 8 ...;
+//      [DayNightRig] glow shader: Underlord/EmissiveGlow ... switched 10 ... already on it N;
+//      [DayNightRig] checkpoints: t=0.00 / 0.30 / 0.55 ...; [DayNightRig] light probes: 40 ...; [DayNightRig] reflection
+//      probes: 5 ...; [DayNightRig] materials: ...; [DayNightRig] built rig: sun 1, fills N, practicals M, neon K, curves
+//      ..., probes 40, scene saved ...; warnings=0.
+//
+// Editor-only. Compiled against the real Unity 6000.7.1f1 assemblies; NOT yet run in the Editor - the main agent runs it.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+using Underlord.Gameplay;
+
+namespace Underlord.EditorTools
+{
+    /// <summary>L3/L4: builds the normalized day/night rig on the scene root Lighting_Rig + light probe group + tone tweaks.</summary>
+    public static class DayNightRigBuilder
+    {
+        public const string ScenePath = "Assets/_Project/Scenes/City_Ashford.unity";
+        public const string RootName = "Lighting_Rig";
+        public const string DuskRootName = "Lighting_Dusk";
+        public const string SunName = "Dusk_Sun";
+        public const string ProbesRootName = "Lighting_Probes";
+        public const string ProbesGroupName = "Lighting_Probes_Group";
+
+        // ---- ceiling / asphalt tone tweaks (contact-sheet follow-up) ----
+        public const string CeilingMaterialPath = "Assets/_Project/Art/Materials/Kit_Wall_Concrete.mat";
+        public const float CeilingBumpScale = 0.25f;
+        public const string CeilingAlbedoFloorHex = "#3A3532";
+        public const float AsphaltAlbedoLift = 1.13f;
+        public static readonly string[] AsphaltMaterialPaths =
+        {
+            "Assets/_Project/Art/Materials/Kit_Asphalt.mat",
+            "Assets/_Project/Art/Materials/Houses/M_House_Asphalt.mat",
+        };
+
+        // ---- Leap 2 gate follow-up (Ada Gate C Major): dedicated unlit HDR glow shader for the emissive materials ----
+        public const string GlowShaderName = "Underlord/EmissiveGlow";
+        public const string GlowShaderPath = "Assets/_Project/Shaders/EmissiveGlow.shader";
+        public static readonly string[] GlowMaterialPaths =
+        {
+            "Assets/_Project/Art/Materials/Signs/M_Sign_Spur.mat",
+            "Assets/_Project/Art/Materials/Signs/M_Sign_Diner.mat",
+            "Assets/_Project/Art/Materials/Signs/M_Sign_CarWash.mat",
+            "Assets/_Project/Art/Materials/Signs/M_Sign_GrowRoom.mat",
+            "Assets/_Project/Art/Materials/Ashford_Sign_Neon.mat",
+            "Assets/_Project/Art/Materials/CityB_Sign_Neon.mat",
+            "Assets/_Project/Art/Materials/Kit_Glow_Warm.mat",
+            "Assets/_Project/Art/Materials/Growroom/M_Grow_Glow.mat",
+            "Assets/_Project/Art/Materials/Schemes/M_Scheme_Glow.mat",
+            "Assets/_Project/Art/Materials/Houses/M_House_Glass_Lit.mat",
+        };
+
+        // ---- light probe rooms (interior clear spans from AshfordGreyboxBuilder / GrowRoomBuilder) ----
+        private struct ProbeRoom
+        {
+            public string Name; public float MinX, MaxX, MinZ, MaxZ, FloorY, CeilY, Inset, LowY, HighY;
+            public ProbeRoom(string name, float minX, float maxX, float minZ, float maxZ, float floorY, float ceilY, float inset, float lowAboveFloor, float belowCeiling)
+            {
+                Name = name; MinX = minX; MaxX = maxX; MinZ = minZ; MaxZ = maxZ; FloorY = floorY; CeilY = ceilY; Inset = inset;
+                LowY = floorY + lowAboveFloor; HighY = ceilY - belowCeiling;
+            }
+        }
+
+        private static readonly ProbeRoom[] ProbeRooms =
+        {
+            // Spur bar room x 6.2..29.8, z 11.1..21.75, floor 0.10, ceiling 4.30
+            new ProbeRoom("SpurBar",    6.20f, 29.80f, 11.10f, 21.75f, 0.10f, 4.30f, 0.60f, 0.40f, 0.40f),
+            // hardware interior x 34.25..57.75, z 4.25..21.75, floor 0.10, ceiling 5.10
+            new ProbeRoom("Hardware",  34.25f, 57.75f,  4.25f, 21.75f, 0.10f, 5.10f, 0.60f, 0.40f, 0.40f),
+            // motel room 8 x 39.1..43.8, z 50.2..55.8, floor 0.10, ceiling 3.30
+            new ProbeRoom("MotelRoom", 39.10f, 43.80f, 50.20f, 55.80f, 0.10f, 3.30f, 0.45f, 0.40f, 0.40f),
+            // alley still bay x 30.3..33.9, z 9.0..16.0, floor 0.10, top 3.20
+            new ProbeRoom("AlleyStill", 30.30f, 33.90f, 9.00f, 16.00f, 0.10f, 3.20f, 0.40f, 0.35f, 0.40f),
+            // grow room x 44.7..47.9, z 53.0..57.6, floor 0.02, ceiling 2.82
+            new ProbeRoom("GrowRoom",  44.70f, 47.90f, 53.00f, 57.60f, 0.02f, 2.82f, 0.35f, 0.40f, 0.40f),
+        };
+
+        private static readonly float[] CheckPoints = { 0.00f, DayNightLightingRig.ReferenceTime, 0.55f };
+
+        // =====================================================================================================
+        //  MENU / ENTRY POINT
+        // =====================================================================================================
+        [MenuItem("Underlord/Build Day Night Rig", false, 70)]
+        public static void Build()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                Debug.LogWarning("[DayNightRig] Exit Play Mode before building the day/night rig.");
+                return;
+            }
+            int warnings = 0;
+            try
+            {
+                Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+                if (!scene.IsValid() || !scene.isLoaded) { Debug.LogError("[DayNightRig] could not open " + ScenePath); return; }
+                AssetDatabase.Refresh();
+
+                // ---- 1. classify the Lighting_Dusk lights ----
+                Transform dusk = null;
+                foreach (GameObject rootGo in scene.GetRootGameObjects()) if (rootGo.name == DuskRootName) dusk = rootGo.transform;
+                if (dusk == null) { Debug.LogError("[DayNightRig] scene root " + DuskRootName + " not found - run LightingPassBuilder.Apply first; nothing built."); return; }
+                Light sun = null;
+                Transform sunT = dusk.Find(SunName);
+                if (sunT != null) sun = sunT.GetComponent<Light>();
+                if (sun == null) { warnings++; Debug.LogWarning("[DayNightRig] " + SunName + " light not found under Lighting_Dusk - sunLight left empty"); }
+
+                List<Light> fills = new List<Light>();
+                List<float> fillBase = new List<float>();
+                List<Light> practicals = new List<Light>();
+                List<float> pracBase = new List<float>();
+                foreach (Light l in dusk.GetComponentsInChildren<Light>(true))
+                {
+                    if (l == null || l == sun) continue;
+                    string n = l.gameObject.name;
+                    bool isFill = n.IndexOf("Fill", StringComparison.Ordinal) >= 0 || n.IndexOf("Bounce", StringComparison.Ordinal) >= 0 || n.EndsWith("_Cool", StringComparison.Ordinal);
+                    if (isFill) { fills.Add(l); fillBase.Add(l.intensity); }
+                    else { practicals.Add(l); pracBase.Add(l.intensity); }
+                }
+                int duskLights = dusk.GetComponentsInChildren<Light>(true).Length;
+                Debug.Log("[DayNightRig] lights: sun " + (sun != null ? 1 : 0) + ", fills " + fills.Count + " [" + Names(fills) + "], practicals " + practicals.Count + " (" + duskLights + " under " + DuskRootName + "); rule: fill = name contains 'Fill' or 'Bounce' or ends with '_Cool', practical = every other non-sun light; base intensities recorded");
+
+                // ---- 2. neon renderers ----
+                List<Renderer> neons = new List<Renderer>();
+                List<string> neonNames = new List<string>();
+                int neonSignage = 0, neonGreybox = 0;
+                GameObject signageRoot = null;
+                foreach (GameObject rootGo in scene.GetRootGameObjects()) if (rootGo.name == "Signage") signageRoot = rootGo;
+                foreach (GameObject rootGo in scene.GetRootGameObjects())
+                {
+                    Renderer[] rs = rootGo.GetComponentsInChildren<Renderer>(true);
+                    for (int i = 0; i < rs.Length; i++)
+                    {
+                        Renderer r = rs[i];
+                        if (r == null) continue;
+                        bool inSignage = signageRoot != null && r.transform.IsChildOf(signageRoot.transform);
+                        bool nameFallback = NameNeonFallback(r.gameObject.name, inSignage);
+                        bool pick = false;
+                        Material[] mats = r.sharedMaterials;
+                        if (mats != null)
+                        {
+                            for (int m = 0; m < mats.Length; m++)
+                            {
+                                Material mat = mats[m];
+                                if (mat == null) continue;
+                                if (IsNeonMaterial(mat)) { pick = true; break; }
+                                if (nameFallback && HasEmission(mat)) { pick = true; break; }
+                            }
+                        }
+                        if (!pick) continue;
+                        neons.Add(r);
+                        if (inSignage) neonSignage++; else neonGreybox++;
+                        neonNames.Add(r.gameObject.name + ":" + (mats != null && mats.Length > 0 && mats[0] != null ? mats[0].name : "?"));
+                    }
+                }
+                Debug.Log("[DayNightRig] neon: " + neons.Count + " renderers (Signage emissive M_Sign_* faces " + neonSignage + " + greybox Ashford_Sign_Neon / *Neon* " + neonGreybox + ") [" + string.Join(", ", neonNames.ToArray()) + "] - emission scaled through a MaterialPropertyBlock, shared materials untouched");
+
+                // ---- 3. scene root Lighting_Rig with the DayNightLightingRig ----
+                foreach (GameObject rootGo in scene.GetRootGameObjects())
+                {
+                    if (rootGo.name == RootName) UnityEngine.Object.DestroyImmediate(rootGo);
+                }
+                GameObject rigGo = new GameObject(RootName);
+                SceneManager.MoveGameObjectToScene(rigGo, scene);
+                rigGo.transform.position = Vector3.zero;
+                rigGo.transform.rotation = Quaternion.identity;
+                rigGo.transform.localScale = Vector3.one;
+                DayNightLightingRig rig = rigGo.AddComponent<DayNightLightingRig>();
+
+                List<string> missing = new List<string>();
+                SerializedObject so = new SerializedObject(rig);
+                SetObj(so, "sunLight", sun, missing);
+                SetCurve(so, "sunElevationCurve", DayNightLightingRig.DefaultSunElevationCurve(), missing);
+                SetCurve(so, "outdoorLightCurve", DayNightLightingRig.DefaultOutdoorLightCurve(), missing);
+                SetCurve(so, "indoorPracticalCurve", DayNightLightingRig.DefaultIndoorPracticalCurve(), missing);
+                SetGradient(so, "sunTint", DayNightLightingRig.DefaultSunTint(), missing);
+                SetGradient(so, "skyTint", DayNightLightingRig.DefaultSkyTint(), missing);
+                SetGradient(so, "equatorTint", DayNightLightingRig.DefaultEquatorTint(), missing);
+                SetGradient(so, "groundTint", DayNightLightingRig.DefaultGroundTint(), missing);
+                Debug.Log("[DayNightRig] gradients: " + GradientKeyNote() + " - 8 color / 2 alpha keys each (Unity Gradient max 8 color / 8 alpha keys); t=0.00 / 0.30 / 0.55 colours unchanged");
+                SetFloat(so, "sunYaw", DayNightLightingRig.DefaultSunYaw, missing);
+                SetFloat(so, "maxSunIntensity", DayNightLightingRig.DefaultMaxSunIntensity, missing);
+                SetFloat(so, "minEnvironmentIntensity", DayNightLightingRig.DefaultMinEnvironmentIntensity, missing);
+                SetFloat(so, "maxEnvironmentIntensity", DayNightLightingRig.DefaultMaxEnvironmentIntensity, missing);
+                SetFloat(so, "minInteriorFill", DayNightLightingRig.DefaultMinInteriorFill, missing);
+                SetFloat(so, "maxInteriorFill", DayNightLightingRig.DefaultMaxInteriorFill, missing);
+                SetFloat(so, "minPractical", DayNightLightingRig.DefaultMinPractical, missing);
+                SetFloat(so, "maxPractical", DayNightLightingRig.DefaultMaxPractical, missing);
+                SetFloat(so, "neonMinBoost", DayNightLightingRig.DefaultNeonMinBoost, missing);
+                SetFloat(so, "neonMaxBoost", DayNightLightingRig.DefaultNeonMaxBoost, missing);
+                SetFloat(so, "shadowThreshold", DayNightLightingRig.DefaultShadowThreshold, missing);
+                SetObjectArray(so, "interiorFillLights", fills.ToArray(), missing);
+                SetFloatArray(so, "interiorFillBase", fillBase.ToArray(), missing);
+                SetObjectArray(so, "practicalLamps", practicals.ToArray(), missing);
+                SetFloatArray(so, "practicalBase", pracBase.ToArray(), missing);
+                SetObjectArray(so, "neonRenderers", neons.ToArray(), missing);
+                SetBool(so, "followGameClock", true, missing);
+                SetFloat(so, "timeOfDay01", DayNightLightingRig.DefaultTimeOfDay01, missing);
+                so.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(rig);
+                if (missing.Count > 0) { warnings += missing.Count; Debug.LogWarning("[DayNightRig] rig serialized properties not found: " + string.Join(", ", missing.ToArray())); }
+                Debug.Log("[DayNightRig] checkpoints: " + CheckpointText());
+
+                // ---- 4. LightProbeGroup ----
+                string probeNote = BuildProbeGroup(scene, ref warnings);
+                Debug.Log("[DayNightRig] light probes: " + probeNote);
+
+                // ---- 5. reflection probe check (no duplicates) ----
+                string reflNote = CheckReflectionProbes(scene, ref warnings);
+                Debug.Log("[DayNightRig] reflection probes: " + reflNote);
+
+                // ---- 6. ceiling / asphalt material tweaks ----
+                string matNote = TweakMaterials(ref warnings);
+                Debug.Log("[DayNightRig] materials: " + matNote);
+                string glowNote = ApplyEmissiveGlow(ref warnings);
+                Debug.Log("[DayNightRig] glow shader: " + glowNote);
+
+                AssetDatabase.SaveAssets();
+                EditorSceneManager.MarkSceneDirty(scene);
+                bool saved = EditorSceneManager.SaveScene(scene, ScenePath);
+                Debug.Log("[DayNightRig] built rig: sun " + (sun != null ? 1 : 0) + ", fills " + fills.Count + ", practicals " + practicals.Count + ", neon " + neons.Count
+                    + ", curves sunElevation / outdoorLight / indoorPractical + 4 gradients (8 color / 2 alpha keys each), probes " + ProbeRooms.Length * 8 + " under " + ProbesGroupName + ", scene saved " + saved + "; warnings=" + warnings);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[DayNightRig] failed: " + ex.GetType().Name + ": " + ex.Message + "\n" + ex.StackTrace);
+            }
+        }
+
+        // =====================================================================================================
+        //  HELPERS: classification, serialized binding, checkpoints, probes, materials
+        // =====================================================================================================
+        private static string Names(List<Light> lights)
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < lights.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append(lights[i] != null ? lights[i].gameObject.name : "(null)");
+            }
+            return sb.ToString();
+        }
+
+        private static bool HasEmission(Material mat)
+        {
+            if (mat == null || !mat.HasProperty("_EmissionColor")) return false;
+            Color e = mat.GetColor("_EmissionColor");
+            return Mathf.Max(Mathf.Abs(e.r), Mathf.Max(Mathf.Abs(e.g), Mathf.Abs(e.b))) > 0.001f;
+        }
+
+        /// <summary>Neon material rule (gate dnrig1: the first version also required the _EMISSION keyword on the
+        /// Signage faces and found only 4 of 8): an M_Sign_* material with a non-black _EmissionColor (the 4 glowing
+        /// Signage faces: M_Sign_Spur 1.9, M_Sign_Diner 1.5, M_Sign_CarWash 1.5, M_Sign_GrowRoom 1.0; the other
+        /// M_Sign_* materials - Hardware, MotelOffice, Billboard_*, Lane_* - keep a black _EmissionColor and never
+        /// match) or Ashford_Sign_Neon / CityB_Sign_Neon / *_Sign_Neon (greybox neon faces) with a non-black
+        /// _EmissionColor. The _EMISSION keyword is not required: the colour is what the rig scales, and the keyword
+        /// has been observed missing on the four M_Sign_* materials on disk even after a keyword audit.</summary>
+        private static bool IsNeonMaterial(Material mat)
+        {
+            if (mat == null || !HasEmission(mat)) return false;
+            string n = mat.name;
+            if (n.StartsWith("M_Sign_", StringComparison.Ordinal)) return true;
+            return n == "Ashford_Sign_Neon" || n == "CityB_Sign_Neon" || n.EndsWith("_Sign_Neon", StringComparison.Ordinal);
+        }
+
+        /// <summary>Name fallback for the neon pick: any renderer whose name contains "Neon", plus the four Signage
+        /// board renderers under the Signage root (Sign_Spur_Board, Sign_Diner_Board, Sign_CarWash_Board,
+        /// Sign_GrowRoom_Board) - picked only when one of their materials has a non-black _EmissionColor.</summary>
+        private static bool NameNeonFallback(string objectName, bool inSignage)
+        {
+            if (string.IsNullOrEmpty(objectName)) return false;
+            if (objectName.IndexOf("Neon", StringComparison.Ordinal) >= 0) return true;
+            if (!inSignage) return false;
+            return objectName == "Sign_Spur_Board" || objectName == "Sign_Diner_Board" || objectName == "Sign_CarWash_Board" || objectName == "Sign_GrowRoom_Board";
+        }
+
+        /// <summary>Key-count self-check of the four default gradients (color / alpha), logged by Build().</summary>
+        private static string GradientKeyNote()
+        {
+            return GradientNote("sunTint", DayNightLightingRig.DefaultSunTint())
+                 + ", " + GradientNote("skyTint", DayNightLightingRig.DefaultSkyTint())
+                 + ", " + GradientNote("equatorTint", DayNightLightingRig.DefaultEquatorTint())
+                 + ", " + GradientNote("groundTint", DayNightLightingRig.DefaultGroundTint());
+        }
+
+        private static string GradientNote(string name, Gradient g)
+        {
+            int c = g != null ? g.colorKeyCount : 0, a = g != null ? g.alphaKeyCount : 0;
+            bool ok = c > 0 && c <= DayNightLightingRig.MaxGradientKeys && a > 0 && a <= DayNightLightingRig.MaxGradientKeys;
+            return name + " " + c + "/" + a + (ok ? "" : " (INVALID - over the 8-key limit!)");
+        }
+
+        private static void SetObj(SerializedObject so, string name, UnityEngine.Object value, List<string> missing)
+        {
+            SerializedProperty p = so.FindProperty(name);
+            if (p == null) { missing.Add(name); return; }
+            p.objectReferenceValue = value;
+        }
+
+        private static void SetCurve(SerializedObject so, string name, AnimationCurve value, List<string> missing)
+        {
+            SerializedProperty p = so.FindProperty(name);
+            if (p == null) { missing.Add(name); return; }
+            p.animationCurveValue = value;
+        }
+
+        private static void SetGradient(SerializedObject so, string name, Gradient value, List<string> missing)
+        {
+            SerializedProperty p = so.FindProperty(name);
+            if (p == null) { missing.Add(name); return; }
+            // Unity Gradient limit: max 8 color keys / 8 alpha keys. SanitiseGradient returns the same instance when it
+            // is already valid and a downsampled copy otherwise, so an over-long table can never reach SetKeys.
+            Gradient safe = DayNightLightingRig.SanitiseGradient(value);
+            if (!ReferenceEquals(safe, value))
+                Debug.LogWarning("[DayNightRig] gradient " + name + " exceeded " + DayNightLightingRig.MaxGradientKeys + " keys (color " + (value != null ? value.colorKeyCount : 0) + ", alpha " + (value != null ? value.alphaKeyCount : 0) + ") - downsampled to " + (safe != null ? safe.colorKeyCount + "/" + safe.alphaKeyCount : "null"));
+            p.gradientValue = safe;
+        }
+
+        private static void SetFloat(SerializedObject so, string name, float value, List<string> missing)
+        {
+            SerializedProperty p = so.FindProperty(name);
+            if (p == null) { missing.Add(name); return; }
+            p.floatValue = value;
+        }
+
+        private static void SetBool(SerializedObject so, string name, bool value, List<string> missing)
+        {
+            SerializedProperty p = so.FindProperty(name);
+            if (p == null) { missing.Add(name); return; }
+            p.boolValue = value;
+        }
+
+        private static void SetObjectArray(SerializedObject so, string name, UnityEngine.Object[] values, List<string> missing)
+        {
+            SerializedProperty p = so.FindProperty(name);
+            if (p == null) { missing.Add(name); return; }
+            p.arraySize = values.Length;
+            for (int i = 0; i < values.Length; i++) p.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
+        }
+
+        private static void SetFloatArray(SerializedObject so, string name, float[] values, List<string> missing)
+        {
+            SerializedProperty p = so.FindProperty(name);
+            if (p == null) { missing.Add(name); return; }
+            p.arraySize = values.Length;
+            for (int i = 0; i < values.Length; i++) p.GetArrayElementAtIndex(i).floatValue = values[i];
+        }
+
+        /// <summary>Evaluates the rig's own default curves / gradients at the three calibration checkpoints (computed, not
+        /// hand-typed) - a self-check of the authored tables.</summary>
+        private static string CheckpointText()
+        {
+            AnimationCurve elev = DayNightLightingRig.DefaultSunElevationCurve();
+            AnimationCurve outdoor = DayNightLightingRig.DefaultOutdoorLightCurve();
+            AnimationCurve indoor = DayNightLightingRig.DefaultIndoorPracticalCurve();
+            Gradient sun = DayNightLightingRig.DefaultSunTint();
+            Gradient sky = DayNightLightingRig.DefaultSkyTint();
+            Gradient eq = DayNightLightingRig.DefaultEquatorTint();
+            Gradient gnd = DayNightLightingRig.DefaultGroundTint();
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < CheckPoints.Length; i++)
+            {
+                float t = CheckPoints[i];
+                float o = Mathf.Clamp01(outdoor.Evaluate(t));
+                float c = Mathf.Clamp01(indoor.Evaluate(t));
+                float sunI = o * DayNightLightingRig.DefaultMaxSunIntensity;
+                float env = Mathf.Lerp(DayNightLightingRig.DefaultMinEnvironmentIntensity, DayNightLightingRig.DefaultMaxEnvironmentIntensity, o);
+                float prac = Mathf.Lerp(DayNightLightingRig.DefaultMinPractical, DayNightLightingRig.DefaultMaxPractical, c);
+                float fill = Mathf.Lerp(DayNightLightingRig.DefaultMinInteriorFill, DayNightLightingRig.DefaultMaxInteriorFill, c);
+                float neon = Mathf.Lerp(DayNightLightingRig.DefaultNeonMinBoost, DayNightLightingRig.DefaultNeonMaxBoost, c);
+                if (i > 0) sb.Append(" | ");
+                sb.Append("t=").Append(t.ToString("0.00", CultureInfo.InvariantCulture))
+                  .Append(" sun ").Append(sunI.ToString("0.00", CultureInfo.InvariantCulture)).Append(" @ ").Append(elev.Evaluate(t).ToString("0.#", CultureInfo.InvariantCulture)).Append(" deg ").Append(ToHex(sun.Evaluate(t)))
+                  .Append(", env x").Append(env.ToString("0.00", CultureInfo.InvariantCulture)).Append(" ").Append(ToHex(sky.Evaluate(t))).Append("/").Append(ToHex(eq.Evaluate(t))).Append("/").Append(ToHex(gnd.Evaluate(t)))
+                  .Append(", practicals x").Append(prac.ToString("0.00", CultureInfo.InvariantCulture))
+                  .Append(", fills x").Append(fill.ToString("0.00", CultureInfo.InvariantCulture))
+                  .Append(", neon x").Append(neon.ToString("0.00", CultureInfo.InvariantCulture))
+                  .Append(", shadows ").Append(o > DayNightLightingRig.DefaultShadowThreshold ? "Soft" : "None");
+            }
+            return sb.ToString();
+        }
+
+        // ---- light probe group: 8 probes per interior room (4 inset corners x low floor + high ceiling) ----
+        private static string BuildProbeGroup(Scene scene, ref int warnings)
+        {
+            foreach (GameObject rootGo in scene.GetRootGameObjects())
+            {
+                if (rootGo.name == ProbesGroupName) UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+            GameObject go = new GameObject(ProbesGroupName);
+            SceneManager.MoveGameObjectToScene(go, scene);
+            go.transform.position = Vector3.zero;
+            go.transform.rotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
+            LightProbeGroup group = go.AddComponent<LightProbeGroup>();
+            List<Vector3> pts = new List<Vector3>();
+            StringBuilder rooms = new StringBuilder();
+            for (int r = 0; r < ProbeRooms.Length; r++)
+            {
+                ProbeRoom room = ProbeRooms[r];
+                float x0 = room.MinX + room.Inset, x1 = room.MaxX - room.Inset, z0 = room.MinZ + room.Inset, z1 = room.MaxZ - room.Inset;
+                if (x1 <= x0 || z1 <= z0) { warnings++; Debug.LogWarning("[DayNightRig] probe room " + room.Name + " has no clear span - skipped"); continue; }
+                float[] ys = { room.LowY, room.HighY };
+                for (int yi = 0; yi < ys.Length; yi++)
+                {
+                    pts.Add(new Vector3(x0, ys[yi], z0));
+                    pts.Add(new Vector3(x1, ys[yi], z0));
+                    pts.Add(new Vector3(x0, ys[yi], z1));
+                    pts.Add(new Vector3(x1, ys[yi], z1));
+                }
+                if (rooms.Length > 0) rooms.Append(", ");
+                rooms.Append(room.Name).Append(" x ").Append(x0.ToString("0.00", CultureInfo.InvariantCulture)).Append("..").Append(x1.ToString("0.00", CultureInfo.InvariantCulture))
+                     .Append(" z ").Append(z0.ToString("0.00", CultureInfo.InvariantCulture)).Append("..").Append(z1.ToString("0.00", CultureInfo.InvariantCulture))
+                     .Append(" y ").Append(room.LowY.ToString("0.00", CultureInfo.InvariantCulture)).Append("/").Append(room.HighY.ToString("0.00", CultureInfo.InvariantCulture));
+            }
+            group.probePositions = pts.ToArray();
+            EditorUtility.SetDirty(group);
+            return pts.Count + " probes under " + ProbesGroupName + " (8 per room: 4 inset corners x low floor + high ceiling): " + rooms.ToString()
+                + "; baked by the next BakeBuilder.BakeLighting (light probe data is never touched at runtime)";
+        }
+
+        // ---- reflection probe check (read-only: box projection, importance, realtime; never adds duplicates) ----
+        private static string CheckReflectionProbes(Scene scene, ref int warnings)
+        {
+            GameObject root = null;
+            foreach (GameObject rootGo in scene.GetRootGameObjects()) if (rootGo.name == ProbesRootName) root = rootGo;
+            if (root == null)
+            {
+                warnings++;
+                Debug.LogWarning("[DayNightRig] " + ProbesRootName + " root missing - run VisualToneBuilder.Apply first (reflection probes are not created here)");
+                return ProbesRootName + " root missing (not created here)";
+            }
+            ReflectionProbe[] probes = root.GetComponentsInChildren<ReflectionProbe>(true);
+            int box = 0, imp = 0, rt = 0;
+            List<string> issues = new List<string>();
+            for (int i = 0; i < probes.Length; i++)
+            {
+                ReflectionProbe p = probes[i];
+                if (p == null) continue;
+                if (p.boxProjection) box++; else issues.Add(p.name + ": boxProjection off");
+                if (p.importance == 1) imp++; else issues.Add(p.name + ": importance " + p.importance);
+                if (p.mode == ReflectionProbeMode.Realtime) rt++; else issues.Add(p.name + ": mode " + p.mode);
+            }
+            if (issues.Count > 0) { warnings += issues.Count; Debug.LogWarning("[DayNightRig] reflection probe issues: " + string.Join("; ", issues.ToArray())); }
+            return probes.Length + " under " + ProbesRootName + ": box projection " + box + "/" + probes.Length + ", importance 1 " + imp + "/" + probes.Length + ", realtime " + rt + "/" + probes.Length
+                + (issues.Count > 0 ? " - FIX: " + string.Join("; ", issues.ToArray()) : " - all confirmed, no duplicates added");
+        }
+
+        // ---- Leap 2 gate follow-up: switch the 10 emissive materials to Underlord/EmissiveGlow (unlit HDR glow) ----
+        // URP 17 Lit strips _EMISSION on import, so the keyword-gated emission is inert (Ada Gate C Major); the unlit shader
+        // needs no keyword: output = _BaseMap x _BaseColor x _EmissionColor (+ fog). Materials whose _EmissionColor is black
+        // or missing are skipped (never switched to a black glow); a material already on the shader is left alone.
+        private static string ApplyEmissiveGlow(ref int warnings)
+        {
+            Shader glow = Shader.Find(GlowShaderName);
+            if (glow == null) glow = AssetDatabase.LoadAssetAtPath<Shader>(GlowShaderPath);
+            if (glow == null)
+            {
+                warnings++;
+                return "'" + GlowShaderName + "' not found (" + GlowShaderPath + ") - emissive materials stay on their current shader (URP 17 Lit emission is inert)";
+            }
+            int switched = 0, already = 0, skipped = 0;
+            List<string> names = new List<string>(), skippedNames = new List<string>();
+            for (int i = 0; i < GlowMaterialPaths.Length; i++)
+            {
+                Material m = AssetDatabase.LoadAssetAtPath<Material>(GlowMaterialPaths[i]);
+                if (m == null) { warnings++; skipped++; skippedNames.Add(System.IO.Path.GetFileNameWithoutExtension(GlowMaterialPaths[i]) + ": missing"); continue; }
+                Color e = m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : Color.black;
+                if (Mathf.Max(Mathf.Abs(e.r), Mathf.Max(Mathf.Abs(e.g), Mathf.Abs(e.b))) <= 0.001f) { skipped++; skippedNames.Add(m.name + ": _EmissionColor black"); continue; }
+                if (m.shader == glow) { already++; continue; }
+                m.shader = glow;
+                // the glow is _BaseMap x _BaseColor x _EmissionColor: neutralise the old URP Lit albedo tint so the hue is
+                // the HDR _EmissionColor alone (M_Sign_* already carry _BaseColor white + the sign painting in _BaseMap).
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+                EditorUtility.SetDirty(m);
+                switched++;
+                names.Add(m.name);
+            }
+            return GlowShaderName + " (" + GlowShaderPath + "): switched " + switched + " of " + GlowMaterialPaths.Length + " [" + string.Join(", ", names.ToArray()) + "]"
+                + ", already on it " + already + ", skipped " + skipped + (skipped > 0 ? " [" + string.Join(", ", skippedNames.ToArray()) + "]" : "")
+                + "; _EmissionColor HDR values kept (DayNightLightingRig still scales the 8 Ashford neon renderers through a MaterialPropertyBlock)";
+        }
+
+        // ---- L3/L4 contact-sheet follow-up: ceiling (bump 0.25, albedo floor #3A3532) + asphalt albedo lift ----
+        // Kit_Wall_Concrete is the shared material of the roof-slab boxes (Spur_Roof, Hardware_Roof, Motel_Roof,
+        // Grow_Ceiling), i.e. the interior ceilings of the Spur bar, hardware, motel room and grow room (the greybox
+        // boxes have one material on all six faces, so the ceiling shares the material with the concrete walls).
+        private static string TweakMaterials(ref int warnings)
+        {
+            StringBuilder sb = new StringBuilder();
+            Material ceil = AssetDatabase.LoadAssetAtPath<Material>(CeilingMaterialPath);
+            if (ceil == null)
+            {
+                warnings++;
+                sb.Append(CeilingMaterialPath).Append(" missing");
+            }
+            else
+            {
+                float oldBump = ceil.HasProperty("_BumpScale") ? ceil.GetFloat("_BumpScale") : -1f;
+                if (ceil.HasProperty("_BumpScale")) ceil.SetFloat("_BumpScale", CeilingBumpScale);
+                string albedoNote = "no _BaseColor";
+                if (ceil.HasProperty("_BaseColor"))
+                {
+                    Color c = ceil.GetColor("_BaseColor");
+                    float luma = Luma(c), floorLuma = Luma(Hex(CeilingAlbedoFloorHex));
+                    if (luma < floorLuma - 0.0005f)
+                    {
+                        float s = floorLuma / Mathf.Max(luma, 0.0001f);
+                        Color n = new Color(Mathf.Min(1f, c.r * s), Mathf.Min(1f, c.g * s), Mathf.Min(1f, c.b * s), c.a);
+                        ceil.SetColor("_BaseColor", n);
+                        albedoNote = "_BaseColor " + ToHex(c) + " lifted to " + ToHex(n) + " (floor " + CeilingAlbedoFloorHex + ", hue kept)";
+                    }
+                    else albedoNote = "_BaseColor " + ToHex(c) + " already above the " + CeilingAlbedoFloorHex + " floor (unchanged)";
+                }
+                EditorUtility.SetDirty(ceil);
+                sb.Append("ceiling material ").Append(ceil.name).Append(" (roof slabs of Spur bar / hardware / motel room / grow room): _BumpScale ").Append(oldBump.ToString("0.00", CultureInfo.InvariantCulture))
+                  .Append(" -> ").Append(CeilingBumpScale.ToString("0.00", CultureInfo.InvariantCulture)).Append(", ").Append(albedoNote);
+            }
+            // asphalt: lift the _BaseColor tint while its luma is below the target (= the current base colour x 1.13, so a
+            // second run is a no-op: idempotent). Target lumas: Kit_Asphalt #3B3B3D luma 0.23198 x 1.13 = 0.26214;
+            // M_House_Asphalt #3A3A40 luma 0.22915 x 1.13 = 0.25894.
+            for (int i = 0; i < AsphaltMaterialPaths.Length; i++)
+            {
+                sb.Append("; ");
+                Material a = AssetDatabase.LoadAssetAtPath<Material>(AsphaltMaterialPaths[i]);
+                if (a == null) { warnings++; sb.Append(AsphaltMaterialPaths[i]).Append(" missing"); continue; }
+                if (!a.HasProperty("_BaseColor")) { warnings++; sb.Append(a.name).Append(" has no _BaseColor"); continue; }
+                float targetLuma = AsphaltTargetLuma[i];
+                Color c = a.GetColor("_BaseColor");
+                float luma = Luma(c);
+                if (luma < targetLuma - 0.0005f)
+                {
+                    float s = targetLuma / Mathf.Max(luma, 0.0001f);
+                    Color n = new Color(Mathf.Min(1f, c.r * s), Mathf.Min(1f, c.g * s), Mathf.Min(1f, c.b * s), c.a);
+                    a.SetColor("_BaseColor", n);
+                    EditorUtility.SetDirty(a);
+                    sb.Append(a.name).Append(" _BaseColor ").Append(ToHex(c)).Append(" -> ").Append(ToHex(n)).Append(" (luma ").Append(luma.ToString("0.000", CultureInfo.InvariantCulture)).Append(" -> ").Append(targetLuma.ToString("0.000", CultureInfo.InvariantCulture)).Append(", base x ").Append(AsphaltAlbedoLift.ToString("0.00", CultureInfo.InvariantCulture)).Append(")");
+                }
+                else sb.Append(a.name).Append(" _BaseColor ").Append(ToHex(c)).Append(" already at the lifted target (luma ").Append(luma.ToString("0.000", CultureInfo.InvariantCulture)).Append(" >= ").Append(targetLuma.ToString("0.000", CultureInfo.InvariantCulture)).Append(", unchanged)");
+            }
+            // Kit_Wood_Dark: lift the _BaseColor luma x 1.35 (idempotent: only while below the target luma).
+            sb.Append("; ");
+            Material wood = AssetDatabase.LoadAssetAtPath<Material>(WoodMaterialPath);
+            if (wood == null) { warnings++; sb.Append(WoodMaterialPath).Append(" missing"); }
+            else if (!wood.HasProperty("_BaseColor")) { warnings++; sb.Append(wood.name).Append(" has no _BaseColor"); }
+            else
+            {
+                Color c = wood.GetColor("_BaseColor");
+                float luma = Luma(c);
+                if (luma < WoodTargetLuma - 0.0005f)
+                {
+                    float s = WoodTargetLuma / Mathf.Max(luma, 0.0001f);
+                    Color n = new Color(Mathf.Min(1f, c.r * s), Mathf.Min(1f, c.g * s), Mathf.Min(1f, c.b * s), c.a);
+                    wood.SetColor("_BaseColor", n);
+                    EditorUtility.SetDirty(wood);
+                    sb.Append(wood.name).Append(" _BaseColor ").Append(ToHex(c)).Append(" -> ").Append(ToHex(n)).Append(" (luma ").Append(luma.ToString("0.000", CultureInfo.InvariantCulture)).Append(" -> ").Append(WoodTargetLuma.ToString("0.000", CultureInfo.InvariantCulture)).Append(", base x ").Append(WoodAlbedoLift.ToString("0.00", CultureInfo.InvariantCulture)).Append(")");
+                }
+                else sb.Append(wood.name).Append(" _BaseColor ").Append(ToHex(c)).Append(" already at the lifted target (luma ").Append(luma.ToString("0.000", CultureInfo.InvariantCulture)).Append(" >= ").Append(WoodTargetLuma.ToString("0.000", CultureInfo.InvariantCulture)).Append(", unchanged)");
+            }
+            return sb.ToString();
+        }
+
+        private static readonly float[] AsphaltTargetLuma = { 0.26214f, 0.25894f };
+
+        // ---- L3/L4 gate follow-up: dark wood albedo lift (counter fronts / shelf panels / cabinets read < 12/255) ----
+        public const string WoodMaterialPath = "Assets/_Project/Art/Materials/Kit_Wood_Dark.mat";
+        public const float WoodAlbedoLift = 1.35f;
+        private const float WoodBaseLuma = 0.26109f;                       // authored #5A3E2B (0.353, 0.243, 0.169)
+        private const float WoodTargetLuma = WoodBaseLuma * WoodAlbedoLift; // 0.35247 -> #7A543A, hue kept
+
+        private static float Luma(Color c)
+        {
+            return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+        }
+
+        private static Color Hex(string hex)
+        {
+            if (!string.IsNullOrEmpty(hex))
+            {
+                string h = hex.Trim();
+                if (h.StartsWith("#")) h = h.Substring(1);
+                if (h.Length == 6)
+                {
+                    int r, g, b;
+                    if (int.TryParse(h.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out r)
+                        && int.TryParse(h.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out g)
+                        && int.TryParse(h.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b))
+                    {
+                        return new Color(r / 255f, g / 255f, b / 255f, 1f);
+                    }
+                }
+            }
+            return Color.magenta;
+        }
+
+        private static string ToHex(Color c)
+        {
+            return "#" + Mathf.RoundToInt(Mathf.Clamp01(c.r) * 255f).ToString("X2") + Mathf.RoundToInt(Mathf.Clamp01(c.g) * 255f).ToString("X2") + Mathf.RoundToInt(Mathf.Clamp01(c.b) * 255f).ToString("X2");
+        }
+    }
+}

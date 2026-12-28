@@ -1,0 +1,31 @@
+{
+  "count": 26,
+  "lieutenants": [
+    { "id": "lt_01", "archetype": "bookkeeper", "seed": 163, "height": 1.62, "yawOffset": 0 },
+    { "id": "lt_02", "archetype": "enforcer", "seed": 110, "height": 1.86, "yawOffset": 0 },
+    { "id": "lt_03", "archetype": "connector", "seed": 197, "height": 1.74, "yawOffset": 0 },
+    { "id": "lt_04", "archetype": "chemist", "seed": 145, "height": 1.66, "yawOffset": 0 },
+    { "id": "lt_05", "archetype": "driver", "seed": 129, "height": 1.76, "yawOffset": 0 },
+    { "id": "lt_06", "archetype": "muscle", "seed": 74, "height": 1.90, "yawOffset": 0 },
+    { "id": "lt_07", "archetype": "bookkeeper", "seed": 193, "height": 1.68, "yawOffset": 0 },
+    { "id": "lt_08", "archetype": "enforcer", "seed": 65, "height": 1.82, "yawOffset": 0 },
+    { "id": "lt_09", "archetype": "connector", "seed": 172, "height": 1.78, "yawOffset": 0 },
+    { "id": "lt_10", "archetype": "chemist", "seed": 94, "height": 1.70, "yawOffset": 0 },
+    { "id": "lt_11", "archetype": "driver", "seed": 108, "height": 1.80, "yawOffset": 0 },
+    { "id": "lt_12", "archetype": "muscle", "seed": 106, "height": 1.88, "yawOffset": 0 },
+    { "id": "lt_13", "archetype": "bookkeeper", "seed": 101, "height": 1.72, "yawOffset": 0 },
+    { "id": "lt_14", "archetype": "enforcer", "seed": 168, "height": 1.90, "yawOffset": 0 },
+    { "id": "lt_15", "archetype": "connector", "seed": 135, "height": 1.72, "yawOffset": 0 },
+    { "id": "lt_16", "archetype": "chemist", "seed": 209, "height": 1.68, "yawOffset": 0 },
+    { "id": "lt_17", "archetype": "driver", "seed": 225, "height": 1.72, "yawOffset": 0 },
+    { "id": "lt_18", "archetype": "muscle", "seed": 93, "height": 1.92, "yawOffset": 0 },
+    { "id": "lt_19", "archetype": "bookkeeper", "seed": 115, "height": 1.64, "yawOffset": 0 },
+    { "id": "lt_20", "archetype": "enforcer", "seed": 204, "height": 1.84, "yawOffset": 0 },
+    { "id": "lt_21", "archetype": "connector", "seed": 174, "height": 1.80, "yawOffset": 0 },
+    { "id": "lt_22", "archetype": "chemist", "seed": 228, "height": 1.74, "yawOffset": 0 },
+    { "id": "lt_23", "archetype": "driver", "seed": 130, "height": 1.82, "yawOffset": 0 },
+    { "id": "lt_24", "archetype": "muscle", "seed": 246, "height": 1.86, "yawOffset": 0 },
+    { "id": "lt_25", "archetype": "bookkeeper", "seed": 99, "height": 1.70, "yawOffset": 0 },
+    { "id": "lt_26", "archetype": "enforcer", "seed": 216, "height": 1.88, "yawOffset": 0 }
+  ]
+}

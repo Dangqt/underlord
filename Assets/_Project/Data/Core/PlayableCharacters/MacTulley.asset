@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: MacTulley
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: mac_tulley
+  displayName: Cormac "Mac" Tulley
+  shortName: Mac
+  roleTag: The Still Hand
+  age: 47
+  pronoun: he/him
+  familyId: okane
+  familyDisplay: O'Kane
+  mainScheme: 0
+  homeProductId: bourbon
+  startCityId: ashford
+  tier: 1
+  standingBand: Bottom 10%
+  standingLine: out last week after seven years; $12 and a suit that no longer fits
+  skill: Still-master (trade-trained, rusty)
+  boonId: still_hand
+  boonName: Still Hand
+  boonText: Pour/shake minigame window 15% wider; starts with one bottle of the old O'Kane wash.
+  bondName: Bridie O'Kane
+  bondCityId: ashford
+  bondId: bridie_okane
+  bondIsPlayable: 1
+  bondDisplayName: Bridie O'Kane
+  bondModelKey: Char_bridie_okane
+  bondGlance: She knows the raid that took him
+  secret: Kessler's office arranged the raid to make an example of the O'Kanes; Siobhan knew and let him go. He is back for the signature on the order.
+  bio: 'Grew up two doors from the alley still behind The Rusty Spur and gave seven years to a raid that needed a name. He came home to a changed Ashford, his mother''s copper pot, and one question: whose signature is on the order.'
+  voiceLine: The wash doesn't care who I was. It cares what I did last.
+  modelKey: Char_mac_tulley

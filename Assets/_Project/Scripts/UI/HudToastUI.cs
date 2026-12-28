@@ -1,0 +1,308 @@
+using System;
+using System.Collections.Generic;
+using Underlord.Core;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Underlord.UI
+{
+    /// <summary>
+    /// L2 HUD toast (hud-spec section 20.3): one line at the top-centre of the HUD for wage and
+    /// loyalty notices — "Wages paid · $27", "Wages unpaid — crew loyalty is slipping",
+    /// "<Name> unpaid — loyalty -8 (Restless 44)", "<Name> is Mutinous (loyalty 24) — output halved",
+    /// "<Name> walked out (loyalty 0) — output stopped". Legacy uGUI Text only, no TMP.
+    ///
+    /// Public API: Show(message, color, seconds = 2.5) — one line at a time; a new message
+    /// replaces the current one and restarts the timer; Hide(); IsShowing; Remaining. The timer
+    /// counts down in Update with Time.unscaledDeltaTime and auto-hides at 0.
+    ///
+    /// Crew notices (it raises them itself from Core events — the presenter owns the copy):
+    ///   OnEnable subscribes GameEvents.OnCrewChanged + OnStateReplaced, seeds a per-member
+    ///   snapshot from GameManager.Instance.Crew, and on OnCrewChanged(id, loyalty, daysUnpaid):
+    ///     - id != "" (one member):
+    ///         first sight of an id (recruit)                -> remember, no toast
+    ///         loyalty crosses below 30 (was >= 30)           -> slowing toast (red)
+    ///         daysUnpaid increased                           -> unpaid toast (red) once per tick for the
+    ///                                                           rollover summary, then a per-hand
+    ///                                                           loyalty-drop toast (amber/red) for
+    ///                                                           further hands that tick
+    ///         daysUnpaid == 0 and loyalty changed (paid day) -> paid toast with CrewWagesDue() (cream)
+    ///         any other loyalty drop                         -> loyalty-drop toast
+    ///     - id == "" (bulk: roster change / quit / NewGame / load): any member in the snapshot
+    ///       that is no longer in GameManager.Instance.Crew gets the quit toast (red); then the
+    ///       snapshot is re-seeded. No paid/unpaid toast on bulk events.
+    ///   OnStateReplaced: hides the toast and re-seeds the snapshot silently.
+    /// Texts + tones come from the engine-free CrewFormat (cream #F1ECE0, amber #FFD27A, red
+    /// #FF9A8C). Read-only over Core (Crew, CrewWagesDue, Catalog.FindUnderlink); never writes
+    /// WorldState. Null refs: one warning at Start, then those parts no-op.
+    ///
+    /// Compile/run not yet verified in PlayMode by this author.
+    /// </summary>
+    public sealed class HudToastUI : MonoBehaviour
+    {
+        /// <summary>Default time a toast stays on screen (unscaled seconds).</summary>
+        public const float DefaultSeconds = 2.5f;
+
+        [Header("HUD_Toast (top-centre, hidden when empty)")]
+        [Tooltip("HUD_Toast. Hidden in OnEnable/Start; shown by Show() and the crew notices below.")]
+        [SerializeField] private GameObject toastRoot;
+        [SerializeField] private Text toastText;       // HUD_Toast/HUD_Toast_Text
+
+        // palette (hud-spec section 20.3): cream / amber / red warn
+        private static readonly Color Cream = new Color(0.94510f, 0.92549f, 0.87843f, 1f); // #F1ECE0
+        private static readonly Color Amber = new Color(1f, 0.82353f, 0.47843f, 1f);       // #FFD27A
+        private static readonly Color Red = new Color(1f, 0.60392f, 0.54902f, 1f);         // #FF9A8C
+
+        private sealed class CrewMemo
+        {
+            public string name;
+            public int loyalty;
+            public int daysUnpaid;
+        }
+
+        private readonly Dictionary<string, CrewMemo> _memo = new Dictionary<string, CrewMemo>();
+        private readonly List<string> _removed = new List<string>();
+        private float _remaining;
+        private long _unpaidTick = -1;
+        private bool _warnedMissingRefs;
+
+        /// <summary>True while a toast is on screen.</summary>
+        public bool IsShowing { get; private set; }
+
+        /// <summary>Seconds left before the current toast auto-hides (0 when hidden).</summary>
+        public float Remaining { get { return _remaining; } }
+
+        // ------------------------------------------------------------------ lifecycle
+
+        private void OnEnable()
+        {
+            GameEvents.OnCrewChanged -= HandleCrewChanged;
+            GameEvents.OnStateReplaced -= HandleStateReplaced;
+            GameEvents.OnCrewChanged += HandleCrewChanged;
+            GameEvents.OnStateReplaced += HandleStateReplaced;
+            Hide();
+            ReseedCrewSnapshot();
+        }
+
+        private void Start()
+        {
+            WarnMissingRefsOnce();
+            Hide();
+            ReseedCrewSnapshot();
+        }
+
+        private void OnDisable()
+        {
+            GameEvents.OnCrewChanged -= HandleCrewChanged;
+            GameEvents.OnStateReplaced -= HandleStateReplaced;
+            Hide();
+            _memo.Clear();
+        }
+
+        private void Update()
+        {
+            if (!IsShowing) return;
+            float dt = Time.unscaledDeltaTime;
+            if (float.IsNaN(dt) || dt < 0f) dt = 0f;
+            _remaining -= dt;
+            if (_remaining <= 0f)
+            {
+                _remaining = 0f;
+                Hide();
+            }
+        }
+
+        // ------------------------------------------------------------------ public API
+
+        /// <summary>
+        /// Shows one toast line. A new call replaces the current message and restarts the timer
+        /// (max one visible; no queue). seconds NaN/Infinity/<= 0 falls back to DefaultSeconds.
+        /// </summary>
+        public void Show(string message, Color color, float seconds = DefaultSeconds)
+        {
+            if (string.IsNullOrEmpty(message)) return;
+            if (toastText == null) return;
+
+            float s = seconds;
+            if (float.IsNaN(s) || float.IsInfinity(s) || s <= 0f) s = DefaultSeconds;
+
+            if (toastText.text != message) toastText.text = message;
+            toastText.color = color;
+            _remaining = s;
+            IsShowing = true;
+            SetActiveSafe(toastRoot, true);
+        }
+
+        /// <summary>Shows a crew notice built by CrewFormat (tone → colour).</summary>
+        public void Show(string message, CrewFormat.CrewToast kind, int loyalty, float seconds = DefaultSeconds)
+        {
+            Show(message, ColourOf(CrewFormat.ToastTone(kind, loyalty)), seconds);
+        }
+
+        /// <summary>Hides the toast immediately (idempotent).</summary>
+        public void Hide()
+        {
+            IsShowing = false;
+            _remaining = 0f;
+            if (toastText != null && toastText.text.Length > 0) toastText.text = "";
+            SetActiveSafe(toastRoot, false);
+        }
+
+        // ------------------------------------------------------------------ crew notices (Core events)
+
+        private void HandleCrewChanged(string underlingId, int loyalty, int daysUnpaid)
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.State.player == null) return;
+
+            if (string.IsNullOrEmpty(underlingId))
+            {
+                HandleRosterChanged(gm);
+                return;
+            }
+
+            CrewMemo memo;
+            if (!_memo.TryGetValue(underlingId, out memo) || memo == null)
+            {
+                // First sight of this member (recruit): remember, no notice.
+                _memo[underlingId] = new CrewMemo { name = DisplayNameOf(gm, underlingId), loyalty = loyalty, daysUnpaid = daysUnpaid };
+                return;
+            }
+
+            string name = string.IsNullOrEmpty(memo.name) ? DisplayNameOf(gm, underlingId) : memo.name;
+            int prevLoyalty = memo.loyalty;
+            int prevDaysUnpaid = memo.daysUnpaid;
+            memo.name = name;
+            memo.loyalty = loyalty;
+            memo.daysUnpaid = daysUnpaid;
+
+            // 1) crossed below the low-loyalty line -> slowing notice (red).
+            if (loyalty < CrewFormat.LowLoyaltyThreshold && prevLoyalty >= CrewFormat.LowLoyaltyThreshold)
+            {
+                Show(CrewFormat.ToastSlowing(name, loyalty), CrewFormat.CrewToast.Slowing, loyalty);
+                return;
+            }
+
+            // 2) unpaid day: one rollover summary per tick, then per-hand loyalty-drop notices.
+            if (daysUnpaid > prevDaysUnpaid)
+            {
+                long tick = gm.State.tickIndex;
+                if (_unpaidTick != tick)
+                {
+                    _unpaidTick = tick;
+                    Show(CrewFormat.ToastWagesUnpaid(), CrewFormat.CrewToast.Unpaid, loyalty);
+                }
+                else
+                {
+                    int drop = prevLoyalty - loyalty;
+                    if (drop < 0) drop = 0;
+                    Show(CrewFormat.ToastLoyaltyDrop(name, drop, loyalty), CrewFormat.CrewToast.LoyaltyDrop, loyalty);
+                }
+                return;
+            }
+
+            // 3) paid day: unpaid days cleared or loyalty moved with no unpaid days.
+            if (daysUnpaid == 0 && (loyalty != prevLoyalty || prevDaysUnpaid > 0))
+            {
+                Show(CrewFormat.ToastWagesPaid(gm.CrewWagesDue()), CrewFormat.CrewToast.Paid, loyalty);
+                return;
+            }
+
+            // 4) any other loyalty drop (not counted as an unpaid day).
+            if (loyalty < prevLoyalty)
+            {
+                int drop = prevLoyalty - loyalty;
+                Show(CrewFormat.ToastLoyaltyDrop(name, drop, loyalty), CrewFormat.CrewToast.LoyaltyDrop, loyalty);
+            }
+        }
+
+        private void HandleRosterChanged(GameManager gm)
+        {
+            _removed.Clear();
+            IReadOnlyList<UnderlingAssignment> crew = gm.Crew;
+            foreach (KeyValuePair<string, CrewMemo> pair in _memo)
+            {
+                bool present = false;
+                for (int i = 0; i < crew.Count; i++)
+                {
+                    UnderlingAssignment a = crew[i];
+                    if (a != null && string.Equals(a.underlingId, pair.Key, StringComparison.Ordinal))
+                    {
+                        present = true;
+                        break;
+                    }
+                }
+                if (!present) _removed.Add(string.IsNullOrEmpty(pair.Value.name) ? pair.Key : pair.Value.name);
+            }
+
+            ReseedCrewSnapshot();
+
+            for (int i = 0; i < _removed.Count; i++)
+            {
+                Show(CrewFormat.ToastQuit(_removed[i]), CrewFormat.CrewToast.Quit, 0);
+            }
+            _removed.Clear();
+        }
+
+        private void HandleStateReplaced()
+        {
+            Hide();
+            ReseedCrewSnapshot();
+        }
+
+        private void ReseedCrewSnapshot()
+        {
+            _memo.Clear();
+            _unpaidTick = -1;
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.State.player == null) return;
+            IReadOnlyList<UnderlingAssignment> crew = gm.Crew;
+            for (int i = 0; i < crew.Count; i++)
+            {
+                UnderlingAssignment a = crew[i];
+                if (a == null || string.IsNullOrEmpty(a.underlingId)) continue;
+                _memo[a.underlingId] = new CrewMemo { name = DisplayNameOf(gm, a.underlingId), loyalty = a.loyalty, daysUnpaid = a.daysUnpaid };
+            }
+        }
+
+        private static string DisplayNameOf(GameManager gm, string underlingId)
+        {
+            UnderlinkData def = gm != null && gm.Catalog != null ? gm.Catalog.FindUnderlink(underlingId) : null;
+            if (def != null && !string.IsNullOrEmpty(def.displayName)) return def.displayName;
+            return underlingId ?? "";
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        private static Color ColourOf(CrewFormat.CrewTone tone)
+        {
+            switch (tone)
+            {
+                case CrewFormat.CrewTone.Amber: return Amber;
+                case CrewFormat.CrewTone.Red: return Red;
+                case CrewFormat.CrewTone.Cream: return Cream;
+                default: return Cream;
+            }
+        }
+
+        private static void SetActiveSafe(GameObject go, bool active)
+        {
+            if (go != null && go.activeSelf != active) go.SetActive(active);
+        }
+
+        private void WarnMissingRefsOnce()
+        {
+            if (_warnedMissingRefs) return;
+            _warnedMissingRefs = true;
+
+            string missing = "";
+            if (toastRoot == null) missing += " toastRoot";
+            if (toastText == null) missing += " toastText";
+
+            if (missing.Length > 0)
+            {
+                Debug.LogWarning("HudToastUI: unassigned serialized field(s):" + missing + ". Those parts will be skipped.");
+            }
+        }
+    }
+}

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <DefineConstants>UNITY_EDITOR</DefineConstants>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The tool: the scripted bot, the seeded-catalog builder (real CoreDataSeeder via stubs), the report/checks. -->
+    <Compile Include="*.cs" />
+    <!-- The real engine-free core, exactly like Tools/CoreVerifier. -->
+    <Compile Include="../../Assets/_Project/Scripts/Core/Sim/**/*.cs" />
+    <!-- The real Unity-side content seeder + wrappers, compiled against UnityStubs.cs (in-memory AssetDatabase). -->
+    <Compile Include="../../Assets/_Project/Scripts/Core/Unity/**/*.cs" />
+  </ItemGroup>
+
+</Project>

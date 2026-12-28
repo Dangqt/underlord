@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: MiloFang
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: milo_fang
+  displayName: Milo Fang
+  shortName: Milo
+  roleTag: The Bet-Taker
+  age: 21
+  pronoun: he/him
+  familyId: beaumont
+  familyDisplay: Beaumont
+  mainScheme: 2
+  homeProductId: chips
+  startCityId: new_york
+  tier: 6
+  standingBand: Bottom 10%
+  standingLine: $50 clean, a duffel, his old bed behind the dryers
+  skill: "Street odds \u2014 numbers, odds, a memory for who owes what"
+  boonId: bookies_ear
+  boonName: Bookie's Ear
+  boonText: World feed reveals extra intel daily (proposal); night sales +10%.
+  bondName: Romy Fang
+  bondCityId: new_york
+  bondId: romy_fang
+  bondIsPlayable: 0
+  bondDisplayName: Romy Fang
+  bondModelKey: Char_romy_fang
+  bondGlance: His sister, the laundry
+  secret: The original ledger shows Aurelius Kane's own hand in the twenty-year-old theft.
+  bio: The Beaumonts' runner in the old neighbourhood, Milo took bets from the Commission's own clerks and got caught with the wrong ledger. He was sent home to New York with $50 and a smile by the same people who once paid him to stand on the corner.
+  voiceLine: "Two-to-one the house blinks first \u2014 and I'll give you better odds than that."
+  modelKey: Char_milo_fang

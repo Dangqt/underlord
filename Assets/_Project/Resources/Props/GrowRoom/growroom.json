@@ -1,0 +1,321 @@
+{
+  "props": {
+    "Prop_Planter_Tray_Seed": {
+      "key": "Prop_Planter_Tray_Seed",
+      "tris": 192,
+      "bounds": {
+        "x": [
+          -0.28,
+          0.28
+        ],
+        "y": [
+          -0.15,
+          0.15
+        ],
+        "z": [
+          0.0,
+          0.135
+        ]
+      },
+      "roles": [
+        "Grow_Soil",
+        "Grow_Wood",
+        "Grow_WoodDark"
+      ]
+    },
+    "Prop_Planter_Tray_Sprout": {
+      "key": "Prop_Planter_Tray_Sprout",
+      "tris": 1664,
+      "bounds": {
+        "x": [
+          -0.28,
+          0.28
+        ],
+        "y": [
+          -0.15,
+          0.15
+        ],
+        "z": [
+          0.0,
+          0.229
+        ]
+      },
+      "roles": [
+        "Grow_Leaf",
+        "Grow_LeafLight",
+        "Grow_Soil",
+        "Grow_Stem",
+        "Grow_Wood",
+        "Grow_WoodDark"
+      ]
+    },
+    "Prop_Planter_Tray_Bush": {
+      "key": "Prop_Planter_Tray_Bush",
+      "tris": 7440,
+      "bounds": {
+        "x": [
+          -0.329,
+          0.329
+        ],
+        "y": [
+          -0.17,
+          0.182
+        ],
+        "z": [
+          0.0,
+          0.548
+        ]
+      },
+      "roles": [
+        "Grow_Bud",
+        "Grow_Herb",
+        "Grow_Leaf",
+        "Grow_LeafDark",
+        "Grow_LeafLight",
+        "Grow_Pistil",
+        "Grow_Soil",
+        "Grow_Stem",
+        "Grow_Wood",
+        "Grow_WoodDark"
+      ]
+    },
+    "Prop_Grow_Lamp": {
+      "key": "Prop_Grow_Lamp",
+      "tris": 384,
+      "bounds": {
+        "x": [
+          -0.255,
+          0.255
+        ],
+        "y": [
+          -0.26,
+          0.26
+        ],
+        "z": [
+          1.31,
+          1.898
+        ]
+      },
+      "roles": [
+        "Grow_Glow",
+        "Grow_Metal"
+      ]
+    },
+    "Prop_Curing_Jar_Calm": {
+      "key": "Prop_Curing_Jar_Calm",
+      "tris": 220,
+      "bounds": {
+        "x": [
+          -0.076,
+          0.076
+        ],
+        "y": [
+          -0.076,
+          0.076
+        ],
+        "z": [
+          0.0,
+          0.228
+        ]
+      },
+      "roles": [
+        "Grow_Band",
+        "Grow_Herb",
+        "Grow_Jar",
+        "Grow_Lid"
+      ]
+    },
+    "Prop_Curing_Jar_Amber": {
+      "key": "Prop_Curing_Jar_Amber",
+      "tris": 244,
+      "bounds": {
+        "x": [
+          -0.076,
+          0.076
+        ],
+        "y": [
+          -0.078,
+          0.076
+        ],
+        "z": [
+          0.0,
+          0.254
+        ]
+      },
+      "roles": [
+        "Grow_Band",
+        "Grow_Gauge",
+        "Grow_Herb",
+        "Grow_Jar",
+        "Grow_Lid"
+      ]
+    },
+    "Prop_Curing_Jar_Pressure": {
+      "key": "Prop_Curing_Jar_Pressure",
+      "tris": 280,
+      "bounds": {
+        "x": [
+          -0.076,
+          0.076
+        ],
+        "y": [
+          -0.076,
+          0.076
+        ],
+        "z": [
+          0.0,
+          0.281
+        ]
+      },
+      "roles": [
+        "Grow_Band",
+        "Grow_Herb",
+        "Grow_Jar",
+        "Grow_Lid"
+      ]
+    },
+    "Prop_Water_Can": {
+      "key": "Prop_Water_Can",
+      "tris": 228,
+      "bounds": {
+        "x": [
+          -0.1,
+          0.1
+        ],
+        "y": [
+          -0.34,
+          0.182
+        ],
+        "z": [
+          0.0,
+          0.275
+        ]
+      },
+      "roles": [
+        "Grow_Metal",
+        "Grow_Water"
+      ]
+    },
+    "Prop_Seed_Packets": {
+      "key": "Prop_Seed_Packets",
+      "tris": 108,
+      "bounds": {
+        "x": [
+          -0.127,
+          0.126
+        ],
+        "y": [
+          -0.024,
+          0.02
+        ],
+        "z": [
+          0.002,
+          0.127
+        ]
+      },
+      "roles": [
+        "Grow_Band",
+        "Grow_Herb",
+        "Grow_Leaf",
+        "Grow_Paper",
+        "Grow_Soil"
+      ]
+    },
+    "Prop_Trim_Scissors": {
+      "key": "Prop_Trim_Scissors",
+      "tris": 88,
+      "bounds": {
+        "x": [
+          -0.053,
+          0.053
+        ],
+        "y": [
+          -0.17,
+          0.14
+        ],
+        "z": [
+          -0.012,
+          0.016
+        ]
+      },
+      "roles": [
+        "Grow_Band",
+        "Grow_Metal"
+      ]
+    },
+    "Prop_Grow_Tent": {
+      "key": "Prop_Grow_Tent",
+      "tris": 204,
+      "bounds": {
+        "x": [
+          -0.618,
+          0.618
+        ],
+        "y": [
+          -0.48,
+          0.468
+        ],
+        "z": [
+          0.0,
+          1.95
+        ]
+      },
+      "roles": [
+        "Grow_Canvas",
+        "Grow_Metal"
+      ]
+    },
+    "Prop_Drying_Rack": {
+      "key": "Prop_Drying_Rack",
+      "tris": 4896,
+      "bounds": {
+        "x": [
+          -0.423,
+          0.423
+        ],
+        "y": [
+          -0.26,
+          0.26
+        ],
+        "z": [
+          0.003,
+          1.1
+        ]
+      },
+      "roles": [
+        "Grow_BudDry",
+        "Grow_HerbDry",
+        "Grow_Leaf",
+        "Grow_LeafLight",
+        "Grow_Pistil",
+        "Grow_Stem",
+        "Grow_Wood",
+        "Grow_WoodDark"
+      ]
+    }
+  },
+  "palette": {
+    "Grow_Soil": "#3A2E24",
+    "Grow_Leaf": "#4E8A4C",
+    "Grow_LeafDark": "#356B3A",
+    "Grow_Stem": "#6B8A4A",
+    "Grow_Herb": "#7FB25A",
+    "Grow_Bud": "#C9B04A",
+    "Grow_Glow": "#F2D6FF",
+    "Grow_Jar": "#A9C7C2",
+    "Grow_Lid": "#C9A24A",
+    "Grow_Band": "#C24A3E",
+    "Grow_Wood": "#8A6A46",
+    "Grow_WoodDark": "#5A4030",
+    "Grow_Canvas": "#D9D2BE",
+    "Grow_Paper": "#E3D2AE",
+    "Grow_Metal": "#9AA0A6",
+    "Grow_Water": "#5E8E9A",
+    "Grow_Clay": "#B0684A",
+    "Grow_Gauge": "#E8E2D2",
+    "Grow_Pistil": "#E08A3C",
+    "Grow_LeafLight": "#6FA85A",
+    "Grow_BudDry": "#A8903E",
+    "Grow_HerbDry": "#8A9A52"
+  }
+}

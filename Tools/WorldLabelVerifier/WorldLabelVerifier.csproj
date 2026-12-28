@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>WorldLabelVerifier</AssemblyName>
+    <RootNamespace>Underlord.Gameplay.WorldUI.Verifier</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WarningLevel>4</WarningLevel>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Harness: hand-written UnityEngine stubs (the real Unity DLLs cannot load here) + the contract stubs for
+         ProceduralCharacter / NpcCharacterPresenter / PlayerInteractor / TestInteractable + the test program. -->
+    <Compile Include="UnityStubs.cs" />
+    <Compile Include="UnderlordStubs.cs" />
+    <Compile Include="Program.cs" />
+    <!-- Real repo sources under test. -->
+    <Compile Include="../../Assets/_Project/Scripts/Core/Sim/Services/IInteractable.cs" Link="IInteractable.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/Nameplates/NameplateVisibility.cs" Link="NameplateVisibility.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/Nameplates/NameplateSettings.cs" Link="NameplateSettings.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/Nameplates/CharacterNameplate.cs" Link="CharacterNameplate.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelStyle.cs" Link="WorldLabelStyle.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelFit.cs" Link="WorldLabelFit.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelPresets.cs" Link="WorldLabelPresets.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldTitleTag.cs" Link="WorldTitleTag.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelWidget.cs" Link="WorldLabelWidget.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelDirector.cs" Link="WorldLabelDirector.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: SimoneBeaumont
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: simone_beaumont
+  displayName: Simone Beaumont
+  shortName: Simone
+  roleTag: The Boat Queen's Daughter
+  age: 26
+  pronoun: she/her
+  familyId: beaumont
+  familyDisplay: Beaumont
+  mainScheme: 2
+  homeProductId: chips
+  startCityId: st_jude
+  tier: 3
+  standingBand: Top 10%
+  standingLine: her late father's riverboat gaming floor, a house in the Parish, and a name the gentry still answers to
+  skill: "World-class \u2014 cash cages, riverboat gaming, reading old money"
+  boonId: river_markers
+  boonName: River Markers
+  boonText: Starts at 25 Respect; Charm gates cost 10% less.
+  bondName: Desmond O'Kane
+  bondCityId: st_jude
+  bondId: desmond_okane
+  bondIsPlayable: 1
+  bondDisplayName: Desmond O'Kane
+  bondModelKey: Char_desmond_okane
+  bondGlance: The seminarian who knows the Parish
+  secret: The bill of sale carries Clive Barrowman's initials in the margin.
+  bio: "C\xE9leste's late brother's daughter, raised on the riverboats and trained to count a cash cage before she could drive. The state seized the boat and sold it out from under her; she is back in the Parish with a head full of markers and a bill of sale she intends to tear up."
+  voiceLine: Sweetheart, I've counted the cage at this house before you were old enough to sign for the markers.
+  modelKey: Char_simone_beaumont

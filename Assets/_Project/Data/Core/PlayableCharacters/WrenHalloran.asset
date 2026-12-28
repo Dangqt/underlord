@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: WrenHalloran
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: wren_halloran
+  displayName: Wren Halloran
+  shortName: Wren
+  roleTag: The Heir Apparent
+  age: 25
+  pronoun: she/her
+  familyId: halloran
+  familyDisplay: Halloran
+  mainScheme: 1
+  homeProductId: herb
+  startCityId: timberline
+  tier: 1
+  standingBand: Top 10%
+  standingLine: 'Maeve''s chosen granddaughter: botany degree, trust fund, bunker leased in her name'
+  skill: World-class (botany, pedigree, a grower's eye)
+  boonId: botany_degree
+  boonName: Botany Degree
+  boonText: Harvested herb quality +10%; starts knowing one extra Bud recipe.
+  bondName: Tansy Halloran
+  bondCityId: timberline
+  bondId: tansy_halloran
+  bondIsPlayable: 0
+  bondDisplayName: Tansy Halloran
+  bondModelKey: Char_tansy_halloran
+  bondGlance: Her cousin and apprentice
+  secret: Her own mother, Briar, signed the lease on Kessler's instruction.
+  bio: The valley's golden grandchild, groomed since childhood to run the green family, came back from a year abroad to find the north bunker raided and her name on a lease she never signed. Maeve says she is back to be the heir; Wren says she is back for her greenhouse.
+  voiceLine: "It's a simple plant \u2014 if you'd stop explaining it to me and let me show you the root structure."
+  modelKey: Char_wren_halloran

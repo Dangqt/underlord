@@ -1,0 +1,166 @@
+{
+  "props": {
+    "Prop_Scheme_CardTable": {
+      "key": "Prop_Scheme_CardTable",
+      "tris": 1368,
+      "bounds": {
+        "x": [
+          -0.68,
+          0.68
+        ],
+        "y": [
+          -0.67,
+          0.67
+        ],
+        "z": [
+          0.0,
+          0.914
+        ]
+      },
+      "roles": [
+        "Scheme_Card",
+        "Scheme_ChipBlue",
+        "Scheme_ChipRed",
+        "Scheme_ChipWhite",
+        "Scheme_Felt",
+        "Scheme_Wood",
+        "Scheme_WoodDark"
+      ]
+    },
+    "Prop_Scheme_PackBin": {
+      "key": "Prop_Scheme_PackBin",
+      "tris": 492,
+      "bounds": {
+        "x": [
+          -0.48,
+          0.48
+        ],
+        "y": [
+          -0.429,
+          0.305
+        ],
+        "z": [
+          0.0,
+          1.59
+        ]
+      },
+      "roles": [
+        "Scheme_Card",
+        "Scheme_Foil",
+        "Scheme_Metal",
+        "Scheme_PackBlue",
+        "Scheme_PackGold",
+        "Scheme_PackRed",
+        "Scheme_Wood",
+        "Scheme_WoodDark"
+      ]
+    },
+    "Prop_Scheme_EnvelopeBox": {
+      "key": "Prop_Scheme_EnvelopeBox",
+      "tris": 276,
+      "bounds": {
+        "x": [
+          -0.42,
+          0.42
+        ],
+        "y": [
+          -0.27,
+          0.292
+        ],
+        "z": [
+          0.0,
+          1.042
+        ]
+      },
+      "roles": [
+        "Scheme_Card",
+        "Scheme_ChipRed",
+        "Scheme_Ink",
+        "Scheme_Metal",
+        "Scheme_PackGold",
+        "Scheme_PackRed",
+        "Scheme_Paper",
+        "Scheme_Wood",
+        "Scheme_WoodDark"
+      ]
+    },
+    "Prop_Scheme_VapeRack": {
+      "key": "Prop_Scheme_VapeRack",
+      "tris": 672,
+      "bounds": {
+        "x": [
+          -0.34,
+          0.34
+        ],
+        "y": [
+          -0.252,
+          0.24
+        ],
+        "z": [
+          0.0,
+          1.77
+        ]
+      },
+      "roles": [
+        "Scheme_Card",
+        "Scheme_Glow",
+        "Scheme_Metal",
+        "Scheme_PackBlue",
+        "Scheme_PackGold",
+        "Scheme_PodPink",
+        "Scheme_PodPurple",
+        "Scheme_PodTeal",
+        "Scheme_Wood",
+        "Scheme_WoodDark"
+      ]
+    },
+    "Prop_Scheme_VIPDoor": {
+      "key": "Prop_Scheme_VIPDoor",
+      "tris": 552,
+      "bounds": {
+        "x": [
+          -1.17,
+          1.17
+        ],
+        "y": [
+          -1.5,
+          0.4
+        ],
+        "z": [
+          0.0,
+          2.41
+        ]
+      },
+      "roles": [
+        "Scheme_Ink",
+        "Scheme_PackGold",
+        "Scheme_PackRed",
+        "Scheme_Rope",
+        "Scheme_Velvet",
+        "Scheme_WoodDark"
+      ]
+    }
+  },
+  "palette": {
+    "Scheme_Felt": "#1F5A3A",
+    "Scheme_Card": "#F1E9D4",
+    "Scheme_ChipRed": "#C24A3E",
+    "Scheme_ChipBlue": "#2F5E8C",
+    "Scheme_ChipWhite": "#E8E2D2",
+    "Scheme_Wood": "#6B4A2E",
+    "Scheme_WoodDark": "#3A2A1E",
+    "Scheme_Foil": "#D2C6A4",
+    "Scheme_PackRed": "#A8322A",
+    "Scheme_PackBlue": "#2E4A6A",
+    "Scheme_PackGold": "#C9A24A",
+    "Scheme_Metal": "#9AA0A6",
+    "Scheme_Paper": "#EDE4CF",
+    "Scheme_Velvet": "#7A1E2A",
+    "Scheme_Rope": "#C99A3E",
+    "Scheme_Glow": "#FF9A6A",
+    "Scheme_PodPink": "#D86A8C",
+    "Scheme_PodTeal": "#3AB0A8",
+    "Scheme_PodPurple": "#8A5AC2",
+    "Scheme_Ink": "#241E1A"
+  }
+}

@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce4ce3de7d6534a23bf48d85bd49546d, type: 3}
+  m_Name: DesmondOkane
+  m_EditorClassIdentifier: UL.Core::Underlord.Core.PlayableCharacterAsset
+  id: desmond_okane
+  displayName: Desmond "Dess" O'Kane
+  shortName: Dess
+  roleTag: The Prodigal Grandson
+  age: 29
+  pronoun: he/him
+  familyId: okane
+  familyDisplay: O'Kane
+  mainScheme: 0
+  homeProductId: bourbon
+  startCityId: st_jude
+  tier: 3
+  standingBand: Upper
+  standingLine: the O'Kane name, a good education, and a bus ticket home to a requiem
+  skill: 'Trained (seminary: languages, persuasion, reading people)'
+  boonId: confessional
+  boonName: Confessional
+  boonText: Respect gains +25%; Charm gates cost one rung less.
+  bondName: Simone Beaumont
+  bondCityId: st_jude
+  bondId: simone_beaumont
+  bondIsPlayable: 1
+  bondDisplayName: Simone Beaumont
+  bondModelKey: Char_simone_beaumont
+  bondGlance: The heiress who reads ledgers
+  secret: His father did not die in a card game. He died carrying a copy of the Caldera Charter back from the riverboat.
+  bio: Siobhan's grandson, sent to a seminary in St. Louis after his father died in the Caldera mess. He left two years short of vows and came back to the Parish for a requiem with the family's sins by heart and one question about his father.
+  voiceLine: Let us begin with the thing you least want to say out loud.
+  modelKey: Char_desmond_okane

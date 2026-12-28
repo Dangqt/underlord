@@ -56,3 +56,7 @@ crashlytics-build.properties
 
 # Keep empty folders tracked
 !**/.gitkeep
+
+# Standalone verification harness: tracked source, ignored build output
+!Tools/**/*.csproj
+Tools/**/bin/
