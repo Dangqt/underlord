@@ -74,6 +74,7 @@ namespace Underlord.Gameplay.WorldUI
         private const int MaxAnchorScans = 3;
 
         // ---- bound data ----
+        private Material _textMaterial;   // Underlord/WorldLabelOverlay for every TextMesh (ZTest Always: prompt in front of the object)
         private WorldTitleTag _tag;
         private IInteractable _interactable;
         private bool _interactableAlive;
@@ -327,6 +328,8 @@ namespace Underlord.Gameplay.WorldUI
 
         private void OnDestroy()
         {
+            DestroyCreated(_textMaterial);
+            _textMaterial = null;
             DestroyCreated(_pillMaterial);
             DestroyCreated(_pillTexIdle);
             DestroyCreated(_pillTexFocus);
@@ -379,7 +382,9 @@ namespace Underlord.Gameplay.WorldUI
             _pillWidth = WorldLabelStyle.PillMinWidthMeters;
             WorldLabelStyle.BuildPillMesh(_pillMesh, _pillWidth, WorldLabelStyle.PillHeightMeters);
 
-            // --- text lines ---
+            // --- text lines (shared overlay material: ZTest Always so the prompt always draws in front of the
+            //     interactable it belongs to instead of being clipped by the object's own geometry) ---
+            _textMaterial = CreateTextMaterial(ResolveFont());
             _titleMesh = CreateText("Title", WorldLabelStyle.TitleSortingOrder, WorldLabelStyle.TitleCharacterSize, WorldLabelStyle.TitleColor);
             _titleOutline = CreateText("TitleOutline", WorldLabelStyle.TitleOutlineSortingOrder, WorldLabelStyle.TitleCharacterSize, WorldLabelStyle.OutlineColor);
             _subtitleMesh = CreateText("Subtitle", WorldLabelStyle.SubtitleSortingOrder, WorldLabelStyle.SubtitleCharacterSize, WorldLabelStyle.SubtitleColor);
@@ -419,12 +424,63 @@ namespace Underlord.Gameplay.WorldUI
                 r.enabled = false;
                 r.shadowCastingMode = ShadowCastingMode.Off;
                 r.receiveShadows = false;
+                if (_textMaterial != null)
+                {
+                    r.sharedMaterial = _textMaterial;   // overlay shader (ZTest Always, glyph alpha from font atlas)
+                }
             }
             return mesh;
         }
 
+        private Font ResolveFont()
+        {
+            return font != null ? font : ResolveDefaultFont();
+        }
+
+        private static Shader ResolveOverlayShader()
+        {
+            Shader s = null;
+            try { s = Shader.Find("Underlord/WorldLabelOverlay"); } catch (Exception) { s = null; }
+            return s;
+        }
+
+        /// <summary>Shared overlay material for the six TextMeshes (glyph atlas texture, RGB from TextMesh colour, always-on-top).</summary>
+        private Material CreateTextMaterial(Font f)
+        {
+            Shader overlay = ResolveOverlayShader();
+            if (overlay == null || f == null) return null;
+            Texture tex = null;
+            try { tex = f.material != null ? f.material.mainTexture : null; } catch (Exception) { tex = null; }
+            if (tex == null) return null;
+            Material m = new Material(overlay);
+            m.name = "WorldLabelTextOverlay";
+            m.SetTexture("_MainTex", tex);
+            m.SetColor("_Color", Color.white);
+            m.SetFloat("_TextureRgb", 0f);
+            m.renderQueue = WorldLabelStyle.TitleSortingOrder >= 0 ? 3000 : 3000;
+            return m;
+        }
+
         private Material CreatePillMaterial(Texture2D texture)
         {
+            // Interact pill: same overlay shader as the texts (ZTest Always) so the pill never disappears behind the
+            // object it is anchored to. Falls through to the previous URP Unlit set-up if the shader is missing.
+            Shader overlay = ResolveOverlayShader();
+            if (overlay != null)
+            {
+                Material om = new Material(overlay);
+                om.name = "WorldLabelPillOverlay";
+                om.SetTexture("_MainTex", texture);
+                om.SetColor("_Color", Color.white);
+                om.SetFloat("_TextureRgb", 1f);
+                om.renderQueue = WorldLabelStyle.PillRenderQueue;
+                _pillMatHasBaseMap = om.HasProperty("_BaseMap");
+                _pillMatHasMainTex = om.HasProperty("_MainTex");
+                _pillMatHasBaseColor = om.HasProperty("_BaseColor");
+                _pillMatHasColor = om.HasProperty("_Color");
+                return om;
+            }
+
             Shader shader = null;
             try { shader = Shader.Find("Universal Render Pipeline/Unlit"); } catch (Exception) { shader = null; }
             if (shader == null) { try { shader = Shader.Find("Unlit/Transparent"); } catch (Exception) { shader = null; } }

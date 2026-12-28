@@ -414,6 +414,8 @@ namespace Underlord.UI
         {
             TitleScreenUI[] titles = FindObjectsByType<TitleScreenUI>(FindObjectsInactive.Include);
             for (int i = 0; i < titles.Length; i++) if (titles[i] != null && titles[i].IsVisible) return true;
+            CharacterSelectUI[] selects = FindObjectsByType<CharacterSelectUI>(FindObjectsInactive.Include);
+            for (int i = 0; i < selects.Length; i++) if (selects[i] != null && selects[i].IsVisible) return true;
             BootSplashUI[] boots = FindObjectsByType<BootSplashUI>(FindObjectsInactive.Include);
             for (int i = 0; i < boots.Length; i++) if (boots[i] != null && (boots[i].IsVisible || boots[i].IsPlaying)) return true;
             return false;

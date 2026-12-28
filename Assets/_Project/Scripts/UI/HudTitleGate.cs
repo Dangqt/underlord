@@ -40,6 +40,7 @@ namespace Underlord.UI
             if (_hidden) RestoreWidgets();
             _hidden = false;
             _title = null;
+            _characterSelect = null;
             _nextPoll = 0f;
             _restoreOnShow.Clear();
         }
@@ -70,8 +71,14 @@ namespace Underlord.UI
         private bool IsTitleShown()
         {
             if (_title == null) _title = FindAnyObjectByType<TitleScreenUI>(FindObjectsInactive.Include);
-            return _title != null && _title.IsVisible;
+            if (_title != null && _title.IsVisible) return true;
+            // Main menu chain: New Game opens the Character Select screen (Layer 2) from the title; the live-run HUD
+            // widgets stay hidden until the run actually starts.
+            if (_characterSelect == null) _characterSelect = FindAnyObjectByType<CharacterSelectUI>(FindObjectsInactive.Include);
+            return _characterSelect != null && _characterSelect.IsVisible;
         }
+
+        private CharacterSelectUI _characterSelect;
 
         /// <summary>Switches off every active HUD_* direct child. On the first call for a title episode the active
         /// set is remembered for RestoreWidgets(). Public so harnesses can drive it without LateUpdate.</summary>

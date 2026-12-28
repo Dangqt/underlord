@@ -41,6 +41,18 @@ namespace Underlord.UI
     /// Image, built-in LegacyRuntime.ttf font, cream #F5F1E6, amber #FFD27A selection highlight,
     /// muted #BEC8D8, red #FF9A8C, row card #1C1815). Prefab nodes (Mika) follow the CSEL_* names
     /// in the notebook handoff and are bound either by the serialized fields or by Wire(...).
+    ///
+    /// Restyle (character-select visual pass): the runtime panel is now an opaque full-screen
+    /// #0F0D0C a0.97 CSEL_Dim backdrop + a centred 1760 x 1000 CSEL_Frame card (ui_round_16
+    /// #14110F a0.97, ui_outline_16 outline, 4 px amber CSEL_Accent top strip) with a header
+    /// (kicker / 46 Bold title / subtitle / right counter chip), three 540-wide family columns
+    /// (accent bar + "O'KANE" 26 Bold + "7 playable · Spirits (Alcohol)" + seven fixed 62 px
+    /// compact cards: headline "Name — Role" + subline "47 · Spirits (Alcohol) · Ashford · T1 ★",
+    /// no bio/boon/skill so nothing can overflow), a bottom detail strip (ui_disc medallion with
+    /// initials + name/role; col A Start / Family · Standing / Skill / Boon; col B Bond / Bio,
+    /// wrapped + truncated) and a footer (controls legend + Back / amber Start pills). The
+    /// wired-prefab path keeps the old combined header / multi-line CardRowText / single
+    /// CSEL_Detail text.
     /// </summary>
     public sealed class CharacterSelectUI : MonoBehaviour
     {
@@ -48,9 +60,30 @@ namespace Underlord.UI
         public const int MaxRowsPerColumn = 7;
         public const string RuntimePanelName = "CSEL_Panel";
 
+        // runtime layout (1920 x 1080 reference; scales proportionally under the CanvasScaler, e.g. 960 x 540 at 0.5)
+        public const float CardWidth = 1760f;            // CSEL_Frame: centred card (80 / 40 px margins at 1920 x 1080)
+        public const float CardHeight = 1000f;
+        public const float CardPaddingX = 44f;
+        public const float AccentHeight = 4f;            // CSEL_Accent amber strip along the top edge of the card
+        public const float ColumnWidth = 540f;
+        public const float ColumnPitch = 560f;           // 540 + 20 gap
+        public const float ColumnTop = 160f;             // first column top (card-relative, below the header / error band)
+        public const float ColumnHeaderHeight = 54f;
+        public const float RowTop = 60f;                 // first card top (column-relative)
+        public const float RowHeight = 62f;              // fixed card height -> no overflow (two single-line texts only)
+        public const float RowGap = 6f;
+        public const float RowPitch = 68f;               // RowHeight + RowGap
+        public const float DetailTop = 700f;             // CSEL_Detail_Panel: bottom strip
+        public const float DetailWidth = 1672f;
+        public const float DetailHeight = 216f;
+        public const float DetailMedallionSize = 96f;
+
         // hud palette
-        private static readonly Color PanelColor = new Color(0.07843f, 0.06667f, 0.05882f, 0.94f);   // #14110F alpha 0.94
-        private static readonly Color DimColor = new Color(0f, 0f, 0f, 0.45f);                           // #000000 alpha 0.45
+        private static readonly Color BackdropColor = new Color(0.05882f, 0.05098f, 0.04706f, 0.97f);     // #0F0D0C alpha 0.97 (opaque backdrop)
+        private static readonly Color CardColor = new Color(0.07843f, 0.06667f, 0.05882f, 0.97f);         // #14110F alpha 0.97 (CSEL_Frame)
+        private static readonly Color FrameOutlineColor = new Color(0.22745f, 0.19608f, 0.17255f, 0.6f);  // #3A322C alpha 0.6
+        private static readonly Color PanelColor = new Color(0.07843f, 0.06667f, 0.05882f, 0.94f);        // legacy wired-panel colour (kept for the prefab path)
+        private static readonly Color DimColor = new Color(0f, 0f, 0f, 0.45f);                            // legacy (kept for reference)
         private static readonly Color Cream = new Color(0.96078f, 0.94510f, 0.90196f, 1f);               // #F5F1E6
         private static readonly Color Amber = new Color(1f, 0.82353f, 0.47843f, 1f);                     // #FFD27A
         private static readonly Color Muted = new Color(0.74510f, 0.78431f, 0.84706f, 1f);               // #BEC8D8
@@ -115,6 +148,29 @@ namespace Underlord.UI
         private bool _runtimeBuilt;
         private Font _runtimeFont;
         private bool _warned;
+
+        // runtime-restyle nodes (null on a wired prefab panel)
+        private bool _runtimeLayout;
+        private Image dimImage;
+        private Image frameImage;
+        private Image frameOutline;
+        private Image accentImage;
+        private Text counterLabel;
+        private Image[] columnAccents;
+        private Text[] columnSubHeaders;
+        private Text[][] rowMetaTexts;
+        private Image backOutlineImage;
+        private GameObject detailPanel;
+        private Image detailMedallion;
+        private Text detailInitials;
+        private Text detailName;
+        private Text detailRole;
+        private Text detailStart;
+        private Text detailFamily;
+        private Text detailSkill;
+        private Text detailBoon;
+        private Text detailBond;
+        private Text detailBio;
 
         /// <summary>Raised after GameManager.NewGame(characterId) succeeds with the chosen id.</summary>
         public event Action<string> CharacterStarted;
@@ -264,18 +320,21 @@ namespace Underlord.UI
             SetText(titleText, CharacterSelectFormat.Title);
             SetText(subtitleText, CharacterSelectFormat.Subtitle);
             SetText(backLabel, CharacterSelectFormat.BackLabel);
+            if (counterLabel != null) SetText(counterLabel, CharacterSelectFormat.CounterLine(_roster.Count, CountHouses()));
 
             if (_roster.Count == 0)
             {
                 for (int c = 0; c < ColumnCount; c++)
                 {
-                    _columnHeadersCache[c] = CharacterSelectFormat.FamilyHeader(CharacterSelectFormat.FamilyIds[c], 0);
-                    SetText(Get(columnHeaders, c), _columnHeadersCache[c]);
+                    string familyId = CharacterSelectFormat.FamilyIds[c];
+                    _columnHeadersCache[c] = CharacterSelectFormat.FamilyHeader(familyId, 0);
+                    WriteColumnHeader(c, familyId, 0, false);
                     clearRows(c);
                     GameObject column = Get(columns, c);
                     if (column != null) SetActiveSafe(column, true);
                 }
                 _detailValue = "";
+                WriteDetail(null);
                 _hintValue = CharacterSelectFormat.NavHint;
                 _confirmValue = "";
                 _errorValue = string.IsNullOrEmpty(LastError) ? CharacterSelectFormat.ErrorDataNotLoaded : LastError;
@@ -290,22 +349,23 @@ namespace Underlord.UI
 
             if (ColumnOf(_selectedId) < 0) _selectedId = FirstId();
             CharacterSelectFormat.CharacterCard selected = SelectedCard();
+            int selectedColumn = ColumnOf(_selectedId);
 
             for (int c = 0; c < ColumnCount; c++)
             {
                 string familyId = CharacterSelectFormat.FamilyIds[c];
                 int count = _columnIds[c].Count;
                 _columnHeadersCache[c] = CharacterSelectFormat.FamilyHeader(familyId, count);
-                Text header = Get(columnHeaders, c);
-                SetText(header, _columnHeadersCache[c]);
-                if (header != null) header.color = Amber; // ui_kit: all 3 family column headers amber
+                WriteColumnHeader(c, familyId, count, c == selectedColumn);
                 writeRows(c, count);
                 GameObject column = Get(columns, c);
                 if (column != null) SetActiveSafe(column, true);
             }
 
             _detailValue = selected != null ? CharacterSelectFormat.DetailText(selected) : "";
-            _hintValue = selected != null ? CharacterSelectFormat.Hint(selected) : CharacterSelectFormat.NavHint;
+            WriteDetail(selected);
+            // runtime footer keeps the fixed controls legend; the wired prefab keeps the legacy "<name>" hint
+            _hintValue = _runtimeLayout || selected == null ? CharacterSelectFormat.NavHint : CharacterSelectFormat.Hint(selected);
             _confirmValue = selected != null ? CharacterSelectFormat.ConfirmLabel(selected) : "";
             _errorValue = LastError ?? "";
             SetText(detailText, _detailValue);
@@ -314,6 +374,55 @@ namespace Underlord.UI
             if (errorText != null) { errorText.color = Red; SetActiveSafe(errorText.gameObject, _errorValue.Length > 0); }
             SetText(confirmLabel, _confirmValue);
             if (confirmButton != null) confirmButton.interactable = selected != null;
+        }
+
+        private int CountHouses()
+        {
+            int n = 0;
+            for (int c = 0; c < ColumnCount; c++) if (_columnIds[c].Count > 0) n++;
+            return n;
+        }
+
+        /// <summary>Writes one column header. Runtime layout: big "O'KANE" + "7 playable · Spirits (Alcohol)" + accent bar (selected family amber). Wired prefab: the combined FamilyHeader text in amber (unchanged).</summary>
+        private void WriteColumnHeader(int c, string familyId, int count, bool selectedColumn)
+        {
+            Text header = Get(columnHeaders, c);
+            if (!_runtimeLayout)
+            {
+                SetText(header, _columnHeadersCache[c]);
+                if (header != null) header.color = Amber;
+                return;
+            }
+            bool active = count > 0;
+            if (header != null)
+            {
+                SetText(header, CharacterSelectFormat.FamilyUpper(familyId));
+                header.color = active && selectedColumn ? Amber : Cream;
+            }
+            Text sub = Get(columnSubHeaders, c);
+            if (sub != null)
+            {
+                SetText(sub, CharacterSelectFormat.FamilyCountLine(familyId, count));
+                sub.color = Muted;
+            }
+            Image accent = Get(columnAccents, c);
+            if (accent != null) accent.color = active && selectedColumn ? Amber : (active ? Muted : new Color(Muted.r, Muted.g, Muted.b, 0.4f));
+        }
+
+        /// <summary>Runtime only: writes the detail strip (medallion initials, name, role, start, family/standing, skill, boon, bond, bio). Wired panels paint CSEL_Detail from DetailText instead.</summary>
+        private void WriteDetail(CharacterSelectFormat.CharacterCard selected)
+        {
+            if (!_runtimeLayout) return;
+            bool has = selected != null && selected.valid;
+            SetText(detailInitials, has ? CharacterSelectFormat.DetailInitials(selected) : "");
+            SetText(detailName, has ? selected.name : "");
+            SetText(detailRole, has ? selected.roleTag : "");
+            SetText(detailStart, has ? CharacterSelectFormat.StartLine(selected) : "");
+            SetText(detailFamily, has ? CharacterSelectFormat.DetailFamilyStanding(selected) : "");
+            SetText(detailSkill, has ? CharacterSelectFormat.SkillLine(selected) : "");
+            SetText(detailBoon, has ? CharacterSelectFormat.BoonLine(selected) : "");
+            SetText(detailBond, has ? CharacterSelectFormat.DetailBondLine(selected) : "");
+            SetText(detailBio, has ? CharacterSelectFormat.DetailBioLine(selected) : "");
         }
 
         /// <summary>Selects a character by id (must be in the loaded Core roster); returns false when it is not offered.</summary>
@@ -520,48 +629,71 @@ namespace Underlord.UI
         // ------------------------------------------------------------------ runtime-built fallback panel
 
         /// <summary>
-        /// Builds CSEL_Panel in code under `parent` (default this.transform): full-screen
-        /// #14110F alpha 0.94 panel + kicker/title/subtitle + 3 family columns (header + 7 rows
-        /// each) + CSEL_Detail + CSEL_Hint + CSEL_Error + CSEL_Confirm + CSEL_Back, all legacy
-        /// UnityEngine.UI Text/Button/Image with the built-in legacy font. Fills the serialized
-        /// fields so Refresh()/BindButtons work exactly as with a prefab. Idempotent.
+        /// Builds the restyled runtime panel in code under `parent` (default this.transform), 1920 x 1080
+        /// reference: CSEL_Panel (full-screen root) -> CSEL_Dim (opaque #0F0D0C a0.97 backdrop, raycast ON)
+        /// + CSEL_Frame (1760 x 1000 centred ui_round_16 #14110F a0.97 card, CSEL_Frame_Outline
+        /// ui_outline_16 #3A322C a0.6, CSEL_Accent 4 px amber top strip):
+        ///   header  CSEL_Kicker / CSEL_Title (46 Bold, single line) / CSEL_Subtitle / CSEL_Counter
+        ///           (right chip: "20 playable · 3 houses") / CSEL_Error (centred under the header)
+        ///   columns CSEL_Col_Okane|Beaumont|Halloran (540 wide, x 44 + c*560): CSEL_Col_<Name>_Accent
+        ///           (4 x 26 bar), _Header ("O'KANE" 26 Bold), _Sub ("7 playable · Spirits (Alcohol)" 17
+        ///           muted); 7 fixed 62 px cards CSEL_Row_1..7 (6 px gap, ui_round_8 panel-2, selected amber
+        ///           + ink) with _Text (21 Bold headline "Cormac "Mac" Tulley — The Still Hand") and _Meta
+        ///           (15 muted "47 · Spirits (Alcohol) · Ashford · T1 ★") — no bio/boon/skill in cards
+        ///   detail  CSEL_Detail_Panel (1672 x 216 strip, y 700): CSEL_Detail_Medallion (ui_disc 96 x 96,
+        ///           Panel) -> CSEL_Detail_Initials (34 Bold amber); CSEL_Detail_Name (26 Bold) /
+        ///           CSEL_Detail_Role (18 amber) under it; col A CSEL_Detail_Start / _Family / _Skill
+        ///           (wrapped 2 lines) / _Boon (wrapped, truncated); col B CSEL_Detail_Bond (wrapped) /
+        ///           _Bio (16 muted, wrapped, truncated)
+        ///   footer  CSEL_Hint (18 muted, bottom-left) + CSEL_Back (180 x 52 panel-2 pill + outline) and
+        ///           CSEL_Confirm (420 x 56 amber pill, ink text)
+        /// Fills the serialized fields so Refresh()/BindButtons work exactly as with a prefab. Idempotent.
+        /// The wired-prefab path (Wire / WireColumn / UseWiredPanel) is untouched.
         /// </summary>
         public void BuildRuntimePanel(Transform parent)
         {
             if (_runtimeBuilt && panelRoot != null) return;
             Transform root = parent != null ? parent : transform;
             _runtimeFont = LoadBuiltinFont();
+            _runtimeLayout = true;
 
             GameObject panel = NewUiObject(RuntimePanelName, root);
             panelRoot = panel;
-            RectTransform prt = RectOf(panel);
-            Stretch(prt);
-            Image pimg = panel.AddComponent<Image>();
-            UiKit.Style(pimg, UiKit.Round16(), PanelColor, true);
-            Image dim = null;
-            if (root != null)
-            {
-                GameObject dimGo = NewUiObject("CSEL_Dimmer", root);
-                RectTransform drt = RectOf(dimGo);
-                Stretch(drt);
-                dim = dimGo.AddComponent<Image>();
-                dim.color = DimColor;
-                dim.raycastTarget = false;
-                dimGo.transform.SetAsFirstSibling();
-            }
-            // Rounded outline frame (ui_kit ui_outline_16) inset 20 px; first child of the panel so it sits under the content.
-            UiKit.MakeImage(panel.transform, "CSEL_Frame", UiKit.Outline16(), UiKit.Line,
-                Vector2.zero, new Vector2(1f, 1f), new Vector2(20f, 20f), new Vector2(-20f, -20f), false);
+            Stretch(RectOf(panel));
 
-            kickerText = CreateText(panel.transform, "CSEL_Kicker", CharacterSelectFormat.Kicker, 18, Amber, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 56f, -24f, 1200f, 26f, false);
-            titleText = CreateText(panel.transform, "CSEL_Title", CharacterSelectFormat.Title, 48, Cream, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 56f, -54f, 1400f, 64f, false);
-            subtitleText = CreateText(panel.transform, "CSEL_Subtitle", CharacterSelectFormat.Subtitle, 20, Muted, false, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 56f, -122f, 1600f, 30f, false);
+            // ---- opaque backdrop + centred card
+            dimImage = UiKit.MakeStretchedImage(panel.transform, "CSEL_Dim", null, BackdropColor, true);
+            frameImage = UiKit.MakeSizedImage(panel.transform, "CSEL_Frame", UiKit.Round16(), CardColor,
+                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardWidth, CardHeight, true);
+            Transform ft = frameImage.transform;
+            frameOutline = UiKit.MakeSizedImage(ft, "CSEL_Frame_Outline", UiKit.Outline16(), FrameOutlineColor,
+                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardWidth, CardHeight, false);
+            accentImage = UiKit.MakeImage(ft, "CSEL_Accent", null, Amber,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -AccentHeight), new Vector2(0f, 0f), false);
 
+            // ---- header
+            kickerText = CreateText(ft, "CSEL_Kicker", CharacterSelectFormat.Kicker, 18, Amber, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 44f, -20f, 700f, 24f, false);
+            titleText = CreateText(ft, "CSEL_Title", CharacterSelectFormat.Title, 46, Cream, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 44f, -46f, 1300f, 58f, false);
+            subtitleText = CreateText(ft, "CSEL_Subtitle", CharacterSelectFormat.Subtitle, 20, Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 44f, -104f, 1300f, 26f, false);
+
+            Image chip = UiKit.MakeSizedImage(ft, "CSEL_Counter", UiKit.Pill(), RowColor,
+                1f, 1f, 1f, 1f, -44f, -22f, 300f, 38f, false);
+            counterLabel = UiKit.MakeText(chip.transform, "CSEL_Counter_Label", "", 16, Muted, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            Stretch(RectOf(counterLabel.gameObject), 10f, 2f, 10f, 2f);
+            errorText = UiKit.MakeText(ft, "CSEL_Error", "", 20, Red, true, TextAnchor.MiddleCenter,
+                0.5f, 1f, 0.5f, 1f, 0f, -130f, 900f, 26f);
+            SetActiveSafe(errorText.gameObject, false);
+
+            // ---- three family columns
             columns = new GameObject[ColumnCount];
             columnHeaders = new Text[ColumnCount];
+            columnSubHeaders = new Text[ColumnCount];
+            columnAccents = new Image[ColumnCount];
+            rowMetaTexts = new Text[ColumnCount][];
             okaneRowRoots = new GameObject[MaxRowsPerColumn];
             okaneRowTexts = new Text[MaxRowsPerColumn];
             okaneRowButtons = new Button[MaxRowsPerColumn];
@@ -576,41 +708,72 @@ namespace Underlord.UI
             for (int c = 0; c < ColumnCount; c++)
             {
                 string familyId = CharacterSelectFormat.FamilyIds[c];
-                GameObject col = NewUiObject("CSEL_Col_" + nodeNames[c], panel.transform);
-                RectTransform crt = RectOf(col);
-                Place(crt, 0f, 1f, 0f, 1f, 56f + c * 600f, -166f, 584f, 712f);
+                GameObject col = NewUiObject("CSEL_Col_" + nodeNames[c], ft);
+                Place(RectOf(col), 0f, 1f, 0f, 1f, CardPaddingX + c * ColumnPitch, -ColumnTop, ColumnWidth,
+                    ColumnHeaderHeight + RowTop + MaxRowsPerColumn * RowPitch);
                 columns[c] = col;
-                columnHeaders[c] = CreateText(col.transform, "CSEL_Col_" + nodeNames[c] + "_Header", CharacterSelectFormat.FamilyHeader(familyId), 24,
-                    Amber, true, TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 0f, 0f, 584f, 32f, false);
+                columnAccents[c] = UiKit.MakeSizedImage(col.transform, "CSEL_Col_" + nodeNames[c] + "_Accent", null, Amber,
+                    0f, 1f, 0f, 1f, 0f, -3f, 4f, 26f, false);
+                columnHeaders[c] = CreateText(col.transform, "CSEL_Col_" + nodeNames[c] + "_Header", CharacterSelectFormat.FamilyUpper(familyId),
+                    26, Cream, true, TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 14f, 0f, ColumnWidth - 20f, 32f, false);
+                columnSubHeaders[c] = CreateText(col.transform, "CSEL_Col_" + nodeNames[c] + "_Sub",
+                    CharacterSelectFormat.FamilyCountLine(familyId, CharacterSelectFormat.FamilyCount(familyId)),
+                    17, Muted, false, TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 14f, -31f, ColumnWidth - 20f, 22f, false);
+                rowMetaTexts[c] = new Text[MaxRowsPerColumn];
                 for (int r = 0; r < MaxRowsPerColumn; r++)
                 {
                     GameObject row = NewUiObject("CSEL_Row_" + (r + 1), col.transform);
-                    RectTransform rrt = RectOf(row);
-                    Place(rrt, 0f, 1f, 0f, 1f, 0f, -40f - r * 94f, 584f, 90f);
+                    Place(RectOf(row), 0f, 1f, 0f, 1f, 0f, -(RowTop + r * RowPitch), ColumnWidth, RowHeight);
                     Image rimg = row.AddComponent<Image>();
                     UiKit.Style(rimg, UiKit.Round8(), RowColor, true);
                     Button rbtn = row.AddComponent<Button>();
-                    Text rtext = CreateText(row.transform, "CSEL_Row_" + (r + 1) + "_Text", "", 15, Cream, false, TextAnchor.UpperLeft,
-                        0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, true);
-                    RectTransform trt = RectOf(rtext.gameObject);
-                    Stretch(trt, 10f, 6f, 10f, 6f);
+                    Text rtext = CreateText(row.transform, "CSEL_Row_" + (r + 1) + "_Text", "", 21, Cream, true, TextAnchor.MiddleLeft,
+                        0f, 1f, 0f, 1f, 14f, -8f, ColumnWidth - 28f, 26f, false);
+                    Text rmeta = CreateText(row.transform, "CSEL_Row_" + (r + 1) + "_Meta", "", 15, Muted, false, TextAnchor.MiddleLeft,
+                        0f, 1f, 0f, 1f, 14f, -34f, ColumnWidth - 28f, 20f, false);
+                    rowMetaTexts[c][r] = rmeta;
                     SetRowSlot(c, r, row, rtext, rbtn);
                 }
             }
 
-            detailText = CreateText(panel.transform, "CSEL_Detail", "", 17, Muted, false, TextAnchor.UpperLeft,
-                0f, 1f, 0f, 1f, 56f, -892f, 1808f, 96f, true);
-            hintText = CreateText(panel.transform, "CSEL_Hint", CharacterSelectFormat.NavHint, 20, Muted, false, TextAnchor.MiddleLeft,
-                0f, 0f, 0f, 0f, 56f, 20f, 1200f, 30f, false);
-            errorText = CreateText(panel.transform, "CSEL_Error", "", 20, Red, true, TextAnchor.MiddleLeft,
-                0f, 0f, 0f, 0f, 56f, 52f, 1200f, 30f, false);
+            // ---- detail strip (bottom): medallion + name/role left; two wrapped text columns right
+            Image strip = UiKit.MakeSizedImage(ft, "CSEL_Detail_Panel", UiKit.Round8(), RowColor,
+                0f, 1f, 0f, 1f, CardPaddingX, -DetailTop, DetailWidth, DetailHeight, false);
+            detailPanel = strip.gameObject;
+            Transform dt = strip.transform;
+            Image medallion = UiKit.MakeSizedImage(dt, "CSEL_Detail_Medallion", UiKit.Disc(), UiKit.Panel,
+                0f, 1f, 0f, 1f, 132f, -16f, DetailMedallionSize, DetailMedallionSize, false);
+            detailMedallion = medallion;
+            detailInitials = UiKit.MakeText(medallion.transform, "CSEL_Detail_Initials", "", 34, Amber, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            Stretch(RectOf(detailInitials.gameObject), 0f, 0f, 0f, 0f);
+            detailName = CreateText(dt, "CSEL_Detail_Name", "", 26, Cream, true, TextAnchor.MiddleCenter,
+                0f, 1f, 0f, 1f, 0f, -116f, 360f, 34f, false);
+            detailRole = CreateText(dt, "CSEL_Detail_Role", "", 18, Amber, true, TextAnchor.MiddleCenter,
+                0f, 1f, 0f, 1f, 0f, -150f, 360f, 24f, false);
 
-            Text confLabel;
-            confirmButton = CreateButton(panel.transform, "CSEL_Confirm", 1f, 0f, 1f, 0f, -56f, 20f, 380f, 52f, Cream, out confLabel, CharacterSelectFormat.StartLabel, 22, Ink);
-            confirmLabel = confLabel;
+            const float colAx = 388f, colBx = 1030f, colW = 628f;
+            detailStart = CreateText(dt, "CSEL_Detail_Start", "", 18, Cream, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colAx, -12f, colW, 26f, false);
+            detailFamily = CreateText(dt, "CSEL_Detail_Family", "", 18, Muted, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colAx, -40f, colW, 26f, false);
+            detailSkill = CreateText(dt, "CSEL_Detail_Skill", "", 17, Cream, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colAx, -68f, colW, 42f, true);
+            detailSkill.verticalOverflow = VerticalWrapMode.Truncate;
+            detailBoon = CreateText(dt, "CSEL_Detail_Boon", "", 17, Cream, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colAx, -114f, colW, 66f, true);
+            detailBoon.verticalOverflow = VerticalWrapMode.Truncate;
+            detailBond = CreateText(dt, "CSEL_Detail_Bond", "", 17, Cream, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colBx, -12f, colW, 46f, true);
+            detailBond.verticalOverflow = VerticalWrapMode.Truncate;
+            detailBio = CreateText(dt, "CSEL_Detail_Bio", "", 16, Muted, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colBx, -64f, colW, 96f, true);
+            detailBio.verticalOverflow = VerticalWrapMode.Truncate;
+
+            // ---- footer: fixed controls legend bottom-left; Back pill + amber Start pill bottom-right
+            hintText = CreateText(ft, "CSEL_Hint", CharacterSelectFormat.NavHint, 18, Muted, false, TextAnchor.MiddleLeft,
+                0f, 0f, 0f, 0f, 44f, 26f, 900f, 28f, false);
             Text backLabelText;
-            backButton = CreateButton(panel.transform, "CSEL_Back", 1f, 0f, 1f, 0f, -456f, 20f, 170f, 52f, ButtonDark, out backLabelText, CharacterSelectFormat.BackLabel, 20, Cream);
+            backButton = CreateButton(ft, "CSEL_Back", 1f, 0f, 1f, 0f, -484f, 20f, 180f, 52f, RowColor, out backLabelText, CharacterSelectFormat.BackLabel, 20, Cream);
             backLabel = backLabelText;
+            backOutlineImage = UiKit.MakeStretchedImage(backButton.transform, "CSEL_Back_Outline", UiKit.Outline16(), FrameOutlineColor, false);
+            Text confLabel;
+            confirmButton = CreateButton(ft, "CSEL_Confirm", 1f, 0f, 1f, 0f, -44f, 16f, 420f, 56f, Amber, out confLabel, CharacterSelectFormat.StartLabel, 20, Ink);
+            confirmLabel = confLabel;
 
             _runtimeBuilt = true;
             BindButtons();
@@ -825,29 +988,58 @@ namespace Underlord.UI
         {
             GameObject[] roots = RowRoots(column);
             Text[] texts = RowTexts(column);
+            Text[] metas = rowMetaTexts != null && column >= 0 && column < rowMetaTexts.Length ? rowMetaTexts[column] : null;
             for (int r = 0; r < MaxRowsPerColumn; r++)
             {
                 string value = "";
                 bool rowSelected = false;
+                bool filled = false;
                 if (r < count)
                 {
                     string id = _columnIds[column][r];
                     CharacterSelectFormat.CharacterCard card;
                     if (_cards.TryGetValue(id, out card))
                     {
+                        filled = true;
                         rowSelected = id == _selectedId;
-                        value = CharacterSelectFormat.CardRowText(card, rowSelected);
                         Text text = Get(texts, r);
-                        if (text != null) text.color = rowSelected ? Ink : ColourOf(CharacterSelectFormat.StandingToneOf(card));
+                        if (_runtimeLayout)
+                        {
+                            // Compact card: line 1 name — role (21 Bold), line 2 age · scheme · city · tier (15).
+                            // No bio/boon/skill in the card; the fixed 62 px card cannot overflow.
+                            value = CharacterSelectFormat.CardCompactText(card);
+                            if (text != null)
+                            {
+                                SetText(text, CharacterSelectFormat.CardHeadline(card));
+                                text.color = rowSelected ? Ink : Cream;
+                            }
+                            Text meta = Get(metas, r);
+                            if (meta != null)
+                            {
+                                SetText(meta, CharacterSelectFormat.CardSubline(card));
+                                meta.color = rowSelected ? Ink : Muted;
+                            }
+                        }
+                        else
+                        {
+                            // Wired prefab path unchanged: the full multi-line CardRowText + tone colour + "> " marker.
+                            value = CharacterSelectFormat.CardRowText(card, rowSelected);
+                            if (text != null) text.color = rowSelected ? Ink : ColourOf(CharacterSelectFormat.StandingToneOf(card));
+                        }
                     }
                 }
+                if (_runtimeLayout && !filled)
+                {
+                    SetText(Get(texts, r), "");
+                    SetText(Get(metas, r), "");
+                }
                 _rowTextsCache[column][r] = value;
-                SetText(Get(texts, r), value);
+                if (!_runtimeLayout) SetText(Get(texts, r), value);
                 GameObject root = Get(roots, r);
                 if (root != null)
                 {
                     SetActiveSafe(root, r < count);
-                    // ui_kit: selected row amber fill (ui_round_8) + ink text, others panel-2 + tone text.
+                    // ui_kit: selected row amber fill (ui_round_8) + ink text, others panel-2.
                     Image rowImg = root.GetComponent<Image>();
                     if (rowImg != null) UiKit.Style(rowImg, UiKit.Round8(), rowSelected ? Amber : RowColor, true);
                 }
@@ -858,10 +1050,12 @@ namespace Underlord.UI
         {
             GameObject[] roots = RowRoots(column);
             Text[] texts = RowTexts(column);
+            Text[] metas = rowMetaTexts != null && column >= 0 && column < rowMetaTexts.Length ? rowMetaTexts[column] : null;
             for (int r = 0; r < MaxRowsPerColumn; r++)
             {
                 _rowTextsCache[column][r] = "";
                 SetText(Get(texts, r), "");
+                SetText(Get(metas, r), "");
                 GameObject root = Get(roots, r);
                 if (root != null) SetActiveSafe(root, false);
             }

@@ -128,6 +128,7 @@ namespace Underlord.Gameplay
         private Vector3 _cameraBaseLocalPosition;
         private float _baseFieldOfView;
         private float _currentFieldOfView;
+        private float _fovOffset;
         private Vector3 _planarVelocity;
         private float _bobPhase;
         private float _bobAmplitude;
@@ -164,6 +165,19 @@ namespace Underlord.Gameplay
 
         /// <summary>Field of view currently applied to the camera (eases between base and base + sprintFovKick).</summary>
         public float CurrentFieldOfView { get { return _currentFieldOfView; } }
+
+        /// <summary>Additive field-of-view offset in degrees (negative = zoom in) contributed by other view scripts.</summary>
+        public float FovOffset { get { return _fovOffset; } }
+
+        /// <summary>
+        /// Sets the additive FOV offset (degrees) that other view scripts layer on top of the base FOV. PlayerController is
+        /// the single writer of Camera.fieldOfView: MixViewmodel's minigame focus zoom sends its eased offset here instead
+        /// of writing the camera itself (two writers with different rest FOVs made the view snap/zoom when sprinting).
+        /// </summary>
+        public void SetFovOffset(float degrees)
+        {
+            _fovOffset = degrees;
+        }
 
         private void Awake()
         {
@@ -249,7 +263,7 @@ namespace Underlord.Gameplay
             if (!IsSprinting)
             {
                 _currentFieldOfView = fov;
-                _camera.fieldOfView = fov;
+                _camera.fieldOfView = fov + _fovOffset;
             }
         }
 
@@ -494,6 +508,7 @@ namespace Underlord.Gameplay
             {
                 cameraTransform.localPosition = _cameraBaseLocalPosition;
             }
+            _fovOffset = 0f;
             if (_camera != null)
             {
                 _currentFieldOfView = _baseFieldOfView;
@@ -534,18 +549,16 @@ namespace Underlord.Gameplay
 
             if (_camera != null)
             {
-                float targetFov = _baseFieldOfView;
-                if (sprintFovKickEnabled && IsSprinting) targetFov = _baseFieldOfView + sprintFovKick;
-                // Only drive fieldOfView while a kick is active or still easing back; once settled
-                // at base this component stops writing so other view scripts (MixViewmodel's
-                // minigame focus zoom) can nudge the camera FOV without being overwritten.
-                bool kickActive = targetFov != _baseFieldOfView;
-                if (kickActive || _currentFieldOfView != _baseFieldOfView)
-                {
-                    float smooth = fovSmooth > 0f ? fovSmooth : 0f;
-                    _currentFieldOfView = Mathf.MoveTowards(_currentFieldOfView, targetFov, smooth * dt);
-                    if (_camera.fieldOfView != _currentFieldOfView) _camera.fieldOfView = _currentFieldOfView;
-                }
+                // PlayerController is the single writer of Camera.fieldOfView. The sprint kick eases between base and
+                // base + sprintFovKick; other view scripts (MixViewmodel's minigame focus zoom) contribute an additive
+                // FovOffset instead of writing the camera themselves. Before this, MixViewmodel forced the camera to its
+                // own captured rest FOV (60) every frame while this script kept base 80: the camera sat at 60 and snapped
+                // to 80..85 the moment a sprint kick made this script write again (the "camera zoom when sprinting").
+                float targetFov = _baseFieldOfView + (sprintFovKickEnabled && IsSprinting ? sprintFovKick : 0f);
+                float smooth = fovSmooth > 0f ? fovSmooth : 0f;
+                _currentFieldOfView = smooth > 0f ? Mathf.MoveTowards(_currentFieldOfView, targetFov, smooth * dt) : targetFov;
+                float applied = _currentFieldOfView + _fovOffset;
+                if (_camera.fieldOfView != applied) _camera.fieldOfView = applied;
             }
         }
 

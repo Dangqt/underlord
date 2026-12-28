@@ -477,5 +477,43 @@ namespace Underlord.EditorTools
                 Debug.Log("[Region] " + r.name + " | root=" + (r.transform.root != null ? r.transform.root.name : "") + " parent=" + (r.transform.parent != null ? r.transform.parent.name : "") + " pos=(" + b.center.x.ToString("F1", CultureInfo.InvariantCulture) + "," + b.center.y.ToString("F1", CultureInfo.InvariantCulture) + "," + b.center.z.ToString("F1", CultureInfo.InvariantCulture) + ") size=(" + b.size.x.ToString("F1", CultureInfo.InvariantCulture) + "," + b.size.y.ToString("F1", CultureInfo.InvariantCulture) + "," + b.size.z.ToString("F1", CultureInfo.InvariantCulture) + ") mat=" + (r.sharedMaterial != null ? r.sharedMaterial.name : "-"));
             }
         }
+    
+        [MenuItem("Underlord/Render Store Furniture Tour")]
+        public static void CaptureFurnitureTour()
+        {
+            string dir = Environment.GetEnvironmentVariable("UL_PROBE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
+            string outDir = Path.Combine(dir, "furn"); Directory.CreateDirectory(outDir);
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
+            Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
+            string[] names = { "hw_door", "hw_west", "hw_east", "spur_front", "spur_pool", "spur_dart" };
+            Vector3[] pos = { new Vector3(46f, 1.65f, 20.6f), new Vector3(45.5f, 1.6f, 16.6f), new Vector3(50.5f, 1.6f, 15.6f), new Vector3(26f, 1.65f, 20.2f), new Vector3(12.8f, 1.65f, 18.0f), new Vector3(11.8f, 1.6f, 15.8f) };
+            Vector3[] look = { new Vector3(46f, 1.15f, 6f), new Vector3(36.2f, 1.0f, 16.5f), new Vector3(57.6f, 1.1f, 13.5f), new Vector3(9f, 1.0f, 15f), new Vector3(7.9f, 0.85f, 16.9f), new Vector3(8.0f, 1.5f, 11.2f) };
+            float[] fov = { 74f, 72f, 70f, 74f, 68f, 68f };
+            GameObject camGo = new GameObject("ProbeCameraFurn");
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.05f; cam.farClipPlane = 400f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.Skybox; cam.depth = 0;
+            UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = true; data.renderShadows = true; data.requiresColorOption = CameraOverrideOption.On; data.requiresDepthOption = CameraOverrideOption.On;
+            const int w = 1280, h = 720;
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create(); cam.targetTexture = rt;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            int ok = 0;
+            try
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    cam.transform.position = pos[i];
+                    cam.transform.rotation = Quaternion.LookRotation((look[i] - pos[i]).normalized, Vector3.up);
+                    cam.fieldOfView = fov[i];
+                    cam.Render();
+                    RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                    File.WriteAllBytes(Path.Combine(outDir, "furn_" + names[i] + ".png"), tex.EncodeToPNG()); ok++;
+                }
+            }
+            catch (Exception e) { Debug.LogError("[RenderProbe] furniture tour failed: " + e); }
+            cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();
+            Debug.Log("[RenderProbe] furniture tour: " + ok + "/" + names.Length + " views into " + outDir);
+        }
     }
 }

@@ -28,7 +28,10 @@ namespace Underlord.UI
         public const string Kicker = "CHARACTER SELECT";
         public const string Title = "WHO IS COMING BACK?";
         public const string Subtitle = "Pick the one who takes the corridor — family, start city and boon.";
-        public const string NavHint = "[Arrows / WASD] move · [Tab / 1-3] family · [Enter] Start · [Esc] Back";
+        /// <summary>Footer hint (runtime CSEL restyle): family · pick · jump · Start · Back.</summary>
+        public const string NavHint = "[A/D] family · [W/S] pick · [1-3] jump · [Enter] Start · [Esc] Back";
+        /// <summary>Alias of NavHint for the runtime footer.</summary>
+        public const string FooterHint = NavHint;
         public const string BackLabel = "Back";
         public const string StartLabel = "Start";
         public const string ErrorNoSelection = "No character selected";
@@ -919,6 +922,167 @@ namespace Underlord.UI
         public static WarTone StandingToneOf(string characterId)
         {
             return StandingTone(StandingId(characterId));
+        }
+
+        // ------------------------------------------------------------------ compact runtime card + detail strip (CSEL restyle)
+
+        /// <summary>Longest runtime card headline (name — role tag) before clipping with "…".</summary>
+        public const int HeadlineMaxChars = 44;
+
+        /// <summary>Family word for the runtime column header: "O'KANE" / "BEAUMONT" / "HALLORAN"; "" for unknown.</summary>
+        public static string FamilyUpper(string familyId)
+        {
+            return FamilyName(familyId).ToUpperInvariant();
+        }
+
+        /// <summary>Runtime column sub-header: "7 playable · Spirits (Alcohol)" (count clamped &gt;= 0); "" for unknown.</summary>
+        public static string FamilyCountLine(string familyId, int count)
+        {
+            if (FamilyName(familyId).Length == 0) return "";
+            return (count < 0 ? 0 : count) + " playable · " + FamilyScheme(familyId);
+        }
+
+        /// <summary>Header-right counter chip: "20 playable · 3 houses" (singular "1 house"; 0 houses drops the houses clause).</summary>
+        public static string CounterLine(int characters, int houses)
+        {
+            int n = characters < 0 ? 0 : characters;
+            int h = houses < 0 ? 0 : houses;
+            if (h == 0) return n + " playable";
+            return n + " playable · " + h + (h == 1 ? " house" : " houses");
+        }
+
+        /// <summary>Runtime card line 1: "Cormac "Mac" Tulley — The Still Hand" (name — role tag), clipped to HeadlineMaxChars with "…".</summary>
+        public static string CardHeadline(CharacterCard card)
+        {
+            if (card == null || card.name.Length == 0) return "";
+            string role = (card.roleTag ?? "").Trim();
+            string line = role.Length > 0 ? card.name + " — " + role : card.name;
+            return CompactClip(line, HeadlineMaxChars);
+        }
+
+        /// <summary>Runtime card line 1 from a story-bible id.</summary>
+        public static string CardHeadline(string characterId)
+        {
+            return CardHeadline(CardOf(characterId));
+        }
+
+        /// <summary>Runtime card line 2: "47 · Spirits (Alcohol) · Ashford · T1 ★" (age · scheme · start city · tier stars; empty parts skipped).</summary>
+        public static string CardSubline(CharacterCard card)
+        {
+            if (card == null) return "";
+            string line = "";
+            if (card.age > 0) line += card.age.ToString();
+            if (card.scheme.Length > 0) line += (line.Length > 0 ? " · " : "") + card.scheme;
+            if (card.cityName.Length > 0) line += (line.Length > 0 ? " · " : "") + card.cityName;
+            if (card.tier > 0) line += (line.Length > 0 ? " · " : "") + "T" + card.tier + " " + Stars(card.tier);
+            return line;
+        }
+
+        /// <summary>Runtime card line 2 from a story-bible id.</summary>
+        public static string CardSubline(string characterId)
+        {
+            return CardSubline(CardOf(characterId));
+        }
+
+        /// <summary>Runtime card text (what CSEL_Card RowText caches): headline + newline + subline; "" for an empty card.</summary>
+        public static string CardCompactText(CharacterCard card)
+        {
+            string head = CardHeadline(card);
+            if (head.Length == 0) return "";
+            string sub = CardSubline(card);
+            return sub.Length > 0 ? head + "\n" + sub : head;
+        }
+
+        /// <summary>Runtime card text from a story-bible id.</summary>
+        public static string CardCompactText(string characterId)
+        {
+            return CardCompactText(CardOf(characterId));
+        }
+
+        /// <summary>Medallion initials (2 letters): first letters of the first and last non-nickname word ("Cormac "Mac" Tulley" → "CT"); one word → its first two letters; none → "".</summary>
+        public static string DetailInitials(CharacterCard card)
+        {
+            return card == null ? "" : Initials(card.name);
+        }
+
+        /// <summary>Medallion initials from a story-bible id.</summary>
+        public static string DetailInitials(string characterId)
+        {
+            return DetailInitials(CardOf(characterId));
+        }
+
+        private static string Initials(string name)
+        {
+            string text = (name ?? "").Trim();
+            if (text.Length == 0) return "";
+            string[] parts = text.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            string first = "", last = "";
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string word = parts[i];
+                if (word.Length == 0) continue;
+                if (word[0] == '"' || word[0] == '\'') continue;   // nicknames like "Mac"
+                if (!char.IsLetter(word[0])) continue;
+                if (first.Length == 0) first = word;
+                last = word;
+            }
+            if (first.Length == 0) return "";
+            if (last != first) return char.ToUpperInvariant(first[0]).ToString() + char.ToUpperInvariant(last[0]);
+            if (first.Length >= 2) return char.ToUpperInvariant(first[0]).ToString() + char.ToUpperInvariant(first[1]);
+            return char.ToUpperInvariant(first[0]).ToString();
+        }
+
+        /// <summary>Detail strip line: "Family: O'Kane · Standing: Top 10%" (empty parts dropped).</summary>
+        public static string DetailFamilyStanding(CharacterCard card)
+        {
+            if (card == null) return "";
+            string line = "";
+            if (card.familyName.Length > 0) line += "Family: " + card.familyName;
+            if (card.standingBand.Length > 0) line += (line.Length > 0 ? " · " : "") + "Standing: " + card.standingBand;
+            return line;
+        }
+
+        /// <summary>Detail strip family/standing line from a story-bible id.</summary>
+        public static string DetailFamilyStanding(string characterId)
+        {
+            return DetailFamilyStanding(CardOf(characterId));
+        }
+
+        /// <summary>Detail strip bond line: "Bond: Bridie O'Kane · Ashford · playable cross-link" (city omitted when empty; the bond note stays in BondLine).</summary>
+        public static string DetailBondLine(CharacterCard card)
+        {
+            if (card == null || card.bondName.Length == 0) return "";
+            string kind = card.bondPlayable ? "playable cross-link" : "NPC";
+            string city = card.bondCityName ?? "";
+            return "Bond: " + card.bondName + (city.Length > 0 ? " · " + city : "") + " · " + kind;
+        }
+
+        /// <summary>Detail strip bond line from a story-bible id.</summary>
+        public static string DetailBondLine(string characterId)
+        {
+            return DetailBondLine(CardOf(characterId));
+        }
+
+        /// <summary>Detail strip bio: "Bio: &lt;bio&gt;" ("" when the bio is empty).</summary>
+        public static string DetailBioLine(CharacterCard card)
+        {
+            if (card == null || card.bio.Length == 0) return "";
+            return "Bio: " + card.bio;
+        }
+
+        /// <summary>Detail strip bio from a story-bible id.</summary>
+        public static string DetailBioLine(string characterId)
+        {
+            return DetailBioLine(CardOf(characterId));
+        }
+
+        private static string CompactClip(string text, int max)
+        {
+            string s = text ?? "";
+            if (max <= 0) return "";
+            if (s.Length <= max) return s;
+            if (max == 1) return "\u2026";
+            return s.Substring(0, max - 1) + "\u2026";
         }
 
         /// <summary>Family accent tone: O'Kane amber, Beaumont green, Halloran cream.</summary>

@@ -89,6 +89,7 @@ namespace Underlord.Gameplay
         private Vector3 _fillBasePos;
         private Vector3 _fillBaseScale;
         private float _restFov = 60f;
+        private PlayerController _playerController;
         private float _window01;
         private float _fov01;
         private float _shakeBurstStart;
@@ -116,6 +117,7 @@ namespace Underlord.Gameplay
         {
             UnsubscribeStation();
             StopPourLoop();
+            if (_playerController != null) _playerController.SetFovOffset(0f);
         }
 
         private void Update()
@@ -139,11 +141,22 @@ namespace Underlord.Gameplay
                 || (state == MixStationState.Ready && stampAge < readyHoldSeconds);
             _window01 = Mathf.MoveTowards(_window01, windowOpen ? 1f : 0f, dt / Mathf.Max(0.0001f, riseSeconds));
 
-            // Optional camera FOV nudge toward the still while the minigame window is open.
+            // Optional camera FOV nudge toward the still while the minigame window is open. The PlayerController owns
+            // Camera.fieldOfView (single writer): send the eased zoom as an additive relative offset (focusFov - restingFov,
+            // e.g. 52 - 60 = -8 deg) so the base FOV (settings, default 80) and the sprint kick combine with it instead of
+            // being overwritten. Only when there is no PlayerController (bare scene / unit tests) write the camera directly.
             _fov01 = Mathf.MoveTowards(_fov01, windowOpen ? 1f : 0f, dt / Mathf.Max(0.0001f, fovBlendSeconds));
             if (cameraRoot != null)
             {
-                cameraRoot.fieldOfView = _restFov + (focusFov - _restFov) * _fov01;
+                if (_playerController == null) _playerController = cameraRoot.GetComponentInParent<PlayerController>();
+                if (_playerController != null)
+                {
+                    _playerController.SetFovOffset((focusFov - restingFov) * _fov01);
+                }
+                else
+                {
+                    cameraRoot.fieldOfView = _restFov + (focusFov - _restFov) * _fov01;
+                }
             }
 
             // 0.35 s shake burst after a lock: +/-0.04 m vertical, +/-10 deg roll at ~3.5 Hz.
@@ -256,6 +269,7 @@ namespace Underlord.Gameplay
                 _fillBaseScale = fillRoot.localScale;
             }
             _restFov = cameraRoot != null && cameraRoot.fieldOfView > 1f ? cameraRoot.fieldOfView : restingFov;
+            _playerController = cameraRoot != null ? cameraRoot.GetComponentInParent<PlayerController>() : null;
             _captured = true;
         }
 

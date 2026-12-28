@@ -22,7 +22,8 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("CHARACTER SELECT", CharacterSelectFormat.Kicker);
             Assert.AreEqual("WHO IS COMING BACK?", CharacterSelectFormat.Title);
             Assert.IsTrue(CharacterSelectFormat.Subtitle.IndexOf("corridor", System.StringComparison.Ordinal) >= 0);
-            Assert.AreEqual("[Arrows / WASD] move · [Tab / 1-3] family · [Enter] Start · [Esc] Back", CharacterSelectFormat.NavHint);
+            Assert.AreEqual("[A/D] family · [W/S] pick · [1-3] jump · [Enter] Start · [Esc] Back", CharacterSelectFormat.NavHint);
+            Assert.AreEqual(CharacterSelectFormat.NavHint, CharacterSelectFormat.FooterHint);
             Assert.AreEqual("Back", CharacterSelectFormat.BackLabel);
             Assert.AreEqual("Start", CharacterSelectFormat.StartLabel);
             Assert.AreEqual("No character selected", CharacterSelectFormat.ErrorNoSelection);
@@ -496,6 +497,59 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("O'KANE — 5 playable · Spirits (Alcohol)", CharacterSelectFormat.FamilyHeader("okane", 5));
             Assert.AreEqual("HALLORAN — 0 playable · Botanicals (Bud)", CharacterSelectFormat.FamilyHeader("halloran", 0));
             Assert.AreEqual("", CharacterSelectFormat.FamilyHeader("nobody", 3));
+        }
+
+        [Test]
+        public void CompactCardAndDetailStripHelpers()
+        {
+            CharacterSelectFormat.CharacterCard mac = CharacterSelectFormat.CardOf("mac_tulley");
+            // family header pieces + counter chip
+            Assert.AreEqual("O'KANE", CharacterSelectFormat.FamilyUpper("okane"));
+            Assert.AreEqual("BEAUMONT", CharacterSelectFormat.FamilyUpper("beaumont"));
+            Assert.AreEqual("HALLORAN", CharacterSelectFormat.FamilyUpper("halloran"));
+            Assert.AreEqual("", CharacterSelectFormat.FamilyUpper("nobody"));
+            Assert.AreEqual("7 playable · Spirits (Alcohol)", CharacterSelectFormat.FamilyCountLine("okane", 7));
+            Assert.AreEqual("0 playable · Gambling", CharacterSelectFormat.FamilyCountLine("beaumont", 0));
+            Assert.AreEqual("6 playable · Botanicals (Bud)", CharacterSelectFormat.FamilyCountLine("halloran", 6));
+            Assert.AreEqual("", CharacterSelectFormat.FamilyCountLine("nobody", 4));
+            Assert.AreEqual("20 playable · 3 houses", CharacterSelectFormat.CounterLine(20, 3));
+            Assert.AreEqual("1 playable · 1 house", CharacterSelectFormat.CounterLine(1, 1));
+            Assert.AreEqual("0 playable", CharacterSelectFormat.CounterLine(0, 0));
+            Assert.AreEqual("0 playable · 1 house", CharacterSelectFormat.CounterLine(-3, 1), "negative counts clamp");
+            // card line 1: name — role, no selection marker, clipped to HeadlineMaxChars with an ellipsis
+            Assert.AreEqual("Cormac \"Mac\" Tulley — The Still Hand", CharacterSelectFormat.CardHeadline(mac));
+            Assert.AreEqual("Cormac \"Mac\" Tulley — The Still Hand", CharacterSelectFormat.CardHeadline("mac_tulley"));
+            string longest = CharacterSelectFormat.CardHeadline("nicky_trevino");
+            Assert.AreEqual(CharacterSelectFormat.HeadlineMaxChars, longest.Length, "51-char headline clipped to 44: " + longest);
+            Assert.IsTrue(longest.EndsWith("\u2026", System.StringComparison.Ordinal), longest);
+            Assert.IsFalse(longest.StartsWith(">", System.StringComparison.Ordinal), "compact card has no > marker");
+            Assert.AreEqual("", CharacterSelectFormat.CardHeadline("nobody"));
+            // card line 2: age · scheme · start city · tier stars
+            Assert.AreEqual("47 · Spirits (Alcohol) · Ashford · T1 ★", CharacterSelectFormat.CardSubline(mac));
+            Assert.AreEqual("34 · Gambling · " + CharacterSelectFormat.StartCityName("dash_beaumont") + " · T2 ★★", CharacterSelectFormat.CardSubline("dash_beaumont"));
+            Assert.AreEqual("", CharacterSelectFormat.CardSubline("nobody"));
+            Assert.AreEqual("Cormac \"Mac\" Tulley — The Still Hand\n47 · Spirits (Alcohol) · Ashford · T1 ★", CharacterSelectFormat.CardCompactText(mac));
+            Assert.AreEqual(CharacterSelectFormat.CardCompactText(mac), CharacterSelectFormat.CardCompactText("mac_tulley"));
+            Assert.AreEqual(2, CharacterSelectFormat.CardCompactText(mac).Split('\n').Length, "compact card is exactly two lines (no bio/boon/skill)");
+            Assert.IsFalse(CharacterSelectFormat.CardCompactText(mac).Contains(CharacterSelectFormat.Bio("mac_tulley")), "no bio in the compact card");
+            Assert.AreEqual("", CharacterSelectFormat.CardCompactText("nobody"));
+            // medallion initials: first + last word, nicknames skipped
+            Assert.AreEqual("CT", CharacterSelectFormat.DetailInitials(mac));
+            Assert.AreEqual("BO", CharacterSelectFormat.DetailInitials("bridie_okane"));
+            Assert.AreEqual("DO", CharacterSelectFormat.DetailInitials("desmond_okane"));
+            Assert.AreEqual("MB", CharacterSelectFormat.DetailInitials("mo_baptiste"));
+            Assert.AreEqual("", CharacterSelectFormat.DetailInitials("nobody"));
+            CharacterSelectFormat.CharacterCard one = CharacterSelectFormat.Resolve("solo", "Cher", "", 0, "", "", "", 0, "", "", "", "", "", "", "", false, "", "");
+            Assert.AreEqual("CH", CharacterSelectFormat.DetailInitials(one), "one-word name -> first two letters");
+            // detail strip lines
+            Assert.AreEqual("Family: O'Kane · Standing: Bottom 10%", CharacterSelectFormat.DetailFamilyStanding(mac));
+            Assert.AreEqual("Bond: Bridie O'Kane · Ashford · playable cross-link", CharacterSelectFormat.DetailBondLine(mac));
+            Assert.AreEqual("Bond: Griffin \"Griff\" Doyle · Ashford · NPC", CharacterSelectFormat.DetailBondLine("bridie_okane"));
+            Assert.AreEqual("Bio: " + CharacterSelectFormat.Bio("mac_tulley"), CharacterSelectFormat.DetailBioLine(mac));
+            Assert.AreEqual("", CharacterSelectFormat.DetailFamilyStanding("nobody"));
+            Assert.AreEqual("", CharacterSelectFormat.DetailBondLine("nobody"));
+            Assert.AreEqual("", CharacterSelectFormat.DetailBioLine("nobody"));
+            Assert.AreEqual("", CharacterSelectFormat.DetailInitials((CharacterSelectFormat.CharacterCard)null));
         }
 
         [Test]

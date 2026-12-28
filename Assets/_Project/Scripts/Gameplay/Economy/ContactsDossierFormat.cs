@@ -374,7 +374,7 @@ namespace Underlord.UI
             if (!bond) return "";
             int m = bondMemory < 0 ? 0 : (bondMemory > MaxBondMemory ? MaxBondMemory : bondMemory);
             StringBuilder sb = new StringBuilder(MaxBondMemory);
-            for (int i = 0; i < MaxBondMemory; i++) sb.Append(i < m ? PipFull[i] : PipEmpty);
+            for (int i = 0; i < MaxBondMemory; i++) sb.Append(i < m ? PipFull[i] : PipEmpty[0]);
             return sb.ToString();
         }
 
