@@ -89,10 +89,16 @@ namespace Underlord.HandsVerifier
             l.AddRange(LawRuntimeTests());
             // --- UI Phase 1: container / storage screen (pure format + state + actions on real Core + stash hook)
             l.AddRange(ContainerScreenTests());
+            // --- UI Phase 2: mixing / recipe bench (pure format + actions on real Core/catalog + session + lab bench hook)
+            l.AddRange(RecipeBenchTests());
             // --- Phase 1 HUD hotbar view-model (HotbarFormat, real Core bottles)
             RegisterHotbar(l);
             // --- Phase 1 Sleep / End-of-Day Summary (SleepSummaryLayout + real Core Sleep + BedInteractable hook)
             RegisterSleepSummary(l);
+            // --- Phase 2 Busted / Arrested screen (BustedScreenFormat + real Core frisk + BustedDirector hook)
+            RegisterBusted(l);
+            // --- Phase 2 Weekly Tribute prompt (TributePromptFormat + real Core tribute verbs + TributeDirector)
+            RegisterTributePrompt(l);
             // --- static source scans
             l.Add(T("Static_HandsSources_NoStateWrites_GatesWired", Static_HandsSources_NoStateWrites_GatesWired));
             return l;

@@ -287,3 +287,5 @@ MonoBehaviour:
   - {fileID: 11400000, guid: a7d675ec3350749ad965f1525096c355, type: 2}
   - {fileID: 11400000, guid: 98b527eb5956f43ca989b06e2913765d, type: 2}
   - {fileID: 11400000, guid: 89ce59b52ad4d4991b70e8ab1318768c, type: 2}
+  vehicles:
+  - {fileID: 11400000, guid: e32cf4c0a077844a184edb515af6d4a3, type: 2}

@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UL.Core::Underlord.Core.CityAsset
   id: st_jude
   displayName: St. Jude Parish
-  sceneName: 
+  sceneName: City_St_Jude
   unlockLevel: 4
   neighbors:
   - millport

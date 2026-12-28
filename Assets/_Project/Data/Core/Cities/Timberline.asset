@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UL.Core::Underlord.Core.CityAsset
   id: timberline
   displayName: Timberline
-  sceneName: 
+  sceneName: City_Timberline
   unlockLevel: 5
   neighbors:
   - st_jude

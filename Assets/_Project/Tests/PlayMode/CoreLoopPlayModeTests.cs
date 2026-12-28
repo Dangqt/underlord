@@ -8,6 +8,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using Underlord.Core;
 using Underlord.Gameplay;
+using Underlord.UI;
 
 namespace Underlord.Tests.PlayMode
 {
@@ -88,35 +89,46 @@ namespace Underlord.Tests.PlayMode
             Assert.IsNotNull(product, "Catalog has no 'bourbon' product.");
             int baseCost = product.baseCost;
 
-            // ---- buy the base bottle at the Hardware counter
-            string firstOffer = shop.NextOfferId;
-            Assert.AreEqual("bourbon", firstOffer, "The shop rotation should start with the base bottle.");
-            int cleanBefore = gm.State.player.cleanCash;
+            // ---- buy the base bottle at the Hardware counter (Phase 2UI: the counter opens the Vendor Counter screen)
+            VendorScreenUI vendor = FindFirst<VendorScreenUI>();
+            Assert.IsNotNull(vendor, "No VendorScreenUI in City_Ashford (Phase 2 UI, wired on HUD_Canvas).");
             shop.Interact();
+            Assert.IsTrue(vendor.IsOpen, "ShopCounterInteractable.Interact() should open the Vendor Counter screen (openScreenOnInteract).");
+            Assert.AreEqual(vendor.OfferCount, shop.OfferCount, "Vendor screen offers should mirror the counter offers (base + ingredients).");
+            Assert.IsTrue(shop.GetOffer(0).id == "bourbon" && !shop.GetOffer(0).isIngredient, "Offer 0 should be the base bottle (bourbon).");
+            int cleanBefore = gm.State.player.cleanCash;
+            vendor.Select(0);
+            vendor.SelectBulk(0); // bulk x1
+            Assert.IsTrue(vendor.BuySelected(), "Vendor BuySelected (base bottle) failed: " + vendor.Feedback);
             Assert.AreEqual("", shop.LastError, "Shop base bottle purchase failed: " + shop.LastError);
             Assert.AreEqual(1, gm.BottleCount, "After buying the base bottle the carried bottle count should be 1.");
             Assert.AreEqual(cleanBefore - baseCost, gm.State.player.cleanCash, "The base bottle should cost ProductData.baseCost (" + baseCost + ") from clean cash.");
             Assert.AreEqual(baseCost, shop.LastPricePaid, "shop.LastPricePaid should equal the base bottle cost.");
 
-            // ---- buy 2 ingredients (the next two rotation offers)
+            // ---- buy 2 ingredients (offers 1 and 2: the ingredient rotation order after the base bottle)
             string[] boughtIngredients = new string[2];
             for (int k = 0; k < 2; k++)
             {
-                string offerId = shop.NextOfferId;
-                Assert.IsFalse(string.IsNullOrEmpty(offerId), "Shop NextOfferId is empty before ingredient press " + k + ".");
-                IngredientData ingredient = gm.Catalog.FindIngredient(offerId);
-                Assert.IsNotNull(ingredient, "Expected an ingredient offer for press " + k + ", got '" + offerId + "' (not in catalog.ingredients).");
-                int countBefore = gm.GetIngredientCount(offerId);
+                int offerIndex = 1 + k;
+                Assert.Less(offerIndex, shop.OfferCount, "Expected an ingredient offer at index " + offerIndex + ".");
+                ShopCounterInteractable.VendorOffer offer = shop.GetOffer(offerIndex);
+                Assert.IsTrue(offer.isIngredient, "Offer " + offerIndex + " should be an ingredient, got '" + offer.id + "'.");
+                IngredientData ingredient = gm.Catalog.FindIngredient(offer.id);
+                Assert.IsNotNull(ingredient, "Offer '" + offer.id + "' is not in catalog.ingredients.");
+                int countBefore = gm.GetIngredientCount(offer.id);
                 long cashBefore = (long)gm.State.player.cleanCash + gm.State.player.dirtyCash;
-                shop.Interact();
-                Assert.AreEqual("", shop.LastError, "Shop ingredient purchase '" + offerId + "' failed: " + shop.LastError);
-                Assert.AreEqual(offerId, ingredient.id, "Ingredient id mismatch.");
-                Assert.AreEqual(countBefore + 1, gm.GetIngredientCount(offerId), "Ingredient '" + offerId + "' should have increased by 1.");
-                Assert.AreEqual(cashBefore - ingredient.cost, (long)gm.State.player.cleanCash + gm.State.player.dirtyCash, "Ingredient '" + offerId + "' should cost IngredientData.cost (" + ingredient.cost + ").");
-                boughtIngredients[k] = offerId;
+                vendor.Select(offerIndex);
+                vendor.SelectBulk(0);
+                Assert.IsTrue(vendor.BuySelected(), "Vendor BuySelected (ingredient '" + offer.id + "') failed: " + vendor.Feedback);
+                Assert.AreEqual("", shop.LastError, "Shop ingredient purchase '" + offer.id + "' failed: " + shop.LastError);
+                Assert.AreEqual(countBefore + 1, gm.GetIngredientCount(offer.id), "Ingredient '" + offer.id + "' should have increased by 1.");
+                Assert.AreEqual(cashBefore - ingredient.cost, (long)gm.State.player.cleanCash + gm.State.player.dirtyCash, "Ingredient '" + offer.id + "' should cost its catalog cost (" + ingredient.cost + ").");
+                boughtIngredients[k] = offer.id;
             }
+            vendor.Close();
+            Assert.IsFalse(vendor.IsOpen, "Vendor screen should close after buying.");
             Assert.IsTrue(gm.IngredientTotal >= 2, "Expected at least 2 ingredients in the inventory, got " + gm.IngredientTotal + ".");
-            Assert.AreNotEqual(boughtIngredients[0], boughtIngredients[1], "The shop rotation should offer two different ingredients.");
+            Assert.AreNotEqual(boughtIngredients[0], boughtIngredients[1], "The shop offers should include two different ingredients.");
 
             // ---- load base, pour it (hold pour), add a stocked ingredient
             Assert.IsTrue(station.LoadBase(), "MixStation.LoadBase() failed: " + station.LastError);

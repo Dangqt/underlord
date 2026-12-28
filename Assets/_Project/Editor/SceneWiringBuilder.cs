@@ -417,7 +417,37 @@ namespace Underlord.EditorTools
                     SetField(demand, "poolRoot", ctx.root, ctx);
 
                 }
+
+                {
+                    // System 8 (Frankie, PM T-28): street checkpoints - the spawner builds the Checkpoint_<n> root, its
+                    // Search child (BoxCollider + SearchInteractable), two trooper bodies and the WorldTitleTag at runtime.
+                    Transform spawnersRoot = ctx.root.Find("Spawners");
+                    Transform cpParent = spawnersRoot != null ? spawnersRoot : ctx.root;
+                    GameObject cpGo = ChildAt(cpParent, "CheckpointSpawner", new Vector3(0f, 0.10f, 0f));
+                    CheckpointSpawner cp = Add<CheckpointSpawner>(cpGo, ctx);
+                    Transform playerT = ctx.root.Find("Player");
+                    if (playerT != null) SetField(cp, "playerTransform", playerT, ctx);
+                    SetField(cp, "poolRoot", ctx.root, ctx);
+                    Vector3[] spotPos = ctx.dialogue
+                        ? new Vector3[] { new Vector3(46f, 0.1f, 23.2f), new Vector3(93f, 0.1f, 16.5f), new Vector3(20f, 0.1f, 25.0f), new Vector3(8f, 0.1f, 37.0f) }
+                        : new Vector3[] { new Vector3(76f, 0.1f, 37f), new Vector3(96f, 0.1f, 37f), new Vector3(112f, 0.1f, 37f) };
+                    Transform[] spots = new Transform[spotPos.Length];
+                    for (int i = 0; i < spotPos.Length; i++)
+                        spots[i] = AnchorTransform("Checkpoint_Spot_" + (i + 1), cpParent, spotPos[i], ctx);
+                    SetField(cp, "checkpointSpots", spots, ctx);
+                    ctx.notes.Add("CheckpointSpawner on Spawners with " + spots.Length + " street checkpoints (Checkpoint_Spot_1.." + spots.Length + ")");
+                }
                 CityTravelService travelService = BuildGameRoot(ctx, database, salePoint, sites);
+                {
+                    // Phase 2 (Theo): BustedDirector watches SearchInteractable.Resolved / InvestigationState under_arrest and shows BustedUI.
+                    Transform gameRootT = ctx.root.Find("GameRoot");
+                    Transform bdParent = gameRootT != null ? gameRootT : ctx.root;
+                    GameObject bdGo = ChildAt(bdParent, "BustedDirector", new Vector3(0f, 0.10f, 0f));
+                    Add<BustedDirector>(bdGo, ctx);
+                    // Phase 2 (Theo): TributeDirector opens the weekly tribute prompt once per due period (snooze on Esc).
+                    GameObject tdGo = ChildAt(bdParent, "TributeDirector", new Vector3(0f, 0.10f, 0f));
+                    Add<TributeDirector>(tdGo, ctx);
+                }
                 BuildHud(ctx, mixStation, darleneRunner, randyRunner, travelService);
                 BuildEventSystem(ctx);
                 BuildWorldLabels(ctx); // after everything is built: WorldLabels director + WorldTitleTag on Interactables / Npcs / Sites
@@ -1475,10 +1505,21 @@ namespace Underlord.EditorTools
             PauseMenuUI pauseMenu = Add<PauseMenuUI>(hud, ctx);
             // Phase 1 UI (Theo): Sleep / End-of-Day summary (SLEEP_Panel, IScreen Meta -> timeScale 0; ticker uses scaled deltaTime, no pauseWhileOpen needed).
             Add<SleepSummaryUI>(hud, ctx);
+            // Phase 2 UI (Theo): Busted / arrested screen (IScreen Meta -> timeScale 0 owned; ticker scaled deltaTime, no pauseWhileOpen).
+            Add<BustedUI>(hud, ctx);
+            // Phase 2 UI (Theo): Weekly Tribute / Collection prompt (IScreen Meta -> timeScale 0 owned; Pay Clean / Stall / Default).
+            Add<TributePromptUI>(hud, ctx);
             // Phase 1 UI (Lux): tabbed Settings modal (Video / Audio / Controls), runtime-built, IScreen System layer.
             Add<SettingsUI>(hud, ctx);
             // Phase 1 UI (Frankie): container / storage transfer screen (split grid, Shift+Click quick-move, split). Layer 1 (time live).
             ContainerScreenUI containerScreen = Add<ContainerScreenUI>(hud, ctx);
+            // Phase 2 UI (Rocco): vendor / shop counter screen (bulk +1/+5/+10, capacity check); LiveOverlay (time runs, shops shut at 18:00; not in pauseWhileOpen).
+            Add<VendorScreenUI>(hud, ctx);
+            // Phase 2 UI (Frankie): mixing / recipe bench (base + 1-3 mix-ins, predicted effects, batch name, Start Mix); LiveOverlay.
+            Add<RecipeBenchUI>(hud, ctx);
+            // Phase 2 UI (Lux): Property & Handler clipboard ([K] hotkey, Meta layer, timeScale 0 owned) + its hotkey component.
+            Add<StaffClipboardUI>(hud, ctx);
+            Add<StaffClipboardHotkey>(hud, ctx);
             // Phase 1 UI (Rocco): runtime hooks binder - PauseMenuUI/TitleScreenUI -> SettingsUI, SaveLoadUI, Continue (zero serialized fields).
             Add<UiHooksBinder>(hud, ctx);
             TitleScreenUI titleUi = hud.GetComponent<TitleScreenUI>();

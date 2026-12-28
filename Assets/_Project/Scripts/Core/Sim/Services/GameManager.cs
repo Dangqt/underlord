@@ -110,6 +110,7 @@ namespace Underlord.Core
                 State = previous;
                 throw new ArgumentException("unknown playable character: '" + characterId + "'", "characterId");
             }
+            if (!string.IsNullOrEmpty(characterId)) VehicleRules.EnsureStartingVehicle(State, Config, Catalog);
             if (_utcNow != null) State.lastSimUtc = _utcNow();
             StartFreshLedger();
             LastSleepSummary = null;
@@ -186,6 +187,8 @@ namespace Underlord.Core
             }
             // L7: faction questlines (first step active, the rest locked).
             QuestRules.EnsureQuests(state, catalog);
+            // System 9 (T-01): the starting car from the catalog's first VehicleData (with its trunk stash).
+            VehicleRules.EnsureStartingVehicle(state, cfg, catalog);
             return state;
         }
 
@@ -234,6 +237,8 @@ namespace Underlord.Core
             LieutenantRules.EnsureRoster(State, Config);
             NemesisRules.EnsureRoster(State, Config, Catalog);
             QuestRules.EnsureQuests(State, Catalog);
+            // System 9 (T-01): v11 saves load with an empty vehicle list — hand out the starting car.
+            VehicleRules.EnsureStartingVehicle(State, Config, Catalog);
             if (State.cities != null)
             {
                 for (int i = 0; i < State.cities.Count; i++)
@@ -2543,6 +2548,173 @@ namespace Underlord.Core
             return CoreResult.Ok();
         }
 
+        // ===================================================================== vehicles (System 9, T-01)
+
+        /// <summary>The player's vehicles (WorldState.vehicles; read-only view).</summary>
+        public IReadOnlyList<VehicleState> Vehicles
+        {
+            get { EnsureState(); return State.vehicles ?? new List<VehicleState>(); }
+        }
+
+        /// <summary>The player's car (the first vehicle; null when none).</summary>
+        public VehicleState CurrentVehicle
+        {
+            get { EnsureState(); return VehicleRules.OwnedVehicle(State); }
+        }
+
+        /// <summary>The player's vehicle by id (null when unknown).</summary>
+        public VehicleState FindVehicle(string vehicleId)
+        {
+            EnsureState();
+            return VehicleRules.Find(State, vehicleId);
+        }
+
+        /// <summary>The trunk stash of a vehicle (default: the current car) — a StashKinds.Trunk stash; deposit/withdraw through TryDepositStash / TryWithdrawStash.</summary>
+        public StashState VehicleTrunkStash(string vehicleId = null)
+        {
+            EnsureState();
+            VehicleState vehicle = string.IsNullOrEmpty(vehicleId) ? VehicleRules.OwnedVehicle(State) : VehicleRules.Find(State, vehicleId);
+            if (vehicle == null) return null;
+            return FindStash(vehicle.trunkStashId);
+        }
+
+        /// <summary>Fuel cost in clean dollars to add `amount` fuel units to the current car (preview; VehicleRules.RefuelCost).</summary>
+        public int RefuelCostFor(int amount)
+        {
+            EnsureState();
+            return VehicleRules.RefuelCost(amount, Config);
+        }
+
+        /// <summary>
+        /// Refuels a vehicle: adds `amount` fuel (clamped to the tank room) and charges the clean
+        /// cash price (VehicleRules.RefuelCost: ceil(units x vehicleRefuelCost / vehicleRefuelUnits)
+        /// — $40 for 50 units). Refusals: "unknown vehicle: '...'", "amount must be >= 1",
+        /// "tank is already full", "insufficient clean cash: need $N, have $M". Logs vehicle_refueled.
+        /// </summary>
+        public CoreResult TryRefuel(string vehicleId, int amount)
+        {
+            EnsureState();
+            VehicleState vehicle = VehicleRules.Find(State, vehicleId);
+            if (vehicle == null) return CoreResult.Fail("unknown vehicle: '" + (vehicleId ?? "") + "'");
+            if (amount <= 0) return CoreResult.Fail("amount must be >= 1");
+            int cap = VehicleRules.TankCapacity(Config);
+            int room = cap - vehicle.fuel;
+            if (room <= 0) return CoreResult.Fail("tank is already full");
+            int add = amount < room ? amount : room;
+            int cost = VehicleRules.RefuelCost(add, Config);
+            if (State.player.cleanCash < cost)
+            {
+                return CoreResult.Fail("insufficient clean cash: need $" + cost.ToString(CultureInfo.InvariantCulture) + ", have $" + State.player.cleanCash.ToString(CultureInfo.InvariantCulture));
+            }
+            if (cost > 0) AddCleanCash(-cost);
+            vehicle.fuel = VehicleRules.ClampFuel(vehicle.fuel + add, Config);
+            LogAndRaise(vehicle.cityId, WorldEventTypes.VehicleRefueled, OwnerIds.Player, vehicle.id,
+                "Refuelled " + DisplayNameOr(vehicle.displayName, vehicle.id) + ": +" + add.ToString(CultureInfo.InvariantCulture)
+                + " fuel ($" + cost.ToString(CultureInfo.InvariantCulture) + " clean; tank " + vehicle.fuel.ToString(CultureInfo.InvariantCulture) + "/" + cap.ToString(CultureInfo.InvariantCulture) + ").");
+            RefreshStory();
+            return CoreResult.Ok();
+        }
+
+        /// <summary>
+        /// Fill up (the "Fill up — $40" action): adds up to vehicleRefuelUnits (50) fuel to a
+        /// vehicle (default: the current car) for the pro-rated clean price. Returns the
+        /// TryRefuel result; "no vehicle" when none is given/found.
+        /// </summary>
+        public CoreResult TryFillUp(string vehicleId = null)
+        {
+            EnsureState();
+            VehicleState vehicle = string.IsNullOrEmpty(vehicleId) ? VehicleRules.OwnedVehicle(State) : VehicleRules.Find(State, vehicleId);
+            if (vehicle == null) return CoreResult.Fail(string.IsNullOrEmpty(vehicleId) ? "no vehicle" : "unknown vehicle: '" + vehicleId + "'");
+            return TryRefuel(vehicle.id, VehicleRules.RefuelFillAmount(Config));
+        }
+
+        /// <summary>
+        /// Auto-drive fast travel in the current car (vehicle required; plain Travel() stays the
+        /// no-car path). Checks: vehicle present and parked in the player's current city, jail,
+        /// unknown city, unlock level, already there, fuel >= VehicleRules.FuelForDrive(DriveTicks).
+        /// A dry tank refuses with "Out of fuel — the tank is dry." and logs vehicle_out_of_fuel.
+        /// On success: burns the fuel, advances DriveTicks = max(1, travelTicks / divisor) ticks,
+        /// moves player + vehicle, trips++, logs vehicle_driven, saves (SaveNow) and reports
+        /// checkpointInterrupt (VehicleRules.CheckpointInterrupt hook).
+        /// </summary>
+        public DriveResult TryDrive(string toCityId)
+        {
+            EnsureState();
+            DriveResult result = new DriveResult();
+            result.toCityId = toCityId ?? "";
+            result.fromCityId = State.player.currentCityId ?? "";
+            VehicleState vehicle = VehicleRules.OwnedVehicle(State);
+            if (vehicle == null)
+            {
+                result.error = "no vehicle";
+                return result;
+            }
+            result.vehicleId = vehicle.id ?? "";
+            result.fuelLeft = vehicle.fuel;
+            if (vehicle.cityId != State.player.currentCityId)
+            {
+                result.error = "your vehicle is not in this city";
+                return result;
+            }
+            if (IsJailed)
+            {
+                result.error = "jailed until tick " + State.player.jailUntilTick.ToString(CultureInfo.InvariantCulture);
+                return result;
+            }
+            CityData city = Catalog.FindCity(toCityId);
+            if (city == null)
+            {
+                result.error = "unknown city: '" + (toCityId ?? "") + "'";
+                return result;
+            }
+            if (!CharacterSelectRules.IsCityUnlocked(State.player, city))
+            {
+                result.error = "city '" + city.id + "' is locked until level " + city.unlockLevel.ToString(CultureInfo.InvariantCulture);
+                return result;
+            }
+            if (State.player.currentCityId == toCityId)
+            {
+                result.error = "already in '" + toCityId + "'";
+                return result;
+            }
+            int travelTicks = TravelTicksFor(State.player.currentCityId, toCityId);
+            int driveTicks = VehicleRules.DriveTicks(travelTicks, Config);
+            int fuelNeeded = VehicleRules.FuelForDrive(driveTicks, Config);
+            result.travelTicks = travelTicks;
+            result.ticksAdvanced = driveTicks;
+            result.fuelUsed = fuelNeeded;
+            if (vehicle.fuel < fuelNeeded)
+            {
+                LogAndRaise(vehicle.cityId, WorldEventTypes.VehicleOutOfFuel, OwnerIds.Player, vehicle.id,
+                    DisplayNameOr(vehicle.displayName, vehicle.id) + " is out of fuel — needs " + fuelNeeded.ToString(CultureInfo.InvariantCulture)
+                    + " fuel for the drive to " + CityName(toCityId) + " (tank " + vehicle.fuel.ToString(CultureInfo.InvariantCulture) + ").");
+                result.error = "Out of fuel \u2014 the tank is dry.";
+                result.fuelLeft = vehicle.fuel;
+                return result;
+            }
+            result.checkpointInterrupt = VehicleRules.CheckpointInterrupt(vehicle.id, toCityId, State.tickIndex, Config);
+            vehicle.fuel = VehicleRules.ClampFuel(vehicle.fuel - fuelNeeded, Config);
+            AdvanceTicks(driveTicks);
+            State.player.currentCityId = toCityId;
+            vehicle.cityId = toCityId;
+            vehicle.parkedSpotId = "";
+            vehicle.trips++;
+            result.fuelLeft = vehicle.fuel;
+            result.success = true;
+            LogAndRaise(toCityId, WorldEventTypes.VehicleDriven, OwnerIds.Player, vehicle.id,
+                "Drove " + DisplayNameOr(vehicle.displayName, vehicle.id) + " to " + CityName(toCityId) + " in " + driveTicks.ToString(CultureInfo.InvariantCulture)
+                + " ticks (" + fuelNeeded.ToString(CultureInfo.InvariantCulture) + " fuel; " + vehicle.fuel.ToString(CultureInfo.InvariantCulture) + " left).");
+            RefreshStory();
+            SaveNow();
+            return result;
+        }
+
+        private void EnsureVehicles()
+        {
+            if (State == null) return;
+            if (State.vehicles == null) State.vehicles = new List<VehicleState>();
+        }
+
         // ===================================================================== bank (Wave F)
 
         /// <summary>Clean money held at the bank (PlayerProgress.bankBalance; BankRules).</summary>
@@ -3041,6 +3213,127 @@ namespace Underlord.Core
         {
             EnsureState();
             return TributeRules.Quota(State, Config);
+        }
+
+        /// <summary>
+        /// Wave G2 (T-33) — read-only weekly tribute snapshot for the Tribute Prompt: dueNow
+        /// (the bill is open awaiting Pay Clean / Stall / Default), quota, clean cash /
+        /// canAffordClean, dueTick, deadlineTick (dueTick, or dueTick + stall grace after a
+        /// stall), ticksLeft, daysLeft, stalled / canStall, paidThisWeek, phase.
+        /// </summary>
+        public TributeStatus TributeStatus
+        {
+            get
+            {
+                EnsureState();
+                return TributeRules.Status(State, Config, State.tickIndex);
+            }
+        }
+
+        /// <summary>True while the weekly tribute bill is open awaiting the player's decision (TributeStatus.dueNow).</summary>
+        public bool TributeDueNow
+        {
+            get { EnsureState(); return TributeRules.Status(State, Config, State.tickIndex).dueNow; }
+        }
+
+        /// <summary>
+        /// Tribute Prompt — Pay Clean: pays the weekly quota from clean cash only while the bill
+        /// is open. Refusals: "no tribute due", "not enough clean cash (need $N)" (dirty and bank
+        /// never pay). On success: cleanCash -= quota, tributesPaid++, +xpTributeHit XP, event
+        /// tribute_paid; the first paid tribute marks the run Won (raises OnRunEnded).
+        /// </summary>
+        public CoreResult TryPayTributeClean()
+        {
+            EnsureState();
+            int xpBefore = State.player.xp;
+            int levelBefore = State.player.level;
+            string outcomeBefore = RunOutcomes.Normalise(State.player.runOutcome);
+            List<WorldEvent> events = new List<WorldEvent>();
+            CoreResult r = TributeRules.PayClean(State, Config, State.tickIndex, events);
+            if (!r.success) return r;
+            RaiseLedgerEvents(events);
+            GameEvents.RaiseCashChanged(State.player.cleanCash, State.player.dirtyCash);
+            if (State.player.xp != xpBefore || State.player.level != levelBefore)
+            {
+                GameEvents.RaiseXpChanged(State.player.xp, State.player.level);
+                if (State.player.level > levelBefore) GameEvents.RaiseLevelUp(State.player.level);
+            }
+            RaiseRunEndedIfChanged(outcomeBefore);
+            RefreshStory();
+            return CoreResult.Ok();
+        }
+
+        /// <summary>
+        /// Tribute Prompt — Stall: once per week while the bill is open. Pays nothing now;
+        /// Respect -tributeStallRespectPenalty, home-city Heat +tributeStallHeatPenalty and the
+        /// default deadline moves to dueTick + tributeStallGraceTicks (event tribute_stalled).
+        /// Refusals: "no tribute due", "already stalled this week".
+        /// </summary>
+        public CoreResult TryStallTribute()
+        {
+            EnsureState();
+            string homeId = State.player.homeCityId;
+            int heatBefore = -1;
+            CityState home = FindHomeCity();
+            if (home != null) heatBefore = home.heat;
+            int respectBefore = State.player.respect;
+            List<WorldEvent> events = new List<WorldEvent>();
+            CoreResult r = TributeRules.Stall(State, Config, State.tickIndex, events);
+            if (!r.success) return r;
+            RaiseLedgerEvents(events);
+            if (State.player.respect != respectBefore) GameEvents.RaiseRespectChanged(State.player.respect);
+            home = FindHomeCity();
+            if (home != null && home.heat != heatBefore) GameEvents.RaiseHeatChanged(home.cityId, home.heat);
+            RefreshStory();
+            return CoreResult.Ok();
+        }
+
+        /// <summary>
+        /// Tribute Prompt — Default: declines the open weekly bill now; the enforcement path
+        /// (strike, home Heat +strikeHeat, rival aggression bump, tribute_missed +
+        /// tribute_defaulted; run Lost at strikesBeforeLoss). Refusal: "no tribute due".
+        /// </summary>
+        public CoreResult TryDefaultTribute()
+        {
+            EnsureState();
+            string outcomeBefore = RunOutcomes.Normalise(State.player.runOutcome);
+            int heatBefore = -1;
+            CityState home = FindHomeCity();
+            if (home != null) heatBefore = home.heat;
+            List<WorldEvent> events = new List<WorldEvent>();
+            CoreResult r = TributeRules.Default(State, Config, State.tickIndex, events);
+            if (!r.success) return r;
+            RaiseLedgerEvents(events);
+            home = FindHomeCity();
+            if (home != null && home.heat != heatBefore) GameEvents.RaiseHeatChanged(home.cityId, home.heat);
+            RaiseRunEndedIfChanged(outcomeBefore);
+            RefreshStory();
+            return CoreResult.Ok();
+        }
+
+        private CityState FindHomeCity()
+        {
+            CityState home = State.FindCity(State.player.homeCityId);
+            if (home == null && State.cities != null && State.cities.Count > 0) home = State.cities[0];
+            return home;
+        }
+
+        private void RaiseLedgerEvents(List<WorldEvent> events)
+        {
+            if (events == null) return;
+            for (int i = 0; i < events.Count; i++)
+            {
+                if (events[i] != null) GameEvents.RaiseWorldEvent(events[i]);
+            }
+        }
+
+        private void RaiseRunEndedIfChanged(string outcomeBefore)
+        {
+            string after = RunOutcomes.Normalise(State.player.runOutcome);
+            if (after != (outcomeBefore ?? RunOutcomes.InProgress))
+            {
+                GameEvents.RaiseRunEnded(after, State.player.runOutcomeReason ?? "");
+            }
         }
 
         /// <summary>Run outcome: RunOutcomes.InProgress, Won or Lost (terminal for the slice).</summary>

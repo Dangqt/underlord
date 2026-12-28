@@ -152,6 +152,36 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(UILayer.LiveOverlay, UIScreenRules.LayerFor("TitleScreenUI"), "TitleScreenUI -> LiveOverlay");
             Assert.AreEqual("title", UIScreenRules.ScreenIdFor("TitleScreenUI"), "TitleScreenUI id");
             Assert.AreEqual(UIInputMap.UI_Live, UIScreenRules.InputMapForType("TitleScreenUI"), "title map UI_Live");
+            Assert.AreEqual(UILayer.LiveOverlay, UIScreenRules.LayerFor("VendorScreenUI"), "VendorScreenUI -> LiveOverlay (Phase 2 vendor counter)");
+            Assert.AreEqual("vendor_counter", UIScreenRules.ScreenIdFor("VendorScreenUI"), "VendorScreenUI id vendor_counter");
+            Assert.AreEqual(UIInputMap.UI_Live, UIScreenRules.InputMapForType("VendorScreenUI"), "vendor counter map UI_Live");
+            Assert.IsTrue(UIScreenRules.IsKnownScreenType("VendorScreenUI"), "VendorScreenUI known");
+        }
+
+        [Test]
+        public void Classification_Phase2Panels()
+        {
+            // LiveOverlay (cursor free, timeScale stays 1.0)
+            Assert.AreEqual(UILayer.LiveOverlay, UIScreenRules.LayerFor("RecipeBenchUI"), "RecipeBenchUI -> LiveOverlay");
+            Assert.AreEqual("recipe_bench", UIScreenRules.ScreenIdFor("RecipeBenchUI"), "RecipeBenchUI id recipe_bench");
+            Assert.AreEqual(UIInputMap.UI_Live, UIScreenRules.InputMapForType("RecipeBenchUI"), "recipe bench map UI_Live");
+            // Meta (timeScale 0)
+            Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("BustedUI"), "BustedUI -> Meta");
+            Assert.AreEqual("busted", UIScreenRules.ScreenIdFor("BustedUI"), "BustedUI id busted");
+            Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("StaffClipboardUI"), "StaffClipboardUI -> Meta");
+            Assert.AreEqual("staff_clipboard", UIScreenRules.ScreenIdFor("StaffClipboardUI"), "StaffClipboardUI id staff_clipboard");
+            Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("TributePromptUI"), "TributePromptUI -> Meta");
+            Assert.AreEqual("tribute", UIScreenRules.ScreenIdFor("TributePromptUI"), "TributePromptUI id tribute");
+            Assert.AreEqual(UIInputMap.UI_Modal, UIScreenRules.InputMapForType("BustedUI"), "busted map UI_Modal");
+            Assert.AreEqual(UIInputMap.UI_Modal, UIScreenRules.InputMapForType("StaffClipboardUI"), "staff clipboard map UI_Modal");
+            Assert.AreEqual(UIInputMap.UI_Modal, UIScreenRules.InputMapForType("TributePromptUI"), "tribute map UI_Modal");
+            Assert.IsTrue(UIScreenRules.IsKnownScreenType("BustedUI"), "BustedUI known");
+            Assert.IsTrue(UIScreenRules.IsKnownScreenType("RecipeBenchUI"), "RecipeBenchUI known");
+            Assert.IsTrue(UIScreenRules.IsKnownScreenType("StaffClipboardUI"), "StaffClipboardUI known");
+            Assert.IsTrue(UIScreenRules.IsKnownScreenType("TributePromptUI"), "TributePromptUI known");
+            // full-name inputs resolve too
+            Assert.AreEqual("recipe_bench", UIScreenRules.ScreenIdFor("Underlord.UI.RecipeBenchUI"), "namespace-qualified name");
+            Assert.IsFalse(UIScreenRules.IsKnownScreenType("BustedUIFake"), "unknown near-miss not classified");
         }
 
         [Test]

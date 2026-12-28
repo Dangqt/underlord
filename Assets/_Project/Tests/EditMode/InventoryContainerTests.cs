@@ -820,7 +820,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(11, result.fromSchemaVersion);
+            Assert.AreEqual(12, result.fromSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "v9 state round-trips deep-equal");
             Assert.AreEqual(PackageTiers.Brick, result.state.player.bottles[0].packageTier);
             Assert.AreEqual(3, result.state.player.containers.Count, "dealer pouch + rack + the stash mirror");

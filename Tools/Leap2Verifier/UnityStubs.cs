@@ -44,7 +44,22 @@ namespace UnityEngine
     {
     }
 
-    public class Component
+    public enum FindObjectsInactive
+    {
+        Exclude = 0,
+        Include = 1
+    }
+
+    public class Object
+    {
+        /// <summary>Harness stub (no scene): nothing is ever found, so duck-typed reflection hooks fall through to the legacy path.</summary>
+        public static T[] FindObjectsByType<T>(FindObjectsInactive inactive) where T : Object
+        {
+            return new T[0];
+        }
+    }
+
+    public class Component : Object
     {
     }
 

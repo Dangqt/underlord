@@ -74,6 +74,16 @@ namespace Underlord.Core
         public int strikeHeat = 25;                // missed tribute -> strike: Heat +25
         public int strikeAggressionBump = 5;       // starting guess: rival aggression +5 after a strike
         public int strikesBeforeLoss = 2;          // miss twice -> run is over (M7 wires the lose screen)
+        // Wave G2 (T-33): weekly tribute decision window (TributeRules). The bill opens
+        // tributeDecisionLeadTicks before the due tick for Pay Clean / Stall / Default.
+        // Stall (once per week) costs tributeStallRespectPenalty Respect and adds
+        // tributeStallHeatPenalty Heat in the home city, moving the default deadline to
+        // dueTick + tributeStallGraceTicks. Missing the deadline is the enforcement default
+        // (strike + strikeHeat + rival aggression bump; run Lost at strikesBeforeLoss).
+        public int tributeDecisionLeadTicks = 24; // bill opens for the prompt 24 ticks (1 day) before the due tick
+        public int tributeStallGraceTicks = 24;   // a stalled week defaults this many ticks after the due tick
+        public int tributeStallRespectPenalty = 5; // Respect lost when stalling
+        public int tributeStallHeatPenalty = 10;   // Heat added in the home city when stalling
 
         // ------------------------------------------------------------------ Respect & Heat
         public int startRespect = 10;
@@ -642,6 +652,21 @@ namespace Underlord.Core
         public int bankInterestMinBalance = 100;      // no interest under this balance
         public int bankInterestCapPerDay = 250;       // anti-snowball cap on the daily interest
 
+        // ------------------------------------------------------------------ System 9 (T-01): vehicles
+        // VehicleRules / GameManager.TryRefuel / TryFillUp / TryDrive. Fuel is an integer 0..
+        // vehicleTankCapacity. Auto-drive replaces the travel ticks with max(1, travelTicks /
+        // vehicleDriveTickDivisor) and burns vehicleFuelPerDriveTick fuel per drive tick. One
+        // fill-up adds up to vehicleRefuelUnits fuel for vehicleRefuelCost clean dollars (cost is
+        // pro-rated: ceil(units x cost / units)). A dry tank refuses the drive
+        // ("Out of fuel — the tank is dry."). CheckpointInterrupt rolls per mille for a hook.
+        public int vehicleTankCapacity = 100;          // fuel scale 0..100
+        public int vehicleFuelStart = 60;             // starting car fuel when the VehicleData.fuelStart is <= 0
+        public int vehicleFuelPerDriveTick = 5;       // fuel burned per auto-drive tick
+        public int vehicleDriveTickDivisor = 2;       // auto-drive ticks = max(1, travelTicks / divisor)
+        public int vehicleRefuelUnits = 50;           // one fill-up (VehicleData-independent)
+        public int vehicleRefuelCost = 40;            // clean dollars per fill-up of vehicleRefuelUnits ("Fill up — $40")
+        public int vehicleCheckpointInterruptPerMille = 150; // per-mille chance a drive rolls a checkpoint interrupt
+
         /// <summary>Fresh copy of the defaults (used by tests and by the Unity asset wrapper).</summary>
         public BalanceConfig Clone()
         {
@@ -685,6 +710,10 @@ namespace Underlord.Core
                 tributeCityScaling = tributeCityScaling,
                 strikeHeat = strikeHeat,
                 strikeAggressionBump = strikeAggressionBump,
+                tributeDecisionLeadTicks = tributeDecisionLeadTicks,
+                tributeStallGraceTicks = tributeStallGraceTicks,
+                tributeStallRespectPenalty = tributeStallRespectPenalty,
+                tributeStallHeatPenalty = tributeStallHeatPenalty,
                 strikesBeforeLoss = strikesBeforeLoss,
                 startRespect = startRespect,
                 respectMin = respectMin,
@@ -999,7 +1028,14 @@ namespace Underlord.Core
                 wantedDurationTicks = wantedDurationTicks,
                 bankInterestPerMille = bankInterestPerMille,
                 bankInterestMinBalance = bankInterestMinBalance,
-                bankInterestCapPerDay = bankInterestCapPerDay
+                bankInterestCapPerDay = bankInterestCapPerDay,
+                vehicleTankCapacity = vehicleTankCapacity,
+                vehicleFuelStart = vehicleFuelStart,
+                vehicleFuelPerDriveTick = vehicleFuelPerDriveTick,
+                vehicleDriveTickDivisor = vehicleDriveTickDivisor,
+                vehicleRefuelUnits = vehicleRefuelUnits,
+                vehicleRefuelCost = vehicleRefuelCost,
+                vehicleCheckpointInterruptPerMille = vehicleCheckpointInterruptPerMille
             };
         }
     }

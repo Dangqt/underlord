@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UL.Core::Underlord.Core.CityAsset
   id: caldera
   displayName: Caldera City
-  sceneName: 
+  sceneName: City_Caldera
   unlockLevel: 7
   neighbors:
   - cedar_crest

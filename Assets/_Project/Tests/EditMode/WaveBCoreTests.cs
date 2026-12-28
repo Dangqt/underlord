@@ -802,7 +802,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(11, result.fromSchemaVersion);
+            Assert.AreEqual(12, result.fromSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "v7 state round-trips deep-equal");
             Assert.AreEqual(2, result.state.player.dealOffers.Count);
             Assert.AreEqual(1, result.state.player.pendingDeals.Count);

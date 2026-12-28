@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UL.Core::Underlord.Core.CityAsset
   id: cedar_crest
   displayName: Cedar Crest
-  sceneName: 
+  sceneName: City_Cedar_Crest
   unlockLevel: 6
   neighbors:
   - timberline

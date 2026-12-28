@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UL.Core::Underlord.Core.CityAsset
   id: new_york
   displayName: New York
-  sceneName: 
+  sceneName: City_New_York
   unlockLevel: 8
   neighbors:
   - caldera

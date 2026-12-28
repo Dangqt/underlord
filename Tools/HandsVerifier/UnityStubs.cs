@@ -81,6 +81,17 @@ namespace UnityEngine
             }
             return null;
         }
+
+        /// <summary>Non-generic overload (UnityEngine.Object.FindAnyObjectByType(Type, FindObjectsInactive)): ShopCounterInteractable's duck-typed VendorScreenUI lookup.</summary>
+        public static Object FindAnyObjectByType(Type type, FindObjectsInactive inactive)
+        {
+            if (type == null) return null;
+            for (int i = 0; i < SceneObjects.Count; i++)
+            {
+                if (SceneObjects[i] != null && type.IsInstanceOfType(SceneObjects[i])) return SceneObjects[i];
+            }
+            return null;
+        }
     }
 
     public class GameObject : Object

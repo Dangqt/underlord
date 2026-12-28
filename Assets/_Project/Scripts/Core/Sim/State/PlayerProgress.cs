@@ -122,6 +122,10 @@ namespace Underlord.Core
         public int bankBalance = 0;
         /// <summary>Wave F (v11): lifetime clean interest the bank has paid (BankRules.ProcessRollover).</summary>
         public int bankInterestPaid = 0;
+        /// <summary>Wave G2 (v12, T-33): due tick of the last weekly tribute bill that was settled (paid early or defaulted); TributeRules.NextDueTick skips settled weeks.</summary>
+        public long tributeSettledTick = 0;
+        /// <summary>Wave G2 (v12, T-33): due tick of the week for which the one Stall was used (TributeRules.Stall); 0 = never stalled.</summary>
+        public long tributeStallDueTick = 0;
     }
 
     /// <summary>

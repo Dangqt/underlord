@@ -12,6 +12,8 @@ namespace Underlord.Core
     public sealed class WorldCatalog
     {
         public List<CityData> cities = new List<CityData>();
+        /// <summary>System 9 (T-01): vehicle definitions (VehicleData; the starting car).</summary>
+        public List<VehicleData> vehicles = new List<VehicleData>();
         public List<FactionData> factions = new List<FactionData>();
         public List<UnderlinkData> underlinks = new List<UnderlinkData>();
         public List<BusinessSiteData> sites = new List<BusinessSiteData>();
@@ -176,6 +178,12 @@ namespace Underlord.Core
         public BusinessData FindBusinessById(string id)
         {
             return FindById(businesses, id, b => b.id);
+        }
+
+        /// <summary>Vehicle definition by id (VehicleData.id), or null.</summary>
+        public VehicleData FindVehicle(string id)
+        {
+            return FindById(vehicles, id, v => v.id);
         }
 
         private static T FindById<T>(List<T> list, string id, Func<T, string> idSelector) where T : class

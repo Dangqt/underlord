@@ -866,7 +866,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(11, result.fromSchemaVersion);
+            Assert.AreEqual(12, result.fromSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "v4 state with a character round-trips deep-equal");
             Assert.AreEqual("hart_winslow", result.state.player.characterId);
             Assert.AreEqual(1, result.state.player.unlockedCityIds.Count);

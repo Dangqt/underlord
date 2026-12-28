@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UL.Core::Underlord.Core.CityAsset
   id: millport
   displayName: Millport
-  sceneName: 
+  sceneName: City_Millport
   unlockLevel: 3
   neighbors:
   - city_b

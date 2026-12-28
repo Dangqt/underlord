@@ -15,34 +15,39 @@ namespace Underlord.Core.Tests
     public class PhoneTabsFormatTests
     {
         [Test]
-        public void Tabs_SixTabsCopyAndIndexes()
+        public void Tabs_SevenTabsCopyAndIndexes()
         {
-            Assert.AreEqual(6, PhoneTabsFormat.TabCount);
+            Assert.AreEqual(7, PhoneTabsFormat.TabCount);
             Assert.AreEqual(0, PhoneTabsFormat.TabMessages);
             Assert.AreEqual(1, PhoneTabsFormat.TabProducts);
             Assert.AreEqual(2, PhoneTabsFormat.TabDeliveries);
             Assert.AreEqual(3, PhoneTabsFormat.TabMap);
             Assert.AreEqual(4, PhoneTabsFormat.TabDealers);
             Assert.AreEqual(5, PhoneTabsFormat.TabBank);
-            Assert.AreEqual(6, PhoneTabsFormat.TabNames.Length);
+            Assert.AreEqual(6, PhoneTabsFormat.TabLedger);
+            Assert.AreEqual(7, PhoneTabsFormat.TabNames.Length);
             Assert.AreEqual("Messages", PhoneTabsFormat.TabNames[0]);
             Assert.AreEqual("Products", PhoneTabsFormat.TabNames[1]);
             Assert.AreEqual("Deliveries", PhoneTabsFormat.TabNames[2]);
             Assert.AreEqual("Map", PhoneTabsFormat.TabNames[3]);
             Assert.AreEqual("Dealers", PhoneTabsFormat.TabNames[4]);
             Assert.AreEqual("Bank", PhoneTabsFormat.TabNames[5]);
+            Assert.AreEqual("Ledger", PhoneTabsFormat.TabNames[6]);
             Assert.AreEqual("Messages", PhoneTabsFormat.TabWord(0));
             Assert.AreEqual("Dealers", PhoneTabsFormat.TabWord(4));
             Assert.AreEqual("Bank", PhoneTabsFormat.TabWord(5));
+            Assert.AreEqual("Ledger", PhoneTabsFormat.TabWord(6));
             Assert.AreEqual("", PhoneTabsFormat.TabWord(-1));
-            Assert.AreEqual("", PhoneTabsFormat.TabWord(6));
+            Assert.AreEqual("", PhoneTabsFormat.TabWord(7));
             Assert.AreEqual("> Messages", PhoneTabsFormat.TabLabel(0, true));
             Assert.AreEqual("Messages", PhoneTabsFormat.TabLabel(0, false));
             Assert.AreEqual("> Dealers", PhoneTabsFormat.TabLabel(4, true));
             Assert.AreEqual("> Bank", PhoneTabsFormat.TabLabel(5, true));
             Assert.AreEqual("Bank", PhoneTabsFormat.TabLabel(5, false));
+            Assert.AreEqual("> Ledger", PhoneTabsFormat.TabLabel(6, true));
+            Assert.AreEqual("Ledger", PhoneTabsFormat.TabLabel(6, false));
             Assert.AreEqual("Products", PhoneTabsFormat.TabLabel(1, false));
-            Assert.AreEqual("", PhoneTabsFormat.TabLabel(6, true));
+            Assert.AreEqual("", PhoneTabsFormat.TabLabel(7, true));
         }
 
         [Test]
@@ -54,26 +59,30 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("MAP", PhoneTabsFormat.PageTitle(3));
             Assert.AreEqual("DEALERS", PhoneTabsFormat.PageTitle(4));
             Assert.AreEqual("BANK", PhoneTabsFormat.PageTitle(5));
+            Assert.AreEqual("LEDGER", PhoneTabsFormat.PageTitle(6));
             Assert.AreEqual("", PhoneTabsFormat.PageTitle(9));
         }
 
         [Test]
         public void Tabs_PrefabNodeNames()
         {
-            Assert.AreEqual(6, PhoneTabsFormat.PageNodeNames.Length);
+            Assert.AreEqual(7, PhoneTabsFormat.PageNodeNames.Length);
             Assert.AreEqual("PHONE_Feed", PhoneTabsFormat.PageNodeName(0));
             Assert.AreEqual("PHONE_Page_Products", PhoneTabsFormat.PageNodeName(1));
             Assert.AreEqual("PHONE_Page_Deliveries", PhoneTabsFormat.PageNodeName(2));
             Assert.AreEqual("PHONE_Page_Map", PhoneTabsFormat.PageNodeName(3));
             Assert.AreEqual("PHONE_Page_Dealers", PhoneTabsFormat.PageNodeName(4));
             Assert.AreEqual("PHONE_Page_Bank", PhoneTabsFormat.PageNodeName(5));
+            Assert.AreEqual("PHONE_Page_Ledger", PhoneTabsFormat.PageNodeName(6));
             Assert.AreEqual("", PhoneTabsFormat.PageNodeName(-1));
             Assert.AreEqual("PHONE_Tab_1", PhoneTabsFormat.TabNodeName(0));
             Assert.AreEqual("PHONE_Tab_5", PhoneTabsFormat.TabNodeName(4));
             Assert.AreEqual("PHONE_Tab_6", PhoneTabsFormat.TabNodeName(5));
+            Assert.AreEqual("PHONE_Tab_7", PhoneTabsFormat.TabNodeName(6));
             Assert.AreEqual("PHONE_Tab_6_Label", PhoneTabsFormat.TabLabelNodeName(5));
+            Assert.AreEqual("PHONE_Tab_7_Label", PhoneTabsFormat.TabLabelNodeName(6));
             Assert.AreEqual("PHONE_Tab_3_Label", PhoneTabsFormat.TabLabelNodeName(2));
-            Assert.AreEqual("", PhoneTabsFormat.TabNodeName(6));
+            Assert.AreEqual("", PhoneTabsFormat.TabNodeName(7));
             Assert.AreEqual("", PhoneTabsFormat.TabLabelNodeName(-1));
         }
 
@@ -83,17 +92,18 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(1, PhoneTabsFormat.NextTab(0, 1));
             Assert.AreEqual(4, PhoneTabsFormat.NextTab(3, 1));
             Assert.AreEqual(5, PhoneTabsFormat.NextTab(4, 1));
-            Assert.AreEqual(0, PhoneTabsFormat.NextTab(5, 1));
-            Assert.AreEqual(5, PhoneTabsFormat.NextTab(0, -1));
+            Assert.AreEqual(6, PhoneTabsFormat.NextTab(5, 1));
+            Assert.AreEqual(0, PhoneTabsFormat.NextTab(6, 1));
+            Assert.AreEqual(6, PhoneTabsFormat.NextTab(0, -1));
             Assert.AreEqual(0, PhoneTabsFormat.NextTab(1, -1));
             Assert.AreEqual(2, PhoneTabsFormat.NextTab(0, 2));
-            Assert.AreEqual(4, PhoneTabsFormat.NextTab(0, -2));
+            Assert.AreEqual(5, PhoneTabsFormat.NextTab(0, -2));
             Assert.AreEqual(2, PhoneTabsFormat.NextTab(2, 0));
             Assert.AreEqual(0, PhoneTabsFormat.NextTab(99, 0));
             Assert.AreEqual(1, PhoneTabsFormat.NextTab(-7, 1));
-            Assert.AreEqual(3, PhoneTabsFormat.NextTab(0, 9));
-            Assert.AreEqual(0, PhoneTabsFormat.NextTab(0, 12));
-            Assert.AreEqual(5, PhoneTabsFormat.NextTab(4, 7));
+            Assert.AreEqual(2, PhoneTabsFormat.NextTab(0, 9));
+            Assert.AreEqual(5, PhoneTabsFormat.NextTab(0, 12));
+            Assert.AreEqual(4, PhoneTabsFormat.NextTab(4, 7));
         }
 
         [Test]
@@ -109,6 +119,7 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Map · [A/D] tab · [Enter] Open map · [Tab] close", PhoneTabsFormat.TabHint(3));
             Assert.AreEqual("Dealers · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(4));
             Assert.AreEqual("Bank · [A/D] tab · [W/S] row · [Enter] confirm · [Tab] close", PhoneTabsFormat.TabHint(5));
+            Assert.AreEqual("Ledger · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(6));
             Assert.AreEqual("[W/S] row · [Enter] confirm", PhoneTabsFormat.BankActionHint);
             Assert.AreEqual("Messages · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(99));
         }
@@ -396,13 +407,59 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
+        public void Ledger_CashAndTributeLines()
+        {
+            Assert.AreEqual("The ledger is not open yet.", PhoneTabsFormat.LedgerUnavailableLine);
+            Assert.AreEqual("Clean $1,240 · Dirty $340 · Bank $2,000", PhoneTabsFormat.LedgerCashLine(1240, 340, 2000));
+            Assert.AreEqual("Clean $0 · Dirty $0 · Bank $0", PhoneTabsFormat.LedgerCashLine(-5, -1, -9));
+            Assert.AreEqual("Tribute paid this week", PhoneTabsFormat.LedgerTributeLine(true, false, 1000, 0, 0));
+            Assert.AreEqual("Tribute paid this week", PhoneTabsFormat.LedgerTributeLine(true, true, 1000, 7, 3));
+            Assert.AreEqual("Tribute due Day 7 — $1,000 clean (3 days left)", PhoneTabsFormat.LedgerTributeLine(false, true, 1000, 7, 3));
+            Assert.AreEqual("Tribute due Day 7 — $1,000 clean (1 day left)", PhoneTabsFormat.LedgerTributeLine(false, true, 1000, 7, 1));
+            Assert.AreEqual("Tribute due Day 7 — $1,000 clean (today)", PhoneTabsFormat.LedgerTributeLine(false, true, 1000, 7, 0));
+            Assert.AreEqual("Tribute due Day 14 — $1,500 clean (5 days left)", PhoneTabsFormat.LedgerTributeLine(false, true, 1500, 14, 5));
+            Assert.AreEqual("", PhoneTabsFormat.LedgerTributeLine(false, false, 0, 0, 0));
+            Assert.AreEqual("", PhoneTabsFormat.LedgerTributeLine(false, true, 0, 0, 0));
+        }
+
+        [Test]
+        public void Ledger_DayLinesAndText()
+        {
+            Assert.AreEqual("Today · Day 3", PhoneTabsFormat.LedgerDayHeader(3));
+            Assert.AreEqual("Today · Day 1", PhoneTabsFormat.LedgerDayHeader(0));
+            Assert.AreEqual("Sales: $180 · 12 units", PhoneTabsFormat.LedgerSalesLine(180, 12));
+            Assert.AreEqual("Sales: $0 · 0 units", PhoneTabsFormat.LedgerSalesLine(-4, -1));
+            Assert.AreEqual("Other income: +$305 · Expenses: −$120", PhoneTabsFormat.LedgerFlowLine(305, 120));
+            Assert.AreEqual("Other income: −$20 · Expenses: −$0", PhoneTabsFormat.LedgerFlowLine(-20, 0));
+            Assert.AreEqual("Other income: +$0 · Expenses: −$120", PhoneTabsFormat.LedgerFlowLine(0, 120));
+            Assert.AreEqual("Net: +$254", PhoneTabsFormat.LedgerNetLine(254));
+            Assert.AreEqual("Net: −$30", PhoneTabsFormat.LedgerNetLine(-30));
+            Assert.AreEqual("Net: $0", PhoneTabsFormat.LedgerNetLine(0));
+            string text = PhoneTabsFormat.LedgerText("Clean $1,240 · Dirty $340 · Bank $2,000", "Tribute due Day 7 — $1,000 clean (3 days left)", 3,
+                new List<string> { "Sales: $180 · 12 units", "Other income: +$305 · Expenses: −$120", "Net: +$254" });
+            Assert.AreEqual("Clean $1,240 · Dirty $340 · Bank $2,000\nTribute due Day 7 — $1,000 clean (3 days left)\nToday · Day 3\nSales: $180 · 12 units\nOther income: +$305 · Expenses: −$120\nNet: +$254", text);
+        }
+
+        [Test]
+        public void Ledger_TextCompositionAndEmpty()
+        {
+            Assert.AreEqual("The ledger is not open yet.", PhoneTabsFormat.LedgerText(null, null, 1, null));
+            Assert.AreEqual("The ledger is not open yet.", PhoneTabsFormat.LedgerText("", "  ", 1, new List<string>()));
+            Assert.AreEqual("Clean $10 · Dirty $0 · Bank $0\nTribute paid this week", PhoneTabsFormat.LedgerText("Clean $10 · Dirty $0 · Bank $0", "Tribute paid this week", 2, null));
+            string withoutTribute = PhoneTabsFormat.LedgerText("Clean $10 · Dirty $0 · Bank $0", "", 2, null);
+            Assert.AreEqual("Clean $10 · Dirty $0 · Bank $0", withoutTribute);
+            string dayOnly = PhoneTabsFormat.LedgerText("", "", 4, new List<string> { "Sales: $5 · 1 units" });
+            Assert.AreEqual("Today · Day 4\nSales: $5 · 1 units", dayOnly);
+        }
+
+        [Test]
         public void NullAndBogusInputsAreSafe()
         {
             Assert.AreEqual("", PhoneTabsFormat.TabWord(-5));
             Assert.AreEqual("", PhoneTabsFormat.TabWord(100));
             Assert.AreEqual("", PhoneTabsFormat.PageTitle(null == null ? -1 : 0));
             Assert.AreEqual("", PhoneTabsFormat.TabLabel(-3, true));
-            Assert.AreEqual("", PhoneTabsFormat.PageNodeName(6));
+            Assert.AreEqual("", PhoneTabsFormat.PageNodeName(7));
             Assert.AreEqual("", PhoneTabsFormat.TabNodeName(-1));
             Assert.AreEqual("", PhoneTabsFormat.TabLabelNodeName(100));
             Assert.AreEqual("", PhoneTabsFormat.ProductLine(null, 0, 0));

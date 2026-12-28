@@ -160,8 +160,9 @@ namespace Underlord.UI
         /// Wave B (deal_offered, deal_accepted, deal_completed, deal_expired, regular_hooked,
         /// regular_demanding), Wave C/D (staff_*, dealer_*, packed, unpacked, container_created,
         /// item_moved), Wave E (investigating, frisk_passed, frisk_caught, wanted_escalated,
-        /// resisted_arrest, assault_officer, wanted_dead_or_alive, evaded) and Wave F (bank_deposit,
-        /// bank_withdraw, bank_interest) event types render as
+        /// resisted_arrest, assault_officer, wanted_dead_or_alive, evaded), Wave F (bank_deposit,
+        /// bank_withdraw, bank_interest) and Wave G2 (tribute_stalled, tribute_defaulted,
+        /// vehicle_driven, vehicle_refueled, vehicle_out_of_fuel) event types render as
         /// "[Day 1 · 07:00] &lt;tag&gt; &lt;text&gt;": &lt;tag&gt; from
         /// EventTag ([!] [+] [$] [&gt;] [?], hud-spec §22), &lt;text&gt; = the trimmed evt.summary
         /// or, when the summary is empty, the clean fallback copy from EventCopy (never the raw
@@ -196,7 +197,7 @@ namespace Underlord.UI
         /// <summary>
         /// Bracketed tag for a WorldEventTypes value (hud-spec §22: [!] trouble, [+] gain,
         /// [$] cash movement, [&gt;] travel / convoy / leaving the roster, [?] crisis / choice);
-        /// "" for null, blank or unknown types. Classifies all 78 WorldEventTypes - 14 legacy,
+        /// "" for null, blank or unknown types. Classifies all 83 WorldEventTypes - 14 legacy,
         /// 16 Leap 2 (L5-L7), 18 Leap 3 (L8-L10), 1 Wave A (trash_collected), 2 Wave A2
         /// production-slot events (slot_stage, slot_done), 6 Wave B deal / regular events
         /// (deal_offered, deal_accepted, deal_completed, deal_expired, regular_hooked,
@@ -204,9 +205,11 @@ namespace Underlord.UI
         /// (staff_hired, staff_unpaid, staff_quit, dealer_sold, dealer_robbed, dealer_arrested,
         /// packed, unpacked, container_created, item_moved), 8 Wave E law / investigation events
         /// (investigating, frisk_passed, frisk_caught, wanted_escalated, resisted_arrest,
-        /// assault_officer, wanted_dead_or_alive, evaded) and 3 Wave F bank events (bank_deposit,
-        /// bank_withdraw, bank_interest) - for any UI that wants event-style rows; only the tagged
-        /// types (Leap 2 / Leap 3 / Wave A / Wave A2 / Wave B / Wave C-D / Wave E / Wave F) get
+        /// assault_officer, wanted_dead_or_alive, evaded), 3 Wave F bank events (bank_deposit,
+        /// bank_withdraw, bank_interest) and 5 Wave G2 tribute / system 9 vehicle events
+        /// (tribute_stalled, tribute_defaulted, vehicle_driven, vehicle_refueled,
+        /// vehicle_out_of_fuel) - for any UI that wants event-style rows; only the tagged
+        /// types (Leap 2 / Leap 3 / Wave A / Wave A2 / Wave B / Wave C-D / Wave E / Wave F / Wave G2) get
         /// the tag in EventLine (legacy feed rows unchanged).
         /// </summary>
         public static string EventTag(string type)
@@ -221,7 +224,7 @@ namespace Underlord.UI
         }
 
         /// <summary>
-        /// Clean fallback display text for a Leap 2 / Leap 3 / Wave A / Wave A2 / Wave B / Wave C-D / Wave E / Wave F event type used when its
+        /// Clean fallback display text for a Leap 2 / Leap 3 / Wave A / Wave A2 / Wave B / Wave C-D / Wave E / Wave F / Wave G2 event type used when its
         /// WorldEvent.summary is empty (worded after docs/narrative/level5-7-statewide.md §8,
         /// docs/narrative/level8-10-syndicate.md §1-§4 and docs/design/hands-loop.md §5 where
         /// they name the case); "" for legacy
@@ -395,6 +398,18 @@ namespace Underlord.UI
                     return Tagged(TagCash, EventTone.Neutral, "Bank withdrawal \u2014 cash back in hand.");
                 case WorldEventTypes.BankInterest:
                     return Tagged(TagGain, EventTone.Good, "Bank interest paid \u2014 the vault pays its rent.");
+
+                // ---- Wave G2 (tribute prompt T-33 / system 9 vehicles T-01) event types: tagged row, tone, clean fallback copy
+                case WorldEventTypes.TributeStalled:
+                    return Tagged(TagTrouble, EventTone.Alert, "Tribute stalled \u2014 the deadline moved, at a price.");
+                case WorldEventTypes.TributeDefaulted:
+                    return Tagged(TagTrouble, EventTone.Bad, "Tribute defaulted \u2014 enforcement is at the door.");
+                case WorldEventTypes.VehicleDriven:
+                    return Tagged(TagTravel, EventTone.Neutral, "Engine running \u2014 you hit the road.");
+                case WorldEventTypes.VehicleRefueled:
+                    return Tagged(TagCash, EventTone.Neutral, "Tank filled.");
+                case WorldEventTypes.VehicleOutOfFuel:
+                    return Tagged(TagTrouble, EventTone.Alert, "Out of fuel \u2014 the tank is dry.");
 
                 // ---- legacy event types: tag + tone for other UI; EventLine output unchanged
                 case WorldEventTypes.RivalExpand: return Legacy(TagTrouble, EventTone.Bad);

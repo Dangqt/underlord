@@ -119,7 +119,7 @@ namespace Underlord.Core.Verifier.Tests
 
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(back));
             Assert.AreEqual(json, JsonSerializer.Serialize(back, Options));
-            Assert.IsTrue(json.Contains("\"schemaVersion\":11"), "schemaVersion must be written from the first save");
+            Assert.IsTrue(json.Contains("\"schemaVersion\":12"), "schemaVersion must be written from the first save");
             Assert.IsTrue(json.Contains("\"tickIndex\":"), "tickIndex field missing from JSON");
             Assert.IsTrue(json.Contains("\"lastSimUtc\":"), "lastSimUtc field missing from JSON");
             Assert.IsTrue(json.Contains("\"underlings\":["), "underlings list missing from JSON (must serialise as a list, not an object)");
@@ -213,19 +213,19 @@ namespace Underlord.Core.Verifier.Tests
             SaveLoadResult loaded = saves.Load();
             Assert.IsTrue(loaded.success, loaded.error);
             Assert.IsFalse(loaded.migrated);
-            Assert.AreEqual(11, loaded.fromSchemaVersion);
+            Assert.AreEqual(12, loaded.fromSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(loaded.state));
 
             // Rewrite the stored JSON as a legacy v0 save -> SaveSystem must migrate it to v1.
-            string legacy = store.Slots[SaveSystem.DefaultSlot].Replace("\"schemaVersion\":11", "\"schemaVersion\":0");
+            string legacy = store.Slots[SaveSystem.DefaultSlot].Replace("\"schemaVersion\":12", "\"schemaVersion\":0");
             Assert.IsTrue(legacy.Contains("\"schemaVersion\":0"), "test setup: schemaVersion replacement failed");
             store.Slots[SaveSystem.DefaultSlot] = legacy;
             SaveLoadResult migrated = saves.Load();
             Assert.IsTrue(migrated.success, migrated.error);
             Assert.IsTrue(migrated.migrated);
             Assert.AreEqual(0, migrated.fromSchemaVersion);
-            Assert.AreEqual(11, migrated.toSchemaVersion);
-            Assert.AreEqual(11, migrated.state.schemaVersion);
+            Assert.AreEqual(12, migrated.toSchemaVersion);
+            Assert.AreEqual(12, migrated.state.schemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(migrated.state));
         }
 

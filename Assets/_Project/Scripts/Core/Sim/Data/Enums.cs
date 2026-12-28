@@ -142,6 +142,16 @@ namespace Underlord.Core
         public const string CityFlipped = "city_flipped";
         public const string TributePaid = "tribute_paid";
         public const string TributeMissed = "tribute_missed";
+        /// <summary>Wave G2 (T-33): the weekly bill was stalled (Respect/Heat hit, default deadline pushed by the grace window).</summary>
+        public const string TributeStalled = "tribute_stalled";
+        /// <summary>Wave G2 (T-33): the weekly bill defaulted — the enforcement event (strike + Heat; logged with tribute_missed).</summary>
+        public const string TributeDefaulted = "tribute_defaulted";
+        /// <summary>System 9 (T-01): the player drove their vehicle to another city (GameManager.TryDrive).</summary>
+        public const string VehicleDriven = "vehicle_driven";
+        /// <summary>System 9 (T-01): the vehicle was refuelled (GameManager.TryRefuel / TryFillUp).</summary>
+        public const string VehicleRefueled = "vehicle_refueled";
+        /// <summary>System 9 (T-01): a drive was refused because the tank is dry — "Out of fuel — the tank is dry.".</summary>
+        public const string VehicleOutOfFuel = "vehicle_out_of_fuel";
         public const string CopStop = "cop_stop";
         public const string Laundered = "laundered";
         public const string BusinessBought = "business_bought";
@@ -268,5 +278,7 @@ namespace Underlord.Core
         public const int StaffHire = 20;
         public const int DealerRobbed = 21;
         public const int DealerArrested = 22;
+        /// <summary>System 9 (T-01): checkpoint-interrupt roll on a vehicle drive (VehicleRules.CheckpointInterrupt).</summary>
+        public const int VehicleCheckpoint = 23;
     }
 }

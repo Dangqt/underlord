@@ -26,7 +26,7 @@ namespace Underlord.Core
     /// </summary>
     public static class SaveMigration
     {
-        public const int CurrentVersion = 11;
+        public const int CurrentVersion = 12;
 
         /// <summary>Migrates the state in place to the current schema version and normalises it.</summary>
         public static WorldState Migrate(WorldState state)
@@ -53,6 +53,7 @@ namespace Underlord.Core
                     MigrateV8ToV9(state);
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 1:
                     MigrateV1ToV2(state);
@@ -65,6 +66,7 @@ namespace Underlord.Core
                     MigrateV8ToV9(state);
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 2:
                     MigrateV2ToV3(state);
@@ -76,6 +78,7 @@ namespace Underlord.Core
                     MigrateV8ToV9(state);
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 3:
                     MigrateV3ToV4(state);
@@ -86,6 +89,7 @@ namespace Underlord.Core
                     MigrateV8ToV9(state);
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 4:
                     MigrateV4ToV5(state);
@@ -95,6 +99,7 @@ namespace Underlord.Core
                     MigrateV8ToV9(state);
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 5:
                     MigrateV5ToV6(state);
@@ -103,6 +108,7 @@ namespace Underlord.Core
                     MigrateV8ToV9(state);
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 6:
                     MigrateV6ToV7(state);
@@ -110,26 +116,34 @@ namespace Underlord.Core
                     MigrateV8ToV9(state);
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 7:
                     MigrateV7ToV8(state);
                     MigrateV8ToV9(state);
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 8:
                     MigrateV8ToV9(state);
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 9:
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 10:
                     MigrateV10ToV11(state);
+                    MigrateV11ToV12(state);
                     break;
                 case 11:
+                    MigrateV11ToV12(state);
+                    break;
+                case 12:
                     // Current version: nothing to migrate.
                     break;
                 default:
@@ -358,6 +372,20 @@ namespace Underlord.Core
         }
 
         /// <summary>
+        /// v11 = pre-vehicles saves: tribute decision fields default to 0 and the vehicle list
+        /// starts empty (GameManager.NewGame / LoadGame call VehicleRules.EnsureStartingVehicle to
+        /// hand out the catalog's starting car). Brings the save to v12.
+        /// </summary>
+        private static void MigrateV11ToV12(WorldState state)
+        {
+            if (state.player == null) state.player = new PlayerProgress();
+            state.player.tributeSettledTick = 0;
+            state.player.tributeStallDueTick = 0;
+            state.vehicles = new List<VehicleState>();
+            state.schemaVersion = 12;
+        }
+
+        /// <summary>
         /// Structural repairs safe on any version: non-null objects/lists/strings, non-negative
         /// counters, log trimmed to WorldState.DefaultMaxLogEntries. Does not rebalance or clamp gameplay
         /// ranges (the simulator and GameManager do that with BalanceConfig).
@@ -549,6 +577,26 @@ namespace Underlord.Core
                 if (member.lastActionTick < 0) member.lastActionTick = 0;
                 if (member.inactiveUntilTick < 0) member.inactiveUntilTick = 0;
                 member.containerId = member.containerId ?? "";
+            }
+            // v12 (T-33 / T-01): tribute decision bookkeeping + vehicles.
+            if (p.tributeSettledTick < 0) p.tributeSettledTick = 0;
+            if (p.tributeStallDueTick < 0) p.tributeStallDueTick = 0;
+            if (state.vehicles == null) state.vehicles = new List<VehicleState>();
+            for (int i = state.vehicles.Count - 1; i >= 0; i--)
+            {
+                VehicleState v = state.vehicles[i];
+                if (v == null) { state.vehicles.RemoveAt(i); continue; }
+                v.id = v.id ?? "";
+                v.kind = string.IsNullOrEmpty(v.kind) ? "car" : v.kind;
+                v.displayName = v.displayName ?? "";
+                v.cityId = v.cityId ?? "";
+                v.parkedSpotId = v.parkedSpotId ?? "";
+                v.trunkStashId = v.trunkStashId ?? "";
+                v.plate = v.plate ?? "";
+                if (string.IsNullOrEmpty(v.id)) { state.vehicles.RemoveAt(i); continue; }
+                if (v.fuel < 0) v.fuel = 0;
+                if (v.fuel > VehicleRules.FuelScale) v.fuel = VehicleRules.FuelScale;
+                if (v.trips < 0) v.trips = 0;
             }
             // v11 (Wave F): bank balance / interest paid.
             if (p.bankBalance < 0) p.bankBalance = 0;

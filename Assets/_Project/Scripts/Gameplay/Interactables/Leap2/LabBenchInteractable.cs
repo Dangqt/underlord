@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Reflection;
 using Underlord.Core;
 using UnityEngine;
 
@@ -38,6 +39,13 @@ namespace Underlord.Gameplay
     {
         [Tooltip("BusinessState.siteId of the lab-capable site (assign the grow-op site id in the Inspector).")]
         [SerializeField] private string siteId = "";
+        [Tooltip("When a recipe bench screen (Underlord.UI.RecipeBenchUI) exists in the scene, Interact() opens it instead of upgrading the lab. No screen in the scene = legacy lab upgrade (unchanged).")]
+        [SerializeField] private bool openScreenOnInteract = true;
+
+        /// <summary>Full type name of the recipe bench screen (UL.Gameplay cannot reference UL.UI; duck-typed like WorldTicker's AwayDigestUI).</summary>
+        private const string RecipeBenchTypeName = "Underlord.UI.RecipeBenchUI";
+        /// <summary>Public instance method on RecipeBenchUI: bool OpenForBench(LabBenchInteractable bench).</summary>
+        private const string RecipeBenchOpenMethod = "OpenForBench";
 
         [Header("Optional copy-table prompts (empty = built-in wording)")]
         [Tooltip("Optional template for the upgrade prompt; {cost} = \"$150\". Empty = \"Upgrade lab — $150 dirty\". Copy-table (world-labels-spec §7): \"Upgrade the lab\".")]
@@ -133,6 +141,39 @@ namespace Underlord.Gameplay
                 "{level}", level.ToString(CultureInfo.InvariantCulture));
         }
 
+        /// <summary>
+        /// Opens the scene's recipe bench screen (Underlord.UI.RecipeBenchUI) through reflection
+        /// (UL.Gameplay cannot reference UL.UI): scans FindObjectsByType&lt;MonoBehaviour&gt; for the
+        /// full type name and invokes bool OpenForBench(LabBenchInteractable). Returns true when the
+        /// screen opened (Interact stops there), false to fall through to the legacy lab upgrade.
+        /// </summary>
+        private bool TryOpenRecipeBench()
+        {
+            if (!openScreenOnInteract) return false;
+            MonoBehaviour[] all;
+            try { all = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include); }
+            catch (Exception) { return false; }
+            if (all == null) return false;
+            for (int i = 0; i < all.Length; i++)
+            {
+                MonoBehaviour mb = all[i];
+                if (mb == null || mb.GetType().FullName != RecipeBenchTypeName) continue;
+                MethodInfo open;
+                try
+                {
+                    open = mb.GetType().GetMethod(RecipeBenchOpenMethod, BindingFlags.Instance | BindingFlags.Public,
+                        null, new Type[] { typeof(LabBenchInteractable) }, null);
+                }
+                catch (Exception) { open = null; }
+                if (open == null) continue;
+                object result;
+                try { result = open.Invoke(mb, new object[] { this }); }
+                catch (Exception) { continue; }
+                if (result is bool && (bool)result) return true;
+            }
+            return false;
+        }
+
         public void Interact()
         {
             if (MinigameDirector.IsActive) return;
@@ -142,6 +183,15 @@ namespace Underlord.Gameplay
             {
                 LastError = "no active game";
                 LastResult = CoreResult.Fail(LastError);
+                return;
+            }
+            // Additive Phase 2 hook: when a RecipeBenchUI exists in the scene, Interact opens the
+            // mixing bench instead of upgrading the lab (untick openScreenOnInteract to keep the
+            // lab upgrade on this prop). No screen / a screen that declines -> legacy upgrade.
+            if (TryOpenRecipeBench())
+            {
+                LastError = "";
+                LastResult = CoreResult.Ok();
                 return;
             }
             if (string.IsNullOrEmpty(siteId))

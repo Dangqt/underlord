@@ -6,37 +6,41 @@ namespace Underlord.UI
 {
     /// <summary>
     /// Pure, engine-free copy + formatting for the phone tab strip (docs/design/hands-loop.md
-    /// §2.2: Messages / Products / Deliveries / Map / Dealers, + the Bank tab of the bank/map
-    /// update): SIX tabs. Same pattern as PhoneFormat: no UnityEngine, no Core types, only
-    /// strings/ints/lists, so every line is deterministic and testable in EditMode and in the
-    /// offline verifiers.
+    /// §2.2: Messages / Products / Deliveries / Map / Dealers, + Bank from the bank/map update,
+    /// + Ledger from the Phase 2 UI pass — PM T-36): SEVEN tabs. Same pattern as PhoneFormat: no
+    /// UnityEngine, no Core types, only strings/ints/lists, so every line is deterministic and
+    /// testable in EditMode and in the offline verifiers.
     ///
     /// Products reads the catalog + the player's stack (crate + carried bottles) + market tag,
     /// Deliveries lists the live DealOffers / open PendingDeals, Map points at the
     /// WorldMapController screen, Dealers lists the active lieutenants + staff + regulars, and
     /// Bank shows the clean-money bank (balance, interest per day, clean cash, four action rows
-    /// Deposit $100 / Withdraw $100 / Deposit all / Withdraw all, feedback + error lines).
-    /// Keys: A/D (or Q/E / arrows / click) switch tabs; 1-6 jump to a tab; Tab/Esc closing the
+    /// Deposit $100 / Withdraw $100 / Deposit all / Withdraw all, feedback + error lines) and
+    /// Ledger is the read-only money page: clean / dirty / bank line, tribute countdown
+    /// ("Tribute due Day 7 — $1,000 clean (3 days left)" / "Tribute paid this week"), and today's
+    /// ledger (sales, other income / expenses, net).
+    /// Keys: A/D (or Q/E / arrows / click) switch tabs; 1-7 jump to a tab; Tab/Esc closing the
     /// phone stays PhoneController's job; on the Bank tab W/S select a row and Enter confirms.
     /// Hint copy: "[A/D] tab · [Tab] close".
     /// </summary>
     public static class PhoneTabsFormat
     {
-        public const int TabCount = 6;
+        public const int TabCount = 7;
         public const int TabMessages = 0;
         public const int TabProducts = 1;
         public const int TabDeliveries = 2;
         public const int TabMap = 3;
         public const int TabDealers = 4;
         public const int TabBank = 5;
+        public const int TabLedger = 6;
 
         /// <summary>Tab words in strip order.</summary>
-        public static readonly string[] TabNames = { "Messages", "Products", "Deliveries", "Map", "Dealers", "Bank" };
+        public static readonly string[] TabNames = { "Messages", "Products", "Deliveries", "Map", "Dealers", "Bank", "Ledger" };
 
-        private static readonly string[] PageTitles = { "MESSAGES", "PRODUCTS", "DELIVERIES", "MAP", "DEALERS", "BANK" };
+        private static readonly string[] PageTitles = { "MESSAGES", "PRODUCTS", "DELIVERIES", "MAP", "DEALERS", "BANK", "LEDGER" };
 
-        /// <summary>Prefab node names of the six page roots (index = tab index).</summary>
-        public static readonly string[] PageNodeNames = { "PHONE_Feed", "PHONE_Page_Products", "PHONE_Page_Deliveries", "PHONE_Page_Map", "PHONE_Page_Dealers", "PHONE_Page_Bank" };
+        /// <summary>Prefab node names of the seven page roots (index = tab index).</summary>
+        public static readonly string[] PageNodeNames = { "PHONE_Feed", "PHONE_Page_Products", "PHONE_Page_Deliveries", "PHONE_Page_Map", "PHONE_Page_Dealers", "PHONE_Page_Bank", "PHONE_Page_Ledger" };
 
         // ------------------------------------------------------------------ hints
 
@@ -557,6 +561,89 @@ namespace Underlord.UI
             if (feedback.Length > 0) lines.Add(feedback);
             string action = Clean(actionLine);
             if (action.Length > 0) lines.Add(action);
+            return string.Join("\n", lines.ToArray());
+        }
+
+        // ------------------------------------------------------------------ Ledger page (Phase 2 UI, PM T-36 — read-only money page)
+
+        /// <summary>Shown when there is no active game.</summary>
+        public const string LedgerUnavailableLine = "The ledger is not open yet.";
+        /// <summary>Ledger page section header when a day ledger exists.</summary>
+        public const string TributePaidLine = "Tribute paid this week";
+
+        /// <summary>"Clean $1,240 · Dirty $340 · Bank $2,000" (negative values clamp to 0).</summary>
+        public static string LedgerCashLine(int cleanCash, int dirtyCash, int bankBalance)
+        {
+            return "Clean " + Money(cleanCash < 0 ? 0 : cleanCash) + Sep + "Dirty " + Money(dirtyCash < 0 ? 0 : dirtyCash)
+                + Sep + "Bank " + Money(bankBalance < 0 ? 0 : bankBalance);
+        }
+
+        /// <summary>
+        /// Tribute countdown line from Core's SleepSummaryRules.Tribute: "Tribute paid this week"
+        /// when settled, "Tribute due Day 7 — $1,000 clean (3 days left)" / "(1 day left)" /
+        /// "(today)" while a bill is ahead. "" for an unknown day (&lt;= 0).
+        /// </summary>
+        public static string LedgerTributeLine(bool paidThisWeek, bool due, int quota, int dueDay, int daysLeft)
+        {
+            if (paidThisWeek) return TributePaidLine;
+            if (!due || dueDay < 1) return "";
+            string line = "Tribute due Day " + I(dueDay) + " — " + Money(quota < 0 ? 0 : quota) + " clean";
+            if (daysLeft <= 0) return line + " (today)";
+            return line + " (" + I(daysLeft) + (daysLeft == 1 ? " day left)" : " days left)");
+        }
+
+        /// <summary>"Today · Day 3".</summary>
+        public static string LedgerDayHeader(int day)
+        {
+            return "Today" + Sep + "Day " + I(day < 1 ? 1 : day);
+        }
+
+        /// <summary>"Sales: $180 · 12 units".</summary>
+        public static string LedgerSalesLine(int salesTotal, int units)
+        {
+            return "Sales: " + Money(salesTotal < 0 ? 0 : salesTotal) + Sep + I(units < 0 ? 0 : units) + " units";
+        }
+
+        /// <summary>"Other income: +$305 · Expenses: −$120".</summary>
+        public static string LedgerFlowLine(int incomeOther, int expenses)
+        {
+            string income = (incomeOther >= 0 ? "+" : "−") + Money(Math.Abs(incomeOther));
+            int exp = expenses < 0 ? 0 : expenses;
+            return "Other income: " + income + Sep + "Expenses: −" + Money(exp);
+        }
+
+        /// <summary>"Net: +$254" / "Net: −$30" / "Net: $0".</summary>
+        public static string LedgerNetLine(int netChange)
+        {
+            if (netChange == 0) return "Net: $0";
+            return "Net: " + SignedMoney(netChange);
+        }
+
+        private static string SignedMoney(int value)
+        {
+            if (value == 0) return "$0";
+            return (value > 0 ? "+" : "−") + Money(value < 0 ? -value : value);
+        }
+
+        /// <summary>
+        /// Full Ledger page body: cash line, tribute line, then "Today · Day n" + the day lines
+        /// (sales / flows / net) when given. Empty cash+tribute and no day lines →
+        /// LedgerUnavailableLine.
+        /// </summary>
+        public static string LedgerText(string cashLine, string tributeLine, int day, IList<string> dayLines)
+        {
+            List<string> lines = new List<string>();
+            string cash = Clean(cashLine);
+            string tribute = Clean(tributeLine);
+            List<string> dayRows = CleanLines(dayLines);
+            if (cash.Length == 0 && tribute.Length == 0 && dayRows.Count == 0) return LedgerUnavailableLine;
+            if (cash.Length > 0) lines.Add(cash);
+            if (tribute.Length > 0) lines.Add(tribute);
+            if (dayRows.Count > 0)
+            {
+                lines.Add(LedgerDayHeader(day));
+                lines.AddRange(dayRows);
+            }
             return string.Join("\n", lines.ToArray());
         }
 

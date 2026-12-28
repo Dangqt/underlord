@@ -36,6 +36,8 @@ namespace Underlord.Core
         public List<NemesisAsset> nemeses = new List<NemesisAsset>();
         /// <summary>Narrative update: the 20 playable main characters (mac_tulley .. mo_baptiste).</summary>
         public List<PlayableCharacterAsset> playableCharacters = new List<PlayableCharacterAsset>();
+        /// <summary>System 9 (T-01): vehicle definitions (the starting car — VehicleAsset / VehicleData).</summary>
+        public List<VehicleAsset> vehicles = new List<VehicleAsset>();
 
         public BalanceConfig BuildBalanceConfig()
         {
@@ -134,6 +136,10 @@ namespace Underlord.Core
             for (int i = 0; i < playableCharacters.Count; i++)
             {
                 if (playableCharacters[i] != null) catalog.playableCharacters.Add(playableCharacters[i].ToData());
+            }
+            for (int i = 0; i < vehicles.Count; i++)
+            {
+                if (vehicles[i] != null) catalog.vehicles.Add(vehicles[i].ToData());
             }
             // The 16 NPC bond side characters are derived from the playable entries (bondIsPlayable
             // false); the 4 playable cross-links stay in playableCharacters only.

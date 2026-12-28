@@ -76,6 +76,8 @@ namespace Underlord.WarRoomVerifier
             // 3g) the Phase 1 Save/Load + title menu formatters
             RunFixture(typeof(Underlord.Core.Tests.SaveLoadFormatTests));
             RunFixture(typeof(Underlord.Core.Tests.TitleFormatTests));
+            // 3h) the Phase 2 vendor counter formatter (bulk selector, capacity, feedback)
+            RunFixture(typeof(Underlord.Core.Tests.VendorScreenFormatTests));
             // 4) real Core-backed L8-L10 flow (nemesis, sit-down, shells, case file, storylets, endings, finale)
             Run("Syndicate flow", SyndicateFlow);
             // 5) real Core-backed character select flow (20 playable characters: NewGame(characterId), start city, rivals, boons)

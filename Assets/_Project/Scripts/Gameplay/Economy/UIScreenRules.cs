@@ -7,10 +7,12 @@ namespace Underlord.UI
     /// Screen layers of the four-phase UI (UIScreenStack). Higher layer = higher priority; the
     /// top-most OPEN screen decides cursor, timeScale and input map:
     ///   WorldHud    0 — the HUD itself (no screen open): cursor locked + hidden, timeScale 1.0, map Gameplay.
-    ///   LiveOverlay 1 — phone, map, title, container transfer, minigames, dialogue: cursor free,
-    ///                   timeScale 1.0 (keeps the curfew / world live), map UI_Live (or Minigame), blocks world input.
+    ///   LiveOverlay 1 — phone, map, title, container transfer, vendor counter, recipe bench,
+    ///                   minigames, dialogue: cursor free, timeScale 1.0 (keeps the curfew / world
+    ///                   live), map UI_Live (or Minigame), blocks world input.
     ///   Meta        2 — War Room, Crisis, Charter, Character Select, Sit-Down, Ending, Away Digest,
-    ///                   Run Outcome, cycle report: cursor free, timeScale 0.0, map UI_Modal, blocks world input.
+    ///                   Run Outcome, cycle report, Busted, Staff Clipboard, Tribute Prompt: cursor
+    ///                   free, timeScale 0.0, map UI_Modal, blocks world input.
     ///   System      3 — Pause, Settings, Save/Load, Confirm: cursor free, timeScale 0.0, map UI_System, blocks world input.
     /// </summary>
     public enum UILayer
@@ -136,11 +138,15 @@ namespace Underlord.UI
         //     PhoneController ("phone"), PhoneTabsUI ("phone_tabs"), DialogueUI + DialogueRunner
         //     ("dialogue"), MinigameHudController ("minigame", Minigame), MinigameTemplateHud
         //     ("minigame_template", Minigame), WorldMapController ("world_map"), TitleScreenUI ("title"),
-        //     ContainerScreenUI ("container_screen", Frankie's container transfer screen)
+        //     ContainerScreenUI ("container_screen", Frankie's container transfer screen),
+        //     VendorScreenUI ("vendor_counter", Phase 2 shop / vendor counter),
+        //     RecipeBenchUI ("recipe_bench", Phase 2 recipe bench — live overlay, world keeps running)
         //   Meta (2, timeScale 0, UI_Modal):
         //     WarRoomUI ("war_room"), CrisisModalUI ("crisis"), CharacterSelectUI ("character_select"),
         //     SitDownUI ("sit_down"), EndingUI ("ending"), AwayDigestUI ("away_digest"),
-        //     RunOutcomeUI ("run_outcome"), WorldReportUI ("world_report"), SleepSummaryUI ("sleep_summary")
+        //     RunOutcomeUI ("run_outcome"), WorldReportUI ("world_report"), SleepSummaryUI ("sleep_summary"),
+        //     BustedUI ("busted"), StaffClipboardUI ("staff_clipboard"), TributePromptUI ("tribute")
+        //     (all Phase 2 panels also self-register as IScreen; these cases serve the built-in probe path)
         //   System (3, timeScale 0, UI_System):
         //     PauseMenuUI ("pause_menu"), SettingsUI ("settings"), SaveSlotsUI / SaveLoadUI ("save_load"),
         //     ConfirmModalUI / ConfirmDialogUI ("confirm")
@@ -162,6 +168,8 @@ namespace Underlord.UI
                 case "worldmapcontroller": layer = UILayer.LiveOverlay; screenId = "world_map"; return true;
                 case "titlescreenui": layer = UILayer.LiveOverlay; screenId = "title"; return true;
                 case "containerscreenui": layer = UILayer.LiveOverlay; screenId = "container_screen"; return true;
+                case "vendorscreenui": layer = UILayer.LiveOverlay; screenId = "vendor_counter"; return true;
+                case "recipebenchui": layer = UILayer.LiveOverlay; screenId = "recipe_bench"; return true;
                 // Layer 2 — Meta
                 case "warroomui": layer = UILayer.Meta; screenId = "war_room"; return true;
                 case "crisismodalui": layer = UILayer.Meta; screenId = "crisis"; return true;
@@ -172,6 +180,9 @@ namespace Underlord.UI
                 case "runoutcomeui": layer = UILayer.Meta; screenId = "run_outcome"; return true;
                 case "worldreportui": layer = UILayer.Meta; screenId = "world_report"; return true;
                 case "sleepsummaryui": layer = UILayer.Meta; screenId = "sleep_summary"; return true;
+                case "bustedui": layer = UILayer.Meta; screenId = "busted"; return true;
+                case "staffclipboardui": layer = UILayer.Meta; screenId = "staff_clipboard"; return true;
+                case "tributepromptui": layer = UILayer.Meta; screenId = "tribute"; return true;
                 // Layer 3 — System
                 case "pausemenuui": layer = UILayer.System; screenId = "pause_menu"; return true;
                 case "settingsui": layer = UILayer.System; screenId = "settings"; return true;

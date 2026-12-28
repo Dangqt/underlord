@@ -25,6 +25,22 @@ namespace Underlord.Core
         }
     }
 
+    /// <summary>Outcome of GameManager.TryDrive (System 9, T-01).</summary>
+    public sealed class DriveResult
+    {
+        public bool success;
+        public string error = "";
+        public string vehicleId = "";
+        public string fromCityId = "";
+        public string toCityId = "";
+        public int travelTicks;            // the walking Travel() ticks for the hop
+        public int ticksAdvanced;          // auto-drive ticks actually advanced (÷ divisor, min 1)
+        public int fuelUsed;
+        public int fuelLeft;
+        /// <summary>True when VehicleRules.CheckpointInterrupt rolled true — the runtime may interrupt the drive with a vehicle search.</summary>
+        public bool checkpointInterrupt;
+    }
+
     /// <summary>Outcome of GameManager.Sell.</summary>
     public sealed class SaleResult
     {

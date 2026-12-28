@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
 using Underlord.Core;
 using UnityEngine;
 
@@ -59,9 +61,27 @@ namespace Underlord.Gameplay
         {
             public bool isIngredient;
             public string id;
+            public string name;
             public string label;
             public int cost;
         }
+
+        /// <summary>Public read-only view of one counter offer (for VendorScreenUI.OpenForCounter).</summary>
+        public struct VendorOffer
+        {
+            public bool isIngredient;
+            public string id;
+            public string name;
+            public int cost;
+            public float quality;
+        }
+
+        [Header("Vendor screen (Phase 2)")]
+        [Tooltip("Open the VendorScreenUI (when one exists in the scene) on Interact() instead of the legacy one-press-per-item rotation. False = legacy rotation always.")]
+        [SerializeField] private bool openScreenOnInteract = true;
+
+        [Tooltip("Vendor kind shown by VendorScreenUI: hardware / wholesaler / front.")]
+        [SerializeField] private string vendorKind = "hardware";
 
         [Header("Base bottle")]
         [Tooltip("ProductData id of the base bottle. Empty = the first product in WorldCatalog.products (no hardcoded id in code).")]
@@ -112,6 +132,77 @@ namespace Underlord.Gameplay
         /// <summary>Dollar amount charged by the last successful purchase.</summary>
         public int LastPricePaid { get; private set; }
 
+        /// <summary>Vendor kind shown by the VendorScreenUI ("hardware" / "wholesaler" / "front").</summary>
+        public string VendorKind { get { return string.IsNullOrEmpty(vendorKind) ? "hardware" : vendorKind; } }
+
+        /// <summary>True when Interact() tries the VendorScreenUI before the legacy rotation.</summary>
+        public bool OpenScreenOnInteract { get { return openScreenOnInteract; } }
+
+        /// <summary>Number of offers currently sellable (base bottle + resolved ingredients); 0 without an active game / catalog.</summary>
+        public int OfferCount
+        {
+            get
+            {
+                string error;
+                if (!TryBuildOffers(GameManager.Instance, out error)) return 0;
+                return _offers.Count;
+            }
+        }
+
+        /// <summary>Read-only copy of offer `index` (id, display name, cost, ingredient flag, bottle quality); default when out of range.</summary>
+        public VendorOffer GetOffer(int index)
+        {
+            VendorOffer result = default(VendorOffer);
+            string error;
+            if (!TryBuildOffers(GameManager.Instance, out error)) return result;
+            if (index < 0 || index >= _offers.Count) return result;
+            Offer offer = _offers[index];
+            result.isIngredient = offer.isIngredient;
+            result.id = offer.id;
+            result.name = offer.name;
+            result.cost = offer.cost;
+            result.quality = quality;
+            return result;
+        }
+
+        /// <summary>
+        /// Buys up to `count` units of offer `offerIndex` for the VendorScreenUI: the same Core
+        /// calls as the legacy rotation, once per unit (TrySpend + AddBottle / AddIngredient),
+        /// stopping at the first refusal (cash, BottleCapacity, ingredientCapPerKind) and
+        /// returning the units actually bought. LastError carries the refusal; LastPricePaid /
+        /// PurchasesCompleted follow the legacy fields. Never writes Core state directly.
+        /// </summary>
+        public int BuyOffer(GameManager manager, int offerIndex, int count)
+        {
+            LastError = "";
+            string error;
+            if (manager == null || manager.State == null || manager.State.player == null) { LastError = "no active game"; return 0; }
+            if (!TryBuildOffers(manager, out error))
+            {
+                LastError = string.IsNullOrEmpty(error) ? "no active game" : error;
+                return 0;
+            }
+            if (offerIndex < 0 || offerIndex >= _offers.Count) { LastError = "unknown offer: " + offerIndex.ToString(CultureInfo.InvariantCulture); return 0; }
+            if (count <= 0) { LastError = "count must be >= 1"; return 0; }
+            Offer offer = _offers[offerIndex];
+            int bought = 0;
+            int lastPaid = 0;
+            for (int i = 0; i < count; i++)
+            {
+                bool skipOffer;
+                if (!TryBuy(manager, offer, out skipOffer)) break;
+                bought++;
+                lastPaid = offer.cost;
+            }
+            if (bought > 0)
+            {
+                LastPricePaid = lastPaid;
+                PurchasesCompleted += bought;
+                if (bought >= count) LastError = "";
+            }
+            return bought;
+        }
+
         public string GetPromptText()
         {
             GameManager manager = GameManager.Instance;
@@ -141,6 +232,12 @@ namespace Underlord.Gameplay
                 return;
             }
 
+            // Phase 2: when a VendorScreenUI exists in the scene (and openScreenOnInteract is on),
+            // hand the interaction to it instead of the legacy one-press rotation. Duck-typed via
+            // reflection because UL.Gameplay cannot reference UL.UI. A refused screen open (no
+            // screen / no shop / no offers) falls back to the legacy rotation unchanged.
+            if (openScreenOnInteract && TryOpenVendorScreen()) return;
+
             int index = _offerCursor % _offers.Count;
             Offer offer = _offers[index];
             bool skipOffer;
@@ -156,6 +253,29 @@ namespace Underlord.Gameplay
             LastPricePaid = offer.cost;
             PurchasesCompleted++;
             _offerCursor = (index + 1) % _offers.Count;
+        }
+
+        // ------------------------------------------------------------------ vendor screen bridge
+
+        private bool TryOpenVendorScreen()
+        {
+            try
+            {
+                Type screenType = Type.GetType("Underlord.UI.VendorScreenUI, UL.UI");
+                if (screenType == null) screenType = Type.GetType("Underlord.UI.VendorScreenUI");
+                if (screenType == null) return false;
+                UnityEngine.Object found = UnityEngine.Object.FindAnyObjectByType(screenType, FindObjectsInactive.Include);
+                if (found == null) return false;
+                MethodInfo open = screenType.GetMethod("OpenForCounter", BindingFlags.Instance | BindingFlags.Public, null,
+                    new[] { typeof(ShopCounterInteractable) }, null);
+                if (open == null) return false;
+                object result = open.Invoke(found, new object[] { this });
+                return result is bool && (bool)result;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         // ------------------------------------------------------------------ offers
@@ -193,6 +313,7 @@ namespace Underlord.Gameplay
                 {
                     isIngredient = false,
                     id = product.id,
+                    name = BaseName(product),
                     label = BaseName(product) + " — $" + cost.ToString(CultureInfo.InvariantCulture),
                     cost = cost
                 });
@@ -208,6 +329,7 @@ namespace Underlord.Gameplay
                 {
                     isIngredient = true,
                     id = ingredient.id,
+                    name = IngredientName(ingredient),
                     label = IngredientName(ingredient) + " — $" + cost.ToString(CultureInfo.InvariantCulture),
                     cost = cost
                 });

@@ -42,6 +42,8 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/UIScreenRules.cs" />
     <!-- The pure Save/Load screen formatter (namespace Underlord.UI, UL.Gameplay assembly; BCL only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/SaveLoadFormat.cs" />
+    <!-- The pure Phase 2 vendor counter formatter (namespace Underlord.UI, UL.Gameplay assembly; BCL only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/VendorScreenFormat.cs" />
     <!-- The title screen copy (namespace Underlord.UI, UL.Gameplay assembly after the Phase 1 move from UI/ so EditMode tests can reference it; BCL only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/TitleFormat.cs" />
     <!-- The EditMode format fixture (same source Unity's Test Runner runs). -->
@@ -54,6 +56,7 @@
     <Compile Include="../../Assets/_Project/Tests/EditMode/UIScreenStackTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/SaveLoadFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/TitleFormatTests.cs" />
+    <Compile Include="../../Assets/_Project/Tests/EditMode/VendorScreenFormatTests.cs" />
   </ItemGroup>
 
 </Project>

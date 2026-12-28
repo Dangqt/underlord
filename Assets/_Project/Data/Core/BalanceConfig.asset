@@ -52,6 +52,10 @@ MonoBehaviour:
     strikeHeat: 25
     strikeAggressionBump: 5
     strikesBeforeLoss: 2
+    tributeDecisionLeadTicks: 24
+    tributeStallGraceTicks: 24
+    tributeStallRespectPenalty: 5
+    tributeStallHeatPenalty: 10
     startRespect: 10
     respectMin: 0
     respectMax: 100
@@ -366,3 +370,10 @@ MonoBehaviour:
     bankInterestPerMille: 5
     bankInterestMinBalance: 100
     bankInterestCapPerDay: 250
+    vehicleTankCapacity: 100
+    vehicleFuelStart: 60
+    vehicleFuelPerDriveTick: 5
+    vehicleDriveTickDivisor: 2
+    vehicleRefuelUnits: 50
+    vehicleRefuelCost: 40
+    vehicleCheckpointInterruptPerMille: 150

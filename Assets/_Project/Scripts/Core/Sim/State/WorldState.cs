@@ -25,6 +25,8 @@ namespace Underlord.Core
         public long lastSimUtc;  // Unix seconds of the last simulated tick, for offline catch-up
         public PlayerProgress player = new PlayerProgress();
         public List<CityState> cities = new List<CityState>();
+        /// <summary>System 9 (v12, T-01): the player's vehicles (VehicleState; the starting car + its trunk link; VehicleRules).</summary>
+        public List<VehicleState> vehicles = new List<VehicleState>();
         public List<WorldEvent> log = new List<WorldEvent>();
 
         public CityState FindCity(string cityId)

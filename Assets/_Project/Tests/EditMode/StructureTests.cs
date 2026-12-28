@@ -577,7 +577,7 @@ namespace Underlord.Core.Tests
                 typeof(LieutenantState), typeof(PillarState), typeof(QuestState), typeof(CrisisData), typeof(CrisisEffect),
                 typeof(NemesisState), typeof(SitDownState), typeof(ShellState), typeof(CaseEvidence), typeof(StoryletRecord),
                 typeof(NemesisData), typeof(ModPack),
-                typeof(PlayableCharacterData), typeof(BondCharacterData), typeof(RivalClaimant), typeof(StashState), typeof(ProductionSlot), typeof(DealOffer), typeof(PendingDeal), typeof(RegularState), typeof(ProductPreference), typeof(StaffMember), typeof(ItemStack), typeof(ContainerState),
+                typeof(PlayableCharacterData), typeof(BondCharacterData), typeof(RivalClaimant), typeof(StashState), typeof(VehicleState), typeof(VehicleData), typeof(ProductionSlot), typeof(DealOffer), typeof(PendingDeal), typeof(RegularState), typeof(ProductPreference), typeof(StaffMember), typeof(ItemStack), typeof(ContainerState),
                 typeof(Vec2), typeof(ColorRGBA)
             };
             HashSet<Type> visited = new HashSet<Type>();

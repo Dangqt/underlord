@@ -230,11 +230,11 @@ namespace Underlord.Core.Tests
         [Test]
         public void StateTypes_HavePlanFieldNames()
         {
-            AssertExactFields(typeof(WorldState), "schemaVersion", "tickIndex", "lastSimUtc", "player", "cities", "log");
+            AssertExactFields(typeof(WorldState), "schemaVersion", "tickIndex", "lastSimUtc", "player", "cities", "vehicles", "log");
             AssertExactFields(typeof(CityState), "cityId", "ownerFactionId", "underlinkId", "heat", "unrest", "rivalAggressionBonus", "businesses", "crate", "auditHeat", "marketDemand", "districtTurf", "pillars", "undercoverUntilTick", "wiretapUntilTick", "preferences", "launderUsedToday", "launderUsedTick");
             AssertExactFields(typeof(BusinessState), "siteId", "kind", "owner", "integrity", "stockpile", "labLevel", "waste", "care", "productionSlots");
             AssertExactFields(typeof(WorldEvent), "tick", "cityId", "type", "actorId", "targetId", "summary");
-            AssertExactFields(typeof(PlayerProgress), "level", "xp", "respect", "cleanCash", "dirtyCash", "homeCityId", "currentCityId", "underlings", "strikes", "tributesPaid", "discoveredRecipeIds", "capturedCityIds", "bottles", "ingredients", "runOutcome", "runOutcomeReason", "storyStepIndex", "totalLaundered", "jailUntilTick", "lieutenants", "convoys", "quests", "pendingCrisisId", "unitsSold", "totalDirtyEarned", "nemeses", "sitDown", "shells", "caseFile", "pendingStoryletId", "storyletHistory", "crisesResolved", "finaleComplete", "characterId", "unlockedCityIds", "rivalClaimants", "stashes", "dealOffers", "pendingDeals", "regulars", "staff", "containers", "investigationState", "investigationHeat", "wantedUntilTick", "lastFriskTick", "bankBalance", "bankInterestPaid");
+            AssertExactFields(typeof(PlayerProgress), "level", "xp", "respect", "cleanCash", "dirtyCash", "homeCityId", "currentCityId", "underlings", "strikes", "tributesPaid", "discoveredRecipeIds", "capturedCityIds", "bottles", "ingredients", "runOutcome", "runOutcomeReason", "storyStepIndex", "totalLaundered", "jailUntilTick", "lieutenants", "convoys", "quests", "pendingCrisisId", "unitsSold", "totalDirtyEarned", "nemeses", "sitDown", "shells", "caseFile", "pendingStoryletId", "storyletHistory", "crisesResolved", "finaleComplete", "characterId", "unlockedCityIds", "rivalClaimants", "stashes", "dealOffers", "pendingDeals", "regulars", "staff", "containers", "investigationState", "investigationHeat", "wantedUntilTick", "lastFriskTick", "bankBalance", "bankInterestPaid", "tributeSettledTick", "tributeStallDueTick");
             AssertExactFields(typeof(IngredientStock), "ingredientId", "count");
             AssertExactFields(typeof(UnderlingAssignment), "underlingId", "cityId", "loyalty", "wagePerDay", "daysUnpaid");
             AssertExactFields(typeof(BottleStock), "productId", "ingredientIds", "qualityPercent", "count", "packageTier");
@@ -297,6 +297,7 @@ namespace Underlord.Core.Tests
             AssertExactFields(typeof(BondCharacterData), "id", "displayName", "cityId", "glance", "modelKey", "ownedBy");
             AssertExactFields(typeof(RivalClaimant), "characterId", "cityId");
             AssertExactFields(typeof(StashState), "id", "kind", "cityId", "productId", "count", "capacity", "containerId");
+            AssertExactFields(typeof(VehicleState), "id", "kind", "displayName", "cityId", "parkedSpotId", "trunkStashId", "fuel", "speed", "plate", "trips");
             AssertExactFields(typeof(ItemStack), "itemId", "productId", "ingredientIds", "effectId", "quality", "packageTier", "count");
             AssertExactFields(typeof(ContainerState), "id", "kind", "cityId", "siteId", "ownerId", "maxSlots", "stacks");
             AssertExactFields(typeof(ProductionSlot), "productId", "lineId", "stage", "progressTicks", "ready", "moisture", "temperature", "purity", "autoStages", "waste");

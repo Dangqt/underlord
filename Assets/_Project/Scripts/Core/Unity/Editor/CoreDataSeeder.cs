@@ -71,6 +71,8 @@ namespace Underlord.Core.UnityEditorTools
         public const string PourSfxPath = "Assets/_Project/Audio/SFX/SFX_Pour.wav";
 
         public const string BalanceConfigPath = CoreDataRoot + "/BalanceConfig.asset";
+        // System 9 (T-01): the starting car definition (VehicleAsset -> VehicleData).
+        public const string SedanVehiclePath = CoreDataRoot + "/Vehicles/Sedan.asset";
         public const string BourbonPath = CoreDataRoot + "/Products/Bourbon.asset";
         public const string HerbPath = CoreDataRoot + "/Products/Herb.asset";
         public const string ChipsPath = CoreDataRoot + "/Products/Chips.asset";
@@ -910,12 +912,13 @@ namespace Underlord.Core.UnityEditorTools
 
             // L3/L4: the 8-node corridor ladder - ashford(1) <-> city_b(2) <-> millport(3) <->
             // st_jude(4) <-> timberline(5) <-> cedar_crest(6) <-> caldera(7) <-> new_york(8).
-            // Only Ashford and Red Mesa have scenes; the rest are simulated-only (sceneName "").
+            // T-17: all eight corridor cities have scenes (F1: CityStructureBuilder built the six
+            // new city scenes; the names match the Assets/_Project/Scenes/City_*.unity files).
             // All six sit under the Iron Hogs / Tex so the corridor is contested like Red Mesa.
             CityAsset millport = LoadOrCreate<CityAsset>(MillportCityPath);
             millport.id = "millport";
             millport.displayName = "Millport";
-            millport.sceneName = "";
+            millport.sceneName = "City_Millport";
             millport.unlockLevel = 3;
             millport.neighbors = new List<string> { "city_b", "st_jude" };
             millport.startingFactionId = "iron_hogs";
@@ -939,7 +942,7 @@ namespace Underlord.Core.UnityEditorTools
             CityAsset stJude = LoadOrCreate<CityAsset>(StJudeCityPath);
             stJude.id = "st_jude";
             stJude.displayName = "St. Jude Parish";
-            stJude.sceneName = "";
+            stJude.sceneName = "City_St_Jude";
             stJude.unlockLevel = 4;
             stJude.neighbors = new List<string> { "millport", "timberline" };
             stJude.startingFactionId = "iron_hogs";
@@ -957,7 +960,7 @@ namespace Underlord.Core.UnityEditorTools
             CityAsset timberline = LoadOrCreate<CityAsset>(TimberlineCityPath);
             timberline.id = "timberline";
             timberline.displayName = "Timberline";
-            timberline.sceneName = "";
+            timberline.sceneName = "City_Timberline";
             timberline.unlockLevel = 5;
             timberline.neighbors = new List<string> { "st_jude", "cedar_crest" };
             timberline.startingFactionId = "iron_hogs";
@@ -975,7 +978,7 @@ namespace Underlord.Core.UnityEditorTools
             CityAsset cedarCrest = LoadOrCreate<CityAsset>(CedarCrestCityPath);
             cedarCrest.id = "cedar_crest";
             cedarCrest.displayName = "Cedar Crest";
-            cedarCrest.sceneName = "";
+            cedarCrest.sceneName = "City_Cedar_Crest";
             cedarCrest.unlockLevel = 6;
             cedarCrest.neighbors = new List<string> { "timberline", "caldera" };
             cedarCrest.startingFactionId = "iron_hogs";
@@ -993,7 +996,7 @@ namespace Underlord.Core.UnityEditorTools
             CityAsset caldera = LoadOrCreate<CityAsset>(CalderaCityPath);
             caldera.id = "caldera";
             caldera.displayName = "Caldera City";
-            caldera.sceneName = "";
+            caldera.sceneName = "City_Caldera";
             caldera.unlockLevel = 7;
             caldera.neighbors = new List<string> { "cedar_crest", "new_york" };
             caldera.startingFactionId = "iron_hogs";
@@ -1011,7 +1014,7 @@ namespace Underlord.Core.UnityEditorTools
             CityAsset newYork = LoadOrCreate<CityAsset>(NewYorkCityPath);
             newYork.id = "new_york";
             newYork.displayName = "New York";
-            newYork.sceneName = "";
+            newYork.sceneName = "City_New_York";
             newYork.unlockLevel = 8;
             newYork.neighbors = new List<string> { "caldera" };
             newYork.startingFactionId = "iron_hogs";
@@ -1045,6 +1048,18 @@ namespace Underlord.Core.UnityEditorTools
             toAshford.ambushFactionId = "";
             toAshford.weighStations = new List<string> { "Route 9 Weigh Station" };
             EditorUtility.SetDirty(toAshford);
+
+            // System 9 (T-01): the starting car. GameManager.CreateNewState/NewGame and LoadGame
+            // (for v11 saves) call VehicleRules.EnsureStartingVehicle: one VehicleState from the
+            // catalog's first VehicleData in the home city, with its trunk stash.
+            VehicleAsset sedan = LoadOrCreate<VehicleAsset>(SedanVehiclePath);
+            sedan.id = "sedan";
+            sedan.kind = "car";
+            sedan.displayName = "The Sedan";
+            sedan.plate = "HRL-0413";
+            sedan.fuelStart = 60;
+            sedan.speed = 60;
+            EditorUtility.SetDirty(sedan);
 
             // ------------------------------------------------------------------ mutation rules (L6)
             MutationRuleAsset flamingGhost = LoadOrCreate<MutationRuleAsset>(FlamingGhostMutationPath);
@@ -1549,6 +1564,7 @@ namespace Underlord.Core.UnityEditorTools
             db.nemeses = new List<NemesisAsset> { nmNem01, nmNem02, nmNem03, nmNem04, nmNem05, nmNem06 };
             db.crises = new List<CrisisAsset>(crisisAssets);
             db.playableCharacters = characterAssets;
+            db.vehicles = new List<VehicleAsset> { sedan };
             EditorUtility.SetDirty(db);
 
             AssetDatabase.SaveAssets();
@@ -1566,6 +1582,7 @@ namespace Underlord.Core.UnityEditorTools
                 + " businesses=" + catalog.businesses.Count
                 + " sites=" + catalog.sites.Count
                 + " underlinks=" + catalog.underlinks.Count
+                + " vehicles=" + catalog.vehicles.Count
                 + " dialogues=" + catalog.dialogueTrees.Count
                 + " factions=" + catalog.factions.Count
                 + " routes=" + catalog.routes.Count

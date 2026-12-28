@@ -145,10 +145,20 @@ namespace Underlord.Leap2Verifier
             ("bank_interest", "[+]", PhoneFormat.EventTone.Good, "Bank interest paid \u2014 the vault pays its rent."),
         };
 
+        // Wave G2 (tribute prompt T-33 + system 9 vehicles T-01) added five more event types.
+        private static readonly (string type, string tag, PhoneFormat.EventTone tone, string copy)[] WaveG2Table =
+        {
+            ("tribute_stalled", "[!]", PhoneFormat.EventTone.Alert, "Tribute stalled \u2014 the deadline moved, at a price."),
+            ("tribute_defaulted", "[!]", PhoneFormat.EventTone.Bad, "Tribute defaulted \u2014 enforcement is at the door."),
+            ("vehicle_driven", "[>]", PhoneFormat.EventTone.Neutral, "Engine running \u2014 you hit the road."),
+            ("vehicle_refueled", "[$]", PhoneFormat.EventTone.Neutral, "Tank filled."),
+            ("vehicle_out_of_fuel", "[!]", PhoneFormat.EventTone.Alert, "Out of fuel \u2014 the tank is dry."),
+        };
+
         public static IEnumerable<KeyValuePair<string, Action>> PhoneEventTests()
         {
             List<KeyValuePair<string, Action>> l = new List<KeyValuePair<string, Action>>();
-            l.Add(T("PhoneEvents_WorldEventTypes_All78Classified_NoUnknownBucket", PhoneEvents_WorldEventTypes_All78Classified_NoUnknownBucket));
+            l.Add(T("PhoneEvents_WorldEventTypes_All83Classified_NoUnknownBucket", PhoneEvents_WorldEventTypes_All83Classified_NoUnknownBucket));
             l.Add(T("PhoneEvents_LegacyTypes_OutputUnchanged_ByteForByte", PhoneEvents_LegacyTypes_OutputUnchanged_ByteForByte));
             l.Add(T("PhoneEvents_Leap2Types_TaggedRow_CopyFallback_ClipTo64", PhoneEvents_Leap2Types_TaggedRow_CopyFallback_ClipTo64));
             l.Add(T("PhoneEvents_Leap2Types_ExactCopyTable", PhoneEvents_Leap2Types_ExactCopyTable));
@@ -166,6 +176,7 @@ namespace Underlord.Leap2Verifier
             l.Add(T("PhoneEvents_WaveD_StaffDealerPackContainer_TaggedRows_Copy", PhoneEvents_WaveD_StaffDealerPackContainer_TaggedRows_Copy));
             l.Add(T("PhoneEvents_WaveE_InvestigationWanted_TaggedRows_Copy", PhoneEvents_WaveE_InvestigationWanted_TaggedRows_Copy));
             l.Add(T("PhoneEvents_WaveF_Bank_TaggedRows_Copy", PhoneEvents_WaveF_Bank_TaggedRows_Copy));
+            l.Add(T("PhoneEvents_WaveG2_TributeVehicle_TaggedRows_Copy", PhoneEvents_WaveG2_TributeVehicle_TaggedRows_Copy));
             return l;
         }
 
@@ -186,7 +197,7 @@ namespace Underlord.Leap2Verifier
             return cut < 0 ? line : line.Substring(cut + 2);
         }
 
-        private static void PhoneEvents_WorldEventTypes_All78Classified_NoUnknownBucket()
+        private static void PhoneEvents_WorldEventTypes_All83Classified_NoUnknownBucket()
         {
             FieldInfo[] fields = typeof(WorldEventTypes).GetFields(BindingFlags.Public | BindingFlags.Static);
             List<string> values = new List<string>();
@@ -203,7 +214,7 @@ namespace Underlord.Leap2Verifier
             // + 6 Wave B = 57 constants. All 57 are classified (tag + tone; the 43 tagged types also have a
             // clean fallback copy). Any constant beyond those 57 (a future Core addition) must fall through
             // to the unchanged legacy path - never a crash, no invented copy/tag.
-            Check.Equal(78, values.Count, "WorldEventTypes carries 78 string constants (14 legacy + 16 Leap 2 + 18 L8-L10 + 1 Wave A + 2 Wave A2 + 6 Wave B + 10 Wave D + 8 Wave E + 3 Wave F), got " + values.Count);
+            Check.Equal(83, values.Count, "WorldEventTypes carries 83 string constants (14 legacy + 16 Leap 2 + 18 L8-L10 + 1 Wave A + 2 Wave A2 + 6 Wave B + 10 Wave D + 8 Wave E + 3 Wave F + 5 Wave G2), got " + values.Count);
             Check.Equal(16, Leap2Table.Length, "Leap 2 table size");
             Check.Equal(14, LegacyTable.Length, "legacy table size");
             Check.Equal(18, L8L10Table.Length, "L8-L10 table size");
@@ -213,7 +224,8 @@ namespace Underlord.Leap2Verifier
             Check.Equal(10, WaveDTable.Length, "Wave D table size");
             Check.Equal(8, WaveETable.Length, "Wave E table size");
             Check.Equal(3, WaveFTable.Length, "Wave F table size");
-            Check.Equal(78, Leap2Table.Length + LegacyTable.Length + L8L10Table.Length + WaveATable.Length + WaveA2Table.Length + WaveBTable.Length + WaveDTable.Length + WaveETable.Length + WaveFTable.Length, "tables cover 78 types");
+            Check.Equal(5, WaveG2Table.Length, "Wave G2 table size");
+            Check.Equal(83, Leap2Table.Length + LegacyTable.Length + L8L10Table.Length + WaveATable.Length + WaveA2Table.Length + WaveBTable.Length + WaveDTable.Length + WaveETable.Length + WaveFTable.Length + WaveG2Table.Length, "tables cover 83 types");
 
             HashSet<string> all = new HashSet<string>();
             for (int i = 0; i < Leap2Table.Length; i++)
@@ -295,6 +307,15 @@ namespace Underlord.Leap2Verifier
                 Check.Equal(WaveFTable[i].copy, PhoneFormat.EventCopy(WaveFTable[i].type), "copy " + WaveFTable[i].type);
             }
 
+            for (int i = 0; i < WaveG2Table.Length; i++)
+            {
+                Check.True(all.Add(WaveG2Table[i].type), "duplicate Wave G2 type " + WaveG2Table[i].type);
+                Check.True(values.Contains(WaveG2Table[i].type), "Wave G2 table entry is a real WorldEventTypes value: " + WaveG2Table[i].type);
+                Check.Equal(WaveG2Table[i].tag, PhoneFormat.EventTag(WaveG2Table[i].type), "tag " + WaveG2Table[i].type);
+                Check.Equal(WaveG2Table[i].tone, PhoneFormat.EventToneOf(WaveG2Table[i].type), "tone " + WaveG2Table[i].type);
+                Check.Equal(WaveG2Table[i].copy, PhoneFormat.EventCopy(WaveG2Table[i].type), "copy " + WaveG2Table[i].type);
+            }
+
             string[] allowed = { "[!]", "[+]", "[$]", "[>]", "[?]" };
             HashSet<string> taggedTypes = new HashSet<string>();
             for (int i = 0; i < Leap2Table.Length; i++) taggedTypes.Add(Leap2Table[i].type);
@@ -305,6 +326,7 @@ namespace Underlord.Leap2Verifier
             for (int i = 0; i < WaveDTable.Length; i++) taggedTypes.Add(WaveDTable[i].type);
             for (int i = 0; i < WaveETable.Length; i++) taggedTypes.Add(WaveETable[i].type);
             for (int i = 0; i < WaveFTable.Length; i++) taggedTypes.Add(WaveFTable[i].type);
+            for (int i = 0; i < WaveG2Table.Length; i++) taggedTypes.Add(WaveG2Table[i].type);
             BalanceConfig cfg = PhoneCfg();
             int extra = 0;
             for (int i = 0; i < values.Count; i++)
@@ -332,7 +354,7 @@ namespace Underlord.Leap2Verifier
                 WorldEvent bare = new WorldEvent(7, "ashford", type, "", "", "");
                 Check.Equal("[Day 1 \u00B7 07:00] " + type, PhoneFormat.EventLine(bare, cfg), "unclassified type empty summary -> raw type: " + type);
             }
-            Check.Equal(0, extra, "all 78 WorldEventTypes values are classified (no unclassified constant left)");
+            Check.Equal(0, extra, "all 83 WorldEventTypes values are classified (no unclassified constant left)");
             Check.Equal("[!]", PhoneFormat.TagTrouble, "TagTrouble constant");
             Check.Equal("[+]", PhoneFormat.TagGain, "TagGain constant");
             Check.Equal("[$]", PhoneFormat.TagCash, "TagCash constant");
@@ -1207,6 +1229,105 @@ namespace Underlord.Leap2Verifier
             Check.Equal("[Day 1 \u00B7 09:00] [+] Bank interest: +$12 clean.", interestLine, "bank_interest row");
             List<string> feed = DigestFormat.BuildFeed(new List<WorldEvent> { deposit, withdraw, interest }, cfg, 8);
             Check.Seq(new[] { interestLine, withdrawLine, depositLine }, feed, "digest feed newest first with the three bank rows");
+        }
+
+        private static void PhoneEvents_WaveG2_TributeVehicle_TaggedRows_Copy()
+        {
+            BalanceConfig cfg = PhoneCfg();
+            // Wave G2: Tribute prompt T-33 (tribute_stalled, tribute_defaulted) + system 9 T-01 vehicles
+            // (vehicle_driven, vehicle_refueled, vehicle_out_of_fuel). Tags/copy follow Sal's T-17/T-33/T-01
+            // handoff table (docs/notebooks/sal.md "Handoff - T-17 / T-33 / T-01").
+            string[] types = { "tribute_stalled", "tribute_defaulted", "vehicle_driven", "vehicle_refueled", "vehicle_out_of_fuel" };
+            string[] tags = { "[!]", "[!]", "[>]", "[$]", "[!]" };
+            PhoneFormat.EventTone[] tones =
+            {
+                PhoneFormat.EventTone.Alert, PhoneFormat.EventTone.Bad, PhoneFormat.EventTone.Neutral,
+                PhoneFormat.EventTone.Neutral, PhoneFormat.EventTone.Alert
+            };
+            string[] copies =
+            {
+                "Tribute stalled \u2014 the deadline moved, at a price.",
+                "Tribute defaulted \u2014 enforcement is at the door.",
+                "Engine running \u2014 you hit the road.",
+                "Tank filled.",
+                "Out of fuel \u2014 the tank is dry."
+            };
+            Check.Equal(types.Length, WaveG2Table.Length, "Wave G2 table / expected arrays aligned");
+            for (int i = 0; i < types.Length; i++)
+            {
+                Check.Equal(types[i], WaveG2Table[i].type, "Wave G2 table order");
+                Check.Equal(tags[i], PhoneFormat.EventTag(types[i]), types[i] + " tag");
+                Check.Equal(tones[i], PhoneFormat.EventToneOf(types[i]), types[i] + " tone");
+                Check.Equal(copies[i], PhoneFormat.EventCopy(types[i]), types[i] + " fallback copy");
+                Check.True(PhoneFormat.EventCopy(types[i]).Length <= 60, types[i] + " copy <= 60 chars (" + PhoneFormat.EventCopy(types[i]).Length + ")");
+                string fallback = PhoneFormat.EventLine(new WorldEvent(9, "ashford", types[i], "", "", ""), cfg);
+                Check.Equal("[Day 1 \u00B7 09:00] " + tags[i] + " " + copies[i], fallback, types[i] + " fallback line");
+                Check.False(fallback.Contains(types[i]), types[i] + " fallback never leaks the raw type id");
+                Check.True(BodyOf(fallback).Length <= 64, types[i] + " fallback body <= 64 (" + BodyOf(fallback).Length + ")");
+            }
+
+            // real Core summary wording (TributeRules.Stall / TributeRules.Default, GameManager.TryDrive / TryRefuel / out-of-fuel)
+            WorldEvent stalled = new WorldEvent(150, "ashford", WorldEventTypes.TributeStalled, OwnerIds.Player, "ashford",
+                "Tribute stalled: Respect -5, Heat +10 in ashford; default deadline tick 190.");
+            string stalledLine = PhoneFormat.EventLine(stalled, cfg);
+            Check.True(stalledLine.StartsWith("[" + HudFormat.DayClock(150, cfg) + "] [!] Tribute stalled: Respect -5, Heat +10 in ashford; default d"),
+                "tribute_stalled row keeps the tag + Core summary prefix: " + stalledLine);
+            Check.True(BodyOf(stalledLine).Length <= 64 && BodyOf(stalledLine).EndsWith("\u2026", StringComparison.Ordinal),
+                "long tribute_stalled summary clipped to 64 with ellipsis: " + stalledLine);
+            WorldEvent defaulted = new WorldEvent(190, "ashford", WorldEventTypes.TributeDefaulted, OwnerIds.Player, "ashford",
+                "Tribute defaulted: enforcement \u2014 strike 1 of 2, Heat +25 in ashford.");
+            string defaultedLine = PhoneFormat.EventLine(defaulted, cfg);
+            Check.True(defaultedLine.StartsWith("[" + HudFormat.DayClock(190, cfg) + "] [!] Tribute defaulted: enforcement \u2014 strike 1 of 2, Heat"),
+                "tribute_defaulted row keeps the tag + Core summary prefix: " + defaultedLine);
+            Check.True(BodyOf(defaultedLine).Length <= 64 && BodyOf(defaultedLine).EndsWith("\u2026", StringComparison.Ordinal),
+                "long tribute_defaulted summary clipped to 64 with ellipsis: " + defaultedLine);
+            WorldEvent refuel = new WorldEvent(150, "ashford", WorldEventTypes.VehicleRefueled, OwnerIds.Player, "",
+                "Refuelled Sedan: +40 fuel ($32 clean; tank 40/50).");
+            string refuelLine = PhoneFormat.EventLine(refuel, cfg);
+            Check.Equal("[" + HudFormat.DayClock(150, cfg) + "] [$] Refuelled Sedan: +40 fuel ($32 clean; tank 40/50).", refuelLine, "vehicle_refueled row");
+            WorldEvent dry = new WorldEvent(150, "ashford", WorldEventTypes.VehicleOutOfFuel, OwnerIds.Player, "",
+                "Sedan is out of fuel \u2014 needs 12 fuel for the drive to Red Mesa (tank 0).");
+            string dryLine = PhoneFormat.EventLine(dry, cfg);
+            Check.True(dryLine.StartsWith("[" + HudFormat.DayClock(150, cfg) + "] [!] Sedan is out of fuel \u2014 needs 12 fuel"), "vehicle_out_of_fuel row keeps the tag: " + dryLine);
+            WorldEvent drove = new WorldEvent(152, "redmesa", WorldEventTypes.VehicleDriven, OwnerIds.Player, "",
+                "Drove Sedan to Red Mesa in 4 ticks (12 fuel; 28 left).");
+            string droveLine = PhoneFormat.EventLine(drove, cfg);
+            Check.True(droveLine.StartsWith("[" + HudFormat.DayClock(152, cfg) + "] [>] Drove Sedan to Red Mesa in 4 ticks"), "vehicle_driven row keeps the tag: " + droveLine);
+
+            // long real-shaped summaries are clipped to 64 with the tag kept
+            WorldEvent longRefuel = new WorldEvent(150, "ashford", WorldEventTypes.VehicleRefueled, OwnerIds.Player, "",
+                "Refuelled Sedan: +40 fuel ($32 clean; tank 40/50; a very long trailing diagnostic note that will not fit).");
+            string longLine = PhoneFormat.EventLine(longRefuel, cfg);
+            Check.True(BodyOf(longLine).StartsWith("[$] Refuelled Sedan: "), "long vehicle_refueled keeps the tag: " + longLine);
+            Check.True(BodyOf(longLine).Length <= 64 && BodyOf(longLine).EndsWith("\u2026", StringComparison.Ordinal), "long vehicle_refueled clipped to 64 with ellipsis: " + longLine);
+
+            // real Core: stall + default on a live game log the two events with Core summaries -> tagged rows
+            GameManager gm = NewGame();
+            gm.State.tickIndex = 150;
+            CoreResult stallResult = gm.TryStallTribute();
+            Check.True(stallResult.success, "real Core TryStallTribute at tick 150: " + stallResult.error);
+            WorldEvent stallEvt = null;
+            for (int i = gm.State.log.Count - 1; i >= 0; i--)
+            {
+                if (gm.State.log[i] != null && gm.State.log[i].type == WorldEventTypes.TributeStalled) { stallEvt = gm.State.log[i]; break; }
+            }
+            Check.True(stallEvt != null, "real Core logged tribute_stalled");
+            string stallRow = PhoneFormat.EventLine(stallEvt, gm.Config);
+            Check.True(BodyOf(stallRow).StartsWith("[!] Tribute stalled: Respect -5, Heat +10 in ashford;"), "real tribute_stalled row: " + stallRow);
+            Check.True(BodyOf(stallRow).Length <= 64, "real tribute_stalled row body <= 64");
+            CoreResult defaultResult = gm.TryDefaultTribute();
+            Check.True(defaultResult.success, "real Core TryDefaultTribute during the stalled week: " + defaultResult.error);
+            WorldEvent defaultEvt = null;
+            for (int i = gm.State.log.Count - 1; i >= 0; i--)
+            {
+                if (gm.State.log[i] != null && gm.State.log[i].type == WorldEventTypes.TributeDefaulted) { defaultEvt = gm.State.log[i]; break; }
+            }
+            Check.True(defaultEvt != null, "real Core logged tribute_defaulted");
+            string defaultRow = PhoneFormat.EventLine(defaultEvt, gm.Config);
+            Check.True(BodyOf(defaultRow).StartsWith("[!] Tribute defaulted: enforcement \u2014 strike 1 of 2,"), "real tribute_defaulted row: " + defaultRow);
+            Check.True(BodyOf(defaultRow).Length <= 64, "real tribute_defaulted row body <= 64");
+            List<string> feed = DigestFormat.BuildFeed(gm.State.log, gm.Config, 8);
+            Check.True(feed.Contains(defaultRow), "digest feed carries the real tribute_defaulted row");
         }
     }
 }

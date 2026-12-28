@@ -8,13 +8,17 @@ using UnityEngine.UI;
 namespace Underlord.UI
 {
     /// <summary>
-    /// Phone tab strip (docs/design/hands-loop.md section 2.2 + the bank/map update). SIX tabs:
-    /// Messages (the existing feed well, PHONE_Feed), Products, Deliveries, Map, Dealers, Bank.
+    /// Phone tab strip (docs/design/hands-loop.md section 2.2 + the bank/map update + the Phase 2
+    /// Ledger tab). SEVEN tabs: Messages (the existing feed well, PHONE_Feed), Products,
+    /// Deliveries, Map, Dealers, Bank, Ledger.
     /// One page root per tab is swapped with the same show/hide pattern as the crew page;
     /// Messages leaves the feed alone. The Bank page shows the clean-money bank (Core
     /// GameManager.BankBalance / BankInterestPerDay / TryBankDeposit / TryBankWithdraw): balance,
     /// interest per day, clean cash, four action rows (Deposit $100, Withdraw $100, Deposit all,
     /// Withdraw all), selection with W/S and Enter to confirm, and a green/red feedback line.
+    /// The Ledger page (Phase 2 UI, PM T-36) is read-only: clean / dirty / bank cash, the tribute
+    /// countdown (SleepSummaryRules.Tribute) and today's ledger (gm.Ledger: sales, other income /
+    /// expenses, net).
     ///
     /// Coexistence with PhoneController (kept stable — only additive hooks there: PanelRoot,
     /// WireTabs, RefreshFeedCover, NotifyPhoneStateChanged calls, and the feed-cover check):
@@ -28,7 +32,7 @@ namespace Underlord.UI
     ///   - with no PhoneController / PhoneTabsUI in the scene the phone behaves exactly as v1.
     ///
     /// Keys (legacy Input under #if ENABLE_LEGACY_INPUT_MANAGER, plus clicking): A / D (or Q / E,
-    /// Left / Right) cycle tabs; digits 1-6 jump to a tab; Enter on the Map tab opens the
+    /// Left / Right) cycle tabs; digits 1-7 jump to a tab; Enter on the Map tab opens the
     /// WorldMapController; on the Bank tab W/S (or Up/Down) moves the row selection and Enter /
     /// KeypadEnter / Space confirms it. Tab/Esc closing the phone stays PhoneController's job
     /// ([Tab] toggle is untouched; PhoneController's C crew toggle is untouched).
@@ -36,7 +40,7 @@ namespace Underlord.UI
     /// Self-building fallback: when no serialized strip nodes are assigned (stripRoot / tabButtons
     /// empty) BuildRuntimeStrip() creates PHONE_Tabs (a 380 x 600 strip hung to the left of
     /// PHONE_Panel, parented under the phone panel when one exists), PHONE_Tab_1..6 (+ labels),
-    /// PHONE_Tab_Hint, PHONE_Page_Products / _Deliveries / _Map / _Dealers / _Bank and
+    /// PHONE_Tab_Hint, PHONE_Page_Products / _Deliveries / _Map / _Dealers / _Bank / _Ledger and
     /// PHONE_Bank_Feedback — legacy uGUI
     /// Text/Button/Image, built-in LegacyRuntime.ttf font, palette #14110F / #1C1815 / cream
     /// #F5F1E6 / amber #FFD27A (active tab) / hint #C2B5A4. Prefab nodes (Mika) can be bound with
@@ -78,6 +82,8 @@ namespace Underlord.UI
         [SerializeField] private GameObject bankPageRoot;       // PHONE_Page_Bank
         [SerializeField] private Text bankText;
         [SerializeField] private Text bankFeedbackText;         // PHONE_Bank_Feedback (optional: green/red feedback; else feedback is appended to bankText)
+        [SerializeField] private GameObject ledgerPageRoot;     // PHONE_Page_Ledger (Phase 2, PM T-36; read-only)
+        [SerializeField] private Text ledgerText;
 
         [Header("Behaviour")]
         [Tooltip("Build PHONE_Tabs + its pages in code when no serialized nodes are assigned.")]
@@ -108,6 +114,7 @@ namespace Underlord.UI
         private string _dealError = "";
         private int _bankSelected;
         private string _bankValue = "";
+        private string _ledgerValue = "";
         private string _bankPageValue = "";
         private string _bankFeedbackValue = "";
         private bool _bankFeedbackError = false;
@@ -118,10 +125,10 @@ namespace Underlord.UI
         /// <summary>True while a non-Messages tab is active on the open phone: PhoneController hides the feed rows.</summary>
         public bool CoversFeed { get { return IsVisible && _activeTab != PhoneTabsFormat.TabMessages; } }
 
-        /// <summary>Active tab 0..5 (0 Messages, 1 Products, 2 Deliveries, 3 Map, 4 Dealers, 5 Bank).</summary>
+        /// <summary>Active tab 0..6 (0 Messages, 1 Products, 2 Deliveries, 3 Map, 4 Dealers, 5 Bank, 6 Ledger).</summary>
         public int ActiveTab { get { return _activeTab; } }
 
-        /// <summary>Active tab word ("Messages" .. "Dealers", "Bank").</summary>
+        /// <summary>Active tab word ("Messages" .. "Dealers", "Bank", "Ledger").</summary>
         public string ActiveTabName { get { return PhoneTabsFormat.TabWord(_activeTab); } }
 
         /// <summary>Last hint written to PHONE_Tab_Hint.</summary>
@@ -187,6 +194,9 @@ namespace Underlord.UI
         /// <summary>Selected Bank row 0..3 (0 Deposit $100, 1 Withdraw $100, 2 Deposit all, 3 Withdraw all).</summary>
         public int BankSelection { get { return _bankSelected; } }
 
+        /// <summary>Last Ledger page body written (cash line, tribute countdown, today's ledger; or "The ledger is not open yet.").</summary>
+        public string LedgerText { get { return _ledgerValue; } }
+
         // ------------------------------------------------------------------ lifecycle
 
         private void OnEnable()
@@ -240,6 +250,7 @@ namespace Underlord.UI
                 if (Input.GetKeyDown(KeyCode.Alpha4) || Input.GetKeyDown(KeyCode.Keypad4)) { SetTab(3); return; }
                 if (Input.GetKeyDown(KeyCode.Alpha5) || Input.GetKeyDown(KeyCode.Keypad5)) { SetTab(4); return; }
                 if (Input.GetKeyDown(KeyCode.Alpha6) || Input.GetKeyDown(KeyCode.Keypad6)) { SetTab(5); return; }
+                if (Input.GetKeyDown(KeyCode.Alpha7) || Input.GetKeyDown(KeyCode.Keypad7)) { SetTab(6); return; }
                 if (_activeTab == PhoneTabsFormat.TabDeliveries)
                 {
                     // Deliveries page: W/S (or Up/Down) selects a row, Enter accepts an offer / completes a deal,
@@ -701,6 +712,7 @@ namespace Underlord.UI
             SetText(dealersText, _dealersValue);
             // Bank: with a dedicated feedback node the page body drops the feedback line and the
             // node shows it green (success) / red (error); without one the page text carries it.
+            SetText(ledgerText, _ledgerValue);
             SetText(bankText, bankFeedbackText != null ? _bankPageValue : _bankValue);
             if (bankFeedbackText != null)
             {
@@ -715,6 +727,7 @@ namespace Underlord.UI
             SetPageVisible(mapPageRoot, mapText, visible && _activeTab == PhoneTabsFormat.TabMap);
             SetPageVisible(dealersPageRoot, dealersText, visible && _activeTab == PhoneTabsFormat.TabDealers);
             SetPageVisible(bankPageRoot, bankText, visible && _activeTab == PhoneTabsFormat.TabBank);
+            SetPageVisible(ledgerPageRoot, ledgerText, visible && _activeTab == PhoneTabsFormat.TabLedger);
             if (mapButton != null) mapButton.interactable = visible && _activeTab == PhoneTabsFormat.TabMap && ResolveMap() != null;
         }
 
@@ -738,17 +751,26 @@ namespace Underlord.UI
             if (!IsVisible && stripRoot != null) SetActiveSafe(stripRoot, false);
         }
 
-        /// <summary>Binds the original four page nodes (and the optional PHONE_Feed root + Map "Open map" button). Bank stays runtime-built / unwired.</summary>
+        /// <summary>Binds the original four page nodes (and the optional PHONE_Feed root + Map "Open map" button). Bank + Ledger stay runtime-built / unwired.</summary>
         public void WirePages(GameObject messagesRoot, GameObject productsRoot, Text products, GameObject deliveriesRoot, Text deliveries,
             GameObject mapRoot, Text map, Button mapOpen, GameObject dealersRoot, Text dealers)
         {
-            WirePages(messagesRoot, productsRoot, products, deliveriesRoot, deliveries, mapRoot, map, mapOpen, dealersRoot, dealers, null, null, null);
+            WirePages(messagesRoot, productsRoot, products, deliveriesRoot, deliveries, mapRoot, map, mapOpen, dealersRoot, dealers, null, null, null, null, null);
         }
 
-        /// <summary>Binds all six page nodes (adds PHONE_Page_Bank + its optional green/red PHONE_Bank_Feedback text).</summary>
+        /// <summary>Binds six page nodes (adds PHONE_Page_Bank + its optional green/red PHONE_Bank_Feedback text). Ledger stays runtime-built / unwired.</summary>
         public void WirePages(GameObject messagesRoot, GameObject productsRoot, Text products, GameObject deliveriesRoot, Text deliveries,
             GameObject mapRoot, Text map, Button mapOpen, GameObject dealersRoot, Text dealers,
             GameObject bankRoot, Text bank, Text bankFeedback)
+        {
+            WirePages(messagesRoot, productsRoot, products, deliveriesRoot, deliveries, mapRoot, map, mapOpen, dealersRoot, dealers,
+                bankRoot, bank, bankFeedback, null, null);
+        }
+
+        /// <summary>Binds all seven page nodes (adds PHONE_Page_Ledger, the read-only money page).</summary>
+        public void WirePages(GameObject messagesRoot, GameObject productsRoot, Text products, GameObject deliveriesRoot, Text deliveries,
+            GameObject mapRoot, Text map, Button mapOpen, GameObject dealersRoot, Text dealers,
+            GameObject bankRoot, Text bank, Text bankFeedback, GameObject ledgerRoot, Text ledger)
         {
             messagesPageRoot = messagesRoot;
             productsPageRoot = productsRoot;
@@ -763,6 +785,8 @@ namespace Underlord.UI
             bankPageRoot = bankRoot;
             bankText = bank;
             bankFeedbackText = bankFeedback;
+            ledgerPageRoot = ledgerRoot;
+            ledgerText = ledger;
             BindButtons();
         }
 
@@ -772,6 +796,15 @@ namespace Underlord.UI
             bankPageRoot = bankRoot;
             bankText = bank;
             bankFeedbackText = bankFeedback;
+        }
+
+        /// <summary>Binds the Ledger page nodes only (PHONE_Page_Ledger text). Hides a runtime-built ledger node when replaced.</summary>
+        public void WireLedger(GameObject ledgerRoot, Text ledger)
+        {
+            if (ledger != null && ledgerText != null && ledgerText != ledger && ledgerText.gameObject != null)
+                SetActiveSafe(ledgerText.gameObject, false);
+            ledgerPageRoot = ledgerRoot;
+            ledgerText = ledger;
         }
 
         /// <summary>Test / builder seam: mark the strip as externally supplied (turns the runtime build off).</summary>
@@ -800,7 +833,7 @@ namespace Underlord.UI
 
             GameObject tabs = NewUiObject("PHONE_Tabs", root);
             RectTransform trt = RectOf(tabs);
-            // 6 tabs x 46 px + hint + page well (196) + bank feedback line: 380 x 600.
+            // 7 tabs x 44 px + hint + page well (190) + bank feedback line: 380 x 600.
             Place(trt, 0.5f, 0.5f, 1f, 0.5f, -400f, 0f, 380f, 600f);
             Image timg = tabs.AddComponent<Image>();
             UiKit.Style(timg, UiKit.Round16(), PhoneColor, true);
@@ -816,7 +849,7 @@ namespace Underlord.UI
             {
                 GameObject go = NewUiObject(PhoneTabsFormat.TabNodeName(i), tabs.transform);
                 RectTransform rt = RectOf(go);
-                Place(rt, 0f, 1f, 0f, 1f, 10f, -10f - i * 46f, 360f, 42f);
+                Place(rt, 0f, 1f, 0f, 1f, 10f, -10f - i * 44f, 360f, 40f);
                 Image img = go.AddComponent<Image>();
                 UiKit.Style(img, UiKit.Pill(), RowColor, true);
                 tabImages[i] = img;
@@ -827,7 +860,7 @@ namespace Underlord.UI
             }
 
             tabHintText = CreateText(tabs.transform, "PHONE_Tab_Hint", PhoneTabsFormat.NavHint, 16, HintColor, false, TextAnchor.UpperLeft, 0f);
-            Place(RectOf(tabHintText.gameObject), 0f, 1f, 0f, 1f, 10f, -288f, 360f, 34f);
+            Place(RectOf(tabHintText.gameObject), 0f, 1f, 0f, 1f, 10f, -318f, 360f, 34f);
 
             productsText = CreatePage(tabs.transform, "PHONE_Page_Products");
             productsPageRoot = productsText.gameObject;
@@ -839,8 +872,10 @@ namespace Underlord.UI
             dealersPageRoot = dealersText.gameObject;
             bankText = CreatePage(tabs.transform, "PHONE_Page_Bank");
             bankPageRoot = bankText.gameObject;
+            ledgerText = CreatePage(tabs.transform, "PHONE_Page_Ledger");
+            ledgerPageRoot = ledgerText.gameObject;
             bankFeedbackText = CreateText(tabs.transform, "PHONE_Bank_Feedback", "", 17, Green, false, TextAnchor.UpperLeft, 10f);
-            Place(RectOf(bankFeedbackText.gameObject), 0f, 1f, 0f, 1f, 10f, -528f, 360f, 24f);
+            Place(RectOf(bankFeedbackText.gameObject), 0f, 1f, 0f, 1f, 10f, -550f, 360f, 24f);
             SetActiveSafe(bankFeedbackText.gameObject, false);
 
             _runtimeBuilt = true;
@@ -859,7 +894,7 @@ namespace Underlord.UI
         {
             Text text = CreateText(parent, name, "", 18, Cream, false, TextAnchor.UpperLeft, 10f);
             RectTransform rt = RectOf(text.gameObject);
-            Place(rt, 0f, 1f, 0f, 1f, 10f, -326f, 360f, 196f);
+            Place(rt, 0f, 1f, 0f, 1f, 10f, -356f, 360f, 190f);
             return text;
         }
 
@@ -969,6 +1004,7 @@ namespace Underlord.UI
 
             ComputeDeliveries(gm, hasGame);
             ComputeBank(gm, hasGame);
+            ComputeLedger(gm, hasGame);
 
             // Map: delegates to the WorldMapController screen.
             _mapValue = PhoneTabsFormat.MapText();
@@ -1107,6 +1143,37 @@ namespace Underlord.UI
             _bankValue = _bankFeedbackValue.Length > 0
                 ? PhoneTabsFormat.BankText(balance, interest, cap, cleanCash, rows, _bankFeedbackValue, null, startsAt)
                 : _bankPageValue;
+        }
+
+        /// <summary>
+        /// Ledger page (Phase 2 UI, PM T-36 — read-only): clean / dirty / bank cash, the tribute
+        /// countdown from SleepSummaryRules.Tribute (Tribute due Day 7 — $1,000 clean (3 days
+        /// left) / Tribute paid this week) and today's ledger from GameManager.Ledger (sales,
+        /// other income / expenses, net). Without an active game: "The ledger is not open yet.".
+        /// </summary>
+        private void ComputeLedger(GameManager gm, bool hasGame)
+        {
+            if (!hasGame || gm.Config == null)
+            {
+                _ledgerValue = PhoneTabsFormat.LedgerUnavailableLine;
+                return;
+            }
+            int clean = gm.State.player.cleanCash;
+            int dirty = gm.State.player.dirtyCash;
+            int bank = gm.BankBalance;
+            string cashLine = PhoneTabsFormat.LedgerCashLine(clean, dirty, bank);
+            SleepTributeInfo tribute = SleepSummaryRules.Tribute(gm.State, gm.Config, gm.State.tickIndex);
+            string tributeLine = PhoneTabsFormat.LedgerTributeLine(tribute.paidThisWeek, tribute.due, tribute.quota, tribute.dueDay, tribute.daysLeft);
+            List<string> dayLines = new List<string>();
+            int day = GameClock.DayOf(gm.State.tickIndex, gm.Config);
+            DailyLedger ledger = gm.Ledger;
+            if (ledger != null)
+            {
+                dayLines.Add(PhoneTabsFormat.LedgerSalesLine(ledger.SalesTotal, ledger.salesUnits));
+                dayLines.Add(PhoneTabsFormat.LedgerFlowLine(ledger.IncomeOther, ledger.ExpenseTotal));
+                dayLines.Add(PhoneTabsFormat.LedgerNetLine(ledger.NetChange));
+            }
+            _ledgerValue = PhoneTabsFormat.LedgerText(cashLine, tributeLine, day, dayLines);
         }
 
         private static string ProductNameOf(GameManager gm, string productId)
