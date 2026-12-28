@@ -76,7 +76,23 @@ namespace Underlord.UI
         public const float DetailTop = 700f;             // CSEL_Detail_Panel: bottom strip
         public const float DetailWidth = 1672f;
         public const float DetailHeight = 216f;
-        public const float DetailMedallionSize = 96f;
+        // left zone (0..388 of the strip): live 3D portrait frame + medallion/initials fallback + name/role
+        public const float PortraitFrameX = 18f;
+        public const float PortraitFrameY = -4f;         // 144 x 208, vertically centred in the 216-high strip
+        public const float PortraitFrameWidth = 144f;
+        public const float PortraitFrameHeight = 208f;
+        public const float PortraitInset = 4f;
+        public const float PortraitWidth = 136f;
+        public const float PortraitHeight = 200f;
+        public const float DetailMedallionSize = 84f;
+        public const float MedallionX = 232f;            // centred in the left zone (168..380, centre 274)
+        public const float MedallionY = -27f;
+        public const float DetailLeftZoneX = 168f;
+        public const float DetailLeftZoneWidth = 212f;
+        public const float DetailNameY = -115f;
+        public const float DetailNameHeight = 50f;
+        public const float DetailRoleY = -167f;
+        public const float DetailRoleHeight = 22f;
 
         // hud palette
         private static readonly Color BackdropColor = new Color(0.05882f, 0.05098f, 0.04706f, 0.97f);     // #0F0D0C alpha 0.97 (opaque backdrop)
@@ -171,6 +187,13 @@ namespace Underlord.UI
         private Text detailBoon;
         private Text detailBond;
         private Text detailBio;
+        private Image detailPortraitFrame;
+        private Image detailPortraitBorder;
+        private RawImage detailPortrait;
+        private CharacterPreviewStage _preview;
+        private bool _ownsPreview;
+        private string _previewId = "";
+        private bool _previewActive;
 
         /// <summary>Raised after GameManager.NewGame(characterId) succeeds with the chosen id.</summary>
         public event Action<string> CharacterStarted;
@@ -214,6 +237,15 @@ namespace Underlord.UI
         /// <summary>True when the panel was built in code (no serialized nodes).</summary>
         public bool UsesRuntimePanel { get { return _runtimeBuilt; } }
 
+        /// <summary>Last character id handed to the preview stage's Show ("" before the first Open / after Close).</summary>
+        public string PreviewCharacterId { get { return _previewId; } }
+
+        /// <summary>True when the preview stage reported a model for the selected character: the RawImage shows the live turntable and the medallion is hidden.</summary>
+        public bool PreviewActive { get { return _previewActive; } }
+
+        /// <summary>The turntable preview stage (null on the wired-prefab path / before the first runtime Refresh with a selection).</summary>
+        public CharacterPreviewStage Preview { get { return _preview; } }
+
         // ------------------------------------------------------------------ lifecycle
 
         private void OnEnable()
@@ -228,6 +260,26 @@ namespace Underlord.UI
             UnbindButtons();
             IsVisible = false;
             SetActiveSafe(panelRoot, false);
+            HidePreview();
+        }
+
+        private void OnDestroy()
+        {
+            if (_preview != null)
+            {
+                if (_ownsPreview)
+                {
+                    try { _preview.Dispose(); } catch (Exception) { }
+                    _preview = null;
+                    _ownsPreview = false;
+                }
+                else
+                {
+                    try { _preview.Hide(); } catch (Exception) { }
+                }
+            }
+            _previewId = "";
+            _previewActive = false;
         }
 
         private void Update()
@@ -287,11 +339,12 @@ namespace Underlord.UI
             Refresh();
         }
 
-        /// <summary>Hides the panel (no title re-show; use Cancel for the Back path).</summary>
+        /// <summary>Hides the panel (no title re-show; use Cancel for the Back path) and switches the preview stage off.</summary>
         public void Close()
         {
             IsVisible = false;
             SetActiveSafe(panelRoot, false);
+            HidePreview();
         }
 
         /// <summary>Back / Esc: closes the panel, clears errors and shows the scene's TitleScreenUI when one exists.</summary>
@@ -335,6 +388,7 @@ namespace Underlord.UI
                 }
                 _detailValue = "";
                 WriteDetail(null);
+                UpdatePreview("");
                 _hintValue = CharacterSelectFormat.NavHint;
                 _confirmValue = "";
                 _errorValue = string.IsNullOrEmpty(LastError) ? CharacterSelectFormat.ErrorDataNotLoaded : LastError;
@@ -364,6 +418,7 @@ namespace Underlord.UI
 
             _detailValue = selected != null ? CharacterSelectFormat.DetailText(selected) : "";
             WriteDetail(selected);
+            UpdatePreview(selected != null ? _selectedId : "");
             // runtime footer keeps the fixed controls legend; the wired prefab keeps the legacy "<name>" hint
             _hintValue = _runtimeLayout || selected == null ? CharacterSelectFormat.NavHint : CharacterSelectFormat.Hint(selected);
             _confirmValue = selected != null ? CharacterSelectFormat.ConfirmLabel(selected) : "";
@@ -423,6 +478,98 @@ namespace Underlord.UI
             SetText(detailBoon, has ? CharacterSelectFormat.BoonLine(selected) : "");
             SetText(detailBond, has ? CharacterSelectFormat.DetailBondLine(selected) : "");
             SetText(detailBio, has ? CharacterSelectFormat.DetailBioLine(selected) : "");
+        }
+
+        // ------------------------------------------------------------------ live 3D portrait preview (runtime only)
+
+        /// <summary>
+        /// Test / wiring seam: use `stage` as the turntable (the UI does not own it then and only
+        /// calls Hide() on it). Null clears the seam. With no seam the UI lazily adds a
+        /// CharacterPreviewStage to its own GameObject on the first runtime Refresh.
+        /// </summary>
+        public void WirePreviewStage(CharacterPreviewStage stage)
+        {
+            if (_preview != null && _ownsPreview && !ReferenceEquals(_preview, stage))
+            {
+                try { _preview.Dispose(); } catch (Exception) { }
+            }
+            _preview = stage;
+            _ownsPreview = false;
+            _previewId = "";
+            _previewActive = false;
+        }
+
+        private CharacterPreviewStage EnsurePreview()
+        {
+            if (!_runtimeLayout) return null;           // prefab panels never build the preview
+            if (_preview != null) return _preview;
+            if (gameObject != null)
+            {
+                CharacterPreviewStage existing = GetComponent<CharacterPreviewStage>();
+                if (existing != null) { _preview = existing; _ownsPreview = false; return _preview; }
+                CharacterPreviewStage added = gameObject.AddComponent<CharacterPreviewStage>();
+                if (added != null) { _preview = added; _ownsPreview = true; return _preview; }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Shows the selected character on the turntable. Show() is only called when the id changed
+        /// (no rebuild on every Refresh). Active -> the RawImage shows the stage texture and the
+        /// medallion/initials fallback is hidden; no model -> the medallion + initials stay and the
+        /// RawImage is hidden (the dark frame remains).
+        /// </summary>
+        private void UpdatePreview(string characterId)
+        {
+            if (!_runtimeLayout) return;
+            string id = characterId == null ? "" : characterId.Trim();
+            if (id.Length == 0)
+            {
+                if (_preview != null) { try { _preview.Hide(); } catch (Exception) { } }
+                _previewId = "";
+                _previewActive = false;
+                ApplyPreviewVisual(false);
+                return;
+            }
+            CharacterPreviewStage stage = _preview != null ? _preview : EnsurePreview();
+            _preview = stage;
+            if (stage == null)
+            {
+                _previewId = "";
+                _previewActive = false;
+                ApplyPreviewVisual(false);
+                return;
+            }
+            if (id != _previewId)
+            {
+                _previewId = id;
+                bool ok = false;
+                try { ok = stage.Show(id); }
+                catch (Exception) { ok = false; }
+                _previewActive = ok;
+            }
+            ApplyPreviewVisual(_previewActive);
+        }
+
+        private void ApplyPreviewVisual(bool active)
+        {
+            if (detailPortrait != null)
+            {
+                detailPortrait.texture = active && _preview != null ? _preview.Texture : null;
+                SetActiveSafe(detailPortrait.gameObject, active);
+            }
+            if (detailMedallion != null) SetActiveSafe(detailMedallion.gameObject, !active);
+        }
+
+        private void HidePreview()
+        {
+            if (_preview != null)
+            {
+                try { _preview.Hide(); } catch (Exception) { }
+            }
+            _previewId = "";
+            _previewActive = false;
+            ApplyPreviewVisual(false);
         }
 
         /// <summary>Selects a character by id (must be in the loaded Core roster); returns false when it is not offered.</summary>
@@ -640,9 +787,13 @@ namespace Underlord.UI
         ///           muted); 7 fixed 62 px cards CSEL_Row_1..7 (6 px gap, ui_round_8 panel-2, selected amber
         ///           + ink) with _Text (21 Bold headline "Cormac "Mac" Tulley — The Still Hand") and _Meta
         ///           (15 muted "47 · Spirits (Alcohol) · Ashford · T1 ★") — no bio/boon/skill in cards
-        ///   detail  CSEL_Detail_Panel (1672 x 216 strip, y 700): CSEL_Detail_Medallion (ui_disc 96 x 96,
-        ///           Panel) -> CSEL_Detail_Initials (34 Bold amber); CSEL_Detail_Name (26 Bold) /
-        ///           CSEL_Detail_Role (18 amber) under it; col A CSEL_Detail_Start / _Family / _Skill
+        ///   detail  CSEL_Detail_Panel (1672 x 216 strip, y 700): left zone 0..388 = live 3D portrait
+    ///           CSEL_Detail_PortraitFrame (ui_round_8 panel-2, 144 x 208 at x 18) + outline +
+    ///           CSEL_Detail_Portrait (RawImage 136 x 200, texture = CharacterPreviewStage.Texture);
+    ///           fallback CSEL_Detail_Medallion (ui_disc 84 x 84 at x 232) -> CSEL_Detail_Initials
+    ///           (34 Bold amber) shown only while the preview has no model; CSEL_Detail_Name
+    ///           (22 Bold, 212 wide, up to 2 lines) / CSEL_Detail_Role (16 amber) under it; col A
+    ///           CSEL_Detail_Start / _Family / _Skill
         ///           (wrapped 2 lines) / _Boon (wrapped, truncated); col B CSEL_Detail_Bond (wrapped) /
         ///           _Bio (16 muted, wrapped, truncated)
         ///   footer  CSEL_Hint (18 muted, bottom-left) + CSEL_Back (180 x 52 panel-2 pill + outline) and
@@ -741,16 +892,34 @@ namespace Underlord.UI
                 0f, 1f, 0f, 1f, CardPaddingX, -DetailTop, DetailWidth, DetailHeight, false);
             detailPanel = strip.gameObject;
             Transform dt = strip.transform;
+
+            // live 3D portrait: 144 x 208 dark frame + RawImage (texture = the preview stage RenderTexture)
+            Image pframe = UiKit.MakeSizedImage(dt, "CSEL_Detail_PortraitFrame", UiKit.Round8(), RowColor,
+                0f, 1f, 0f, 1f, PortraitFrameX, PortraitFrameY, PortraitFrameWidth, PortraitFrameHeight, false);
+            detailPortraitFrame = pframe;
+            detailPortraitBorder = UiKit.MakeStretchedImage(pframe.transform, "CSEL_Detail_PortraitFrame_Outline", UiKit.Outline16(), FrameOutlineColor, false);
+            GameObject portraitGo = NewUiObject("CSEL_Detail_Portrait", pframe.transform);
+            Place(RectOf(portraitGo), 0f, 1f, 0f, 1f, PortraitInset, -PortraitInset, PortraitWidth, PortraitHeight);
+            RawImage raw = portraitGo.AddComponent<RawImage>();
+            raw.texture = null;
+            raw.uvRect = new Rect(0f, 0f, 1f, 1f);
+            raw.color = Color.white;
+            raw.raycastTarget = false;
+            detailPortrait = raw;
+            SetActiveSafe(portraitGo, false);       // shown only while the stage reports a model
+
+            // fallback when a model is missing: medallion + initials (hidden while the portrait is live)
             Image medallion = UiKit.MakeSizedImage(dt, "CSEL_Detail_Medallion", UiKit.Disc(), UiKit.Panel,
-                0f, 1f, 0f, 1f, 132f, -16f, DetailMedallionSize, DetailMedallionSize, false);
+                0f, 1f, 0f, 1f, MedallionX, MedallionY, DetailMedallionSize, DetailMedallionSize, false);
             detailMedallion = medallion;
             detailInitials = UiKit.MakeText(medallion.transform, "CSEL_Detail_Initials", "", 34, Amber, true, TextAnchor.MiddleCenter,
                 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
             Stretch(RectOf(detailInitials.gameObject), 0f, 0f, 0f, 0f);
-            detailName = CreateText(dt, "CSEL_Detail_Name", "", 26, Cream, true, TextAnchor.MiddleCenter,
-                0f, 1f, 0f, 1f, 0f, -116f, 360f, 34f, false);
-            detailRole = CreateText(dt, "CSEL_Detail_Role", "", 18, Amber, true, TextAnchor.MiddleCenter,
-                0f, 1f, 0f, 1f, 0f, -150f, 360f, 24f, false);
+            detailName = CreateText(dt, "CSEL_Detail_Name", "", 22, Cream, true, TextAnchor.MiddleCenter,
+                0f, 1f, 0f, 1f, DetailLeftZoneX, DetailNameY, DetailLeftZoneWidth, DetailNameHeight, true);
+            detailName.verticalOverflow = VerticalWrapMode.Truncate;
+            detailRole = CreateText(dt, "CSEL_Detail_Role", "", 16, Amber, true, TextAnchor.MiddleCenter,
+                0f, 1f, 0f, 1f, DetailLeftZoneX, DetailRoleY, DetailLeftZoneWidth, DetailRoleHeight, false);
 
             const float colAx = 388f, colBx = 1030f, colW = 628f;
             detailStart = CreateText(dt, "CSEL_Detail_Start", "", 18, Cream, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colAx, -12f, colW, 26f, false);
