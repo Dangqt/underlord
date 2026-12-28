@@ -37,6 +37,8 @@ namespace Underlord.UI
     ///                     false falls through to the direct GameManager path.
     ///   LoadHandler     : () => SaveLoadUI.OpenLoad() != null
     ///   SettingsHandler : () => SettingsUI.Open() (resolved via Instance or FindFirstObjectByType)
+    ///   CreditsHandler  : () => CreditsUI.OpenIfAvailable() != null ([C] while the title is top-most;
+    ///                     fallback CreditsUI.OpenIfAvailable() when unwired)
     /// Direct Continue (no hook): GameManager.Instance.Slots.LatestSlot() → gm.LoadGame(slot) →
     /// Dismiss(); failure shows "Load failed — &lt;error&gt;" in red and stays on the title.
     ///
@@ -99,6 +101,14 @@ namespace Underlord.UI
 
         /// <summary>Optional Settings hook (SettingsUI): returns true when it opened the settings modal. Null -> muted "Settings unavailable.".</summary>
         public static Func<bool> SettingsHandler;
+
+        /// <summary>
+        /// Credits hook ([C] on the title; T-52 credits addendum): () =&gt; bool. UiHooksBinder wires
+        /// it to () =&gt; CreditsUI.OpenIfAvailable() != null. When null, OpenCredits() falls back to
+        /// CreditsUI.OpenIfAvailable() directly (no feedback line; the key is simply a no-op when no
+        /// CreditsUI exists).
+        /// </summary>
+        public static Func<bool> CreditsHandler;
 
         private UnityAction _startAction;
         private UnityAction _quitAction;
@@ -179,16 +189,39 @@ namespace Underlord.UI
         {
             if (!IsShown) return;
 #if ENABLE_LEGACY_INPUT_MANAGER
+            // Ada audit: the title is a LiveOverlay built-in adapter — a Meta/System screen above it
+            // (Credits, Pause, Settings ...) or a screen that closed this frame owns the keys.
+            if (UIScreenStack.ClosedThisFrame || UIScreenStack.CurrentLayer >= UILayer.Meta) return;
             // Legacy Input (Active Input Handling = Both). Under New-only the rows still work via
             // mouse clicks / the public API.
             if (Input.GetKeyDown(KeyCode.Escape)) { QuitGame(); return; }
             if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { MoveSelection(-1); return; }
             if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { MoveSelection(1); return; }
+            if (Input.GetKeyDown(KeyCode.C)) { OpenCredits(); return; }
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.E))
             {
                 Confirm();
             }
 #endif
+        }
+
+        /// <summary>
+        /// [C] Credits (T-52 credits addendum): CreditsHandler when wired (returns its result,
+        /// exceptions -> false), else CreditsUI.OpenIfAvailable() != null. Leaves the 5-row title
+        /// menu untouched (the title stays shown underneath the Meta credits screen; Esc there
+        /// closes Credits and returns to the title). True when the credits opened.
+        /// </summary>
+        public bool OpenCredits()
+        {
+            if (!IsShown) return false;
+            Func<bool> hook = CreditsHandler;
+            if (hook != null)
+            {
+                try { return hook(); }
+                catch (Exception) { return false; }
+            }
+            try { return CreditsUI.OpenIfAvailable() != null; }
+            catch (Exception) { return false; }
         }
 
         // ------------------------------------------------------------------ pointer

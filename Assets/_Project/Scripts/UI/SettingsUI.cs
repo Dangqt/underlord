@@ -7,24 +7,26 @@ using UnityEngine.UI;
 namespace Underlord.UI
 {
     /// <summary>
-    /// Phase 1 Settings menu (UI four-phase plan: tabbed modal — Video / Audio / Controls). Self-building
+    /// Phase 1/4 Settings menu (UI four-phase plan: tabbed modal — Video / Audio / Controls / Access). Self-building
     /// runtime uGUI panel in the PauseMenuUI / CharacterSelectUI style: no prefab nodes required; put the
     /// component on the always-active HUD_Canvas root (next to PauseMenuUI) or anywhere on a Canvas and call
     /// Open() — PauseMenuUI.SettingsHandler = () => SettingsUI.Instance.Open() (handoff: main/Rocco).
     ///
     /// Panel (built once in code by BuildRuntimePanel, shown on Open): full-screen dimmer (raycast target)
-    /// + 960x640 card (ui_round_16) with ui_outline_16 frame, title "SETTINGS", a 3-tab strip (Video / Audio /
-    /// Controls; active tab = amber pill + ink text), up to 4 rows (SETTINGS_Row_1..4: ui_round_8 background,
+    /// + 960x640 card (ui_round_16) with ui_outline_16 frame, title "SETTINGS", a 4-tab strip (Video / Audio /
+    /// Controls / Access; active tab = amber pill + ink text), up to 4 rows (SETTINGS_Row_1..4: ui_round_8 background,
     /// ui_outline_16 selection highlight, label, value text + ◀ ▶ stepper buttons for Choice/Slider rows, or an
     /// On/Off pill for Toggle rows), feedback line ("Saved.") and the footer hint. All copy comes from
     /// SettingsFormat / GameSettingsRules (Scripts/Gameplay/Economy/SettingsFormat.cs), all values from
     /// GameSettings (PlayerPrefs + Apply).
     ///
     /// Tabs and rows (SettingsFormat): Video — Resolution, Fullscreen, FPS Cap, PS1 Crunch; Audio — Master,
-    /// SFX, Music, Ambience; Controls — Mouse Sensitivity, Invert Y, FOV.
+    /// SFX, Music, Ambience; Controls — Mouse Sensitivity, Invert Y, FOV; Access (Phase 4) — Subtitle Size
+    /// (Small 80% / Normal 100% / Large 125% / XL 150%), HUD Scale (80%..120%), Camera Bob (On/Off),
+    /// Sweet-Spot Mode (Standard / High contrast / Blue-yellow).
     ///
     /// Keys while open (legacy Input, inside #if ENABLE_LEGACY_INPUT_MANAGER): Esc closes (CloseToPauseHandler
-    /// lets the pause menu reopen); Tab / E next tab, Q previous tab, 1 / 2 / 3 select Video / Audio / Controls;
+    /// lets the pause menu reopen); Tab / E next tab, Q previous tab, 1 / 2 / 3 / 4 select Video / Audio / Controls / Access;
     /// W / S (or Up / Down) move the row (wrap); A / D (or Left / Right) adjust the selected row (-1 / +1);
     /// Enter / Space toggles a Toggle row (Confirm). Mouse: hover a row selects it (SettingsRowHover), click a
     /// tab to switch (Button), click ◀ / ▶ to step, click a Toggle pill (or a Toggle row) to flip; clicking a
@@ -41,6 +43,13 @@ namespace Underlord.UI
     /// as Layer 3 System, SortOrder 10 above PauseMenuUI's 0). Register in OnEnable, Unregister in OnDisable /
     /// OnDestroy; Open()/Close() call UIScreenStack.Sync(this) and hold Time.timeScale through _ownsTimeScale
     /// with UIScreenStack.ExternalTimeScaleOwner set while holding (same contract as PauseMenuUI).
+    /// Inherited timeScale owner (SaveLoadUI / ConfirmModalUI contract): Open() remembers whether
+    /// ExternalTimeScaleOwner was already true (PauseMenuUI / SaveLoadUI / another Meta/System screen open
+    /// underneath) in _inheritedExternalOwner; ReleaseTimeScale() then clears the flag + restores
+    /// Time.timeScale = 1 only when Settings introduced the freeze — an inherited owner keeps the flag set
+    /// and timeScale at 0 so the screen underneath stays paused. Input guard: Update ignores every legacy
+    /// key while another screen is on top (UIScreenStack.IsTop(this) false, e.g. a ConfirmModalUI or
+    /// SaveLoadUI over Settings) — the top screen receives the keys alone.
     ///
     /// Public: IsVisible, IsOpen, Tab, TabIndex, RowIndex, RowCount, Rows, Feedback, HoldsTimeScale,
     /// UsesRuntimePanel, PanelRoot; Open(), Close(), Select(tab, row), SelectTab(tab), MoveRow(delta),
@@ -53,7 +62,7 @@ namespace Underlord.UI
         public const string SettingsScreenId = "settings";   // UIScreenRules sheet id (Layer 3 System)
         public const string FrameName = "SETTINGS_Frame";
         public const int MaxRows = 4;
-        public const int TabButtonCount = 3;
+        public const int TabButtonCount = 4;
 
         [Header("Behaviour")]
         [Tooltip("When no panel exists, build SETTINGS_Panel in code on Open().")]
@@ -79,6 +88,7 @@ namespace Underlord.UI
         private string _feedback = "";
         private SettingsRow[] _rows = new SettingsRow[0];
         private bool _ownsTimeScale;
+        private bool _inheritedExternalOwner;
         private bool _runtimeBuilt;
         private bool _buttonsBound;
 
@@ -177,12 +187,14 @@ namespace Underlord.UI
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (!IsVisible) return;
+            if (!IsTopScreen()) return;   // a ConfirmModalUI / SaveLoadUI / other screen above gets the keys alone
             if (Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
             if (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.E)) { SwitchTab(1); return; }
             if (Input.GetKeyDown(KeyCode.Q)) { SwitchTab(-1); return; }
             if (Input.GetKeyDown(KeyCode.Alpha1)) { SelectTab(SettingsTab.Video); return; }
             if (Input.GetKeyDown(KeyCode.Alpha2)) { SelectTab(SettingsTab.Audio); return; }
             if (Input.GetKeyDown(KeyCode.Alpha3)) { SelectTab(SettingsTab.Controls); return; }
+            if (Input.GetKeyDown(KeyCode.Alpha4)) { SelectTab(SettingsTab.Access); return; }
             if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { MoveRow(-1); return; }
             if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { MoveRow(1); return; }
             if (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow)) { Adjust(-1); return; }
@@ -209,8 +221,11 @@ namespace Underlord.UI
             _feedback = "";
             _rows = SettingsFormat.RowsFor(_tab, GameSettings.Snapshot);
             IsVisible = true;
-            if (freezeTimeWhileOpen)
+            if (freezeTimeWhileOpen && !_ownsTimeScale)
             {
+                // Inherited-owner contract (SaveLoadUI / ConfirmModalUI): remember whether another screen
+                // (e.g. PauseMenuUI) already holds ExternalTimeScaleOwner before we take the freeze.
+                _inheritedExternalOwner = UIScreenStack.ExternalTimeScaleOwner;
                 _ownsTimeScale = true;
                 UIScreenStack.ExternalTimeScaleOwner = true;   // this component holds Time.timeScale (stack must not fight it)
                 Time.timeScale = 0f;
@@ -337,13 +352,37 @@ namespace Underlord.UI
 
         // ------------------------------------------------------------------ wiring / build
 
-        /// <summary>True while this component is holding Time.timeScale at 0 (cleared on Close / OnDisable / OnDestroy).</summary>
+        /// <summary>
+        /// True when Settings may treat itself as the top-most owner of legacy input: UIScreenStack.IsTop(this)
+        /// (nothing open, or Settings is the TopScreen — no ConfirmModalUI / SaveLoadUI / other screen above it).
+        /// </summary>
+        private bool IsTopScreen()
+        {
+            return UIScreenStack.IsTop(this);
+        }
+
+        /// <summary>
+        /// Releases the Time.timeScale hold. Clears ExternalTimeScaleOwner and restores Time.timeScale = 1 only
+        /// when Settings introduced the freeze; an inherited owner (a screen open underneath held the flag
+        /// before Open) keeps the flag set and leaves timeScale at 0. (SaveLoadUI / ConfirmModalUI contract.)
+        /// </summary>
         private void ReleaseTimeScale()
         {
             if (!_ownsTimeScale) return;
             _ownsTimeScale = false;
-            Time.timeScale = 1f;
+            bool inherited = _inheritedExternalOwner;
+            _inheritedExternalOwner = false;
+            if (inherited && UIScreenStack.ExternalTimeScaleOwner && UIScreenStack.AnyOtherPausingScreen(this))
+            {
+                // The owner this hold was inherited from (PauseMenuUI / SaveLoadUI / another Meta/System
+                // screen) is still open: leave the shared flag + Time.timeScale to it (it restores 1 itself).
+                return;
+            }
+            // Own hold, or the inherited owner already closed first (its release cleared the flag or left it
+            // to a stack-driven pause): clear the flag and hand timeScale back to 1; a Sync(this) that follows
+            // lets UIScreenStack.Apply re-assert 0 if another stack-driven pausing screen is still open.
             UIScreenStack.ExternalTimeScaleOwner = false;
+            Time.timeScale = 1f;
         }
 
         private static bool SameSnapshot(SettingsSnapshot a, SettingsSnapshot b)
@@ -352,7 +391,10 @@ namespace Underlord.UI
                 && a.Fullscreen == b.Fullscreen && a.FpsCap == b.FpsCap && a.Ps1Crunch == b.Ps1Crunch
                 && a.MasterVolume == b.MasterVolume && a.SfxVolume == b.SfxVolume && a.MusicVolume == b.MusicVolume
                 && a.AmbienceVolume == b.AmbienceVolume && a.MouseSensitivity == b.MouseSensitivity
-                && a.InvertY == b.InvertY && a.Fov == b.Fov;
+                && a.InvertY == b.InvertY && a.Fov == b.Fov
+                && a.SubtitleScale == b.SubtitleScale && a.HudScale == b.HudScale
+                && a.CameraBob == b.CameraBob && a.SubtitlesOn == b.SubtitlesOn
+                && a.SweetSpotMode == b.SweetSpotMode;
         }
 
         private void Commit()
@@ -376,7 +418,7 @@ namespace Underlord.UI
 
         /// <summary>
         /// Builds SETTINGS_Panel in code under `parent` (default this.transform): dimmer + 960x640 card
-        /// (SETTINGS_Frame, ui_round_16) + SETTINGS_Outline, SETTINGS_Title, SETTINGS_Tab_1..3
+        /// (SETTINGS_Frame, ui_round_16) + SETTINGS_Outline, SETTINGS_Title, SETTINGS_Tab_1..4
         /// (+ _Label), SETTINGS_Row_1..4 (+ _Outline / _Label / _Value / _Left / _Right / _Toggle /
         /// _ToggleLabel), SETTINGS_Feedback and SETTINGS_Hint. Idempotent.
         /// </summary>
@@ -409,8 +451,8 @@ namespace Underlord.UI
             for (int t = 0; t < TabButtonCount; t++)
             {
                 string node = "SETTINGS_Tab_" + (t + 1);
-                float x = (t - 1) * 196f;
-                Image tabImg = UiKit.MakeSizedImage(frame, node, UiKit.Pill(), UiKit.Panel2, 0.5f, 1f, 0.5f, 1f, x, -116f, 184f, 44f, true);
+                float x = -330f + t * 220f;   // 4 tabs of 196 px across the 864 px content width (-428..+428)
+                Image tabImg = UiKit.MakeSizedImage(frame, node, UiKit.Pill(), UiKit.Panel2, 0.5f, 1f, 0.5f, 1f, x, -116f, 196f, 44f, true);
                 Button tabBtn = tabImg.gameObject.AddComponent<Button>();
                 Text tabLabel = UiKit.MakeText(tabImg.transform, node + "_Label", SettingsFormat.TabName(t), 20, UiKit.Muted, true, TextAnchor.MiddleCenter,
                     0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);

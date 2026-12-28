@@ -59,6 +59,30 @@ namespace Underlord.Core
         public const string ReasonUntouchable = "Every city, no case - nobody can touch you.";
         public const string ReasonGhost = "You walk away with the cash.";
 
+        /// <summary>
+        /// Phase 3 (v13) — per-character epilogue for an ending (characterId x endingId, 20 x 4).
+        /// Falls back to the fixed generic epilogue for a legacy run ("" / unknown character id);
+        /// "" for an unknown ending id. See CharacterEpilogues.
+        /// </summary>
+        public static string Epilogue(string endingId, string characterId)
+        {
+            return CharacterEpilogues.Epilogue(endingId, characterId);
+        }
+
+        /// <summary>Per-character epilogue; a null/empty characterId falls back to the state's playable character.</summary>
+        public static string Epilogue(string endingId, string characterId, WorldState state)
+        {
+            string id = characterId;
+            if (string.IsNullOrEmpty(id) && state != null && state.player != null) id = state.player.characterId;
+            return CharacterEpilogues.Epilogue(endingId, id);
+        }
+
+        /// <summary>The fixed generic epilogue for an ending (shown for legacy runs); "" for an unknown id.</summary>
+        public static string GenericEpilogue(string endingId)
+        {
+            return CharacterEpilogues.Generic(endingId);
+        }
+
         public static string ReasonFor(string endingId)
         {
             switch (endingId)
@@ -117,6 +141,27 @@ namespace Underlord.Core
             SimLog.Add(state, cfg, tick, state.player.currentCityId, WorldEventTypes.EndingReached, "ending", ending,
                 "Ending reached: " + Endings.LabelFor(ending) + " - " + ReasonFor(ending));
             return ending;
+        }
+
+        /// <summary>
+        /// Phase 3 Reading — applies a CHOSEN ending (one of Endings.All) directly: the Reading
+        /// council path (GameManager.TryChooseEnding validates the Return track: readyForReading +
+        /// not locked by a forced head). Allowed while the ladder is still open (InProgress or the
+        /// slice's Won — RunOutcomes.IsLadderClosed is false); sets runOutcome / runOutcomeReason
+        /// and logs ending_reached ("Ending reached: &lt;Label&gt; - &lt;Reason&gt;"). Returns false
+        /// for an unknown ending id or a closed run (Lost / already an ending). Pure; the caller
+        /// raises the bus events.
+        /// </summary>
+        public static bool ApplyChosen(WorldState state, BalanceConfig cfg, string endingId, long tick)
+        {
+            if (state == null || state.player == null || cfg == null) return false;
+            if (!RunOutcomes.IsEnding(endingId)) return false;
+            if (RunOutcomes.IsLadderClosed(state.player.runOutcome)) return false;
+            state.player.runOutcome = endingId;
+            state.player.runOutcomeReason = ReasonFor(endingId);
+            SimLog.Add(state, cfg, tick, state.player.currentCityId, WorldEventTypes.EndingReached, "ending", endingId,
+                "Ending reached: " + Endings.LabelFor(endingId) + " - " + ReasonFor(endingId));
+            return true;
         }
 
         /// <summary>

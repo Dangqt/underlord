@@ -91,6 +91,10 @@ namespace Underlord.HandsVerifier
             l.AddRange(ContainerScreenTests());
             // --- UI Phase 2: mixing / recipe bench (pure format + actions on real Core/catalog + session + lab bench hook)
             l.AddRange(RecipeBenchTests());
+            // --- System 9 vehicles runtime (VehicleFormat + VehicleActions on real Core + VehicleInteractable hook)
+            l.AddRange(VehicleRuntimeTests());
+            // --- Phase 3 UI: Charter & Evidence Board + Contacts & Web Dossier (pure formats + real Core views)
+            l.AddRange(Phase3ScreenTests());
             // --- Phase 1 HUD hotbar view-model (HotbarFormat, real Core bottles)
             RegisterHotbar(l);
             // --- Phase 1 Sleep / End-of-Day Summary (SleepSummaryLayout + real Core Sleep + BedInteractable hook)
@@ -99,6 +103,8 @@ namespace Underlord.HandsVerifier
             RegisterBusted(l);
             // --- Phase 2 Weekly Tribute prompt (TributePromptFormat + real Core tribute verbs + TributeDirector)
             RegisterTributePrompt(l);
+            // --- Phase 4 UI pure formatters (boot splash, loading screen, F9 dev probe)
+            RegisterPhase4(l);
             // --- static source scans
             l.Add(T("Static_HandsSources_NoStateWrites_GatesWired", Static_HandsSources_NoStateWrites_GatesWired));
             return l;

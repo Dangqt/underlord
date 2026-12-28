@@ -78,6 +78,10 @@ namespace Underlord.WarRoomVerifier
             RunFixture(typeof(Underlord.Core.Tests.TitleFormatTests));
             // 3h) the Phase 2 vendor counter formatter (bulk selector, capacity, feedback)
             RunFixture(typeof(Underlord.Core.Tests.VendorScreenFormatTests));
+            // T-56 confirm popup copy, T-04 HUD law-status chip, T-52 The Reading council copy
+            RunFixture(typeof(Underlord.Core.Tests.ConfirmFormatTests));
+            RunFixture(typeof(Underlord.Core.Tests.LawStatusFormatTests));
+            RunFixture(typeof(Underlord.Core.Tests.ReadingFormatTests));
             // 4) real Core-backed L8-L10 flow (nemesis, sit-down, shells, case file, storylets, endings, finale)
             Run("Syndicate flow", SyndicateFlow);
             // 5) real Core-backed character select flow (20 playable characters: NewGame(characterId), start city, rivals, boons)
@@ -1110,13 +1114,13 @@ namespace Underlord.WarRoomVerifier
             CheckEq(Underlord.UI.TitleFormat.EnterAshford, "NEW GAME", "legacy EnterAshford label = NEW GAME");
             CheckEq(Underlord.UI.TitleFormat.Continue, "CONTINUE", "title continue label");
             CheckEq(Underlord.UI.TitleFormat.Quit, "QUIT", "title quit label");
-            CheckEq(Underlord.UI.TitleFormat.Hint, "[W/S] select · [Enter] confirm · [Esc] Quit", "title hint");
+            CheckEq(Underlord.UI.TitleFormat.Hint, "[W/S] select · [Enter] confirm · [C] Credits · [Esc] Quit", "title hint");
             CheckEq(Underlord.UI.TitleFormat.HintButtonsOnly, Underlord.UI.TitleFormat.Hint, "legacy HintButtonsOnly = Hint");
             CheckEq(Underlord.UI.TitleFormat.Credit, "UNDERLORD · v3.3 · a Heartland story", "title credit");
             CheckEq(Underlord.UI.TitleFormat.HasSaveLabel(false), "NEW GAME", "HasSaveLabel(false)");
             CheckEq(Underlord.UI.TitleFormat.HasSaveLabel(true), "CONTINUE", "HasSaveLabel(true)");
-            CheckEq(Underlord.UI.TitleFormat.HintFor(true), "[W/S] select · [Enter] confirm · [Esc] Quit", "HintFor(true)");
-            CheckEq(Underlord.UI.TitleFormat.HintFor(false), "[W/S] select · [Enter] confirm · [Esc] Quit", "HintFor(false)");
+            CheckEq(Underlord.UI.TitleFormat.HintFor(true), "[W/S] select · [Enter] confirm · [C] Credits · [Esc] Quit", "HintFor(true)");
+            CheckEq(Underlord.UI.TitleFormat.HintFor(false), "[W/S] select · [Enter] confirm · [C] Credits · [Esc] Quit", "HintFor(false)");
             CheckEq(Underlord.UI.TitleFormat.NoSavesLine, "No saves yet.", "title No saves line");
             CheckEq(Underlord.UI.TitleFormat.SettingsUnavailableLine, "Settings unavailable.", "title Settings unavailable line");
             CheckEq(Underlord.UI.TitleFormat.RowId(2), "title_load", "title Load row id");

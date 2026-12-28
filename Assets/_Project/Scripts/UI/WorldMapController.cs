@@ -397,6 +397,9 @@ namespace Underlord.UI
         private void Update()
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
+            // Ada audit: while a Meta/System screen is above the map (or one closed this frame), the
+            // map ignores legacy keys so one Esc closes only the top screen.
+            if (UIScreenStack.ClosedThisFrame || UIScreenStack.CurrentLayer >= UILayer.Meta) return;
             // Legacy Input Manager enabled (Active Input Handling = Old or Both). Under New-only
             // this block is compiled out: use the node Buttons or the public API.
             if (toggleKey != KeyCode.None && Input.GetKeyDown(toggleKey))

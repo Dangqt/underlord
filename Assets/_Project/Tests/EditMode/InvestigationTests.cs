@@ -635,7 +635,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.fromSchemaVersion);
+            Assert.AreEqual(13, result.fromSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "v10 state with investigation fields round-trips deep-equal");
             Assert.AreEqual(InvestigationStates.Wanted, result.state.player.investigationState);
             Assert.AreEqual(44, result.state.player.investigationHeat);
@@ -653,7 +653,7 @@ namespace Underlord.Core.Tests
             v9.player.wantedUntilTick = -2;
             v9.player.lastFriskTick = -3;
             WorldState migrated = SaveMigration.Migrate(v9);
-            Assert.AreEqual(12, migrated.schemaVersion, "v9 save migrates on to the current schema 12");
+            Assert.AreEqual(13, migrated.schemaVersion, "v9 save migrates on to the current schema 13");
             Assert.AreEqual(InvestigationStates.Clear, migrated.player.investigationState);
             Assert.AreEqual(0, migrated.player.investigationHeat);
             Assert.AreEqual(0, migrated.player.wantedUntilTick);

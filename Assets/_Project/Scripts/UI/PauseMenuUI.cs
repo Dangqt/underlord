@@ -134,6 +134,16 @@ namespace Underlord.UI
         private PhoneController _cachedPhone;
         private WorldMapController _cachedMap;
         private SleepSummaryUI _cachedSleepSummary;
+        private bool _inheritedExternalOwner;
+        private SettingsUI _cachedSettings;
+        private SaveLoadUI _cachedSaveLoad;
+        private BustedUI _cachedBusted;
+        private TributePromptUI _cachedTribute;
+        private StaffClipboardUI _cachedStaffClipboard;
+        private VendorScreenUI _cachedVendor;
+        private RecipeBenchUI _cachedRecipeBench;
+        private ContainerScreenUI _cachedContainer;
+        private ReadingUI _cachedReading;
         private bool _blockedLastFrame;
         private UnityAction[] _rowActions;
         private bool _buttonsBound;
@@ -214,6 +224,9 @@ namespace Underlord.UI
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (IsVisible)
             {
+                // Ada audit: a System screen above the pause (Settings / Save-Load / Confirm ...) owns
+                // the keys, and no key is handled on the frame any screen closed (one Esc = one close).
+                if (!UIScreenStack.IsTop(this) || UIScreenStack.ClosedThisFrame) return;
                 if (Input.GetKeyDown(KeyCode.Escape)) { Close(); _blockedLastFrame = false; return; }
                 if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { MoveSelection(-1); return; }
                 if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { MoveSelection(1); return; }
@@ -221,7 +234,7 @@ namespace Underlord.UI
                     Confirm();
                 return;
             }
-            if (Input.GetKeyDown(KeyCode.Escape))
+            if (Input.GetKeyDown(KeyCode.Escape) && UIScreenStack.IsTop(this))
             {
                 PhoneController phone = OpenPhone();
                 if (phone != null)
@@ -247,6 +260,7 @@ namespace Underlord.UI
         /// </summary>
         private void HandleEscape()
         {
+            if (!UIScreenStack.IsTop(this)) return;
             PhoneController phone = OpenPhone();
             if (phone != null)
             {
@@ -267,6 +281,11 @@ namespace Underlord.UI
         {
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.State == null) return false;
+            // Ada audit: pause never opens over / under another registered screen. IsTop(this) is false
+            // whenever any registered screen is open (all panels Sync on Open/Close); the explicit
+            // checks below also cover panels that do not register / sync themselves.
+            if (!UIScreenStack.IsTop(this)) return false;
+            if (ConfirmModalUI.IsOpenAnywhere) return false;
             if (MinigameDirector.IsActive) return false;
 
             // Dialogue runners come and go with NPCs, so they are looked up every time (one scan).
@@ -302,6 +321,26 @@ namespace Underlord.UI
             // pause never opens over it and its closing Esc does not also open pause (same-frame guard).
             SleepSummaryUI sleepSummary = Resolve(ref _cachedSleepSummary);
             if (sleepSummary != null && sleepSummary.IsVisible) return false;
+            // Phase 2 / Ada audit: every other System / Meta / overlay panel blocks the pause.
+            SaveLoadUI saveLoad = Resolve(ref _cachedSaveLoad);
+            if (saveLoad != null && saveLoad.IsVisible) return false;
+            SettingsUI settings = Resolve(ref _cachedSettings);
+            if (settings != null && settings.IsVisible) return false;
+            BustedUI busted = Resolve(ref _cachedBusted);
+            if (busted != null && busted.IsVisible) return false;
+            TributePromptUI tribute = Resolve(ref _cachedTribute);
+            if (tribute != null && tribute.IsVisible) return false;
+            StaffClipboardUI clipboard = Resolve(ref _cachedStaffClipboard);
+            if (clipboard != null && clipboard.IsVisible) return false;
+            VendorScreenUI vendor = Resolve(ref _cachedVendor);
+            if (vendor != null && vendor.IsVisible) return false;
+            RecipeBenchUI recipeBench = Resolve(ref _cachedRecipeBench);
+            if (recipeBench != null && recipeBench.IsVisible) return false;
+            ContainerScreenUI container = Resolve(ref _cachedContainer);
+            if (container != null && container.IsVisible) return false;
+            if (ConfirmModalUI.IsOpenAnywhere) return false;
+            ReadingUI reading = Resolve(ref _cachedReading);
+            if (reading != null && reading.IsVisible) return false;
 
             return true;
         }
@@ -343,6 +382,8 @@ namespace Underlord.UI
             IsVisible = true;
             if (freezeTimeWhileOpen)
             {
+                // Ada audit: remember whether another owner already held the freeze (SaveLoadUI pattern).
+                _inheritedExternalOwner = UIScreenStack.ExternalTimeScaleOwner;
                 _ownsTimeScale = true;
                 UIScreenStack.ExternalTimeScaleOwner = true;   // this component holds Time.timeScale (stack must not fight it)
                 Time.timeScale = 0f;
@@ -416,8 +457,7 @@ namespace Underlord.UI
                     QuitToTitle();
                     return true;
                 case PauseMenuFormat.QuitGameIndex:
-                    QuitGame();
-                    return true;
+                    return ActQuitGame();
                 default:
                     return false;
             }
@@ -531,7 +571,19 @@ namespace Underlord.UI
             if (hook != null) hook();
         }
 
-        /// <summary>Quit Game: QuitHandler (test seam) when set, else EditorApplication.isPlaying = false / Application.Quit().</summary>
+        /// <summary>
+        /// T-56: Quit Game row — asks ConfirmModalUI first ("Quit to desktop?", danger: true,
+        /// default Cancel, onConfirm = QuitGame). Returns true while the confirm is open; returns
+        /// false when the menu is closed or another confirm is already up (QuitGame is not called).
+        /// </summary>
+        public bool ActQuitGame()
+        {
+            if (!IsVisible) return false;
+            return ConfirmModalUI.Ask(PauseMenuFormat.QuitGameConfirmTitle, PauseMenuFormat.QuitGameConfirmMessage,
+                PauseMenuFormat.QuitGameConfirmLabel, QuitGame, true);
+        }
+
+        /// <summary>Quit Game (the confirmed action): QuitHandler (test seam) when set, else EditorApplication.isPlaying = false / Application.Quit().</summary>
         public void QuitGame()
         {
             Action hook = QuitHandler;
@@ -706,8 +758,17 @@ namespace Underlord.UI
         {
             if (!_ownsTimeScale) return;
             _ownsTimeScale = false;
-            Time.timeScale = 1f;
+            bool inherited = _inheritedExternalOwner;
+            _inheritedExternalOwner = false;
+            if (inherited && UIScreenStack.ExternalTimeScaleOwner && UIScreenStack.AnyOtherPausingScreen(this))
+            {
+                // Another owner below (SaveLoadUI / SettingsUI / ...) already held the freeze: leave the flag + timeScale to it.
+                return;
+            }
+            // Own hold, or the inherited owner closed first: clear the flag and hand timeScale back.
+            // Close()'s Sync(this) re-applies 0 when another Meta/System screen is still open.
             UIScreenStack.ExternalTimeScaleOwner = false;
+            Time.timeScale = 1f;
         }
 
         private Button RowButton(int i)

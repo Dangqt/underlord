@@ -169,6 +169,9 @@ namespace Underlord.UI
         private void Update()
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
+            // Ada audit: while a Meta/System screen is above the phone (or one closed this frame), the
+            // phone ignores legacy keys so one Esc closes only the top screen.
+            if (UIScreenStack.ClosedThisFrame || UIScreenStack.CurrentLayer >= UILayer.Meta) return;
             // Legacy Input Manager enabled (Active Input Handling = Old or Both). Under New-only
             // this is compiled out: call Open()/Close()/Toggle() from a UI button or input glue.
             if (toggleKey != KeyCode.None && Input.GetKeyDown(toggleKey))

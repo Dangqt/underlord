@@ -10,7 +10,7 @@ using Underlord.UI;
 
 namespace Underlord.Core.Tests
 {
-    /// <summary>Pure tests for the Phase 1 Settings menu rules + format (Video / Audio / Controls tabs).</summary>
+    /// <summary>Pure tests for the Settings menu rules + format (Video / Audio / Controls / Access tabs; Access is Phase 4).</summary>
     [TestFixture]
     public class SettingsFormatTests
     {
@@ -19,18 +19,22 @@ namespace Underlord.Core.Tests
         [Test]
         public void Tabs_NamesAndCount()
         {
-            Assert.AreEqual(3, SettingsFormat.TabCount);
+            Assert.AreEqual(4, SettingsFormat.TabCount);
             string[] names = SettingsFormat.TabNames;
-            Assert.AreEqual(3, names.Length);
+            Assert.AreEqual(4, names.Length);
             Assert.AreEqual("Video", names[0]);
             Assert.AreEqual("Audio", names[1]);
             Assert.AreEqual("Controls", names[2]);
+            Assert.AreEqual("Access", names[3]);
             Assert.AreEqual("Video", SettingsFormat.TabName(SettingsTab.Video));
             Assert.AreEqual("Audio", SettingsFormat.TabName(SettingsTab.Audio));
             Assert.AreEqual("Controls", SettingsFormat.TabName(SettingsTab.Controls));
+            Assert.AreEqual("Access", SettingsFormat.TabName(SettingsTab.Access));
             Assert.AreEqual("Video", SettingsFormat.TabName(0));
+            Assert.AreEqual("Access", SettingsFormat.TabName(3));
             Assert.AreEqual("", SettingsFormat.TabName(-1));
-            Assert.AreEqual("", SettingsFormat.TabName(3));
+            Assert.AreEqual("", SettingsFormat.TabName(4));
+            Assert.AreEqual(3, SettingsFormat.TabIndex(SettingsTab.Access));
         }
 
         [Test]
@@ -38,10 +42,12 @@ namespace Underlord.Core.Tests
         {
             Assert.AreEqual(SettingsTab.Audio, SettingsFormat.NextTab(SettingsTab.Video, 1));
             Assert.AreEqual(SettingsTab.Controls, SettingsFormat.NextTab(SettingsTab.Audio, 1));
-            Assert.AreEqual(SettingsTab.Video, SettingsFormat.NextTab(SettingsTab.Controls, 1));
-            Assert.AreEqual(SettingsTab.Controls, SettingsFormat.NextTab(SettingsTab.Video, -1));
+            Assert.AreEqual(SettingsTab.Access, SettingsFormat.NextTab(SettingsTab.Controls, 1));
+            Assert.AreEqual(SettingsTab.Video, SettingsFormat.NextTab(SettingsTab.Access, 1));
+            Assert.AreEqual(SettingsTab.Access, SettingsFormat.NextTab(SettingsTab.Video, -1));
+            Assert.AreEqual(SettingsTab.Controls, SettingsFormat.NextTab(SettingsTab.Video, -2));
             Assert.AreEqual(SettingsTab.Video, SettingsFormat.NextTab(SettingsTab.Video, 0));
-            Assert.AreEqual(SettingsTab.Video, SettingsFormat.NextTab(SettingsTab.Video, 3));
+            Assert.AreEqual(SettingsTab.Video, SettingsFormat.NextTab(SettingsTab.Video, 4));
         }
 
         // ------------------------------------------------------------------ rows
@@ -52,10 +58,12 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(4, SettingsFormat.RowCount(SettingsTab.Video));
             Assert.AreEqual(4, SettingsFormat.RowCount(SettingsTab.Audio));
             Assert.AreEqual(3, SettingsFormat.RowCount(SettingsTab.Controls));
+            Assert.AreEqual(4, SettingsFormat.RowCount(SettingsTab.Access));
             SettingsSnapshot s = GameSettingsRules.Defaults();
             Assert.AreEqual(4, SettingsFormat.RowsFor(SettingsTab.Video, s).Length);
             Assert.AreEqual(4, SettingsFormat.RowsFor(SettingsTab.Audio, s).Length);
             Assert.AreEqual(3, SettingsFormat.RowsFor(SettingsTab.Controls, s).Length);
+            Assert.AreEqual(4, SettingsFormat.RowsFor(SettingsTab.Access, s).Length);
         }
 
         [Test]
@@ -72,9 +80,16 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("mouse_sensitivity", SettingsFormat.KeysFor(SettingsTab.Controls)[0]);
             Assert.AreEqual("invert_y", SettingsFormat.KeysFor(SettingsTab.Controls)[1]);
             Assert.AreEqual("fov", SettingsFormat.KeysFor(SettingsTab.Controls)[2]);
-            Assert.AreEqual(11, SettingsFormat.AllRowKeys().Length);
+            Assert.AreEqual("subtitle_size", SettingsFormat.KeysFor(SettingsTab.Access)[0]);
+            Assert.AreEqual("hud_scale", SettingsFormat.KeysFor(SettingsTab.Access)[1]);
+            Assert.AreEqual("camera_bob", SettingsFormat.KeysFor(SettingsTab.Access)[2]);
+            Assert.AreEqual("sweetspot_markers", SettingsFormat.KeysFor(SettingsTab.Access)[3]);
+            Assert.AreEqual(15, SettingsFormat.AllRowKeys().Length);
+            Assert.AreEqual("subtitle_size", SettingsFormat.AllRowKeys()[11]);
+            Assert.AreEqual("sweetspot_markers", SettingsFormat.AllRowKeys()[14]);
             Assert.AreEqual(0, SettingsFormat.RowIndexOf("resolution"));
             Assert.AreEqual(2, SettingsFormat.RowIndexOf("fov"));
+            Assert.AreEqual(1, SettingsFormat.RowIndexOf("hud_scale"));
             Assert.AreEqual(-1, SettingsFormat.RowIndexOf("nope"));
         }
 
@@ -121,6 +136,21 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(110f, controls[2].Max, 1e-6f);
             Assert.AreEqual(5f, controls[2].Step, 1e-6f);
             Assert.AreEqual("°", controls[2].Unit);
+
+            SettingsRow[] access = SettingsFormat.RowsFor(SettingsTab.Access, s);
+            Assert.AreEqual("Subtitle Size", access[0].Label);
+            Assert.AreEqual(SettingsControlKind.Choice, access[0].Kind);
+            Assert.AreEqual(4, access[0].ChoiceCount);
+            Assert.AreEqual("HUD Scale", access[1].Label);
+            Assert.AreEqual(SettingsControlKind.Choice, access[1].Kind);
+            Assert.AreEqual(5, access[1].ChoiceCount);
+            Assert.AreEqual("Camera Bob", access[2].Label);
+            Assert.AreEqual(SettingsControlKind.Toggle, access[2].Kind);
+            Assert.AreEqual(2, access[2].ChoiceCount);
+            Assert.AreEqual("Sweet-Spot Mode", access[3].Label);
+            Assert.AreEqual(SettingsControlKind.Choice, access[3].Kind);
+            Assert.AreEqual(3, access[3].ChoiceCount);
+            for (int i = 0; i < access.Length; i++) Assert.LessOrEqual(access[i].Label.Length, 16, "Access label <= 16 chars: " + access[i].Label);
         }
 
         // ------------------------------------------------------------------ defaults + value texts
@@ -141,6 +171,12 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(1f, s.MouseSensitivity, 1e-6f);
             Assert.IsFalse(s.InvertY);
             Assert.AreEqual(80f, s.Fov, 1e-6f);
+            // Access tab defaults (Phase 4)
+            Assert.AreEqual(1f, s.SubtitleScale, 1e-6f);
+            Assert.AreEqual(1f, s.HudScale, 1e-6f);
+            Assert.IsTrue(s.CameraBob);
+            Assert.IsTrue(s.SubtitlesOn);
+            Assert.AreEqual(0, s.SweetSpotMode);
         }
 
         [Test]
@@ -158,10 +194,18 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("1.00×", SettingsFormat.ValueText(SettingsFormat.KeyMouseSensitivity, s));
             Assert.AreEqual("Off", SettingsFormat.ValueText(SettingsFormat.KeyInvertY, s));
             Assert.AreEqual("80°", SettingsFormat.ValueText(SettingsFormat.KeyFov, s));
+            Assert.AreEqual("Normal 100%", SettingsFormat.ValueText(SettingsFormat.KeySubtitleSize, s));
+            Assert.AreEqual("100%", SettingsFormat.ValueText(SettingsFormat.KeyHudScale, s));
+            Assert.AreEqual("On", SettingsFormat.ValueText(SettingsFormat.KeyCameraBob, s));
+            Assert.AreEqual("Standard", SettingsFormat.ValueText(SettingsFormat.KeySweetSpotMarkers, s));
             Assert.AreEqual("", SettingsFormat.ValueText("unknown", s));
             Assert.AreEqual("Native", SettingsFormat.ValueText(SettingsTab.Video, 0, s));
             Assert.AreEqual("", SettingsFormat.ValueText(SettingsTab.Video, 9, s));
             Assert.AreEqual("80°", SettingsFormat.ValueText(SettingsTab.Controls, 2, s));
+            Assert.AreEqual("Normal 100%", SettingsFormat.ValueText(SettingsTab.Access, 0, s));
+            Assert.AreEqual("100%", SettingsFormat.ValueText(SettingsTab.Access, 1, s));
+            Assert.AreEqual("On", SettingsFormat.ValueText(SettingsTab.Access, 2, s));
+            Assert.AreEqual("Standard", SettingsFormat.ValueText(SettingsTab.Access, 3, s));
         }
 
         [Test]
@@ -262,6 +306,195 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("On", SettingsFormat.ValueText(SettingsFormat.KeyInvertY, s));
             s = SettingsFormat.Adjust(s, SettingsFormat.KeyInvertY, 1);
             Assert.IsFalse(s.InvertY);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyCameraBob, 1);
+            Assert.IsFalse(s.CameraBob);
+            Assert.AreEqual("Off", SettingsFormat.ValueText(SettingsFormat.KeyCameraBob, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyCameraBob, -1);
+            Assert.IsTrue(s.CameraBob);
+        }
+
+        // ------------------------------------------------------------------ Access tab (Phase 4): choices
+
+        [Test]
+        public void SubtitleSize_CyclesAndWraps()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();   // 1.00 Normal 100%
+            Assert.AreEqual("Normal 100%", SettingsFormat.ValueText(SettingsFormat.KeySubtitleSize, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeySubtitleSize, 1);
+            Assert.AreEqual(1.25f, s.SubtitleScale, 1e-6f);
+            Assert.AreEqual("Large 125%", SettingsFormat.ValueText(SettingsFormat.KeySubtitleSize, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeySubtitleSize, 1);
+            Assert.AreEqual(1.5f, s.SubtitleScale, 1e-6f);
+            Assert.AreEqual("XL 150%", SettingsFormat.ValueText(SettingsFormat.KeySubtitleSize, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeySubtitleSize, 1);  // wraps to Small
+            Assert.AreEqual(0.8f, s.SubtitleScale, 1e-6f);
+            Assert.AreEqual("Small 80%", SettingsFormat.ValueText(SettingsFormat.KeySubtitleSize, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeySubtitleSize, -1); // wraps to XL
+            Assert.AreEqual(1.5f, s.SubtitleScale, 1e-6f);
+            Assert.AreEqual(1.25f, SettingsFormat.Adjust(s, SettingsFormat.KeySubtitleSize, -1).SubtitleScale, 1e-6f);
+            Assert.AreEqual(1.0f, SettingsFormat.Adjust(s, SettingsFormat.KeySubtitleSize, -2).SubtitleScale, 1e-6f);
+        }
+
+        [Test]
+        public void HudScale_CyclesAndWraps()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();   // 1.00
+            Assert.AreEqual(5, GameSettingsRules.HudScaleCount);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyHudScale, 1);
+            Assert.AreEqual(1.1f, s.HudScale, 1e-6f);
+            Assert.AreEqual("110%", SettingsFormat.ValueText(SettingsFormat.KeyHudScale, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyHudScale, 1);
+            Assert.AreEqual(1.2f, s.HudScale, 1e-6f);
+            Assert.AreEqual("120%", SettingsFormat.ValueText(SettingsFormat.KeyHudScale, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyHudScale, 1);  // wraps to 80%
+            Assert.AreEqual(0.8f, s.HudScale, 1e-6f);
+            Assert.AreEqual("80%", SettingsFormat.ValueText(SettingsFormat.KeyHudScale, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeyHudScale, -1); // wraps to 120%
+            Assert.AreEqual(1.2f, s.HudScale, 1e-6f);
+            Assert.AreEqual(0.9f, SettingsFormat.Adjust(s, SettingsFormat.KeyHudScale, -3).HudScale, 1e-6f);
+        }
+
+        [Test]
+        public void SweetSpotMode_CyclesAndWraps()
+        {
+            SettingsSnapshot s = GameSettingsRules.Defaults();   // Standard
+            Assert.AreEqual("Standard", SettingsFormat.ValueText(SettingsFormat.KeySweetSpotMarkers, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeySweetSpotMarkers, 1);
+            Assert.AreEqual(1, s.SweetSpotMode);
+            Assert.AreEqual("High contrast", SettingsFormat.ValueText(SettingsFormat.KeySweetSpotMarkers, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeySweetSpotMarkers, 1);
+            Assert.AreEqual(2, s.SweetSpotMode);
+            Assert.AreEqual("Blue-yellow", SettingsFormat.ValueText(SettingsFormat.KeySweetSpotMarkers, s));
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeySweetSpotMarkers, 1);
+            Assert.AreEqual(0, s.SweetSpotMode);
+            s = SettingsFormat.Adjust(s, SettingsFormat.KeySweetSpotMarkers, -1);
+            Assert.AreEqual(2, s.SweetSpotMode);
+        }
+
+        [Test]
+        public void AccessFormatters_FontScaleAndPalette()
+        {
+            Assert.AreEqual(0.8f, GameSettingsRules.EffectiveSubtitleScale(0.5f), 1e-6f);
+            Assert.AreEqual(1.5f, GameSettingsRules.EffectiveSubtitleScale(9f), 1e-6f);
+            Assert.AreEqual(1f, GameSettingsRules.EffectiveSubtitleScale(float.NaN), 1e-6f);
+            Assert.AreEqual(1.25f, GameSettingsRules.EffectiveSubtitleScale(1.25f), 1e-6f);
+            Assert.AreEqual(0.8f, GameSettingsRules.EffectiveHudScale(0.1f), 1e-6f);
+            Assert.AreEqual(1.2f, GameSettingsRules.EffectiveHudScale(5f), 1e-6f);
+            Assert.AreEqual(1f, GameSettingsRules.EffectiveHudScale(float.NaN), 1e-6f);
+            // Subtitle font size: scale + 16 pt floor
+            Assert.AreEqual(22, GameSettingsRules.SubtitleFontSize(22, 1f));
+            Assert.AreEqual(28, GameSettingsRules.SubtitleFontSize(22, 1.25f));
+            Assert.AreEqual(18, GameSettingsRules.SubtitleFontSize(22, 0.8f));
+            Assert.AreEqual(33, GameSettingsRules.SubtitleFontSize(22, 1.5f));
+            Assert.AreEqual(16, GameSettingsRules.SubtitleFontSize(16, 0.8f));
+            Assert.AreEqual(16, GameSettingsRules.SubtitleFontSize(10, 0.8f));
+            Assert.AreEqual(20, GameSettingsRules.SubtitleFontSize(20, float.NaN));
+            // Choice snapping texts
+            Assert.AreEqual("Small 80%", GameSettingsRules.SubtitleScaleText(0.8f));
+            Assert.AreEqual("Normal 100%", GameSettingsRules.SubtitleScaleText(1f));
+            Assert.AreEqual("Large 125%", GameSettingsRules.SubtitleScaleText(1.3f));
+            Assert.AreEqual("XL 150%", GameSettingsRules.SubtitleScaleText(2f));
+            Assert.AreEqual("Normal 100%", GameSettingsRules.SubtitleScaleText(float.NaN));
+            Assert.AreEqual("80%", GameSettingsRules.HudScaleText(0.8f));
+            Assert.AreEqual("90%", GameSettingsRules.HudScaleText(0.9f));
+            Assert.AreEqual("100%", GameSettingsRules.HudScaleText(1f));
+            Assert.AreEqual("120%", GameSettingsRules.HudScaleText(5f));
+            Assert.AreEqual("100%", GameSettingsRules.HudScaleText(float.NaN));
+            Assert.AreEqual("Standard", GameSettingsRules.SweetSpotModeText(-1));
+            Assert.AreEqual("High contrast", GameSettingsRules.SweetSpotModeText(1));
+            Assert.AreEqual("Blue-yellow", GameSettingsRules.SweetSpotModeText(2));
+            Assert.AreEqual(0, GameSettingsRules.SanitizeSweetSpotMode(7));
+        }
+
+        [Test]
+        public void SweetSpotPalette_HasTheThreeDocumentedColours()
+        {
+            SweetSpotColors standard = SweetSpotPalette.For(0);
+            Assert.AreEqual("Standard", standard.Name);
+            Assert.AreEqual("#FFD27A", standard.SweetHex);
+            Assert.AreEqual(1f, standard.SweetR, 1e-3f);            // #FF
+            Assert.AreEqual(0.824f, standard.SweetG, 2e-3f);       // #D2
+            Assert.AreEqual(0.478f, standard.SweetB, 2e-3f);       // #7A
+            Assert.AreEqual("#1C1815", standard.TrackHex);         // panel-2 backing
+            Assert.IsFalse(standard.HasOutline);
+
+            SweetSpotColors hc = SweetSpotPalette.For(1);
+            Assert.AreEqual("High contrast", hc.Name);
+            Assert.AreEqual("#FFFFFF", hc.SweetHex);
+            Assert.AreEqual(1f, hc.SweetR, 1e-4f);
+            Assert.AreEqual(1f, hc.SweetG, 1e-4f);
+            Assert.AreEqual(1f, hc.SweetB, 1e-4f);
+            Assert.AreEqual("#000000", hc.TrackHex);
+            Assert.AreEqual(0f, hc.TrackR, 1e-4f);
+            Assert.IsTrue(hc.HasOutline);
+            Assert.AreEqual(0f, hc.EdgeR, 1e-4f);
+            Assert.AreEqual(1f, hc.SweetA, 1e-4f);
+
+            SweetSpotColors by = SweetSpotPalette.For(2);
+            Assert.AreEqual("Blue-yellow", by.Name);
+            Assert.AreEqual("#3FD0FF", by.SweetHex);
+            Assert.AreEqual(0.247f, by.SweetR, 2e-3f);             // #3F
+            Assert.AreEqual(0.816f, by.SweetG, 2e-3f);             // #D0
+            Assert.AreEqual(1f, by.SweetB, 1e-3f);                 // #FF
+            Assert.AreEqual("#0F0D0C", by.TrackHex);
+            Assert.AreEqual("#FFE45C", by.GoodHex);
+
+            // unknown modes fall back to Standard
+            Assert.AreEqual("Standard", SweetSpotPalette.For(99).Name);
+            Assert.AreEqual("Standard", SweetSpotPalette.For(-3).Name);
+            float r, g, b, a;
+            SweetSpotPalette.HexToRgb("#000000", out r, out g, out b, out a);
+            Assert.AreEqual(0f, r, 1e-6f);
+            Assert.AreEqual(1f, a, 1e-6f);
+            SweetSpotPalette.HexToRgb("nope", out r, out g, out b, out a);
+            Assert.AreEqual(0f, r, 1e-6f);
+            Assert.AreEqual(1f, a, 1e-6f);
+        }
+
+        [Test]
+        public void AccessibilityState_DefaultsPublishAndReset()
+        {
+            AccessibilityState.Reset();
+            Assert.IsFalse(AccessibilityState.HasPublished);
+            Assert.AreEqual(1f, AccessibilityState.SubtitleScale, 1e-6f);
+            Assert.AreEqual(1f, AccessibilityState.HudScale, 1e-6f);
+            Assert.IsTrue(AccessibilityState.CameraBob);
+            Assert.AreEqual(0, AccessibilityState.SweetSpotMode);
+            Assert.IsTrue(AccessibilityState.SubtitlesOn);
+            int changed = 0;
+            AccessibilityState.Changed += delegate { changed++; };
+            int version0 = AccessibilityState.Version;
+            AccessibilityState.Publish(1.25f, 1.1f, false, 2, false);
+            Assert.IsTrue(AccessibilityState.HasPublished);
+            Assert.AreEqual(1.25f, AccessibilityState.SubtitleScale, 1e-6f);
+            Assert.AreEqual(1.1f, AccessibilityState.HudScale, 1e-6f);
+            Assert.IsFalse(AccessibilityState.CameraBob);
+            Assert.AreEqual(2, AccessibilityState.SweetSpotMode);
+            Assert.IsFalse(AccessibilityState.SubtitlesOn);
+            Assert.AreEqual(1, changed);
+            Assert.AreEqual(version0 + 1, AccessibilityState.Version);
+            // publish sanitizes: scales clamp, unknown mode -> Standard
+            AccessibilityState.Publish(99f, 0.1f, true, 42, true);
+            Assert.AreEqual(1.5f, AccessibilityState.SubtitleScale, 1e-6f);
+            Assert.AreEqual(0.8f, AccessibilityState.HudScale, 1e-6f);
+            Assert.IsTrue(AccessibilityState.CameraBob);
+            Assert.AreEqual(0, AccessibilityState.SweetSpotMode);
+            Assert.AreEqual(2, changed);
+            AccessibilityState.Publish(float.NaN, float.NaN, true, 1, true);
+            Assert.AreEqual(1f, AccessibilityState.SubtitleScale, 1e-6f);
+            Assert.AreEqual(1f, AccessibilityState.HudScale, 1e-6f);
+            Assert.AreEqual(1, AccessibilityState.SweetSpotMode);
+            // Reset: back to unpublished defaults and Changed cleared
+            AccessibilityState.Reset();
+            Assert.IsFalse(AccessibilityState.HasPublished);
+            Assert.AreEqual(1f, AccessibilityState.SubtitleScale, 1e-6f);
+            Assert.AreEqual(1f, AccessibilityState.HudScale, 1e-6f);
+            Assert.IsTrue(AccessibilityState.CameraBob);
+            Assert.AreEqual(0, AccessibilityState.SweetSpotMode);
+            int before = changed;
+            AccessibilityState.Publish(1.5f, 1.2f, false, 2, false);
+            Assert.AreEqual(before, changed);
+            AccessibilityState.Reset();
         }
 
         // ------------------------------------------------------------------ sliders
@@ -340,6 +573,14 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(0.95f, s.MasterVolume, 1e-6f);
             s = SettingsFormat.AdjustRow(s, SettingsTab.Controls, 2, 1);       // FOV
             Assert.AreEqual(85f, s.Fov, 1e-6f);
+            s = SettingsFormat.AdjustRow(s, SettingsTab.Access, 0, 1);         // Subtitle Size -> 1.25
+            Assert.AreEqual(1.25f, s.SubtitleScale, 1e-6f);
+            s = SettingsFormat.AdjustRow(s, SettingsTab.Access, 1, 1);         // HUD Scale -> 1.10
+            Assert.AreEqual(1.1f, s.HudScale, 1e-6f);
+            s = SettingsFormat.AdjustRow(s, SettingsTab.Access, 2, 1);         // Camera Bob toggle
+            Assert.IsFalse(s.CameraBob);
+            s = SettingsFormat.AdjustRow(s, SettingsTab.Access, 3, 1);         // Sweet-Spot Mode -> High contrast
+            Assert.AreEqual(1, s.SweetSpotMode);
             SettingsSnapshot unchanged = SettingsFormat.AdjustRow(s, SettingsTab.Controls, 9, 1);
             Assert.AreEqual(85f, unchanged.Fov, 1e-6f);
         }
@@ -387,6 +628,9 @@ namespace Underlord.Core.Tests
             s.AmbienceVolume = 0.4f;
             s.MouseSensitivity = 99f;
             s.Fov = 10f;
+            s.SubtitleScale = 0.3f;
+            s.HudScale = 9f;
+            s.SweetSpotMode = 57;
             SettingsSnapshot c = GameSettingsRules.Sanitize(s);
             Assert.AreEqual(1280, c.ResolutionWidth);
             Assert.AreEqual(720, c.ResolutionHeight);
@@ -397,6 +641,21 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(0.4f, c.AmbienceVolume, 1e-6f);
             Assert.AreEqual(5f, c.MouseSensitivity, 1e-6f);
             Assert.AreEqual(60f, c.Fov, 1e-6f);
+            Assert.AreEqual(0.8f, c.SubtitleScale, 1e-6f);
+            Assert.AreEqual(1.2f, c.HudScale, 1e-6f);
+            Assert.AreEqual(0, c.SweetSpotMode);
+            s.SubtitleScale = 1.1f;      // snaps to the nearest listed choice (1.0)
+            s.HudScale = 1.0f;
+            s.SweetSpotMode = 2;
+            c = GameSettingsRules.Sanitize(s);
+            Assert.AreEqual(1.0f, c.SubtitleScale, 1e-6f);
+            Assert.AreEqual(1.0f, c.HudScale, 1e-6f);
+            Assert.AreEqual(2, c.SweetSpotMode);
+            s.SubtitleScale = float.NaN;
+            s.HudScale = float.NaN;
+            c = GameSettingsRules.Sanitize(s);
+            Assert.AreEqual(1f, c.SubtitleScale, 1e-6f);
+            Assert.AreEqual(1f, c.HudScale, 1e-6f);
 
             s.ResolutionWidth = -5;
             s.ResolutionHeight = -5;
@@ -425,6 +684,9 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(3, SettingsFormat.NextRow(SettingsTab.Video, 0, -1));
             Assert.AreEqual(2, SettingsFormat.NextRow(SettingsTab.Controls, 0, -1));
             Assert.AreEqual(0, SettingsFormat.NextRow(SettingsTab.Controls, 2, 1));
+            Assert.AreEqual(3, SettingsFormat.NextRow(SettingsTab.Access, 0, -1));
+            Assert.AreEqual(0, SettingsFormat.NextRow(SettingsTab.Access, 3, 1));
+            Assert.AreEqual(2, SettingsFormat.NextRow(SettingsTab.Access, 1, 1));
         }
 
         [Test]
@@ -574,6 +836,13 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(d.MouseSensitivity, c.MouseSensitivity, 1e-6f);
             Assert.AreEqual(d.InvertY, c.InvertY);
             Assert.AreEqual(d.Fov, c.Fov, 1e-6f);
+            Assert.AreEqual(d.SubtitleScale, c.SubtitleScale, 1e-6f);
+            Assert.AreEqual(d.HudScale, c.HudScale, 1e-6f);
+            Assert.AreEqual(d.CameraBob, c.CameraBob);
+            Assert.AreEqual(d.SubtitlesOn, c.SubtitlesOn);
+            Assert.AreEqual(d.SweetSpotMode, c.SweetSpotMode);
+            Assert.AreEqual(1.0f, GameSettingsRules.SubtitleScales[GameSettingsRules.SubtitleScaleIndex(d.SubtitleScale)], 1e-6f);
+            Assert.AreEqual(1.0f, GameSettingsRules.HudScales[GameSettingsRules.HudScaleIndex(d.HudScale)], 1e-6f);
             // defaults are a listed choice for every choice row
             Assert.AreEqual(0, GameSettingsRules.ResolutionIndexOf(d.ResolutionWidth, d.ResolutionHeight));
             Assert.AreEqual(60, GameSettingsRules.FpsCaps[GameSettingsRules.FpsCapIndexOf(d.FpsCap)]);

@@ -278,6 +278,27 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
+        public void OverwriteConfirm_CopyAndRule()
+        {
+            Assert.AreEqual("Overwrite slot?", SaveLoadFormat.OverwriteTitle);
+            Assert.AreEqual("Overwrite", SaveLoadFormat.OverwriteConfirmLabel);
+            SaveSlotView readable = Readable("slot2");
+            readable.timeText = "Day 3 · 07:00";
+            Assert.IsTrue(SaveLoadFormat.NeedsOverwriteConfirm(readable), "existing save -> confirm");
+            Assert.AreEqual("Slot 2 holds Day 3 · 07:00 — this cannot be undone.", SaveLoadFormat.OverwriteMessage(readable));
+            Assert.IsFalse(SaveLoadFormat.NeedsOverwriteConfirm(Empty("slot3")), "fresh slot saves directly");
+            SaveSlotView corrupt = Empty("slot4");
+            corrupt.corrupt = true;
+            Assert.IsTrue(SaveLoadFormat.NeedsOverwriteConfirm(corrupt), "corrupt slot -> confirm");
+            Assert.AreEqual("Slot 4 holds an unreadable save — this cannot be undone.", SaveLoadFormat.OverwriteMessage(corrupt));
+            SaveSlotView noTime = Readable("slot1");
+            noTime.timeText = "";
+            Assert.AreEqual("Slot 1 holds a save — this cannot be undone.", SaveLoadFormat.OverwriteMessage(noTime));
+            noTime.slotId = "autosave";
+            Assert.AreEqual("Autosave holds a save — this cannot be undone.", SaveLoadFormat.OverwriteMessage(noTime), "Autosave label");
+        }
+
+        [Test]
         public void DetailText_EmptyAndCorruptNeverNull()
         {
             Assert.AreEqual("Empty slot.", SaveLoadFormat.DetailText(Empty("slot1")));

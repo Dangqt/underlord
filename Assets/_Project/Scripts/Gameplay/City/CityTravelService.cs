@@ -290,6 +290,74 @@ namespace Underlord.Gameplay
                 return true;
             }
 
+            return BeginSceneLoad(cityId, sceneName, out error);
+        }
+
+        /// <summary>
+        /// Scene-load follow-up for a move Core already applied — the vehicle drive path
+        /// (GameManager.TryDrive moved the player + car, advanced the auto-drive ticks, burned fuel,
+        /// logged vehicle_driven and saved). Unlike TryTravel this does NOT call GameManager.Travel
+        /// (no second tick advance, no travel-state re-validation); it only resolves + loads the
+        /// destination scene like TryTravel's scene step:
+        ///   - a travel already in flight -> false, "travel already in progress";
+        ///   - no GameManager / State / Catalog -> false, "no GameManager";
+        ///   - unknown city -> false, "unknown city: '...'";
+        ///   - city without a scene (CityData.sceneName empty / blank override) or a scene not in
+        ///     Build Settings (default loader) -> simulated-only completion: TravelStarted /
+        ///     TravelCompleted (city, ""), TravelledCount++, LastTravelSimulated (and
+        ///     LastTravelSceneMissing for a missing build scene); returns true, IsTravelling stays false;
+        ///   - loadable scene -> the same async load as TryTravel (IsTravelling true until Update /
+        ///     Tick completes it; SceneLoader override completes synchronously); returns true.
+        /// Core state is already at the destination when this is called: a refusal here leaves the
+        /// world state moved and the current scene still showing the old city.
+        /// </summary>
+        public bool FollowDrive(string cityId, out string error)
+        {
+            error = "";
+            LastTravelSimulated = false;
+            LastTravelSceneMissing = false;
+            if (_travelling)
+            {
+                error = "travel already in progress";
+                LastError = error;
+                return false;
+            }
+
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.Catalog == null)
+            {
+                error = "no GameManager";
+                LastError = error;
+                return false;
+            }
+
+            string id = cityId ?? "";
+            string sceneName;
+            bool unknownCity;
+            bool hasScene = ResolveSceneName(gm.Catalog, id, out sceneName, out unknownCity, out error);
+            if (!hasScene && unknownCity)
+            {
+                if (string.IsNullOrEmpty(error)) error = "unknown city: '" + id + "'";
+                LastError = error;
+                return false;
+            }
+            if (!hasScene)
+            {
+                // Simulated-only city: no scene to load (the world state already moved in Core).
+                error = "";
+                CompleteSimulatedTravel(id, false);
+                return true;
+            }
+            return BeginSceneLoad(id, sceneName, out error);
+        }
+
+        /// <summary>
+        /// Starts the scene load (or simulated-only completion) for a resolved city/scene pair:
+        /// shared by TryTravel (after GameManager.Travel) and FollowDrive (after GameManager.TryDrive).
+        /// </summary>
+        private bool BeginSceneLoad(string cityId, string sceneName, out string error)
+        {
+            error = "";
             Func<string, bool> loader = SceneLoader;
             if (loader == null && !IsSceneLoadable(sceneName))
             {

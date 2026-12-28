@@ -667,6 +667,14 @@ namespace Underlord.Core
         public int vehicleRefuelCost = 40;            // clean dollars per fill-up of vehicleRefuelUnits ("Fill up — $40")
         public int vehicleCheckpointInterruptPerMille = 150; // per-mille chance a drive rolls a checkpoint interrupt
 
+        // ------------------------------------------------------------------ Phase 3 (v13): Return track & contacts
+        // ReturnTrackRules.Refresh (Charter & Evidence Board triggers) and ContactRules.Refresh
+        // (bond memory 3). See Rules/ReturnTrackRules.cs and Rules/ContactRules.cs.
+        public int returnHeadRespect = 60;           // head_1 (O'Kane) stands when her city is held and Respect >= this
+        public int returnBondMemoryRespect = 60;     // bond memory 3 (the truth) once the bond's city is held and Respect >= this
+        public int returnProofEvidenceCount = 3;     // proof_exhibit_14 once the case file holds this many evidences
+        public int returnProofStoryletCount = 5;     // proof_yvette_tape once this many storylets were resolved
+
         /// <summary>Fresh copy of the defaults (used by tests and by the Unity asset wrapper).</summary>
         public BalanceConfig Clone()
         {
@@ -1035,7 +1043,11 @@ namespace Underlord.Core
                 vehicleDriveTickDivisor = vehicleDriveTickDivisor,
                 vehicleRefuelUnits = vehicleRefuelUnits,
                 vehicleRefuelCost = vehicleRefuelCost,
-                vehicleCheckpointInterruptPerMille = vehicleCheckpointInterruptPerMille
+                vehicleCheckpointInterruptPerMille = vehicleCheckpointInterruptPerMille,
+                returnHeadRespect = returnHeadRespect,
+                returnBondMemoryRespect = returnBondMemoryRespect,
+                returnProofEvidenceCount = returnProofEvidenceCount,
+                returnProofStoryletCount = returnProofStoryletCount
             };
         }
     }

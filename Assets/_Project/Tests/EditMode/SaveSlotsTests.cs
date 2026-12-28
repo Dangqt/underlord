@@ -112,7 +112,7 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Ashford", info.cityName);
             Assert.AreEqual("", info.characterId);
             Assert.AreEqual("", info.characterName);
-            Assert.AreEqual(12, info.schemaVersion, "current schema");
+            Assert.AreEqual(13, info.schemaVersion, "current schema");
             Assert.AreEqual(1700000000L, info.savedAtUtcSeconds);
             Assert.AreEqual("2023-11-14 22:13:20 UTC", info.savedAtUtcText);
             Assert.AreEqual("Day 1 \u00b7 10:00", info.timeText);
@@ -180,8 +180,8 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = slots.Load("slot4");
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.fromSchemaVersion);
-            Assert.AreEqual(12, result.toSchemaVersion);
+            Assert.AreEqual(13, result.fromSchemaVersion);
+            Assert.AreEqual(13, result.toSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "slot content round-trips deep-equal");
         }
 

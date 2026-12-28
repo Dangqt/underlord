@@ -17,6 +17,7 @@ namespace Underlord.UI
     ///   TitleScreenUI.SettingsHandler = HandleSettings
     ///   TitleScreenUI.LoadHandler     = HandleLoad
     ///   TitleScreenUI.ContinueHandler = HandleContinue  (Slots.LatestSlot/legacy "save" -> gm.LoadGame(slot) -> dismiss title)
+    ///   TitleScreenUI.CreditsHandler  = HandleCredits   (CreditsUI.OpenIfAvailable() != null)
     /// Unwire (OnDisable / OnDestroy) clears a hook only when it is still this binder's delegate.
     ///
     /// The handlers resolve their targets without relying on a static Instance: SettingsUI is
@@ -30,6 +31,7 @@ namespace Underlord.UI
         private Func<bool> _settingsHook;
         private Func<bool> _loadHook;
         private Func<bool> _continueHook;
+        private Func<bool> _creditsHook;
         private bool _wired;
 
         /// <summary>True while this binder's delegates are installed on the hooks.</summary>
@@ -61,11 +63,13 @@ namespace Underlord.UI
             if (_settingsHook == null) _settingsHook = HandleSettings;
             if (_loadHook == null) _loadHook = HandleLoad;
             if (_continueHook == null) _continueHook = HandleContinue;
+            if (_creditsHook == null) _creditsHook = HandleCredits;
             PauseMenuUI.SettingsHandler = _settingsHook;
             PauseMenuUI.LoadHandler = _loadHook;
             TitleScreenUI.SettingsHandler = _settingsHook;
             TitleScreenUI.LoadHandler = _loadHook;
             TitleScreenUI.ContinueHandler = _continueHook;
+            TitleScreenUI.CreditsHandler = _creditsHook;
             _wired = true;
         }
 
@@ -78,10 +82,18 @@ namespace Underlord.UI
             if (_settingsHook != null && ReferenceEquals(TitleScreenUI.SettingsHandler, _settingsHook)) TitleScreenUI.SettingsHandler = null;
             if (_loadHook != null && ReferenceEquals(TitleScreenUI.LoadHandler, _loadHook)) TitleScreenUI.LoadHandler = null;
             if (_continueHook != null && ReferenceEquals(TitleScreenUI.ContinueHandler, _continueHook)) TitleScreenUI.ContinueHandler = null;
+            if (_creditsHook != null && ReferenceEquals(TitleScreenUI.CreditsHandler, _creditsHook)) TitleScreenUI.CreditsHandler = null;
             _wired = false;
         }
 
         // ------------------------------------------------------------------ handlers (static, also callable from tests)
+
+        /// <summary>Opens the credits: CreditsUI.OpenIfAvailable() != null (TitleScreenUI.CreditsHandler, [C] on the title).</summary>
+        public static bool HandleCredits()
+        {
+            try { return CreditsUI.OpenIfAvailable() != null; }
+            catch (Exception) { return false; }
+        }
 
         /// <summary>Opens the Settings modal: SettingsUI.Instance, else the first SettingsUI in the scene; false when none.</summary>
         public static bool HandleSettings()

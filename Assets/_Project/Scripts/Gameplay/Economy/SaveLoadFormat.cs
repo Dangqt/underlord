@@ -84,6 +84,12 @@ namespace Underlord.UI
         public const string AutosaveLockedLine = "Autosave is automatic.";
         public const string DeleteOnlyLoadLine = "Delete is only available when loading.";
         public const string NoRunLine = "No run active.";
+        /// <summary>T-56: title of the confirm popup shown before overwriting an existing save slot.</summary>
+        public const string OverwriteTitle = "Overwrite slot?";
+        /// <summary>T-56: confirm button label of the overwrite confirm popup.</summary>
+        public const string OverwriteConfirmLabel = "Overwrite";
+        /// <summary>T-56: suffix of the overwrite confirm message.</summary>
+        public const string OverwriteUndoneSuffix = " — this cannot be undone.";
         public const string NoSaveSystemLine = "No save system attached.";
 
         private const string Sep = " · ";
@@ -184,6 +190,30 @@ namespace Underlord.UI
         public static bool CanDelete(SaveSlotView slot)
         {
             return slot.exists || slot.corrupt;
+        }
+
+        /// <summary>
+        /// T-56: true when saving onto this slot must ask for confirmation first — an existing
+        /// readable save or a corrupt/unreadable slot (fresh slots save directly; Autosave is
+        /// refused before this check).
+        /// </summary>
+        public static bool NeedsOverwriteConfirm(SaveSlotView slot)
+        {
+            return slot.exists || slot.corrupt;
+        }
+
+        /// <summary>
+        /// T-56: message of the overwrite confirm popup — "Slot 2 holds Day 3 · 07:00 — this
+        /// cannot be undone." (corrupt: "Slot 2 holds an unreadable save — this cannot be undone.";
+        /// no time text: "Slot 2 holds a save — this cannot be undone.").
+        /// </summary>
+        public static string OverwriteMessage(SaveSlotView slot)
+        {
+            string label = LabelOf(slot.slotId);
+            if (slot.corrupt) return label + " holds an unreadable save" + OverwriteUndoneSuffix;
+            string time = Clean(slot.timeText);
+            if (time.Length == 0) return label + " holds a save" + OverwriteUndoneSuffix;
+            return label + " holds " + time + OverwriteUndoneSuffix;
         }
 
         /// <summary>

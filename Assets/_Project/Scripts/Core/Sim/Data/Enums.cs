@@ -152,6 +152,16 @@ namespace Underlord.Core
         public const string VehicleRefueled = "vehicle_refueled";
         /// <summary>System 9 (T-01): a drive was refused because the tank is dry — "Out of fuel — the tank is dry.".</summary>
         public const string VehicleOutOfFuel = "vehicle_out_of_fuel";
+        /// <summary>Phase 3 (v13): a Charter strip was collected on the Return track (ReturnTrackRules.Refresh).</summary>
+        public const string CharterFragmentFound = "charter_fragment_found";
+        /// <summary>Phase 3 (v13): a counter-con proof was collected (proof_box_118 / proof_exhibit_14 / proof_yvette_tape).</summary>
+        public const string ProofFound = "proof_found";
+        /// <summary>Phase 3 (v13): a Head of the houses was witnessed standing (ReturnTrackRules.Refresh).</summary>
+        public const string HeadSecured = "head_secured";
+        /// <summary>Phase 3 (v13): a contact entered the web dossier as met (ContactRules.Refresh).</summary>
+        public const string ContactMet = "contact_met";
+        /// <summary>Phase 3 (v13): a contact flipped to the player's side (ContactRules.Refresh).</summary>
+        public const string ContactFlipped = "contact_flipped";
         public const string CopStop = "cop_stop";
         public const string Laundered = "laundered";
         public const string BusinessBought = "business_bought";

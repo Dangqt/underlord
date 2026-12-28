@@ -32,9 +32,14 @@ namespace Underlord.UI
     ///          ("Press X again to delete Slot 2."), second on the same slot calls Slots.Delete
     ///          ("Deleted Slot 2." / "Delete failed — …"); empty slot -> "No save in Slot 2.",
     ///          Save mode -> "Delete is only available when loading.".
-    ///   Save — Enter on Slot 1..5 calls Slots.Save(slotId, gm.State, gm) (overwrite allowed):
-    ///          "Saved to Slot 2." and the rows refresh; Autosave row -> muted "Autosave is
-    ///          automatic.". Slot 0..5 are never written by Delete in Save mode.
+    ///   Save — Enter on an empty Slot 1..5 saves directly through DoSave(slotId) (Slots.Save,
+    ///          "Saved to Slot 2." and the rows refresh). Enter on an existing non-empty (or
+    ///          corrupt) slot opens ConfirmModalUI.Ask (T-56): "Overwrite slot?" / "Slot 2 holds
+    ///          Day 3 · 07:00 — this cannot be undone." / "Overwrite", danger: true, default
+    ///          Cancel — confirming runs DoSave(slotId), cancelling writes nothing. Autosave row
+    ///          -> muted "Autosave is automatic.". Slot 0..5 are never written by Delete in Save
+    ///          mode. While a ConfirmModalUI is open (or closed this frame) this screen ignores
+    ///          legacy keys so Esc/Enter never double-handle the press.
     ///
     /// Null-safety: without a GameManager / state -> "No run active."; with a GameManager but no
     /// Slots (no SaveSystem) -> rows read empty and actions show "No save system attached.".
@@ -209,6 +214,7 @@ namespace Underlord.UI
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (!IsVisible) return;
+            if (!UIScreenStack.IsTop(this) || UIScreenStack.ClosedThisFrame) return;
             if (Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
             if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { MoveSelection(-1); return; }
             if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { MoveSelection(1); return; }
@@ -315,7 +321,11 @@ namespace Underlord.UI
         /// Enter / click on the selected row. Load: loads a readable slot through
         /// GameManager.LoadGame(slotId); on success closes this screen, closes PauseMenuUI when
         /// open and dismisses the title, with Feedback "Loaded Slot N — Day M, HH:00.". Save:
-        /// writes Slot 1..5 through Slots.Save(slotId, gm.State, gm) ("Saved to Slot N.").
+        /// empty Slot 1..5 writes directly through DoSave(slotId) ("Saved to Slot N."); an existing
+        /// (or corrupt) slot first opens ConfirmModalUI.Ask (T-56, danger: true, default Cancel)
+        /// and returns true while the question is open — the confirm callback calls DoSave(slotId),
+        /// cancelling writes nothing. Returns false when refused (autosave, no game, no saves, no
+        /// panel).
         /// </summary>
         public bool Confirm()
         {
@@ -331,13 +341,14 @@ namespace Underlord.UI
             if (_mode == SaveLoadMode.Save)
             {
                 if (SaveLoadFormat.IsAutosave(slot.slotId)) { SetFeedback(SaveLoadFormat.AutosaveLockedLine, false, true); return false; }
-                bool saved = false;
-                string saveError = "";
-                try { saved = gm.Slots.Save(slot.slotId, gm.State, gm); if (!saved) saveError = gm.Slots.LastError; }
-                catch (Exception ex) { saved = false; saveError = ex.Message; }
-                if (!saved) { SetFeedback(SaveLoadFormat.SaveFailedLine(saveError), false, false); return false; }
-                SetFeedback(SaveLoadFormat.SavedLine(label), true, false);
-                return true;
+                if (SaveLoadFormat.NeedsOverwriteConfirm(slot))
+                {
+                    string slotId = slot.slotId;
+                    bool asked = ConfirmModalUI.Ask(SaveLoadFormat.OverwriteTitle, SaveLoadFormat.OverwriteMessage(slot),
+                        SaveLoadFormat.OverwriteConfirmLabel, delegate { DoSave(slotId); }, true);
+                    return asked;
+                }
+                return DoSave(slot.slotId);
             }
             if (slot.corrupt) { SetFeedback(SaveLoadFormat.UnreadableLine(label), false, false); return false; }
             if (!slot.exists) { SetFeedback(SaveLoadFormat.EmptySlotLine(label), false, true); return false; }
@@ -355,6 +366,27 @@ namespace Underlord.UI
             _feedbackMuted = false;
             CloseInternal(true);
             CloseHostPanels();
+            return true;
+        }
+
+        /// <summary>
+        /// T-56: writes Slot 1..5 through Slots.Save(slotId, gm.State, gm) ("Saved to Slot N." /
+        /// "Save failed — …", refreshing the rows). Called directly for an empty slot and from the
+        /// overwrite confirm callback for an existing one. Never runs while a confirm is pending
+        /// (only the confirmed callback calls it). Returns false without a game / Slots.
+        /// </summary>
+        public bool DoSave(string slotId)
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null) { SetFeedback(SaveLoadFormat.NoRunLine, false, true); return false; }
+            if (gm.Slots == null) { SetFeedback(SaveLoadFormat.NoSaveSystemLine, false, true); return false; }
+            string label = SaveLoadFormat.SlotLabel(slotId);
+            bool saved = false;
+            string saveError = "";
+            try { saved = gm.Slots.Save(slotId, gm.State, gm); if (!saved) saveError = gm.Slots.LastError; }
+            catch (Exception ex) { saved = false; saveError = ex.Message; }
+            if (!saved) { SetFeedback(SaveLoadFormat.SaveFailedLine(saveError), false, false); return false; }
+            SetFeedback(SaveLoadFormat.SavedLine(label), true, false);
             return true;
         }
 
@@ -510,12 +542,14 @@ namespace Underlord.UI
             _ownsTimeScale = false;
             bool inherited = _inheritedExternalOwner;
             _inheritedExternalOwner = false;
-            if (inherited)
+            if (inherited && UIScreenStack.ExternalTimeScaleOwner && UIScreenStack.AnyOtherPausingScreen(this))
             {
-                // An underlying owner (PauseMenuUI) still holds the pause: leave timeScale 0 and the flag set.
-                UIScreenStack.ExternalTimeScaleOwner = true;
+                // The owner this hold was inherited from (PauseMenuUI / SettingsUI) is still open: leave
+                // the flag + Time.timeScale to it (it restores 1 when it closes).
                 return;
             }
+            // Own hold, or the inherited owner already closed first: clear the flag and hand timeScale
+            // back (CloseInternal's Sync(this) re-applies 0 if a stack-driven pausing screen remains).
             UIScreenStack.ExternalTimeScaleOwner = false;
             Time.timeScale = 1f;
         }

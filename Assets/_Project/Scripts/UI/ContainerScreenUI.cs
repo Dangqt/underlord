@@ -49,7 +49,7 @@ namespace Underlord.UI
     /// OnBottlesChanged / OnWorldEvent. With no active run it shows "No run active.".
     /// </summary>
     [DisallowMultipleComponent]
-    public sealed class ContainerScreenUI : MonoBehaviour
+    public sealed class ContainerScreenUI : MonoBehaviour, IScreen
     {
         // ------------------------------------------------------------------ layout (1920 x 1080)
         private const float HotbarCellW = 314f;
@@ -122,11 +122,21 @@ namespace Underlord.UI
         /// <summary>Container kind of the open screen ("trunk", "rack", ...; "" when closed).</summary>
         public string Kind { get { return _state.Kind; } }
 
+        // ------------------------------------------------------------------ IScreen (LiveOverlay, timeScale 1.0)
+
+        public string ScreenId { get { return "container_screen"; } }
+        public UILayer Layer { get { return UILayer.LiveOverlay; } }
+        public bool BlocksWorldInput { get { return true; } }
+        public bool PausesTime { get { return false; } }
+        public UIInputMap InputMap { get { return UIInputMap.UI_Live; } }
+        public int SortOrder { get { return 0; } }
+
         // ------------------------------------------------------------------ lifecycle
 
         private void OnEnable()
         {
             Subscribe();
+            UIScreenStack.Register(this);
             SetActiveSafe(_panel, false);
         }
 
@@ -134,6 +144,7 @@ namespace Underlord.UI
         {
             Unsubscribe();
             Close();
+            UIScreenStack.Unregister(this);
         }
 
         private void Subscribe()
@@ -205,6 +216,7 @@ namespace Underlord.UI
             IsOpen = true;
             if (!runActive) _state.SetFeedback(ContainerScreenFormat.NoRunActive, true);
             SetActiveSafe(_panel, true);
+            UIScreenStack.Sync(this);
             Refresh();
         }
 
@@ -266,6 +278,7 @@ namespace Underlord.UI
             _state.Close();
             IsOpen = false;
             SetActiveSafe(_panel, false);
+            UIScreenStack.Sync(this);
         }
 
         /// <summary>Toggles open/closed (re-opens on the last container when there is one).</summary>
@@ -366,6 +379,10 @@ namespace Underlord.UI
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (!IsOpen) return;
+            // Legacy-key ownership: ignore keys while another screen ranks above this one
+            // (e.g. a System/Meta confirmation over this panel); pointer clicks are already
+            // blocked by the top panel's raycast target.
+            if (!UIScreenStack.IsTop(this)) return;
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             for (int i = 0; i < ScreenKeys.Length; i++)
             {

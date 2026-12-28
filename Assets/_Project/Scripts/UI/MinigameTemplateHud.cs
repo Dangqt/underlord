@@ -108,6 +108,10 @@ namespace Underlord.UI
         private RectTransform _slotsRt;
         private RectTransform _trackRt;
         private RectTransform _bandRt;
+        private RectTransform _bandOutlineRt;
+        private Image _trackImage;
+        private Image _bandImage;
+        private Image _bandOutlineImage;
         private RectTransform _fillRt;
         private RectTransform _needleRt;
         private RectTransform _timerFillRt;
@@ -193,10 +197,13 @@ namespace Underlord.UI
             MinigameDirector.Finished -= HandleDirectorFinished;
             MinigameDirector.Started += HandleDirectorStarted;
             MinigameDirector.Finished += HandleDirectorFinished;
+            AccessibilityState.Changed += ApplySweetSpotPalette;
+            ApplySweetSpotPalette();
         }
 
         private void OnDisable()
         {
+            AccessibilityState.Changed -= ApplySweetSpotPalette;
             MinigameDirector.Started -= HandleDirectorStarted;
             MinigameDirector.Finished -= HandleDirectorFinished;
             if (IsPresenting) CancelActive();
@@ -205,9 +212,29 @@ namespace Underlord.UI
 
         private void OnDestroy()
         {
+            AccessibilityState.Changed -= ApplySweetSpotPalette;
             MinigameDirector.Started -= HandleDirectorStarted;
             MinigameDirector.Finished -= HandleDirectorFinished;
             HidePresentation();
+        }
+
+        /// <summary>
+        /// Access tab (Phase 4): colours the timing-bar track and sweet-spot band from
+        /// SweetSpotPalette.For(AccessibilityState.SweetSpotMode) — band = Sweet, track = Track, plus a
+        /// black outline band (DEF_BandOutline) when the palette has one (High contrast: white on black).
+        /// Called when the track is built (BuildTrack), on OnEnable and on AccessibilityState.Changed.
+        /// </summary>
+        private void ApplySweetSpotPalette()
+        {
+            SweetSpotColors p = SweetSpotPalette.For(AccessibilityState.SweetSpotMode);
+            if (_trackImage != null) _trackImage.color = new Color(p.TrackR, p.TrackG, p.TrackB, p.TrackA);
+            if (_bandImage != null) _bandImage.color = new Color(p.SweetR, p.SweetG, p.SweetB, p.SweetA);
+            if (_bandOutlineImage != null)
+            {
+                _bandOutlineImage.color = new Color(p.EdgeR, p.EdgeG, p.EdgeB, p.EdgeA);
+                bool show = p.HasOutline && _bandOutlineRt != null;
+                if (_bandOutlineImage.gameObject.activeSelf != show) _bandOutlineImage.gameObject.SetActive(show);
+            }
         }
 
         private void Update()
@@ -464,6 +491,7 @@ namespace Underlord.UI
         {
             Image track = NewImage("DEF_Track", panel, TrackColor, false);
             _trackRt = track.rectTransform;
+            _trackImage = track;
             Place(_trackRt, TopCentre, TopCentre, new Vector2(0f, -72f), new Vector2(640f, 26f));
 
             if (withFill)
@@ -474,8 +502,13 @@ namespace Underlord.UI
                 SetHorizontal(_fillRt, 0f);
             }
 
+            Image bandOutline = NewImage("DEF_BandOutline", _trackRt, Color.clear, false);
+            _bandOutlineRt = bandOutline.rectTransform;
+            _bandOutlineImage = bandOutline;
+
             Image band = NewImage("DEF_Band", _trackRt, WithAlpha(Green, 0.65f), false);
             _bandRt = band.rectTransform;
+            _bandImage = band;
 
             if (withNeedle)
             {
@@ -486,6 +519,7 @@ namespace Underlord.UI
 
             _flashText = NewText("DEF_Flash", panel, 24, FontStyle.Bold, Cream, TextAnchor.MiddleCenter, true, true);
             Place(_flashText.rectTransform, TopCentre, TopCentre, new Vector2(0f, -108f), new Vector2(480f, 36f));
+            ApplySweetSpotPalette();
         }
 
         private void BuildClickSort(RectTransform panel)
@@ -813,6 +847,14 @@ namespace Underlord.UI
             _bandRt.anchorMax = new Vector2(r, 1f);
             _bandRt.offsetMin = Vector2.zero;
             _bandRt.offsetMax = Vector2.zero;
+            if (_bandOutlineRt != null)
+            {
+                // Outline band (High contrast palette): the same span, 3 px proud of the sweet-spot band.
+                _bandOutlineRt.anchorMin = new Vector2(l, 0f);
+                _bandOutlineRt.anchorMax = new Vector2(r, 1f);
+                _bandOutlineRt.offsetMin = new Vector2(-3f, -3f);
+                _bandOutlineRt.offsetMax = new Vector2(3f, 3f);
+            }
         }
 
         private void SetNeedle(float progress)
@@ -904,6 +946,10 @@ namespace Underlord.UI
             _slotsRt = null;
             _trackRt = null;
             _bandRt = null;
+            _bandOutlineRt = null;
+            _trackImage = null;
+            _bandImage = null;
+            _bandOutlineImage = null;
             _fillRt = null;
             _needleRt = null;
             _timerFillRt = null;

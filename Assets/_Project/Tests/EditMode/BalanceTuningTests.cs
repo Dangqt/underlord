@@ -261,7 +261,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.fromSchemaVersion);
+            Assert.AreEqual(13, result.fromSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "launder usage + tribute cooldown round-trip deep-equal");
             Assert.AreEqual(100, result.state.FindCity(Slice.Ashford).launderUsedToday);
             Assert.AreEqual(7L, result.state.FindCity(Slice.Ashford).launderUsedTick);

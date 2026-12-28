@@ -41,6 +41,12 @@
     <!-- UI Phase 2 mixing / recipe bench: pure formatter + engine-free actions over Core (RecipeBenchUI.cs needs real uGUI, real-DLL check only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/RecipeBenchFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/RecipeBenchActions.cs" />
+    <!-- System 9 vehicles runtime: pure formatter + engine-free actions (VehiclePanelUI / VehicleHudUI need real uGUI, csc + temp harness only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/VehicleFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/VehicleActions.cs" />
+    <!-- Phase 3 UI formatters: Charter & Evidence Board + Contacts & Web Dossier (the UIs need real uGUI, csc + temp harness only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/CharterBoardFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/ContactsDossierFormat.cs" />
     <!-- Real Leap 2 lab bench interactable + its prompt formatter (reflection hook for RecipeBenchUI). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Interactables/Leap2/LabBenchInteractable.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Interactables/Leap2/Leap2PromptFormat.cs" />
@@ -61,6 +67,11 @@
     <!-- Phase 2 Weekly Tribute prompt: pure formatter + director (TributePromptUI itself is csc + temp UI harness only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/TributePromptFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/TributeDirector.cs" />
+    <!-- Phase 4 UI pure copies: boot splash, loading screen (tips from BalanceConfig), F9 dev probe + the title copy it reuses. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/TitleFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/LoadingScreenFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/BootSplashFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/DevProbeFormat.cs" />
     <!-- Real label presets (engine-free) for the Hands title parity check. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelFit.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelPresets.cs" />

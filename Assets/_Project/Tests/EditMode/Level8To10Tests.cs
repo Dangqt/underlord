@@ -1600,8 +1600,8 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.fromSchemaVersion);
-            Assert.AreEqual(12, result.toSchemaVersion);
+            Assert.AreEqual(13, result.fromSchemaVersion);
+            Assert.AreEqual(13, result.toSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "v3 state round-trips deep-equal");
             Assert.AreEqual(6, result.state.player.nemeses.Count);
             Assert.AreEqual(37, result.state.player.nemeses[1].grudge, "grudge 33 + 2 grudge_keeper rollovers (tick 24 and 48)");
@@ -1639,8 +1639,8 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(result.success, result.error);
             Assert.IsTrue(result.migrated, "v2 -> v3 migration");
             Assert.AreEqual(2, result.fromSchemaVersion);
-            Assert.AreEqual(12, result.toSchemaVersion);
-            Assert.AreEqual(12, loaded.State.schemaVersion);
+            Assert.AreEqual(13, result.toSchemaVersion);
+            Assert.AreEqual(13, loaded.State.schemaVersion);
             Assert.AreEqual(6, loaded.Nemeses.Count, "nemeses seeded from the catalog on load");
             Assert.AreEqual("nem_01", loaded.Nemeses[0].id);
             Assert.IsNotNull(loaded.SitDown);

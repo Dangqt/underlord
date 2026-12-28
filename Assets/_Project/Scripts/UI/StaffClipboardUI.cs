@@ -702,12 +702,15 @@ namespace Underlord.UI
             _ownsTimeScale = false;
             bool inherited = _inheritedExternalOwner;
             _inheritedExternalOwner = false;
-            if (inherited)
+            if (inherited && UIScreenStack.ExternalTimeScaleOwner && UIScreenStack.AnyOtherPausingScreen(this))
             {
-                // An underlying owner still holds the pause: leave timeScale 0 and the flag set.
-                UIScreenStack.ExternalTimeScaleOwner = true;
+                // The owner this hold was inherited from (PauseMenuUI / SaveLoadUI / another Meta/System
+                // screen) is still open: leave the shared flag + Time.timeScale to it (it restores 1 itself).
                 return;
             }
+            // Own hold, or the inherited owner already closed first (its release cleared the flag or left it
+            // to a stack-driven pause): clear the flag and hand timeScale back to 1; a Sync(this) that follows
+            // lets UIScreenStack.Apply re-assert 0 if another stack-driven pausing screen is still open.
             UIScreenStack.ExternalTimeScaleOwner = false;
             Time.timeScale = 1f;
         }

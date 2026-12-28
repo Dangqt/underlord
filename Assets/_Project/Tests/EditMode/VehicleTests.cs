@@ -428,7 +428,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.fromSchemaVersion);
+            Assert.AreEqual(13, result.fromSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "v12 state with vehicles round-trips deep-equal");
             VehicleState car = VehicleRules.OwnedVehicle(result.state);
             Assert.IsNotNull(car);
@@ -451,7 +451,7 @@ namespace Underlord.Core.Tests
 
             WorldState migrated = SaveMigration.Migrate(v11);
 
-            Assert.AreEqual(12, migrated.schemaVersion);
+            Assert.AreEqual(13, migrated.schemaVersion);
             Assert.IsNotNull(migrated.vehicles);
             Assert.AreEqual(0, migrated.vehicles.Count, "migration leaves an empty vehicle list (LoadGame hands out the car)");
             Assert.AreEqual(0L, migrated.player.tributeSettledTick);
@@ -477,7 +477,7 @@ namespace Underlord.Core.Tests
 
             Assert.IsTrue(result.success, result.error);
             Assert.IsTrue(result.migrated, "v11 -> v12 migration ran");
-            Assert.AreEqual(12, result.toSchemaVersion);
+            Assert.AreEqual(13, result.toSchemaVersion);
             Assert.AreEqual(1, gm.State.vehicles.Count, "LoadGame hands out the catalog's starting car");
             VehicleState car = gm.CurrentVehicle;
             Assert.IsNotNull(car);

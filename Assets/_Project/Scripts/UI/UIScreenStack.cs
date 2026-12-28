@@ -74,6 +74,7 @@ namespace Underlord.UI
         public static bool ExternalTimeScaleOwner { get; set; }
 
         private static UIScreenStackDriver _driver;
+        private static int _seenCloseCounter;
         private static bool _stackAppliedPaused;
         private static bool _minigameProbeRegistered;
         private static readonly MinigameProbeScreen MinigameProbe = new MinigameProbeScreen();
@@ -121,6 +122,34 @@ namespace Underlord.UI
         /// <summary>Number of auto-discovered built-in adapters currently tracked (test / debug read-out).</summary>
         public static int BuiltInCount { get { return BuiltIns.Count; } }
 
+        /// <summary>Time.frameCount of the last open -> closed transition seen by Sync/Poll (-1 before any).</summary>
+        public static int LastClosedFrame { get; private set; } = -1;
+
+        /// <summary>True on the frame a screen closed (synced via Sync/Poll), so host panels skip legacy keys that frame.</summary>
+        public static bool ClosedThisFrame { get { return LastClosedFrame >= 0 && LastClosedFrame == Time.frameCount; } }
+
+        /// <summary>
+        /// True when `screen` is the top-most open screen or nothing is open (Core.IsTop). Panels
+        /// whose Open()/Close() call Sync(this) use this as their legacy-input ownership gate:
+        /// a screen with another screen above it ignores keys. Null -> false.
+        /// </summary>
+        public static bool IsTop(IScreen screen)
+        {
+            return Core.IsTop(screen);
+        }
+
+        /// <summary>True when some open screen ranks above `screen` (Core.AnyScreenAbove).</summary>
+        public static bool AnyScreenAbove(IScreen screen)
+        {
+            return Core.AnyScreenAbove(screen);
+        }
+
+        /// <summary>True when any open screen other than `screen` pauses time (PausesTime) — e.g. Pause closing while Settings/Tribute is still up.</summary>
+        public static bool AnyOtherPausingScreen(IScreen screen)
+        {
+            return Core.AnyOpenPausingOtherThan(screen);
+        }
+
         // ------------------------------------------------------------------ registry
 
         /// <summary>Registers a screen with the live stack. Null / duplicate instance -> false.</summary>
@@ -165,8 +194,17 @@ namespace Underlord.UI
         public static bool Sync(IScreen screen)
         {
             bool changed = Core.Sync(screen);
+            NoteTransitions();
             Apply(false);
             return changed;
+        }
+
+        private static void NoteTransitions()
+        {
+            int counter = Core.CloseCounter;
+            if (counter == _seenCloseCounter) return;
+            _seenCloseCounter = counter;
+            LastClosedFrame = Time.frameCount;
         }
 
         // ------------------------------------------------------------------ polling + apply
@@ -181,6 +219,7 @@ namespace Underlord.UI
             EnsureDriver();
             if (BuiltInsEnabled) RefreshBuiltIns();
             Core.SyncAll();
+            NoteTransitions();
             Apply(false);
         }
 
@@ -260,6 +299,8 @@ namespace Underlord.UI
         public static void ResetAll()
         {
             Core.Clear();
+            _seenCloseCounter = Core.CloseCounter;
+            LastClosedFrame = -1;
             BuiltIns.Clear();
             Seen.Clear();
             Stale.Clear();

@@ -22,10 +22,23 @@ namespace Underlord.UI
     /// (kicker, title, tagline, epilogue, stats). The only action is Return to the title:
     /// GameManager.NewGame() + the scene's TitleScreenUI.Show() (when one exists).
     ///
+    /// T-52 per-character epilogue: under the fixed ending blurb (ENDING_Epilogue =
+    /// SyndicateFormat.EndingEpilogue) the card adds the run character's epilogue from Core
+    /// (GameManager.EndingEpilogue; fallback GameManager.EndingEpilogueGeneric(outcome), then the
+    /// blurb itself) as a wrapped paragraph — header "EPILOGUE — <character name>" (character
+    /// display name from the catalog; "the runner" for a legacy run) + the ≤ 220-char Core line
+    /// (2–3 wrapped lines, 18 pt). Optional serialized nodes characterEpilogueHeaderText
+    /// (ENDING_CharEpilogue_Header) + characterEpilogueText (ENDING_CharEpilogue). When the
+    /// prefab wires only the original 8 nodes, the first Fill builds both Text nodes in code
+    /// under epilogueText's parent and shrinks ENDING_Epilogue's rect (top -238, 960 × 100) to
+    /// fit the paragraph between the blurb and ENDING_Stats (-344 header, -370 body 960 × 66).
+    /// Read-outs: CharacterEpilogueHeaderText, CharacterEpilogueText, UsesRuntimeCharacterEpilogue.
+    ///
     /// Legacy uGUI Text/Button only. Serialized nodes (hud-spec names): panelRoot (ENDING_Panel),
     /// kickerText (ENDING_Kicker), titleText (ENDING_Title), taglineText (ENDING_Tagline),
     /// epilogueText (ENDING_Epilogue), statsText (ENDING_Stats), returnButton (ENDING_Return),
-    /// hintText (ENDING_Hint). No WorldState writes.
+    /// hintText (ENDING_Hint) + optional characterEpilogueHeaderText / characterEpilogueText.
+    /// No WorldState writes.
     /// </summary>
     public sealed class EndingUI : MonoBehaviour
     {
@@ -52,10 +65,28 @@ namespace Underlord.UI
         [Tooltip("ENDING_Hint: \"[Enter] Return to title\".")]
         [SerializeField] private Text hintText;
 
+        [Header("T-52 per-character epilogue (optional: built in code under ENDING_Frame when unassigned)")]
+        [Tooltip("ENDING_CharEpilogue_Header: \"EPILOGUE — Della\" (amber, centred).")]
+        [SerializeField] private Text characterEpilogueHeaderText;
+        [Tooltip("ENDING_CharEpilogue: the Core per-character epilogue line from gm.EndingEpilogue (cream, 18 pt, wrapped).")]
+        [SerializeField] private Text characterEpilogueText;
+
         // hud-spec 21 palette
         private static readonly Color Cream = new Color(0.94510f, 0.92549f, 0.87843f, 1f); // #F1ECE0
         private static readonly Color Amber = new Color(0.94902f, 0.72157f, 0.29412f, 1f); // #F2B84B
         private static readonly Color Red = new Color(1f, 0.60392f, 0.54902f, 1f);         // #FF9A8C
+
+        // T-52 runtime character-epilogue nodes (built only when the prefab wires the original 8 refs)
+        public const string CharacterEpilogueHeaderName = "ENDING_CharEpilogue_Header";
+        public const string CharacterEpilogueBodyName = "ENDING_CharEpilogue";
+        public const string EpilogueHeaderPrefix = "EPILOGUE — ";
+        public const string EpilogueLegacyName = "the runner";
+        public const float RuntimeBlurbTop = -238f;
+        public const float RuntimeBlurbHeight = 100f;
+        public const float RuntimeHeaderTop = -344f;
+        public const float RuntimeHeaderHeight = 22f;
+        public const float RuntimeBodyTop = -370f;
+        public const float RuntimeBodyHeight = 66f;
 
         private UnityAction _returnAction;
         private bool _buttonsBound;
@@ -74,6 +105,36 @@ namespace Underlord.UI
 
         /// <summary>Set by tests to observe ReturnToTitle without a scene title screen; still calls it after GameManager.NewGame().</summary>
         public static Action AfterReturnHook;
+
+        /// <summary>T-52: header painted above the per-character paragraph ("EPILOGUE — Della"); "" when hidden / hidden by a blocker.</summary>
+        public string CharacterEpilogueHeaderText { get; private set; }
+
+        /// <summary>T-52: per-character epilogue line painted (GameManager.EndingEpilogue / generic fallback); "" when hidden.</summary>
+        public string CharacterEpilogueText { get; private set; }
+
+        /// <summary>True when the character-epilogue Text nodes were built in code (prefab wires only the original 8 refs).</summary>
+        public bool UsesRuntimeCharacterEpilogue { get; private set; }
+
+        /// <summary>"EPILOGUE — &lt;name&gt;" ("the runner" when the character name is empty).</summary>
+        public static string EpilogueHeaderFor(string characterName)
+        {
+            string name = characterName == null ? "" : characterName.Trim();
+            return EpilogueHeaderPrefix + (name.Length > 0 ? name : EpilogueLegacyName);
+        }
+
+        /// <summary>Character display name for the run (catalog playable character displayName; fallback id; "" without a game).</summary>
+        public static string CharacterNameOf(GameManager gm)
+        {
+            if (gm == null || gm.State == null || gm.State.player == null) return "";
+            string id = gm.State.player.characterId ?? "";
+            if (id.Length == 0) return "";
+            if (gm.Catalog != null)
+            {
+                PlayableCharacterData data = gm.Catalog.FindPlayableCharacter(id);
+                if (data != null && !string.IsNullOrEmpty(data.displayName)) return data.displayName;
+            }
+            return id;
+        }
 
         // ------------------------------------------------------------------ lifecycle
 
@@ -218,6 +279,13 @@ namespace Underlord.UI
         /// <summary>Programmatic wiring (prefab builder / tests) for every ENDING_Panel node.</summary>
         public void Wire(GameObject panel, Text kicker, Text title, Text tagline, Text epilogue, Text stats, Button returnBtn, Text hint)
         {
+            Wire(panel, kicker, title, tagline, epilogue, stats, returnBtn, hint, null, null);
+        }
+
+        /// <summary>T-52 overload: also binds the optional ENDING_CharEpilogue_Header / ENDING_CharEpilogue nodes (null = built in code).</summary>
+        public void Wire(GameObject panel, Text kicker, Text title, Text tagline, Text epilogue, Text stats, Button returnBtn, Text hint,
+            Text charEpilogueHeader, Text charEpilogueBody)
+        {
             panelRoot = panel;
             kickerText = kicker;
             titleText = title;
@@ -226,6 +294,8 @@ namespace Underlord.UI
             statsText = stats;
             returnButton = returnBtn;
             hintText = hint;
+            characterEpilogueHeaderText = charEpilogueHeader;
+            characterEpilogueText = charEpilogueBody;
             BindButtons();
             ApplyStaticText();
             if (!IsVisible) SetActiveSafe(panelRoot, false);
@@ -250,7 +320,10 @@ namespace Underlord.UI
             SetText(kickerText, SyndicateFormat.EndingKicker(outcome));
             SetText(titleText, SyndicateFormat.EndingTitle(outcome));
             SetText(taglineText, SyndicateFormat.EndingTagline(outcome));
-            SetText(epilogueText, SyndicateFormat.EndingEpilogue(outcome));
+            string blurb = SyndicateFormat.EndingEpilogue(outcome);
+            SetText(epilogueText, blurb);
+            EnsureCharacterEpilogueNodes();
+            FillCharacterEpilogue(gm, outcome, blurb);
             BalanceConfig cfg = gm.Config;
             PlayerProgress player = gm.State.player;
             int day = GameClock.DayOf(gm.State.tickIndex, cfg);
@@ -284,10 +357,65 @@ namespace Underlord.UI
             return sum > 0 ? sum : SyndicateFormat.CaseTotalWeight;
         }
 
+        private void FillCharacterEpilogue(GameManager gm, string outcome, string blurb)
+        {
+            string line = "";
+            if (gm != null)
+            {
+                try { line = gm.EndingEpilogue ?? ""; }
+                catch (Exception) { line = ""; }
+                if (line.Length == 0)
+                {
+                    try { line = gm.EndingEpilogueGeneric(outcome) ?? ""; }
+                    catch (Exception) { line = ""; }
+                }
+            }
+            line = line.Trim();
+            if (line.Length == 0) line = (blurb ?? "").Trim();
+            string header = line.Length > 0 ? EpilogueHeaderFor(CharacterNameOf(gm)) : "";
+            CharacterEpilogueHeaderText = header;
+            CharacterEpilogueText = line;
+            SetText(characterEpilogueHeaderText, header);
+            SetText(characterEpilogueText, line);
+            SetActiveSafe(characterEpilogueHeaderText != null ? characterEpilogueHeaderText.gameObject : null, header.Length > 0);
+            SetActiveSafe(characterEpilogueText != null ? characterEpilogueText.gameObject : null, line.Length > 0);
+        }
+
+        /// <summary>
+        /// T-52: builds ENDING_CharEpilogue_Header / ENDING_CharEpilogue in code under epilogueText's
+        /// parent when the prefab does not wire them, and shrinks ENDING_Epilogue's rect (960 × 100
+        /// at y -238) so the blurb + header (-344) + 3-line paragraph (-370, 960 × 66) fit above
+        /// ENDING_Stats (-440). Idempotent; safe without refs.
+        /// </summary>
+        private void EnsureCharacterEpilogueNodes()
+        {
+            if (characterEpilogueText != null) return;
+            if (epilogueText == null) return;
+            Transform parent = epilogueText.transform != null ? epilogueText.transform.parent : null;
+            if (parent == null) return;
+            RectTransform blurbRect = UiKit.RectOf(epilogueText.gameObject);
+            if (blurbRect != null)
+            {
+                blurbRect.anchoredPosition = new Vector2(120f, RuntimeBlurbTop);
+                blurbRect.sizeDelta = new Vector2(960f, RuntimeBlurbHeight);
+            }
+            characterEpilogueHeaderText = UiKit.MakeText(parent, CharacterEpilogueHeaderName, "", 16, Amber, true, TextAnchor.MiddleCenter,
+                0f, 1f, 0f, 1f, 120f, RuntimeHeaderTop, 960f, RuntimeHeaderHeight);
+            characterEpilogueText = UiKit.MakeText(parent, CharacterEpilogueBodyName, "", 18, Cream, false, TextAnchor.UpperCenter,
+                0f, 1f, 0f, 1f, 120f, RuntimeBodyTop, 960f, RuntimeBodyHeight, true);
+            UsesRuntimeCharacterEpilogue = true;
+            SetActiveSafe(characterEpilogueHeaderText.gameObject, false);
+            SetActiveSafe(characterEpilogueText.gameObject, false);
+        }
+
         private void Hide()
         {
             IsVisible = false;
             _endingId = "";
+            CharacterEpilogueHeaderText = "";
+            CharacterEpilogueText = "";
+            SetActiveSafe(characterEpilogueHeaderText != null ? characterEpilogueHeaderText.gameObject : null, false);
+            SetActiveSafe(characterEpilogueText != null ? characterEpilogueText.gameObject : null, false);
             SetActiveSafe(panelRoot, false);
         }
 

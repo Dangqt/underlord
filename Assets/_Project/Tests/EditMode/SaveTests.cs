@@ -28,9 +28,9 @@ namespace Underlord.Core.Tests
         [Test]
         public void SchemaVersion_IsCurrentVersion()
         {
-            Assert.AreEqual(12, SaveMigration.CurrentVersion);
-            Assert.AreEqual(12, new WorldState().schemaVersion);
-            Assert.AreEqual(12, GameManager.CreateNewState(_cfg, _catalog).schemaVersion);
+            Assert.AreEqual(13, SaveMigration.CurrentVersion);
+            Assert.AreEqual(13, new WorldState().schemaVersion);
+            Assert.AreEqual(13, GameManager.CreateNewState(_cfg, _catalog).schemaVersion);
         }
 
         [Test]
@@ -57,8 +57,8 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.fromSchemaVersion);
-            Assert.AreEqual(12, result.toSchemaVersion);
+            Assert.AreEqual(13, result.fromSchemaVersion);
+            Assert.AreEqual(13, result.toSchemaVersion);
             Assert.IsNotNull(result.state);
             Assert.AreNotSame(gm.State, result.state);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state));
@@ -100,7 +100,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated); // additive schemaVersion-1 field: no version bump
-            Assert.AreEqual(12, result.toSchemaVersion);
+            Assert.AreEqual(13, result.toSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state));
             Assert.AreEqual(2, result.state.player.bottles.Count);
             Assert.AreEqual(11, result.state.player.bottles[0].count);
@@ -273,7 +273,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.state.schemaVersion);
+            Assert.AreEqual(13, result.state.schemaVersion);
             Assert.IsNotNull(result.state.player.bottles);
             Assert.AreEqual(0, result.state.player.bottles.Count);
             for (int i = 0; i < result.state.cities.Count; i++)
@@ -388,7 +388,7 @@ namespace Underlord.Core.Tests
             WorldState migrated = SaveMigration.Migrate(state);
 
             Assert.AreSame(state, migrated);
-            Assert.AreEqual(12, migrated.schemaVersion);
+            Assert.AreEqual(13, migrated.schemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(before), StateSnapshot.Dump(migrated));
         }
 
@@ -410,7 +410,7 @@ namespace Underlord.Core.Tests
 
             WorldState migrated = SaveMigration.Migrate(v2);
 
-            Assert.AreEqual(12, migrated.schemaVersion);
+            Assert.AreEqual(13, migrated.schemaVersion);
             Assert.IsNotNull(migrated.player.nemeses);
             Assert.IsNotNull(migrated.player.sitDown);
             Assert.IsNotNull(migrated.player.shells);
@@ -561,6 +561,28 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
+        public void Migration_V12ToV13_AddsReturnTrackAndContactsDefaults()
+        {
+            // A schemaVersion-12 save predates the Phase 3 Return track + contacts dossier.
+            WorldState v12 = GameManager.CreateNewState(_cfg, _catalog);
+            v12.schemaVersion = 12;
+            v12.player.returnTrack = null;
+            v12.contacts = null;
+
+            WorldState migrated = SaveMigration.Migrate(v12);
+
+            Assert.AreEqual(13, migrated.schemaVersion);
+            Assert.IsNotNull(migrated.player.returnTrack);
+            Assert.IsNotNull(migrated.player.returnTrack.fragments);
+            Assert.IsNotNull(migrated.player.returnTrack.proofs);
+            Assert.IsNotNull(migrated.player.returnTrack.witnessedHeads);
+            Assert.IsNotNull(migrated.player.returnTrack.forcedHeads);
+            Assert.IsNotNull(migrated.player.returnTrack.leverageTokens);
+            Assert.IsNotNull(migrated.contacts);
+            Assert.AreEqual(0, migrated.contacts.Count);
+        }
+
+        [Test]
         public void Migration_V11ToV12_AddsTributeDefaultsAndEmptyVehicleList()
         {
             // A schemaVersion-11 save predates vehicles + the tribute decision fields.
@@ -572,7 +594,7 @@ namespace Underlord.Core.Tests
 
             WorldState migrated = SaveMigration.Migrate(v11);
 
-            Assert.AreEqual(12, migrated.schemaVersion);
+            Assert.AreEqual(13, migrated.schemaVersion);
             Assert.IsNotNull(migrated.vehicles);
             Assert.AreEqual(0, migrated.vehicles.Count);
             Assert.AreEqual(0L, migrated.player.tributeSettledTick);
@@ -590,7 +612,7 @@ namespace Underlord.Core.Tests
 
             WorldState migrated = SaveMigration.Migrate(v10);
 
-            Assert.AreEqual(12, migrated.schemaVersion);
+            Assert.AreEqual(13, migrated.schemaVersion);
             Assert.AreEqual(0, migrated.player.bankBalance);
             Assert.AreEqual(0, migrated.player.bankInterestPaid);
         }
@@ -608,7 +630,7 @@ namespace Underlord.Core.Tests
 
             WorldState migrated = SaveMigration.Migrate(v9);
 
-            Assert.AreEqual(12, migrated.schemaVersion);
+            Assert.AreEqual(13, migrated.schemaVersion);
             Assert.AreEqual(InvestigationStates.Clear, migrated.player.investigationState);
             Assert.AreEqual(0, migrated.player.investigationHeat);
             Assert.AreEqual(0, migrated.player.wantedUntilTick);
@@ -636,7 +658,7 @@ namespace Underlord.Core.Tests
 
             WorldState migrated = SaveMigration.Migrate(v1);
 
-            Assert.AreEqual(12, migrated.schemaVersion);
+            Assert.AreEqual(13, migrated.schemaVersion);
             Assert.IsNotNull(migrated.player.lieutenants);
             Assert.IsNotNull(migrated.player.convoys);
             Assert.IsNotNull(migrated.player.quests);
@@ -666,7 +688,7 @@ namespace Underlord.Core.Tests
 
             WorldState migrated = SaveMigration.Migrate(legacy);
 
-            Assert.AreEqual(12, migrated.schemaVersion);
+            Assert.AreEqual(13, migrated.schemaVersion);
             Assert.AreEqual(1, migrated.player.level);
             Assert.IsNotNull(migrated.player.underlings);
             Assert.IsNotNull(migrated.player.discoveredRecipeIds);
@@ -700,8 +722,8 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(result.success, result.error);
             Assert.IsTrue(result.migrated);
             Assert.AreEqual(0, result.fromSchemaVersion);
-            Assert.AreEqual(12, result.toSchemaVersion);
-            Assert.AreEqual(12, result.state.schemaVersion);
+            Assert.AreEqual(13, result.toSchemaVersion);
+            Assert.AreEqual(13, result.state.schemaVersion);
             Assert.AreEqual(1, result.state.player.level);
             Assert.IsNotNull(result.state.log);
         }
@@ -817,7 +839,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.state.schemaVersion);
+            Assert.AreEqual(13, result.state.schemaVersion);
             Assert.AreEqual(0, result.state.player.storyStepIndex);
             Assert.AreEqual(0L, result.state.player.totalLaundered);
         }

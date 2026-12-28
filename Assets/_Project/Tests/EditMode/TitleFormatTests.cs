@@ -130,7 +130,9 @@ namespace Underlord.Core.Tests
         [Test]
         public void Hints_AndCredit()
         {
-            Assert.AreEqual("[W/S] select · [Enter] confirm · [Esc] Quit", TitleFormat.Hint);
+            Assert.AreEqual("[W/S] select · [Enter] confirm · [C] Credits · [Esc] Quit", TitleFormat.Hint);
+            Assert.AreEqual("[C] Credits", TitleFormat.CreditsKeyLabel);
+            Assert.IsTrue(TitleFormat.Hint.Contains(TitleFormat.CreditsKeyLabel), "hint names the [C] Credits key");
             Assert.AreEqual(TitleFormat.Hint, TitleFormat.HintButtonsOnly);
             Assert.AreEqual(TitleFormat.Hint, TitleFormat.HintFor(true));
             Assert.AreEqual(TitleFormat.Hint, TitleFormat.HintFor(false));

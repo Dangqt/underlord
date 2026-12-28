@@ -27,6 +27,8 @@ namespace Underlord.Core
         public List<CityState> cities = new List<CityState>();
         /// <summary>System 9 (v12, T-01): the player's vehicles (VehicleState; the starting car + its trunk link; VehicleRules).</summary>
         public List<VehicleState> vehicles = new List<VehicleState>();
+        /// <summary>Phase 3 (v13): the contacts web dossier (ContactState; ContactRules.EnsureContacts builds the roster).</summary>
+        public List<ContactState> contacts = new List<ContactState>();
         public List<WorldEvent> log = new List<WorldEvent>();
 
         public CityState FindCity(string cityId)

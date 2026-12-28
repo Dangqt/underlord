@@ -12,7 +12,7 @@ Library/Bee/artifacts/200b0aE.dag/UL.Gameplay.rsp + UL.UI.rsp, read-only):
      against the fresh UL.Core.dll + the Gameplay assembly just compiled in A.
   C  everything from current sources: Core/Sim + Gameplay + UI in one pass (no Unity-built UL.*.dll).
   D  UL.Core sources alone (sanity: Core compiles).
-  E  EditMode fixture RecipeBenchTests.cs with -define:UNITY_EDITOR + Core + Gameplay sources (real Unity + NUnit refs).
+  E  EditMode fixtures (RecipeBenchTests.cs, VehicleFormatTests.cs, CharterBoardFormatTests.cs, ContactsDossierFormatTests.cs) with -define:UNITY_EDITOR + Core + Gameplay sources (real Unity + NUnit refs).
 Exit code 0 when every mode has csc exit 0. Artifacts go to a temp dir.
 """
 import glob, os, subprocess, sys, time
@@ -22,7 +22,7 @@ DAG = os.path.join(ROOT, "Library/Bee/artifacts/200b0aE.dag")
 CSC = "/usr/local/share/dotnet/sdk/6.0.400/Roslyn/bincore/csc.dll"
 TMP = "/private/var/folders/19/dl08pkqs1hz3fntmd4bzwy580000gn/T/opencode/frankie-hands/real-dlls"
 CORE_DLL = os.path.join(ROOT, "Library/ScriptAssemblies/UL.Core.dll")
-FOCUS = ["WorldTicker.cs", "Hands/", "HandsPromptFormat.cs", "ShopCounterInteractable.cs", "WorldCycleHud.cs", "HudController.cs", "HudFormat.cs", "PhoneFormat.cs", "ContainerScreen", "RecipeBench", "LabBenchInteractable.cs"]
+FOCUS = ["WorldTicker.cs", "Hands/", "HandsPromptFormat.cs", "ShopCounterInteractable.cs", "WorldCycleHud.cs", "HudController.cs", "HudFormat.cs", "PhoneFormat.cs", "ContainerScreen", "RecipeBench", "LabBenchInteractable.cs", "Vehicle", "CharterBoard", "ContactsDossier", "CityTravelService.cs"]
 
 os.makedirs(TMP, exist_ok=True)
 
@@ -92,8 +92,11 @@ rc_d, _ = run("D UL.Core sources alone (%d)" % len(core), core, "UL.Core.Check.d
 #    sources + CoreVerifier's NUnit shim. CoreVerifier itself compiles Tests/EditMode without UNITY_EDITOR (the file
 #    is compiled out there), so this mode is the offline stand-in for Unity's UL.Tests.EditMode compile.
 editmode_src = [os.path.join(ROOT, "Assets/_Project/Tests/EditMode/RecipeBenchTests.cs"),
+                os.path.join(ROOT, "Assets/_Project/Tests/EditMode/VehicleFormatTests.cs"),
+                os.path.join(ROOT, "Assets/_Project/Tests/EditMode/CharterBoardFormatTests.cs"),
+                os.path.join(ROOT, "Assets/_Project/Tests/EditMode/ContactsDossierFormatTests.cs"),
                 os.path.join(ROOT, "Assets/_Project/Tests/EditMode/TestSupport.cs")]
-rc_e, _ = run("E EditMode RecipeBenchTests.cs (UNITY_EDITOR) + Core + Gameplay sources vs real Unity DLLs (+ NUnit ref from rsps)",
+rc_e, _ = run("E EditMode fixtures (RecipeBench/Vehicle/CharterBoard/ContactsDossier, UNITY_EDITOR) + Core + Gameplay sources vs real Unity DLLs (+ NUnit ref from rsps)",
               core + gameplay + editmode_src, "UL.EditMode.RecipeBench.Check.dll", refs_ui + ["-define:UNITY_EDITOR"])
 
 sys.exit(1 if (rc_a or rc_b or rc_c or rc_d or rc_e) else 0)

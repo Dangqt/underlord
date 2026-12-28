@@ -50,6 +50,10 @@ namespace Underlord.Core
         public static event Action<int, string> OnStoryStepChanged;
         /// <summary>(underlingId, loyalty, daysUnpaid): crew loyalty/unpaid days changed (per member), or underlingId "" = bulk change (recruit, assign, quit, NewGame/LoadGame — re-read GameManager.Crew).</summary>
         public static event Action<string, int, int> OnCrewChanged;
+        /// <summary>Phase 3 (v13): the Return track (Charter strips / proofs / heads / leverage) changed — re-read GameManager.ReturnTrack. Raised on changes and once on NewGame/LoadGame.</summary>
+        public static event Action OnReturnTrackChanged;
+        /// <summary>Phase 3 (v13): the contacts web dossier changed — re-read GameManager.Contacts. Raised on changes and once on NewGame/LoadGame.</summary>
+        public static event Action OnContactsChanged;
 
         /// <summary>Unsubscribes every listener. Called on SubsystemRegistration (Unity) and in tests.</summary>
         public static void Reset()
@@ -70,6 +74,8 @@ namespace Underlord.Core
             OnIngredientsChanged = null;
             OnStoryStepChanged = null;
             OnCrewChanged = null;
+            OnReturnTrackChanged = null;
+            OnContactsChanged = null;
         }
 
         public static void RaiseCashChanged(int cleanCash, int dirtyCash)
@@ -94,6 +100,20 @@ namespace Underlord.Core
         {
             Action<long> handler = OnTimeChanged;
             if (handler != null) handler(tickIndex);
+        }
+
+        /// <summary>Raises OnReturnTrackChanged (Phase 3: the Charter &amp; Evidence Board changed).</summary>
+        public static void RaiseReturnTrackChanged()
+        {
+            Action handler = OnReturnTrackChanged;
+            if (handler != null) handler();
+        }
+
+        /// <summary>Raises OnContactsChanged (Phase 3: the contacts web dossier changed).</summary>
+        public static void RaiseContactsChanged()
+        {
+            Action handler = OnContactsChanged;
+            if (handler != null) handler();
         }
 
         public static void RaiseDayRolled(int newDayNumber)

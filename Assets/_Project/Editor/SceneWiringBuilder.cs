@@ -1056,6 +1056,20 @@ namespace Underlord.EditorTools
                 AttachStashContainer(trunk, ctx, cityId, "trunk", "trunk", "Hands/Hands_Sedan/Hands_Trunk",
                     Vector3.zero, new Vector3(0.9f, 0.5f, 0.5f));
 
+                // System 9 runtime (Frankie, H-27): the sedan body is interactable (fuel / drive panel, VehicleInteractable).
+                // Body box excludes the boot AABB (local z ~ -1.8) so Hands_Trunk's child collider stays the first raycast hit.
+                if (sedan != null)
+                {
+                    sedan.gameObject.layer = ctx.layer;
+                    Add<VehicleInteractable>(sedan.gameObject, ctx);
+                    BoxCollider bodyBox = sedan.GetComponent<BoxCollider>();
+                    if (bodyBox == null) bodyBox = Add<BoxCollider>(sedan.gameObject, ctx);
+                    bodyBox.center = new Vector3(0f, 0.80f, 0.36f);
+                    bodyBox.size = new Vector3(2.0f, 1.5f, 3.7f);
+                    bodyBox.isTrigger = false;
+                    ctx.notes.Add("VehicleInteractable + body BoxCollider on Hands_Sedan (layer " + ctx.layer + ", center (0,0.80,0.36), size (2.0,1.5,3.7); boot box untouched)");
+                }
+
                 // Warehouse stash: full-size locker on the SE lot east of the Press production row (yaw 0, facing the
                 // south sidewalk); collider 0.7 x 1.2 x 0.7.
                 GameObject warehouse = BuildStashHolder(hands, ctx, "Hands_WarehouseStash", new Vector3(114.60f, 0f, 19.50f), 0f, 1.0f);
@@ -1509,17 +1523,35 @@ namespace Underlord.EditorTools
             Add<BustedUI>(hud, ctx);
             // Phase 2 UI (Theo): Weekly Tribute / Collection prompt (IScreen Meta -> timeScale 0 owned; Pay Clean / Stall / Default).
             Add<TributePromptUI>(hud, ctx);
+            // Phase 3 UI (Rocco): HUD law-status chip (wanted / jail / wake), Reading council [V] + auto-offer, Confirm modal (self-creates via Ask).
+            Add<LawStatusHudUI>(hud, ctx);
+            Add<ReadingUI>(hud, ctx);
+            Add<ReadingHotkey>(hud, ctx);
+            Add<ConfirmModalUI>(hud, ctx);
             // Phase 1 UI (Lux): tabbed Settings modal (Video / Audio / Controls), runtime-built, IScreen System layer.
             Add<SettingsUI>(hud, ctx);
             // Phase 1 UI (Frankie): container / storage transfer screen (split grid, Shift+Click quick-move, split). Layer 1 (time live).
-            ContainerScreenUI containerScreen = Add<ContainerScreenUI>(hud, ctx);
+            Add<ContainerScreenUI>(hud, ctx);
             // Phase 2 UI (Rocco): vendor / shop counter screen (bulk +1/+5/+10, capacity check); LiveOverlay (time runs, shops shut at 18:00; not in pauseWhileOpen).
             Add<VendorScreenUI>(hud, ctx);
             // Phase 2 UI (Frankie): mixing / recipe bench (base + 1-3 mix-ins, predicted effects, batch name, Start Mix); LiveOverlay.
             Add<RecipeBenchUI>(hud, ctx);
+            // Phase 3/9 UI (Frankie): vehicles panel + HUD fuel chip (LiveOverlay), Charter board [J] + Contacts dossier [O] (Meta).
+            Add<VehiclePanelUI>(hud, ctx);
+            Add<VehicleHudUI>(hud, ctx);
+            Add<CharterBoardUI>(hud, ctx);
+            Add<CharterBoardHotkey>(hud, ctx);
+            Add<ContactsDossierUI>(hud, ctx);
+            Add<ContactsDossierHotkey>(hud, ctx);
             // Phase 2 UI (Lux): Property & Handler clipboard ([K] hotkey, Meta layer, timeScale 0 owned) + its hotkey component.
             Add<StaffClipboardUI>(hud, ctx);
             Add<StaffClipboardHotkey>(hud, ctx);
+            // Phase 4 UI (Lux): Credits screen (IScreen Meta sort 30, timeScale 0 owned; opened from Title [C] via TitleScreenUI.CreditsHandler).
+            Add<CreditsUI>(hud, ctx);
+            // Phase 4 UI (Theo): boot/splash (System, skippable, then Title), city loading overlay (auto-binds CityTravelService), F9 dev overlay.
+            Add<BootSplashUI>(hud, ctx);
+            Add<LoadingScreenUI>(hud, ctx);
+            Add<DevProbeOverlay>(hud, ctx);
             // Phase 1 UI (Rocco): runtime hooks binder - PauseMenuUI/TitleScreenUI -> SettingsUI, SaveLoadUI, Continue (zero serialized fields).
             Add<UiHooksBinder>(hud, ctx);
             TitleScreenUI titleUi = hud.GetComponent<TitleScreenUI>();
@@ -1531,12 +1563,13 @@ namespace Underlord.EditorTools
             MonoBehaviour endBlocker = (MonoBehaviour)endingUi != null ? endingUi : endGate;
             if (ctx.ticker != null && sitBlocker != null && endBlocker != null)
             {
-                WorldMapController mapUi = hud.GetComponent<WorldMapController>();
+                // Layer contract (user's four-phase UI spec, audited by Ada): only Layer 2 (Meta: SitDown, Ending, CharacterSelect) and
+                // Layer 3 (Pause) pause the clock. Layer 1 Live overlays (map, container screen, vendor, recipe bench, phone, dialogue)
+                // keep timeScale 1.0 AND the ticker running ("keeps curfew/patrol tension live") - Map/ContainerScreen were removed
+                // from pauseWhileOpen; their own panels stay IsVisible-aware and pause the clock only through timeScale when Meta.
                 System.Collections.Generic.List<MonoBehaviour> pause = new System.Collections.Generic.List<MonoBehaviour> { sitBlocker, endBlocker, characterSelect, pauseMenu };
-                if (mapUi != null) pause.Add(mapUi);
-                if (containerScreen != null) pause.Add(containerScreen);
                 if (SetField(ctx.ticker, "pauseWhileOpen", pause.ToArray(), ctx))
-                    ctx.notes.Add("live clock pauseWhileOpen: SitDownUI + EndingUI + CharacterSelectUI (IsVisible-aware: pause only while the panel is open) - WorldTicker pauses while a pauseWhileOpen entry isActiveAndEnabled; SitDownUI / EndingUI live on the always-active HUD_Canvas root, so binding the scripts themselves would hold the clock paused permanently (swap to [SitDownUI, EndingUI] when WorldTicker checks their IsVisible like AwayDigestUI.IsShowing)");
+                    ctx.notes.Add("live clock pauseWhileOpen: SitDownUI + EndingUI + CharacterSelectUI + PauseMenuUI (IsVisible-aware: pause only while the panel is open; Layer 2 Meta + Layer 3 System. Layer 1 overlays - map, container, vendor, recipe bench, phone, dialogue - keep the clock running)");
             }
             else if (ctx.ticker != null)
             {

@@ -469,6 +469,10 @@ namespace Underlord.UI
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (!IsOpen) return;
+            // Legacy-key ownership: ignore keys while another screen ranks above this one
+            // (e.g. a System/Meta confirmation over this panel); pointer clicks are already
+            // blocked by the top panel's raycast target.
+            if (!UIScreenStack.IsTop(this)) return;
 
             // Clicking the InputField focuses it through the EventSystem: start "typing" mode.
             if (!_session.IsTyping && _nameField != null && EventSystem.current != null

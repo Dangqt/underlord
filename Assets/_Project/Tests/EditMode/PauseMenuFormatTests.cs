@@ -160,6 +160,15 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
+        public void QuitGameConfirm_Copy()
+        {
+            Assert.AreEqual("Quit to desktop?", PauseMenuFormat.QuitGameConfirmTitle);
+            Assert.AreEqual("Unsaved progress since your last save will be lost.", PauseMenuFormat.QuitGameConfirmMessage);
+            Assert.AreEqual("Quit", PauseMenuFormat.QuitGameConfirmLabel);
+            Assert.AreEqual(6, PauseMenuFormat.RowCount, "rows unchanged by the T-56 confirm");
+        }
+
+        [Test]
         public void NextIndex_NonPositiveCountIsZero()
         {
             Assert.AreEqual(0, PauseMenuFormat.NextIndex(2, 1, 0));

@@ -40,6 +40,9 @@ namespace Underlord.UI
     ///     highlighted colour. Locked rows are dimmed AND carry the reason text.
     ///   - DialogueClosed hides the panel and clears the error. Null runner / fields: one warning
     ///     at Start, then those parts no-op (nothing throws).
+    ///   - Access tab (Phase 4): speaker / line / option / lock-hint text sizes are scaled by
+    ///     AccessibilityState.SubtitleScale (0.8..1.5, floor 16 pt via GameSettingsRules.SubtitleFontSize);
+    ///     base font sizes are captured once in Awake and re-applied on AccessibilityState.Changed.
     ///
     /// Compile/run not yet verified in PlayMode by this author: legacy uGUI only; mouse clicks
     /// need a GraphicRaycaster on the canvas + an EventSystem in the scene.
@@ -83,10 +86,25 @@ namespace Underlord.UI
         private bool _buttonsBound;
         private bool _warnedMissingRefs;
 
+        // Access tab (Phase 4): base font sizes captured in Awake, scaled by AccessibilityState.SubtitleScale.
+        private bool _baseFontSizesCaptured;
+        private int _baseSpeakerFontSize;
+        private int _baseLineFontSize;
+        private int _baseLockHintFontSize;
+        private int[] _baseOptionFontSizes;
+
         // ------------------------------------------------------------------ lifecycle
+
+        private void Awake()
+        {
+            CaptureBaseFontSizes();
+            ApplySubtitleScale();
+        }
 
         private void OnEnable()
         {
+            AccessibilityState.Changed += ApplySubtitleScale;
+            ApplySubtitleScale();
             Subscribe();
             BindButtons();
             if (runner != null && runner.IsOpen && runner.CurrentNode != null)
@@ -101,9 +119,50 @@ namespace Underlord.UI
 
         private void OnDisable()
         {
+            AccessibilityState.Changed -= ApplySubtitleScale;
             Unsubscribe();
             UnbindButtons();
             HidePanel();
+        }
+
+        // ------------------------------------------------------------------ Access tab (subtitle size)
+
+        private void CaptureBaseFontSizes()
+        {
+            if (_baseFontSizesCaptured) return;
+            _baseFontSizesCaptured = true;
+            _baseSpeakerFontSize = speakerText != null ? speakerText.fontSize : 0;
+            _baseLineFontSize = lineText != null ? lineText.fontSize : 0;
+            _baseLockHintFontSize = lockHintText != null ? lockHintText.fontSize : 0;
+            int count = optionTexts != null ? optionTexts.Length : 0;
+            _baseOptionFontSizes = new int[count];
+            for (int i = 0; i < count; i++) _baseOptionFontSizes[i] = optionTexts[i] != null ? optionTexts[i].fontSize : 0;
+        }
+
+        /// <summary>
+        /// Scales speaker / line / option / lock-hint font sizes by AccessibilityState.SubtitleScale
+        /// (0.8..1.5; GameSettingsRules.SubtitleFontSize keeps every size at 16 pt or more). Runs in Awake,
+        /// OnEnable and on AccessibilityState.Changed (Access tab adjustments / boot Load / ResetDefaults).
+        /// </summary>
+        private void ApplySubtitleScale()
+        {
+            CaptureBaseFontSizes();
+            float scale = AccessibilityState.SubtitleScale;
+            ApplyFontSize(speakerText, _baseSpeakerFontSize, scale);
+            ApplyFontSize(lineText, _baseLineFontSize, scale);
+            ApplyFontSize(lockHintText, _baseLockHintFontSize, scale);
+            if (optionTexts != null && _baseOptionFontSizes != null)
+            {
+                int count = optionTexts.Length < _baseOptionFontSizes.Length ? optionTexts.Length : _baseOptionFontSizes.Length;
+                for (int i = 0; i < count; i++) ApplyFontSize(optionTexts[i], _baseOptionFontSizes[i], scale);
+            }
+        }
+
+        private static void ApplyFontSize(Text text, int baseFontSize, float scale)
+        {
+            if (text == null || baseFontSize <= 0) return;
+            int size = GameSettingsRules.SubtitleFontSize(baseFontSize, scale);
+            if (text.fontSize != size) text.fontSize = size;
         }
 
         private void Start()

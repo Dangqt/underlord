@@ -43,6 +43,15 @@ namespace Underlord.Core
         public SaveSlotManager Slots { get; private set; }
 
         /// <summary>
+        /// Phase 3 Reading — the epilogue line recorded by the most recent TryChooseEnding (the
+        /// chosen ending's per-character epilogue, EndingRules.Epilogue(endingId, characterId,
+        /// state); generic line for a legacy run). "" before any Reading; cleared by NewGame /
+        /// LoadGame (use GameManager.EndingEpilogue for the computed current-ending line).
+        /// </summary>
+        public string LastEpilogue { get; private set; } = "";
+
+
+        /// <summary>
         /// Wave G — the Sleep / End-of-Day Summary produced by the most recent Sleep() (null
         /// before the first sleep, cleared by NewGame() / LoadGame()). autosaved == true with
         /// autosaveSlot "autosave" when the wake autosave succeeded.
@@ -111,9 +120,11 @@ namespace Underlord.Core
                 throw new ArgumentException("unknown playable character: '" + characterId + "'", "characterId");
             }
             if (!string.IsNullOrEmpty(characterId)) VehicleRules.EnsureStartingVehicle(State, Config, Catalog);
+            ReturnTrackRules.Ensure(State, Catalog); // syncs returnTrack.characterId / familyId (character select)
             if (_utcNow != null) State.lastSimUtc = _utcNow();
             StartFreshLedger();
             LastSleepSummary = null;
+            LastEpilogue = "";
             RaiseStateReplaced();
         }
 
@@ -189,6 +200,12 @@ namespace Underlord.Core
             QuestRules.EnsureQuests(state, catalog);
             // System 9 (T-01): the starting car from the catalog's first VehicleData (with its trunk stash).
             VehicleRules.EnsureStartingVehicle(state, cfg, catalog);
+            // Phase 3 (v13): the contacts web dossier roster + the Return track, refreshed once so
+            // the fresh state already carries the opening values (pure ticks and GameManager agree).
+            ContactRules.EnsureContacts(state, catalog);
+            ReturnTrackRules.Ensure(state, catalog);
+            ContactRules.Refresh(state, cfg, catalog, state.tickIndex, null);
+            ReturnTrackRules.Refresh(state, cfg, catalog, state.tickIndex, null);
             return state;
         }
 
@@ -239,6 +256,9 @@ namespace Underlord.Core
             QuestRules.EnsureQuests(State, Catalog);
             // System 9 (T-01): v11 saves load with an empty vehicle list — hand out the starting car.
             VehicleRules.EnsureStartingVehicle(State, Config, Catalog);
+            // Phase 3 (v13): the contacts roster + Return track for older saves.
+            ContactRules.EnsureContacts(State, Catalog);
+            ReturnTrackRules.Ensure(State, Catalog);
             if (State.cities != null)
             {
                 for (int i = 0; i < State.cities.Count; i++)
@@ -273,6 +293,7 @@ namespace Underlord.Core
             }
             StartFreshLedger();
             LastSleepSummary = null;
+            LastEpilogue = "";
             LastLoad = result;
             RaiseStateReplaced();
             return result;
@@ -2548,6 +2569,178 @@ namespace Underlord.Core
             return CoreResult.Ok();
         }
 
+        // ===================================================================== Phase 3: The Reading (council verbs)
+
+        /// <summary>
+        /// Phase 3 Reading — true when the council can be held: the Return track is ready
+        /// (8/8 strips and every head standing or forced — ReturnTrack.readyForReading) and the
+        /// run is not closed (RunOutcomes.IsLadderClosed: false for InProgress and for the
+        /// slice's Won, true for Lost or an ending that already stuck).
+        /// </summary>
+        public bool CanHoldReading
+        {
+            get
+            {
+                EnsureState();
+                if (RunOutcomes.IsLadderClosed(State.player.runOutcome)) return false;
+                return ReturnTrackRules.BuildView(State, Config, Catalog).readyForReading;
+            }
+        }
+
+        /// <summary>
+        /// Phase 3 Reading — chooses the ending at the council table (ReadingUI). endingId must
+        /// be one of the four ending ids (Endings.All): ending_untouchable (Iron Don),
+        /// ending_kingpin (Legitimate Tycoon), ending_fall (King of Ashes), ending_ghost (The
+        /// Ghost). Refusals:
+        ///   "the run is already over"                       run closed (Lost or an ending already stuck)
+        ///   "unknown ending: '&lt;id&gt;'"                       not one of the four ids
+        ///   "the Reading is not ready (x/8 strips, y/3 heads)"  ReturnTrack.readyForReading is false
+        ///   "the &lt;House&gt; head holds out — that ending is locked"   Iron Don / Legitimate Tycoon with a
+        ///                                                   forced head (the O'Kane / Beaumont / Halloran
+        ///                                                   head(s) in forcedHeads; King of Ashes and The
+        ///                                                   Ghost stay open)
+        /// On success: the ending is applied through EndingRules.ApplyChosen (runOutcome /
+        /// runOutcomeReason + ending_reached world event), LastEpilogue is recorded from
+        /// EndingRules.Epilogue(endingId, characterId, state), OnWorldEvent (the ending_reached
+        /// event), OnRunEnded(outcome, reason) and OnReturnTrackChanged are raised.
+        /// The legacy automatic ending/win evaluation (EndingRules.Evaluate, TributeRules) is
+        /// untouched.
+        /// </summary>
+        public CoreResult TryChooseEnding(string endingId)
+        {
+            EnsureState();
+            if (RunOutcomes.IsLadderClosed(State.player.runOutcome)) return CoreResult.Fail("the run is already over");
+            if (!RunOutcomes.IsEnding(endingId)) return CoreResult.Fail("unknown ending: '" + (endingId ?? "") + "'");
+            ReturnTrackView view = ReturnTrackRules.BuildView(State, Config, Catalog);
+            if (!view.readyForReading)
+            {
+                int settled = 0;
+                for (int i = 0; i < view.heads.Count; i++)
+                {
+                    if (view.heads[i].witnessed || view.heads[i].forced) settled++;
+                }
+                return CoreResult.Fail("the Reading is not ready (" + view.fragmentsOwned.ToString(CultureInfo.InvariantCulture) + "/"
+                    + view.fragmentsTotal.ToString(CultureInfo.InvariantCulture) + " strips, "
+                    + settled.ToString(CultureInfo.InvariantCulture) + "/" + view.headsTotal.ToString(CultureInfo.InvariantCulture) + " heads)");
+            }
+            if (ReturnTrackRules.IsEndingLockedByReading(State, endingId))
+            {
+                return CoreResult.Fail(LockedByReadingError(view));
+            }
+            if (!EndingRules.ApplyChosen(State, Config, endingId, State.tickIndex)) return CoreResult.Fail("unknown ending: '" + (endingId ?? "") + "'");
+            for (int i = State.log.Count - 1; i >= 0; i--)
+            {
+                WorldEvent e = State.log[i];
+                if (e != null && e.type == WorldEventTypes.EndingReached && e.tick == State.tickIndex && e.targetId == endingId)
+                {
+                    GameEvents.RaiseWorldEvent(e);
+                    break;
+                }
+            }
+            LastEpilogue = EndingRules.Epilogue(endingId, State.player.characterId, State);
+            GameEvents.RaiseRunEnded(State.player.runOutcome, State.player.runOutcomeReason ?? "");
+            GameEvents.RaiseReturnTrackChanged();
+            RefreshStory();
+            return CoreResult.Ok();
+        }
+
+        private static string LockedByReadingError(ReturnTrackView view)
+        {
+            List<string> forcedHouses = new List<string>();
+            for (int i = 0; i < view.heads.Count; i++)
+            {
+                if (view.heads[i].forced) forcedHouses.Add(ReturnTrackRules.HouseLabel(view.heads[i].houseId));
+            }
+            if (forcedHouses.Count == 0) return "that ending is locked";
+            if (forcedHouses.Count == 1)
+            {
+                return "the " + forcedHouses[0] + " head holds out \u2014 that ending is locked";
+            }
+            string joined = "";
+            for (int i = 0; i < forcedHouses.Count; i++)
+            {
+                if (i > 0) joined += i == forcedHouses.Count - 1 ? " and " : ", ";
+                joined += forcedHouses[i];
+            }
+            return "the " + joined + " heads hold out \u2014 that ending is locked";
+        }
+
+        // ===================================================================== Phase 3: Return track & contacts (v13)
+
+        /// <summary>
+        /// Read-only snapshot of the Charter &amp; Evidence Board / The Reading (ReturnTrackView):
+        /// 8 Charter strips (owned / total), 3 counter-con proofs, 3 Heads (state seated /
+        /// hostile / standing / leverage), leverage tokens, ruthless flag, readyForReading.
+        /// Never read State.player internals from UI — this view is the contract.
+        /// </summary>
+        public ReturnTrackView ReturnTrack
+        {
+            get
+            {
+                EnsureState();
+                return ReturnTrackRules.BuildView(State, Config, Catalog);
+            }
+        }
+
+        /// <summary>
+        /// Spends a leverage token for the head's house to force that head past the witness
+        /// condition (state "leverage" — a ruthless reading: Iron Don &amp; Legitimate Tycoon
+        /// locked). Refusals: "unknown head: '…'", "head already stands", "head already forced",
+        /// "no leverage token for the &lt;house&gt; house". Raises OnReturnTrackChanged.
+        /// </summary>
+        public CoreResult TryForceHead(string headId)
+        {
+            EnsureState();
+            CoreResult r = ReturnTrackRules.TryForceHead(State, Config, headId, null);
+            if (!r.success) return r;
+            GameEvents.RaiseReturnTrackChanged();
+            RefreshStory();
+            return r;
+        }
+
+        /// <summary>The contacts web dossier (WorldState.contacts, read-only view): mains, bonds, lieutenants, nemeses.</summary>
+        public IReadOnlyList<ContactState> Contacts
+        {
+            get { EnsureState(); return State.contacts ?? new List<ContactState>(); }
+        }
+
+        /// <summary>The contact for an npc / character / bond / lieutenant / nemesis id, or null.</summary>
+        public ContactState FindContact(string npcId)
+        {
+            EnsureState();
+            return ContactRules.Find(State, npcId);
+        }
+
+        /// <summary>Phase 3: the run character's epilogue line for the current ending (generic line for a legacy run; "" while the run is not an ending).</summary>
+        public string EndingEpilogue
+        {
+            get
+            {
+                EnsureState();
+                return CharacterEpilogues.Epilogue(State.player.runOutcome, State.player.characterId);
+            }
+        }
+
+        /// <summary>Phase 3: the fixed generic epilogue for an ending id ("" for an unknown id).</summary>
+        public string EndingEpilogueGeneric(string endingId)
+        {
+            return CharacterEpilogues.Generic(endingId);
+        }
+
+        private void RefreshPhase3()
+        {
+            if (State == null || State.player == null) return;
+            List<WorldEvent> events = new List<WorldEvent>();
+            bool trackChanged = ReturnTrackRules.Refresh(State, Config, Catalog, State.tickIndex, events);
+            bool contactsChanged = ContactRules.Refresh(State, Config, Catalog, State.tickIndex, events);
+            for (int i = 0; i < events.Count; i++)
+            {
+                if (events[i] != null) GameEvents.RaiseWorldEvent(events[i]);
+            }
+            if (trackChanged) GameEvents.RaiseReturnTrackChanged();
+            if (contactsChanged) GameEvents.RaiseContactsChanged();
+        }
+
         // ===================================================================== vehicles (System 9, T-01)
 
         /// <summary>The player's vehicles (WorldState.vehicles; read-only view).</summary>
@@ -3443,6 +3636,7 @@ namespace Underlord.Core
             _refreshingStory = true;
             try
             {
+                RefreshPhase3();
                 int current = ClampStoryIndex(State.player.storyStepIndex);
                 if (State.player.storyStepIndex != current) State.player.storyStepIndex = current;
                 int next = StoryRules.FirstUnmetIndex(State, Config, Catalog, current);
@@ -4206,6 +4400,8 @@ namespace Underlord.Core
             // tracker with the resting index either way (RefreshStory raised once per advance).
             bool advanced = RefreshStory();
             if (!advanced) GameEvents.RaiseStoryStepChanged(StoryStepIndex, StoryStep.Id);
+            GameEvents.RaiseReturnTrackChanged();
+            GameEvents.RaiseContactsChanged();
         }
 
         private static string DisplayNameOr(string preferred, string fallback)

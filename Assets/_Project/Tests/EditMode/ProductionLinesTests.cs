@@ -756,7 +756,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.fromSchemaVersion);
+            Assert.AreEqual(13, result.fromSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "v6 state with production slots round-trips deep-equal");
             ProductionSlot back = result.state.FindBusiness(GrowSite, out CityState city).productionSlots[0];
             Assert.AreEqual(1, back.stage);

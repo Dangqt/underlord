@@ -40,12 +40,17 @@ namespace Underlord.UI
     /// Behaviour:
     ///   - IScreen (UIScreenStack): ScreenId "tribute", Layer Meta (cursor free, timeScale 0, map
     ///     UI_Modal), SortOrder 22; registered in OnEnable, unregistered in OnDisable / OnDestroy.
-    ///     While open the component owns Time.timeScale (ExternalTimeScaleOwner = true, timeScale 0);
-    ///     Close() / OnDisable / OnDestroy always restore Time.timeScale = 1 and clear the owner.
+    ///     While open the component holds Time.timeScale (ExternalTimeScaleOwner = true, timeScale 0).
+    ///     Inherited-owner pattern (SaveLoadUI): if another owner already held the freeze (e.g. opened
+    ///     over PauseMenuUI) the close paths leave ExternalTimeScaleOwner + Time.timeScale to it
+    ///     (UIScreenStack.AnyOtherPausingScreen(this)); otherwise Close() / OnDisable / OnDestroy clear
+    ///     the flag and restore Time.timeScale = 1, then UIScreenStack.Sync(this) re-applies a stack pause.
+    ///     Legacy keys are read only while UIScreenStack.IsTop(this) and not UIScreenStack.ClosedThisFrame.
     ///   - Show(TributePromptView) / Show(TributeStatus) / static ShowFor(GameManager) (the
     ///     duck-typed entry TributeDirector calls: only while gm.TributeStatus.dueNow): null -> false.
     ///     Re-Show refreshes in place (selection = first enabled row, Default disarmed, feedback cleared).
-    ///   - Keys (legacy Input): W / UpArrow / S / DownArrow select the previous / next ENABLED row
+    ///   - Keys (legacy Input, only while this screen is the stack top and no screen closed this frame):
+    ///     W / UpArrow / S / DownArrow select the previous / next ENABLED row
     ///     (disabled rows are skipped, wrap); Enter / KeypadEnter / Space confirm; Esc = remind me
     ///     later (Close). Rows are Buttons: clicking an unselected row selects it, clicking the
     ///     selected row confirms. Default needs two confirms (first arms -> TRIBUTE_Confirm line,
@@ -131,6 +136,7 @@ namespace Underlord.UI
         private Transform _parentOverride;
         private bool _built;
         private bool _ownsTimeScale;
+        private bool _inheritedExternalOwner;
         private int _selected;
         private bool _defaultArmed;
         private string _feedback = "";
@@ -224,6 +230,7 @@ namespace Underlord.UI
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (!IsVisible) return;
+            if (!UIScreenStack.IsTop(this) || UIScreenStack.ClosedThisFrame) return;   // Ada audit: keys belong to the top screen only
             if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { MoveSelection(-1); return; }
             if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { MoveSelection(1); return; }
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space)) { Confirm(); return; }
@@ -254,12 +261,7 @@ namespace Underlord.UI
             LastClosedSnoozed = false;
             IsVisible = true;
             if (!_root.gameObject.activeSelf) _root.gameObject.SetActive(true);
-            if (!_ownsTimeScale)
-            {
-                _ownsTimeScale = true;
-                UIScreenStack.ExternalTimeScaleOwner = true;   // this component holds Time.timeScale (the stack must not fight it)
-                Time.timeScale = 0f;
-            }
+            AcquireTimeScale();
             Apply();
             UIScreenStack.Sync(this);
             return true;
@@ -407,14 +409,37 @@ namespace Underlord.UI
             if (parent != null && !ReferenceEquals(parent, transform)) _parentOverride = parent;
         }
 
-        // ------------------------------------------------------------------ internals
+        // ------------------------------------------------------------------ internals / timeScale ownership
+
+        private void AcquireTimeScale()
+        {
+            if (_ownsTimeScale) return;
+            // Ada audit (inherited-owner pattern, same as SaveLoadUI / PauseMenuUI): remember whether another
+            // owner (PauseMenuUI, SettingsUI, SaveLoadUI, ...) already held the freeze before we take it.
+            _inheritedExternalOwner = UIScreenStack.ExternalTimeScaleOwner;
+            _ownsTimeScale = true;
+            UIScreenStack.ExternalTimeScaleOwner = true;   // this component holds Time.timeScale (the stack must not fight it)
+            Time.timeScale = 0f;
+        }
 
         private void ReleaseTimeScale()
         {
             if (!_ownsTimeScale) return;
             _ownsTimeScale = false;
-            Time.timeScale = 1f;
+            bool inherited = _inheritedExternalOwner;
+            _inheritedExternalOwner = false;
+            if (inherited && UIScreenStack.ExternalTimeScaleOwner && UIScreenStack.AnyOtherPausingScreen(this))
+            {
+                // The owner this hold was inherited from (PauseMenuUI / SettingsUI / SaveLoadUI / ...) is still
+                // open: leave ExternalTimeScaleOwner + Time.timeScale to it (it restores 1 when it closes).
+                // A stack-driven pause (no external owner) is not "inherited" here: it falls through, and
+                // Close()'s UIScreenStack.Sync(this) re-applies 0 from the stack.
+                return;
+            }
+            // Own hold, or the inherited owner already closed first: clear the flag and hand timeScale back
+            // (Close's Sync(this) re-applies 0 when another pausing screen is still open).
             UIScreenStack.ExternalTimeScaleOwner = false;
+            Time.timeScale = 1f;
         }
 
         private static int HomeHeatOf(GameManager gm)

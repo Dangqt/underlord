@@ -161,8 +161,9 @@ namespace Underlord.UI
         /// regular_demanding), Wave C/D (staff_*, dealer_*, packed, unpacked, container_created,
         /// item_moved), Wave E (investigating, frisk_passed, frisk_caught, wanted_escalated,
         /// resisted_arrest, assault_officer, wanted_dead_or_alive, evaded), Wave F (bank_deposit,
-        /// bank_withdraw, bank_interest) and Wave G2 (tribute_stalled, tribute_defaulted,
-        /// vehicle_driven, vehicle_refueled, vehicle_out_of_fuel) event types render as
+        /// bank_withdraw, bank_interest), Wave G2 (tribute_stalled, tribute_defaulted,
+        /// vehicle_driven, vehicle_refueled, vehicle_out_of_fuel) and Wave P3 (charter_fragment_found,
+        /// proof_found, head_secured, contact_met, contact_flipped) event types render as
         /// "[Day 1 · 07:00] &lt;tag&gt; &lt;text&gt;": &lt;tag&gt; from
         /// EventTag ([!] [+] [$] [&gt;] [?], hud-spec §22), &lt;text&gt; = the trimmed evt.summary
         /// or, when the summary is empty, the clean fallback copy from EventCopy (never the raw
@@ -197,7 +198,7 @@ namespace Underlord.UI
         /// <summary>
         /// Bracketed tag for a WorldEventTypes value (hud-spec §22: [!] trouble, [+] gain,
         /// [$] cash movement, [&gt;] travel / convoy / leaving the roster, [?] crisis / choice);
-        /// "" for null, blank or unknown types. Classifies all 83 WorldEventTypes - 14 legacy,
+        /// "" for null, blank or unknown types. Classifies all 88 WorldEventTypes - 14 legacy,
         /// 16 Leap 2 (L5-L7), 18 Leap 3 (L8-L10), 1 Wave A (trash_collected), 2 Wave A2
         /// production-slot events (slot_stage, slot_done), 6 Wave B deal / regular events
         /// (deal_offered, deal_accepted, deal_completed, deal_expired, regular_hooked,
@@ -208,9 +209,11 @@ namespace Underlord.UI
         /// assault_officer, wanted_dead_or_alive, evaded), 3 Wave F bank events (bank_deposit,
         /// bank_withdraw, bank_interest) and 5 Wave G2 tribute / system 9 vehicle events
         /// (tribute_stalled, tribute_defaulted, vehicle_driven, vehicle_refueled,
-        /// vehicle_out_of_fuel) - for any UI that wants event-style rows; only the tagged
-        /// types (Leap 2 / Leap 3 / Wave A / Wave A2 / Wave B / Wave C-D / Wave E / Wave F / Wave G2) get
-        /// the tag in EventLine (legacy feed rows unchanged).
+        /// vehicle_out_of_fuel) and 5 Wave P3 charter / contacts events (charter_fragment_found,
+        /// proof_found, head_secured, contact_met, contact_flipped) - for any UI that wants
+        /// event-style rows; only the tagged types (Leap 2 / Leap 3 / Wave A / Wave A2 / Wave B /
+        /// Wave C-D / Wave E / Wave F / Wave G2 / Wave P3) get the tag in EventLine (legacy feed
+        /// rows unchanged).
         /// </summary>
         public static string EventTag(string type)
         {
@@ -224,7 +227,7 @@ namespace Underlord.UI
         }
 
         /// <summary>
-        /// Clean fallback display text for a Leap 2 / Leap 3 / Wave A / Wave A2 / Wave B / Wave C-D / Wave E / Wave F / Wave G2 event type used when its
+        /// Clean fallback display text for a Leap 2 / Leap 3 / Wave A / Wave A2 / Wave B / Wave C-D / Wave E / Wave F / Wave G2 / Wave P3 event type used when its
         /// WorldEvent.summary is empty (worded after docs/narrative/level5-7-statewide.md §8,
         /// docs/narrative/level8-10-syndicate.md §1-§4 and docs/design/hands-loop.md §5 where
         /// they name the case); "" for legacy
@@ -410,6 +413,18 @@ namespace Underlord.UI
                     return Tagged(TagCash, EventTone.Neutral, "Tank filled.");
                 case WorldEventTypes.VehicleOutOfFuel:
                     return Tagged(TagTrouble, EventTone.Alert, "Out of fuel \u2014 the tank is dry.");
+
+                // ---- Wave P3 (Charter & Evidence Board / Contacts & Web Dossier) event types: tagged row, tone, clean fallback copy
+                case WorldEventTypes.CharterFragmentFound:
+                    return Tagged(TagGain, EventTone.Good, "Charter strip found \u2014 the board grows by one.");
+                case WorldEventTypes.ProofFound:
+                    return Tagged(TagGain, EventTone.Good, "Counter-con proof found \u2014 the case is armed.");
+                case WorldEventTypes.HeadSecured:
+                    return Tagged(TagGain, EventTone.Good, "A head stands for the Reading \u2014 witness secured.");
+                case WorldEventTypes.ContactMet:
+                    return Tagged(TagTravel, EventTone.Neutral, "A new contact steps onto the board.");
+                case WorldEventTypes.ContactFlipped:
+                    return Tagged(TagGain, EventTone.Good, "A contact flipped to your side of the table.");
 
                 // ---- legacy event types: tag + tone for other UI; EventLine output unchanged
                 case WorldEventTypes.RivalExpand: return Legacy(TagTrouble, EventTone.Bad);

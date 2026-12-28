@@ -185,6 +185,91 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
+        public void Classification_Phase3Panels()
+        {
+            Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("ReadingUI"), "ReadingUI -> Meta");
+            Assert.AreEqual("reading", UIScreenRules.ScreenIdFor("ReadingUI"), "ReadingUI id reading");
+            Assert.AreEqual(UIInputMap.UI_Modal, UIScreenRules.InputMapForType("ReadingUI"), "ReadingUI map UI_Modal");
+            Assert.IsTrue(UIScreenRules.IsKnownScreenType("ReadingUI"), "ReadingUI known");
+            Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("CharterBoardUI"), "CharterBoardUI -> Meta");
+            Assert.AreEqual("charter_board", UIScreenRules.ScreenIdFor("CharterBoardUI"), "CharterBoardUI id charter_board");
+            Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("ContactsDossierUI"), "ContactsDossierUI -> Meta");
+            Assert.AreEqual("contacts_dossier", UIScreenRules.ScreenIdFor("ContactsDossierUI"), "ContactsDossierUI id contacts_dossier");
+            // T-56 confirm popup: System "confirm"
+            Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("CreditsUI"), "CreditsUI -> Meta");
+            Assert.AreEqual("credits", UIScreenRules.ScreenIdFor("CreditsUI"), "CreditsUI id credits");
+            Assert.AreEqual(UIInputMap.UI_Modal, UIScreenRules.InputMapForType("CreditsUI"), "CreditsUI map UI_Modal");
+            Assert.IsTrue(UIScreenRules.IsKnownScreenType("CreditsUI"), "CreditsUI known");
+            Assert.AreEqual(UILayer.System, UIScreenRules.LayerFor("ConfirmModalUI"), "ConfirmModalUI -> System");
+            Assert.AreEqual("confirm", UIScreenRules.ScreenIdFor("ConfirmModalUI"), "ConfirmModalUI id confirm");
+            Assert.AreEqual(UIInputMap.UI_System, UIScreenRules.InputMapForType("ConfirmModalUI"), "ConfirmModalUI map UI_System");
+        }
+
+        [Test]
+        public void IsTop_AndAnyScreenAbove_AndPausingOther()
+        {
+            UIScreenStackCore core = new UIScreenStackCore();
+            FakeScreen pause = Screen("pause_menu", UILayer.System);
+            pause.Order = 0;
+            FakeScreen saveLoad = Screen("save_load", UILayer.System);
+            saveLoad.Order = 5;
+            FakeScreen vendor = Screen("vendor_counter", UILayer.LiveOverlay);
+            vendor.Pauses = false;
+            Assert.IsFalse(core.IsTop(null), "null screen is never top");
+            Assert.IsTrue(core.IsTop(pause), "nothing open -> IsTop true");
+            Assert.IsFalse(core.AnyScreenAbove(pause), "nothing open -> nothing above");
+
+            core.Register(pause);
+            core.Register(saveLoad);
+            core.Register(vendor);
+            core.SyncAll();
+            Assert.IsTrue(core.IsTop(pause), "registered but closed -> nothing open -> top");
+            Assert.IsFalse(core.AnyScreenAbove(pause));
+
+            pause.Open = true;
+            core.Sync(pause);
+            Assert.IsTrue(core.IsTop(pause), "pause open alone -> top");
+            Assert.IsFalse(core.AnyScreenAbove(pause));
+            Assert.IsFalse(core.AnyOpenPausingOtherThan(pause), "no other pausing screen");
+
+            saveLoad.Open = true;
+            core.Sync(saveLoad);
+            Assert.IsFalse(core.IsTop(pause), "save_load (sort 5) is above pause (sort 0)");
+            Assert.IsTrue(core.IsTop(saveLoad), "save_load top");
+            Assert.IsTrue(core.AnyScreenAbove(pause), "save_load above pause");
+            Assert.IsFalse(core.AnyScreenAbove(saveLoad), "nothing above save_load");
+            Assert.IsTrue(core.AnyOpenPausingOtherThan(pause), "save_load still pauses while pause closes");
+            Assert.IsTrue(core.AnyOpenPausingOtherThan(saveLoad), "pause still pauses while save_load closes");
+
+            vendor.Open = true;
+            core.Sync(vendor);
+            Assert.IsFalse(core.IsTop(vendor), "offer (LiveOverlay) cannot outrank open System screens");
+            Assert.IsTrue(core.IsTop(saveLoad), "top stays save_load");
+
+            vendor.Open = false;
+            saveLoad.Open = false;
+            core.Sync(vendor);
+            core.Sync(saveLoad);
+            Assert.IsTrue(core.IsTop(pause), "pause top again");
+            Assert.AreEqual(2, core.CloseCounter, "two open -> closed transitions counted");
+
+            pause.Open = false;
+            core.Sync(pause);
+            Assert.IsTrue(core.IsTop(pause), "nothing open -> IsTop true again");
+            Assert.IsTrue(core.AnyScreenAbove(pause) == false);
+            Assert.AreEqual(3, core.CloseCounter);
+            Assert.AreEqual(0, core.OpenCount);
+            // unregistering an open screen counts as a close; unregistering a closed one does not
+            FakeScreen other = Screen("other", UILayer.LiveOverlay);
+            core.Register(other);
+            other.Open = true;
+            core.Sync(other);
+            Assert.IsTrue(core.Unregister(other));
+            Assert.AreEqual(4, core.CloseCounter, "unregistering an open screen counts as a close");
+            Assert.IsTrue(core.IsTop(pause), "nothing open after unregister -> IsTop");
+        }
+
+        [Test]
         public void LayerFor_NamespaceNestedAndUnknownNames()
         {
             Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("Underlord.UI.WarRoomUI"), "namespace-qualified name");

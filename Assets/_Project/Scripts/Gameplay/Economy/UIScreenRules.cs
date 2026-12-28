@@ -145,8 +145,10 @@ namespace Underlord.UI
         //     WarRoomUI ("war_room"), CrisisModalUI ("crisis"), CharacterSelectUI ("character_select"),
         //     SitDownUI ("sit_down"), EndingUI ("ending"), AwayDigestUI ("away_digest"),
         //     RunOutcomeUI ("run_outcome"), WorldReportUI ("world_report"), SleepSummaryUI ("sleep_summary"),
-        //     BustedUI ("busted"), StaffClipboardUI ("staff_clipboard"), TributePromptUI ("tribute")
-        //     (all Phase 2 panels also self-register as IScreen; these cases serve the built-in probe path)
+        //     BustedUI ("busted"), StaffClipboardUI ("staff_clipboard"), TributePromptUI ("tribute"),
+        //     ReadingUI ("reading", T-52 council — self-registers as IScreen; this case serves the
+        //     built-in probe path), CharterBoardUI ("charter_board"), ContactsDossierUI ("contacts_dossier"),
+        //     CreditsUI ("credits", sort 30)
         //   System (3, timeScale 0, UI_System):
         //     PauseMenuUI ("pause_menu"), SettingsUI ("settings"), SaveSlotsUI / SaveLoadUI ("save_load"),
         //     ConfirmModalUI / ConfirmDialogUI ("confirm")
@@ -183,6 +185,10 @@ namespace Underlord.UI
                 case "bustedui": layer = UILayer.Meta; screenId = "busted"; return true;
                 case "staffclipboardui": layer = UILayer.Meta; screenId = "staff_clipboard"; return true;
                 case "tributepromptui": layer = UILayer.Meta; screenId = "tribute"; return true;
+                case "readingui": layer = UILayer.Meta; screenId = "reading"; return true;
+                case "charterboardui": layer = UILayer.Meta; screenId = "charter_board"; return true;
+                case "contactsdossierui": layer = UILayer.Meta; screenId = "contacts_dossier"; return true;
+                case "creditsui": layer = UILayer.Meta; screenId = "credits"; return true;
                 // Layer 3 — System
                 case "pausemenuui": layer = UILayer.System; screenId = "pause_menu"; return true;
                 case "settingsui": layer = UILayer.System; screenId = "settings"; return true;
@@ -289,12 +295,16 @@ namespace Underlord.UI
         private UIScreenEntry _top;
         private int _sequence;
         private int _stateVersion;
+        private int _closeCounter;
         private string _signature = "";
         private UILayer _currentLayer = UILayer.WorldHud;
         private UIInputMap _currentInputMap = UIInputMap.Gameplay;
         private bool _worldInputBlocked;
         private bool _timePaused;
         private bool _cursorFree;
+
+        /// <summary>Monotonic count of open -> closed transitions (Sync / SyncAll / Unregister / Clear). The shell turns a change into LastClosedFrame.</summary>
+        public int CloseCounter { get { return _closeCounter; } }
 
         /// <summary>Number of registered screens (open or closed).</summary>
         public int RegisteredCount { get { return _entries.Count; } }
@@ -360,6 +370,7 @@ namespace Underlord.UI
             if (screen == null) return false;
             UIScreenEntry entry = FindEntry(screen);
             if (entry == null) return false;
+            if (entry.IsOpen) _closeCounter++;
             _entries.Remove(entry);
             UpdateSummary();
             return true;
@@ -374,6 +385,7 @@ namespace Underlord.UI
             {
                 if (_entries[i].ScreenId == screenId)
                 {
+                    if (_entries[i].IsOpen) _closeCounter++;
                     _entries.RemoveAt(i);
                     removed++;
                 }
@@ -385,9 +397,49 @@ namespace Underlord.UI
         /// <summary>Removes every registered screen and resets the resolved state (StateVersion bumps).</summary>
         public void Clear()
         {
+            for (int i = 0; i < _entries.Count; i++)
+                if (_entries[i] != null && _entries[i].IsOpen) _closeCounter++;
             _entries.Clear();
             UpdateSummary();
             _stateVersion++;
+        }
+
+        // ------------------------------------------------------------------ top / ownership queries
+
+        /// <summary>
+        /// True when `screen` may treat itself as the top-most owner of input: nothing is open
+        /// (TopScreen == null) or `screen` itself is TopScreen. Null -> false.
+        /// </summary>
+        public bool IsTop(IScreen screen)
+        {
+            if (screen == null) return false;
+            return _top == null || ReferenceEquals(_top.Screen, screen);
+        }
+
+        /// <summary>
+        /// True when some open screen ranks above `screen`: TopScreen is non-null, is not
+        /// `screen`, and (when `screen` is registered + open) outranks its entry.
+        /// </summary>
+        public bool AnyScreenAbove(IScreen screen)
+        {
+            if (_top == null) return false;
+            if (screen == null) return true;
+            if (ReferenceEquals(_top.Screen, screen)) return false;
+            UIScreenEntry mine = FindEntry(screen);
+            if (mine != null && mine.IsOpen) return RankCompare(_top, mine) > 0;
+            return true;
+        }
+
+        /// <summary>True when any open screen other than `screen` pauses time (IScreen.PausesTime).</summary>
+        public bool AnyOpenPausingOtherThan(IScreen screen)
+        {
+            for (int i = 0; i < _openEntries.Count; i++)
+            {
+                UIScreenEntry e = _openEntries[i];
+                if (e == null || ReferenceEquals(e.Screen, screen)) continue;
+                if (e.PausesTime) return true;
+            }
+            return false;
         }
 
         /// <summary>The entry of a registered screen instance, or null.</summary>
@@ -451,6 +503,7 @@ namespace Underlord.UI
             entry.ScreenId = s.ScreenId ?? "";
             entry.Layer = s.Layer;
             entry.IsOpen = s.IsOpen;
+            if (wasOpen && !entry.IsOpen) _closeCounter++;
             entry.BlocksWorldInput = s.BlocksWorldInput;
             entry.PausesTime = s.PausesTime;
             entry.InputMap = s.InputMap;

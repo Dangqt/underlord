@@ -43,12 +43,12 @@ namespace Underlord.Gameplay
         public const float ReferenceTime = 0.30f;          // dusk look (also the scene's initial TimeOfDay01)
         public const float DefaultSunYaw = 215f;
         // Ceilings (curves are authored normalized 0..1 and multiply these; 1.0 at t = 0.30 for fills / practicals).
-        public const float DefaultMaxSunIntensity = 4.30f;             // LightingPassBuilder.SunIntensity
+        public const float DefaultMaxSunIntensity = 1.00f;             // == LightingPassBuilder.SunIntensity (CC0 normalisation, visual-tone.md sec. 14)
         // Lifted dusk-slate ambient at t = 0.30: sky #5E5278, equator #4A4159, ground #3B3135. 2.80 -> 3.40 (x1.21):
         // the old warm equator (#B88E70) is replaced by a cool slate one, so the linear energy is redistributed; 3.40
         // sits between the old 2.80 and the sRGB-luma ratio (3.87-4.37) / linear-energy ratio (6.4-8.0).
-        public const float DefaultMinEnvironmentIntensity = 1.05f;      // night floor = 30.9 % of the reference
-        public const float DefaultMaxEnvironmentIntensity = 3.40f;      // reference (t = 0.30) and noon
+        public const float DefaultMinEnvironmentIntensity = 0.4743f;   // night floor = 30.6 % of the reference (1.55 x NightEnvironmentFloorRatio)
+        public const float DefaultMaxEnvironmentIntensity = 1.55f;      // == LightingPassBuilder.AmbientIntensity (t = 0.30 reference and noon)
         // One normalized indoor curve (indoorPracticalCurve) drives BOTH groups. Lightmapped static interiors only see
         // the realtime DIRECT lamps (baked indirect is at scale 0.12 and runtime ambient never reaches lightmapped
         // statics), so the noon floor has to stay close to 1.0 or rooms turn dark at midday (L3/L4 gate, 2026-12-28:

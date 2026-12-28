@@ -49,6 +49,10 @@ namespace Underlord.Core
             QuestRules.Evaluate(state, cfg, catalog);
             CrisisRules.Tick(state, cfg, catalog, tick);
             EndingRules.Evaluate(state, cfg, catalog, tick);
+            // Phase 3 (v13): the Return track (Charter board) and the contacts web dossier refresh
+            // from the live state inside the tick, so the pure simulator and GameManager agree.
+            ReturnTrackRules.Refresh(state, cfg, catalog, tick, null);
+            ContactRules.Refresh(state, cfg, catalog, tick, null);
         }
     }
 }

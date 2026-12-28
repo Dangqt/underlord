@@ -349,7 +349,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.fromSchemaVersion);
+            Assert.AreEqual(13, result.fromSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "v11 state with bank fields round-trips deep-equal");
             Assert.AreEqual(10050, result.state.player.bankBalance);
             Assert.AreEqual(50, result.state.player.bankInterestPaid);
@@ -363,7 +363,7 @@ namespace Underlord.Core.Tests
             v10.player.bankBalance = -40;
             v10.player.bankInterestPaid = -7;
             WorldState migrated = SaveMigration.Migrate(v10);
-            Assert.AreEqual(12, migrated.schemaVersion, "v10 save migrates two steps to the current schema 12");
+            Assert.AreEqual(13, migrated.schemaVersion, "v10 save migrates on to the current schema 13");
             Assert.AreEqual(0, migrated.player.bankBalance);
             Assert.AreEqual(0, migrated.player.bankInterestPaid);
         }

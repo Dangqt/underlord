@@ -650,7 +650,7 @@ namespace Underlord.Core.Tests
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
             Assert.IsFalse(result.migrated);
-            Assert.AreEqual(12, result.fromSchemaVersion);
+            Assert.AreEqual(13, result.fromSchemaVersion);
             Assert.AreEqual(StateSnapshot.Dump(gm.State), StateSnapshot.Dump(result.state), "v8 state with staff round-trips deep-equal");
             Assert.AreEqual(2, result.state.player.staff.Count);
             Assert.AreEqual("staff_01", result.state.player.staff[0].id);

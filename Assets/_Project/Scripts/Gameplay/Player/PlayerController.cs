@@ -35,6 +35,9 @@ namespace Underlord.Gameplay
     ///   InvertY negates the vertical (pitch) look input only — mouse and right stick;
     ///   Fov (60..110, default 80) is the base camera field of view; the sprint kick still adds
     ///     sprintFovKick on top and the settled-at-base "don't overwrite other FOV nudges" rule is kept.
+    /// Access tab (Phase 4): AccessibilityState.CameraBob gates the head bob (false = the camera stays at its
+    /// base local position; switching it off mid-bob snaps back at once via AccessibilityState.Changed).
+    /// Defaults (true / published-at-boot) keep the pre-Phase-4 bob exactly.
     /// Before the first publish (HasPublished == false: EditMode tests / a scene without
     /// GameSettings.Load()) sensitivity is 1, InvertY false and the base FOV stays the camera's own
     /// serialized fieldOfView — i.e. the pre-settings behaviour. In the game GameSettings.Load() runs
@@ -193,6 +196,7 @@ namespace Underlord.Gameplay
             _bobAmplitude = 0f;
             IsSprinting = false;
             GameSettingsState.Changed += OnSettingsChanged;
+            AccessibilityState.Changed += OnAccessibilityChanged;
             CacheCameraBase();
             ApplyCursor(true);
         }
@@ -200,6 +204,7 @@ namespace Underlord.Gameplay
         private void OnDisable()
         {
             GameSettingsState.Changed -= OnSettingsChanged;
+            AccessibilityState.Changed -= OnAccessibilityChanged;
             DisableAction(_moveAction);
             DisableAction(_lookAction);
             DisableAction(_sprintAction);
@@ -215,6 +220,18 @@ namespace Underlord.Gameplay
             // Settings may have been published before OnEnable subscribed (e.g. domain reload disabled):
             // apply the current GameSettingsState (no-op when nothing was ever published).
             OnSettingsChanged();
+            OnAccessibilityChanged();
+        }
+
+        /// <summary>
+        /// AccessibilityState.Changed handler: Camera Bob off snaps the camera back to its base local position
+        /// and clears the bob blend (UpdateCameraPolish keeps the camera at base while CameraBob is false).
+        /// </summary>
+        private void OnAccessibilityChanged()
+        {
+            if (AccessibilityState.CameraBob) return;
+            _bobAmplitude = 0f;
+            if (cameraTransform != null && cameraTransform != transform) cameraTransform.localPosition = _cameraBaseLocalPosition;
         }
 
         /// <summary>GameSettingsState.Changed handler: re-applies the base FOV (sensitivity / InvertY are read live in ReadLookDelta).</summary>
@@ -493,7 +510,8 @@ namespace Underlord.Gameplay
             if (cameraTransform == null || cameraTransform == transform) return;
 
             float planarSpeed = _planarVelocity.magnitude;
-            bool bobMoving = headBobEnabled && IsGrounded && planarSpeed > BobMinSpeed;
+            bool bobAllowed = headBobEnabled && AccessibilityState.CameraBob;   // Access tab: Camera Bob off = no head bob
+            bool bobMoving = bobAllowed && IsGrounded && planarSpeed > BobMinSpeed;
             if (bobMoving)
             {
                 float reference = walkSpeed > 0.0001f ? walkSpeed : 1f;
@@ -506,7 +524,7 @@ namespace Underlord.Gameplay
             _bobAmplitude = Mathf.Clamp01(_bobAmplitude);
 
             Vector3 offset = Vector3.zero;
-            if (headBobEnabled && _bobAmplitude > 0f)
+            if (bobAllowed && _bobAmplitude > 0f)
             {
                 float vertical = Mathf.Sin(_bobPhase * 2f) * bobVertical * _bobAmplitude;
                 float lateral = Mathf.Sin(_bobPhase) * bobLateral * _bobAmplitude;

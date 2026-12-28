@@ -126,6 +126,8 @@ namespace Underlord.Core
         public long tributeSettledTick = 0;
         /// <summary>Wave G2 (v12, T-33): due tick of the week for which the one Stall was used (TributeRules.Stall); 0 = never stalled.</summary>
         public long tributeStallDueTick = 0;
+        /// <summary>Phase 3 (v13): the Return track behind the Charter &amp; Evidence Board (ReturnTrackState; ReturnTrackRules).</summary>
+        public ReturnTrackState returnTrack = new ReturnTrackState();
     }
 
     /// <summary>

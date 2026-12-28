@@ -26,7 +26,7 @@ namespace Underlord.Core
     /// </summary>
     public static class SaveMigration
     {
-        public const int CurrentVersion = 12;
+        public const int CurrentVersion = 13;
 
         /// <summary>Migrates the state in place to the current schema version and normalises it.</summary>
         public static WorldState Migrate(WorldState state)
@@ -54,6 +54,7 @@ namespace Underlord.Core
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 1:
                     MigrateV1ToV2(state);
@@ -67,6 +68,7 @@ namespace Underlord.Core
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 2:
                     MigrateV2ToV3(state);
@@ -79,6 +81,7 @@ namespace Underlord.Core
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 3:
                     MigrateV3ToV4(state);
@@ -90,6 +93,7 @@ namespace Underlord.Core
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 4:
                     MigrateV4ToV5(state);
@@ -100,6 +104,7 @@ namespace Underlord.Core
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 5:
                     MigrateV5ToV6(state);
@@ -109,6 +114,7 @@ namespace Underlord.Core
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 6:
                     MigrateV6ToV7(state);
@@ -117,6 +123,7 @@ namespace Underlord.Core
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 7:
                     MigrateV7ToV8(state);
@@ -124,26 +131,34 @@ namespace Underlord.Core
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 8:
                     MigrateV8ToV9(state);
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 9:
                     MigrateV9ToV10(state);
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 10:
                     MigrateV10ToV11(state);
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 11:
                     MigrateV11ToV12(state);
+                    MigrateV12ToV13(state);
                     break;
                 case 12:
+                    MigrateV12ToV13(state);
+                    break;
+                case 13:
                     // Current version: nothing to migrate.
                     break;
                 default:
@@ -386,6 +401,19 @@ namespace Underlord.Core
         }
 
         /// <summary>
+        /// v12 = pre-Phase 3 saves: adds an empty Return track and an empty contacts list
+        /// (GameManager.LoadGame calls ContactRules.EnsureContacts / ReturnTrackRules.Ensure to
+        /// build the roster and sync characterId / familyId). Brings the save to v13.
+        /// </summary>
+        private static void MigrateV12ToV13(WorldState state)
+        {
+            if (state.player == null) state.player = new PlayerProgress();
+            if (state.player.returnTrack == null) state.player.returnTrack = new ReturnTrackState();
+            if (state.contacts == null) state.contacts = new List<ContactState>();
+            state.schemaVersion = 13;
+        }
+
+        /// <summary>
         /// Structural repairs safe on any version: non-null objects/lists/strings, non-negative
         /// counters, log trimmed to WorldState.DefaultMaxLogEntries. Does not rebalance or clamp gameplay
         /// ranges (the simulator and GameManager do that with BalanceConfig).
@@ -577,6 +605,36 @@ namespace Underlord.Core
                 if (member.lastActionTick < 0) member.lastActionTick = 0;
                 if (member.inactiveUntilTick < 0) member.inactiveUntilTick = 0;
                 member.containerId = member.containerId ?? "";
+            }
+            // v13 (Phase 3): Return track + contacts.
+            if (p.returnTrack == null) p.returnTrack = new ReturnTrackState();
+            ReturnTrackState rt = p.returnTrack;
+            rt.characterId = rt.characterId ?? "";
+            rt.familyId = rt.familyId ?? "";
+            NormaliseIdList(rt.fragments = rt.fragments ?? new List<string>());
+            NormaliseIdList(rt.proofs = rt.proofs ?? new List<string>());
+            NormaliseIdList(rt.witnessedHeads = rt.witnessedHeads ?? new List<string>());
+            NormaliseIdList(rt.forcedHeads = rt.forcedHeads ?? new List<string>());
+            NormaliseIdList(rt.leverageTokens = rt.leverageTokens ?? new List<string>());
+            if (rt.leverageMinted < 0) rt.leverageMinted = 0;
+            if (state.contacts == null) state.contacts = new List<ContactState>();
+            for (int i = state.contacts.Count - 1; i >= 0; i--)
+            {
+                ContactState contact = state.contacts[i];
+                if (contact == null) { state.contacts.RemoveAt(i); continue; }
+                contact.contactId = contact.contactId ?? "";
+                contact.npcId = contact.npcId ?? "";
+                if (string.IsNullOrEmpty(contact.contactId)) contact.contactId = contact.npcId;
+                if (string.IsNullOrEmpty(contact.npcId)) contact.npcId = contact.contactId;
+                if (string.IsNullOrEmpty(contact.contactId)) { state.contacts.RemoveAt(i); continue; }
+                contact.name = contact.name ?? "";
+                contact.kind = contact.kind ?? "";
+                contact.familyTag = contact.familyTag ?? "";
+                contact.cityId = contact.cityId ?? "";
+                contact.status = ContactStatuses.IsKnown(contact.status) ? contact.status : ContactStatuses.Unknown;
+                if (contact.bondMemory < 0) contact.bondMemory = 0;
+                if (contact.bondMemory > ContactRules.MaxBondMemory) contact.bondMemory = ContactRules.MaxBondMemory;
+                if (contact.lastTick < 0) contact.lastTick = 0;
             }
             // v12 (T-33 / T-01): tribute decision bookkeeping + vehicles.
             if (p.tributeSettledTick < 0) p.tributeSettledTick = 0;
@@ -807,6 +865,21 @@ namespace Underlord.Core
             state.TrimLog(WorldState.DefaultMaxLogEntries);
 
             if (state.schemaVersion < CurrentVersion) state.schemaVersion = CurrentVersion;
+        }
+
+        /// <summary>Drops null/empty entries and duplicates from a flat id list (in place).</summary>
+        private static void NormaliseIdList(List<string> list)
+        {
+            if (list == null) return;
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                string v = list[i];
+                if (string.IsNullOrEmpty(v)) { list.RemoveAt(i); continue; }
+                for (int j = 0; j < i; j++)
+                {
+                    if (list[j] == v) { list.RemoveAt(i); break; }
+                }
+            }
         }
 
         private static int ClampInt(int value, int min, int max)

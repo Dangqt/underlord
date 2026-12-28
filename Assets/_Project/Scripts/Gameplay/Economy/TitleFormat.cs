@@ -20,7 +20,7 @@ namespace Underlord.UI
     /// Wordmark copy is unchanged: UNDERLORD / A HEARTLAND CRIME STORY / THE RETURN + hook.
     /// Legacy member names from the first passes (NewGame, EnterAshford, Continue, Quit, Hint,
     /// HintButtonsOnly, Credit, HasSaveLabel, HintFor) are kept; Hint now reads
-    /// "[W/S] select · [Enter] confirm · [Esc] Quit" (HintButtonsOnly keeps the same value for
+    /// "[W/S] select · [Enter] confirm · [C] Credits · [Esc] Quit" (HintButtonsOnly keeps the same value for
     /// source compatibility — the title is a menu now, there is no any-key dismiss).
     /// </summary>
     public static class TitleFormat
@@ -82,10 +82,12 @@ namespace Underlord.UI
         // ------------------------------------------------------------------ copy
 
         /// <summary>Bottom hint for the title menu (Esc still quits).</summary>
-        public const string Hint = "[W/S] select · [Enter] confirm · [Esc] Quit";
+        public const string Hint = "[W/S] select · [Enter] confirm · [C] Credits · [Esc] Quit";
+        /// <summary>Key legend for the Credits shortcut on the title ([C], T-52 credits addendum).</summary>
+        public const string CreditsKeyLabel = "[C] Credits";
 
         /// <summary>Legacy member (same value as Hint — the title is a menu now, there is no any-key dismiss).</summary>
-        public const string HintButtonsOnly = "[W/S] select · [Enter] confirm · [Esc] Quit";
+        public const string HintButtonsOnly = "[W/S] select · [Enter] confirm · [C] Credits · [Esc] Quit";
 
         /// <summary>Small credit line under the menu.</summary>
         public const string Credit = "UNDERLORD · v3.3 · a Heartland story";

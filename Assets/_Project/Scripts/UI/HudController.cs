@@ -22,6 +22,9 @@ namespace Underlord.UI
     ///   - Heat is shown for State.player.currentCityId only. OnHeatChanged for other cities is
     ///     ignored; after Travel (which changes currentCityId without its own event) the Heat
     ///     readout corrects on the next OnTimeChanged tick, at most one tick (10 s) stale.
+    ///   - Access tab (Phase 4): promptRoot (HUD_Prompt, incl. the keycap badge parented to it) follows
+    ///     AccessibilityState.HudScale (0.8..1.2, default 1) on OnEnable and AccessibilityState.Changed;
+    ///     the plain cash/time/heat/respect Texts have no root reference and are not scaled.
     ///   - Missing Inspector references: one warning at Start listing them, then that part no-ops.
     ///
     /// Compile/run not yet verified in PlayMode by this author: authored against Core source and
@@ -64,13 +67,16 @@ namespace Underlord.UI
             GameEvents.OnTimeChanged += HandleTimeChanged;
             GameEvents.OnStateReplaced += HandleStateReplaced;
             GameEvents.OnInteractionPromptChanged += HandlePromptChanged;
+            AccessibilityState.Changed += ApplyHudScale;
 
             // Safe whether or not the host has a state yet; RefreshAll no-ops without one.
+            ApplyHudScale();
             RefreshAll();
         }
 
         private void OnDisable()
         {
+            AccessibilityState.Changed -= ApplyHudScale;
             GameEvents.OnCashChanged -= HandleCashChanged;
             GameEvents.OnRespectChanged -= HandleRespectChanged;
             GameEvents.OnHeatChanged -= HandleHeatChanged;
@@ -90,6 +96,22 @@ namespace Underlord.UI
             // Clear any placeholder prompt left active in the prefab even if no state exists yet.
             ClearPrompt();
             RefreshAll();
+        }
+
+        // ===================================================================== Access tab (HUD scale)
+
+        /// <summary>
+        /// Access tab (Phase 4): applies AccessibilityState.HudScale (0.8..1.2, default 1) to the prompt root
+        /// (HUD_Prompt incl. the keycap badge). Null-safe: no promptRoot -> no-op; never touches the CanvasScaler
+        /// or prefab layout values.
+        /// </summary>
+        private void ApplyHudScale()
+        {
+            if (promptRoot == null) return;
+            Transform t = promptRoot.transform;
+            if (t == null) return;
+            float scale = GameSettingsRules.EffectiveHudScale(AccessibilityState.HudScale);
+            t.localScale = new Vector3(scale, scale, 1f);
         }
 
         // ===================================================================== event handlers

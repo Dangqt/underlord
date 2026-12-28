@@ -51,6 +51,10 @@ namespace Underlord.UI
         public const string MainMenuRowId = "pause_main_menu";
         public const string QuitRowId = "pause_quit";
 
+        /// <summary>T-56: confirm popup copy before Quit Game (desktop quit).</summary>
+        public const string QuitGameConfirmTitle = "Quit to desktop?";
+        public const string QuitGameConfirmMessage = "Unsaved progress since your last save will be lost.";
+        public const string QuitGameConfirmLabel = "Quit";
         /// <summary>Muted feedback for Load Game when no LoadHandler is wired.</summary>
         public const string NoSavesLine = "No saves yet.";
         /// <summary>Muted feedback for Settings when no SettingsHandler is wired.</summary>

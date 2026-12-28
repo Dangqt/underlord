@@ -40,6 +40,11 @@ namespace Underlord.UI
     /// "[E] " prefix (HotbarFormat.PromptWithoutKeycap / HudFormat.Prompt("", prompt)). If there is no
     /// HudController / prompt root, no badge is built (nothing throws).
     ///
+    /// Access tab (Phase 4): the HUD_Hotbar root's localScale follows AccessibilityState.HudScale
+    /// (GameSettingsRules.EffectiveHudScale, 0.8..1.2, default 1) on Awake / OnEnable / AccessibilityState.Changed;
+    /// the root pivot is bottom-centre, so the strip grows up/out without moving its anchor. HUD_Keycap lives
+    /// on the HudController prompt pill and is not scaled here.
+    ///
     /// Visibility: collapsed (CanvasGroup alpha 0 + root inactive, IsVisible == false) when there is no
     /// GameManager / state / player (title screen, before NewGame) — HotbarFormat.IsVisible(gm).
     /// Refresh: RefreshNow() pulls the view-model once; Update throttles a data refresh to
@@ -130,6 +135,7 @@ namespace Underlord.UI
         private float _timer;
         private bool _built;
         private bool _visible;
+        private float _hudScale = 1f;
         private bool _subscribed;
         private bool _badgeOwned;
         private float _nextHudSearch;
@@ -139,6 +145,9 @@ namespace Underlord.UI
 
         /// <summary>Root of the runtime-built strip (HUD_Hotbar; null before the first build).</summary>
         public RectTransform Root { get { return _root; } }
+
+        /// <summary>HUD scale last applied to Root.localScale (AccessibilityState.HudScale, 0.8..1.2; default 1).</summary>
+        public float HudScale { get { return _hudScale; } }
 
         /// <summary>The runtime-built keycap badge (HUD_Keycap; null until a HudController with a prompt pill is found).</summary>
         public GameObject KeycapBadge { get { return _badgeGo; } }
@@ -161,17 +170,21 @@ namespace Underlord.UI
         private void Awake()
         {
             EnsureBuilt();
+            ApplyHudScale();
             RefreshNow();
         }
 
         private void OnEnable()
         {
+            AccessibilityState.Changed += ApplyHudScale;
+            ApplyHudScale();
             Subscribe();
             RefreshNow();
         }
 
         private void OnDisable()
         {
+            AccessibilityState.Changed -= ApplyHudScale;
             Unsubscribe();
             SetVisible(false);
             if (_badgeGo != null && _badgeGo.activeSelf) _badgeGo.SetActive(false);
@@ -202,6 +215,20 @@ namespace Underlord.UI
             UpdateBadge();
             _timer += Time.unscaledDeltaTime;
             if (_timer >= RefreshInterval) RefreshNow();
+        }
+
+        // ------------------------------------------------------------------ Access tab (HUD scale)
+
+        /// <summary>
+        /// Access tab (Phase 4): applies AccessibilityState.HudScale (0.8..1.2, default 1) to the HUD_Hotbar
+        /// root's localScale. Runs in Awake, OnEnable and on AccessibilityState.Changed. Never touches prefab
+        /// layout values or the parent CanvasScaler.
+        /// </summary>
+        private void ApplyHudScale()
+        {
+            float scale = GameSettingsRules.EffectiveHudScale(AccessibilityState.HudScale);
+            _hudScale = scale;
+            if (_root != null) _root.localScale = new Vector3(scale, scale, 1f);
         }
 
         // ------------------------------------------------------------------ public API

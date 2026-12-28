@@ -29,6 +29,11 @@ namespace Underlord.UI
     ///   UL.Settings.MouseSensitivity float 0.2..5 (default 1)
     ///   UL.Settings.InvertY         int 1/0 (default 0)
     ///   UL.Settings.Fov             float 60..110 (default 80)
+    ///   UL.Settings.SubtitleScale   float 0.8..1.5 (default 1; snapped to 0.8 / 1 / 1.25 / 1.5)   — Phase 4 Access tab
+    ///   UL.Settings.HudScale        float 0.8..1.2 (default 1; snapped to 0.8 / 0.9 / 1 / 1.1 / 1.2)
+    ///   UL.Settings.CameraBob       int 1/0 (default 1)
+    ///   UL.Settings.Subtitles       int 1/0 (default 1; persisted + mirrored, no row in the 4-row Access tab)
+    ///   UL.Settings.SweetSpotMode   int 0..2 (0 Standard, 1 High contrast, 2 Blue-yellow; default 0)
     ///
     /// Apply(): sanitizes, then
     ///   - AudioListener.volume = MasterVolume (live); Sfx/Music/Ambience are stored and pushed to the opt-in
@@ -41,8 +46,11 @@ namespace Underlord.UI
     ///   - PS1 Crunch: a persisted flag + global shader value "_Ps1Crunch" (1/0), global keyword "_PS1_CRUNCH"
     ///     on/off, and the Ps1CrunchApplier hook. No visual effect ships here: the URP volume / full-screen pass
     ///     that reads it is a handoff (assign Ps1CrunchApplier or read GameSettings.Ps1Crunch);
-    ///   - publishes MouseSensitivity / InvertY / Fov to GameSettingsState (UL.Gameplay mirror that
-    ///     PlayerController reads — UL.Gameplay cannot reference UL.UI) and raises Changed (UI-side listeners).
+    ///   - publishes MouseSensitivity / InvertY / Fov to GameSettingsState and the Access-tab values
+    ///     (SubtitleScale / HudScale / CameraBob / SweetSpotMode / SubtitlesOn) to AccessibilityState
+    ///     (UL.Gameplay mirrors that PlayerController, DialogueUI, HotbarHudUI, HudController and the
+    ///     minigame HUDs read — UL.Gameplay cannot reference UL.UI) and raises Changed (UI-side listeners);
+    ///     Access-tab values have no engine call of their own beyond the publications.
     ///
     /// Load() reads PlayerPrefs (missing keys -> defaults), sanitizes, then Apply(). Save() writes every key
     /// (bools as 1/0) and PlayerPrefs.Save(). ResetDefaults() writes the defaults and applies them (call
@@ -64,6 +72,12 @@ namespace Underlord.UI
         public const string PrefsMouseSensitivity = PrefsPrefix + "MouseSensitivity";
         public const string PrefsInvertY = PrefsPrefix + "InvertY";
         public const string PrefsFov = PrefsPrefix + "Fov";
+        // Phase 4 — Access tab
+        public const string PrefsSubtitleScale = PrefsPrefix + "SubtitleScale";
+        public const string PrefsHudScale = PrefsPrefix + "HudScale";
+        public const string PrefsCameraBob = PrefsPrefix + "CameraBob";
+        public const string PrefsSubtitles = PrefsPrefix + "Subtitles";
+        public const string PrefsSweetSpotMode = PrefsPrefix + "SweetSpotMode";
 
         /// <summary>Global shader float the PS1 Crunch look reads (0/1); the URP pass is a handoff.</summary>
         public const string Ps1CrunchGlobal = "_Ps1Crunch";
@@ -85,6 +99,11 @@ namespace Underlord.UI
         private static float _mouseSensitivity = GameSettingsRules.DefaultMouseSensitivity;
         private static bool _invertY = GameSettingsRules.DefaultInvertY;
         private static float _fov = GameSettingsRules.DefaultFov;
+        private static float _subtitleScale = GameSettingsRules.DefaultSubtitleScale;
+        private static float _hudScale = GameSettingsRules.DefaultHudScale;
+        private static bool _cameraBob = GameSettingsRules.DefaultCameraBob;
+        private static bool _subtitlesOn = GameSettingsRules.DefaultSubtitlesOn;
+        private static int _sweetSpotMode = GameSettingsRules.DefaultSweetSpotMode;
 
         // last values pushed to Screen.SetResolution (so unchanged values are not re-applied every Apply)
         private static bool _hasAppliedResolution;
@@ -125,6 +144,16 @@ namespace Underlord.UI
         public static float MouseSensitivity { get { return _mouseSensitivity; } set { _mouseSensitivity = value; } }
         public static bool InvertY { get { return _invertY; } set { _invertY = value; } }
         public static float Fov { get { return _fov; } set { _fov = value; } }
+        /// <summary>Dialogue/option text scale 0.8..1.5 (default 1; Access tab "Subtitle Size").</summary>
+        public static float SubtitleScale { get { return _subtitleScale; } set { _subtitleScale = value; } }
+        /// <summary>HUD widget scale 0.8..1.2 (default 1; Access tab "HUD Scale").</summary>
+        public static float HudScale { get { return _hudScale; } set { _hudScale = value; } }
+        /// <summary>Camera head bob on/off (default true; Access tab "Camera Bob").</summary>
+        public static bool CameraBob { get { return _cameraBob; } set { _cameraBob = value; } }
+        /// <summary>Subtitles on/off (default true; persisted + mirrored; no row in the 4-row Access tab yet).</summary>
+        public static bool SubtitlesOn { get { return _subtitlesOn; } set { _subtitlesOn = value; } }
+        /// <summary>Sweet-spot marker palette: 0 Standard, 1 High contrast, 2 Blue-yellow (Access tab "Sweet-Spot Mode").</summary>
+        public static int SweetSpotMode { get { return _sweetSpotMode; } set { _sweetSpotMode = value; } }
 
         /// <summary>Current values as a pure snapshot (not sanitized; Apply/Sanitize clamp).</summary>
         public static SettingsSnapshot Snapshot
@@ -144,6 +173,11 @@ namespace Underlord.UI
                 s.MouseSensitivity = _mouseSensitivity;
                 s.InvertY = _invertY;
                 s.Fov = _fov;
+                s.SubtitleScale = _subtitleScale;
+                s.HudScale = _hudScale;
+                s.CameraBob = _cameraBob;
+                s.SubtitlesOn = _subtitlesOn;
+                s.SweetSpotMode = _sweetSpotMode;
                 return s;
             }
             set { WriteSnapshot(value); }
@@ -195,6 +229,11 @@ namespace Underlord.UI
                 s.MouseSensitivity = PlayerPrefs.GetFloat(PrefsMouseSensitivity, d.MouseSensitivity);
                 s.InvertY = PlayerPrefs.GetInt(PrefsInvertY, d.InvertY ? 1 : 0) != 0;
                 s.Fov = PlayerPrefs.GetFloat(PrefsFov, d.Fov);
+                s.SubtitleScale = PlayerPrefs.GetFloat(PrefsSubtitleScale, d.SubtitleScale);
+                s.HudScale = PlayerPrefs.GetFloat(PrefsHudScale, d.HudScale);
+                s.CameraBob = PlayerPrefs.GetInt(PrefsCameraBob, d.CameraBob ? 1 : 0) != 0;
+                s.SubtitlesOn = PlayerPrefs.GetInt(PrefsSubtitles, d.SubtitlesOn ? 1 : 0) != 0;
+                s.SweetSpotMode = PlayerPrefs.GetInt(PrefsSweetSpotMode, d.SweetSpotMode);
                 WriteSnapshot(GameSettingsRules.Sanitize(s));
             }
             catch (Exception)
@@ -225,6 +264,11 @@ namespace Underlord.UI
                 PlayerPrefs.SetFloat(PrefsMouseSensitivity, s.MouseSensitivity);
                 PlayerPrefs.SetInt(PrefsInvertY, s.InvertY ? 1 : 0);
                 PlayerPrefs.SetFloat(PrefsFov, s.Fov);
+                PlayerPrefs.SetFloat(PrefsSubtitleScale, s.SubtitleScale);
+                PlayerPrefs.SetFloat(PrefsHudScale, s.HudScale);
+                PlayerPrefs.SetInt(PrefsCameraBob, s.CameraBob ? 1 : 0);
+                PlayerPrefs.SetInt(PrefsSubtitles, s.SubtitlesOn ? 1 : 0);
+                PlayerPrefs.SetInt(PrefsSweetSpotMode, s.SweetSpotMode);
                 PlayerPrefs.Save();
             }
             catch (Exception)
@@ -277,6 +321,10 @@ namespace Underlord.UI
             // in UL.UI which gameplay assemblies cannot reference, so the gameplay-side mirror is GameSettingsState.
             GameSettingsState.Publish(s.MouseSensitivity, s.InvertY, s.Fov);
 
+            // Publish the Access-tab settings for the gameplay/UI hooks (PlayerController camera bob, DialogueUI
+            // subtitle size, HotbarHudUI / HudController HUD scale, minigame sweet-spot palette).
+            AccessibilityState.Publish(s.SubtitleScale, s.HudScale, s.CameraBob, s.SweetSpotMode, s.SubtitlesOn);
+
             Action changed = Changed;
             if (changed != null) changed();
         }
@@ -326,6 +374,11 @@ namespace Underlord.UI
             _mouseSensitivity = s.MouseSensitivity;
             _invertY = s.InvertY;
             _fov = s.Fov;
+            _subtitleScale = s.SubtitleScale;
+            _hudScale = s.HudScale;
+            _cameraBob = s.CameraBob;
+            _subtitlesOn = s.SubtitlesOn;
+            _sweetSpotMode = s.SweetSpotMode;
         }
 
         /// <summary>
@@ -362,6 +415,7 @@ namespace Underlord.UI
             Changed = null;
             WriteSnapshot(GameSettingsRules.Defaults());
             GameSettingsState.Reset();
+            AccessibilityState.Reset();
         }
     }
 }

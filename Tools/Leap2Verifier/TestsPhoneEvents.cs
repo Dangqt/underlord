@@ -155,10 +155,20 @@ namespace Underlord.Leap2Verifier
             ("vehicle_out_of_fuel", "[!]", PhoneFormat.EventTone.Alert, "Out of fuel \u2014 the tank is dry."),
         };
 
+        // Wave P3 (Charter & Evidence Board + Contacts & Web Dossier) added five more event types.
+        private static readonly (string type, string tag, PhoneFormat.EventTone tone, string copy)[] WaveP3Table =
+        {
+            ("charter_fragment_found", "[+]", PhoneFormat.EventTone.Good, "Charter strip found \u2014 the board grows by one."),
+            ("proof_found", "[+]", PhoneFormat.EventTone.Good, "Counter-con proof found \u2014 the case is armed."),
+            ("head_secured", "[+]", PhoneFormat.EventTone.Good, "A head stands for the Reading \u2014 witness secured."),
+            ("contact_met", "[>]", PhoneFormat.EventTone.Neutral, "A new contact steps onto the board."),
+            ("contact_flipped", "[+]", PhoneFormat.EventTone.Good, "A contact flipped to your side of the table."),
+        };
+
         public static IEnumerable<KeyValuePair<string, Action>> PhoneEventTests()
         {
             List<KeyValuePair<string, Action>> l = new List<KeyValuePair<string, Action>>();
-            l.Add(T("PhoneEvents_WorldEventTypes_All83Classified_NoUnknownBucket", PhoneEvents_WorldEventTypes_All83Classified_NoUnknownBucket));
+            l.Add(T("PhoneEvents_WorldEventTypes_All88Classified_NoUnknownBucket", PhoneEvents_WorldEventTypes_All88Classified_NoUnknownBucket));
             l.Add(T("PhoneEvents_LegacyTypes_OutputUnchanged_ByteForByte", PhoneEvents_LegacyTypes_OutputUnchanged_ByteForByte));
             l.Add(T("PhoneEvents_Leap2Types_TaggedRow_CopyFallback_ClipTo64", PhoneEvents_Leap2Types_TaggedRow_CopyFallback_ClipTo64));
             l.Add(T("PhoneEvents_Leap2Types_ExactCopyTable", PhoneEvents_Leap2Types_ExactCopyTable));
@@ -177,6 +187,7 @@ namespace Underlord.Leap2Verifier
             l.Add(T("PhoneEvents_WaveE_InvestigationWanted_TaggedRows_Copy", PhoneEvents_WaveE_InvestigationWanted_TaggedRows_Copy));
             l.Add(T("PhoneEvents_WaveF_Bank_TaggedRows_Copy", PhoneEvents_WaveF_Bank_TaggedRows_Copy));
             l.Add(T("PhoneEvents_WaveG2_TributeVehicle_TaggedRows_Copy", PhoneEvents_WaveG2_TributeVehicle_TaggedRows_Copy));
+            l.Add(T("PhoneEvents_WaveP3_CharterContacts_TaggedRows_Copy", PhoneEvents_WaveP3_CharterContacts_TaggedRows_Copy));
             return l;
         }
 
@@ -197,7 +208,7 @@ namespace Underlord.Leap2Verifier
             return cut < 0 ? line : line.Substring(cut + 2);
         }
 
-        private static void PhoneEvents_WorldEventTypes_All83Classified_NoUnknownBucket()
+        private static void PhoneEvents_WorldEventTypes_All88Classified_NoUnknownBucket()
         {
             FieldInfo[] fields = typeof(WorldEventTypes).GetFields(BindingFlags.Public | BindingFlags.Static);
             List<string> values = new List<string>();
@@ -214,7 +225,7 @@ namespace Underlord.Leap2Verifier
             // + 6 Wave B = 57 constants. All 57 are classified (tag + tone; the 43 tagged types also have a
             // clean fallback copy). Any constant beyond those 57 (a future Core addition) must fall through
             // to the unchanged legacy path - never a crash, no invented copy/tag.
-            Check.Equal(83, values.Count, "WorldEventTypes carries 83 string constants (14 legacy + 16 Leap 2 + 18 L8-L10 + 1 Wave A + 2 Wave A2 + 6 Wave B + 10 Wave D + 8 Wave E + 3 Wave F + 5 Wave G2), got " + values.Count);
+            Check.Equal(88, values.Count, "WorldEventTypes carries 88 string constants (14 legacy + 16 Leap 2 + 18 L8-L10 + 1 Wave A + 2 Wave A2 + 6 Wave B + 10 Wave D + 8 Wave E + 3 Wave F + 5 Wave G2 + 5 Wave P3), got " + values.Count);
             Check.Equal(16, Leap2Table.Length, "Leap 2 table size");
             Check.Equal(14, LegacyTable.Length, "legacy table size");
             Check.Equal(18, L8L10Table.Length, "L8-L10 table size");
@@ -225,7 +236,8 @@ namespace Underlord.Leap2Verifier
             Check.Equal(8, WaveETable.Length, "Wave E table size");
             Check.Equal(3, WaveFTable.Length, "Wave F table size");
             Check.Equal(5, WaveG2Table.Length, "Wave G2 table size");
-            Check.Equal(83, Leap2Table.Length + LegacyTable.Length + L8L10Table.Length + WaveATable.Length + WaveA2Table.Length + WaveBTable.Length + WaveDTable.Length + WaveETable.Length + WaveFTable.Length + WaveG2Table.Length, "tables cover 83 types");
+            Check.Equal(5, WaveP3Table.Length, "Wave P3 table size");
+            Check.Equal(88, Leap2Table.Length + LegacyTable.Length + L8L10Table.Length + WaveATable.Length + WaveA2Table.Length + WaveBTable.Length + WaveDTable.Length + WaveETable.Length + WaveFTable.Length + WaveG2Table.Length + WaveP3Table.Length, "tables cover 88 types");
 
             HashSet<string> all = new HashSet<string>();
             for (int i = 0; i < Leap2Table.Length; i++)
@@ -316,6 +328,15 @@ namespace Underlord.Leap2Verifier
                 Check.Equal(WaveG2Table[i].copy, PhoneFormat.EventCopy(WaveG2Table[i].type), "copy " + WaveG2Table[i].type);
             }
 
+            for (int i = 0; i < WaveP3Table.Length; i++)
+            {
+                Check.True(all.Add(WaveP3Table[i].type), "duplicate Wave P3 type " + WaveP3Table[i].type);
+                Check.True(values.Contains(WaveP3Table[i].type), "Wave P3 table entry is a real WorldEventTypes value: " + WaveP3Table[i].type);
+                Check.Equal(WaveP3Table[i].tag, PhoneFormat.EventTag(WaveP3Table[i].type), "tag " + WaveP3Table[i].type);
+                Check.Equal(WaveP3Table[i].tone, PhoneFormat.EventToneOf(WaveP3Table[i].type), "tone " + WaveP3Table[i].type);
+                Check.Equal(WaveP3Table[i].copy, PhoneFormat.EventCopy(WaveP3Table[i].type), "copy " + WaveP3Table[i].type);
+            }
+
             string[] allowed = { "[!]", "[+]", "[$]", "[>]", "[?]" };
             HashSet<string> taggedTypes = new HashSet<string>();
             for (int i = 0; i < Leap2Table.Length; i++) taggedTypes.Add(Leap2Table[i].type);
@@ -327,6 +348,7 @@ namespace Underlord.Leap2Verifier
             for (int i = 0; i < WaveETable.Length; i++) taggedTypes.Add(WaveETable[i].type);
             for (int i = 0; i < WaveFTable.Length; i++) taggedTypes.Add(WaveFTable[i].type);
             for (int i = 0; i < WaveG2Table.Length; i++) taggedTypes.Add(WaveG2Table[i].type);
+            for (int i = 0; i < WaveP3Table.Length; i++) taggedTypes.Add(WaveP3Table[i].type);
             BalanceConfig cfg = PhoneCfg();
             int extra = 0;
             for (int i = 0; i < values.Count; i++)
@@ -354,7 +376,7 @@ namespace Underlord.Leap2Verifier
                 WorldEvent bare = new WorldEvent(7, "ashford", type, "", "", "");
                 Check.Equal("[Day 1 \u00B7 07:00] " + type, PhoneFormat.EventLine(bare, cfg), "unclassified type empty summary -> raw type: " + type);
             }
-            Check.Equal(0, extra, "all 83 WorldEventTypes values are classified (no unclassified constant left)");
+            Check.Equal(0, extra, "all 88 WorldEventTypes values are classified (no unclassified constant left)");
             Check.Equal("[!]", PhoneFormat.TagTrouble, "TagTrouble constant");
             Check.Equal("[+]", PhoneFormat.TagGain, "TagGain constant");
             Check.Equal("[$]", PhoneFormat.TagCash, "TagCash constant");
@@ -1328,6 +1350,69 @@ namespace Underlord.Leap2Verifier
             Check.True(BodyOf(defaultRow).Length <= 64, "real tribute_defaulted row body <= 64");
             List<string> feed = DigestFormat.BuildFeed(gm.State.log, gm.Config, 8);
             Check.True(feed.Contains(defaultRow), "digest feed carries the real tribute_defaulted row");
+        }
+
+        private static void PhoneEvents_WaveP3_CharterContacts_TaggedRows_Copy()
+        {
+            BalanceConfig cfg = PhoneCfg();
+            // Wave P3: Charter & Evidence Board (charter_fragment_found, proof_found, head_secured) +
+            // Contacts & Web Dossier (contact_met, contact_flipped). Tags follow hud-spec §22: [+] gain,
+            // [>] neutral; contact_flipped (a contact joins your side) is a gain [+] and contact_met is
+            // a neutral move [>].
+            string[] types = { "charter_fragment_found", "proof_found", "head_secured", "contact_met", "contact_flipped" };
+            string[] tags = { "[+]", "[+]", "[+]", "[>]", "[+]" };
+            PhoneFormat.EventTone[] tones =
+            {
+                PhoneFormat.EventTone.Good, PhoneFormat.EventTone.Good, PhoneFormat.EventTone.Good,
+                PhoneFormat.EventTone.Neutral, PhoneFormat.EventTone.Good
+            };
+            string[] copies =
+            {
+                "Charter strip found \u2014 the board grows by one.",
+                "Counter-con proof found \u2014 the case is armed.",
+                "A head stands for the Reading \u2014 witness secured.",
+                "A new contact steps onto the board.",
+                "A contact flipped to your side of the table."
+            };
+            Check.Equal(types.Length, WaveP3Table.Length, "Wave P3 table / expected arrays aligned");
+            for (int i = 0; i < types.Length; i++)
+            {
+                Check.Equal(types[i], WaveP3Table[i].type, "Wave P3 table order");
+                Check.Equal(tags[i], PhoneFormat.EventTag(types[i]), types[i] + " tag");
+                Check.Equal(tones[i], PhoneFormat.EventToneOf(types[i]), types[i] + " tone");
+                Check.Equal(copies[i], PhoneFormat.EventCopy(types[i]), types[i] + " fallback copy");
+                Check.True(PhoneFormat.EventCopy(types[i]).Length <= 60, types[i] + " copy <= 60 chars (" + PhoneFormat.EventCopy(types[i]).Length + ")");
+                string fallback = PhoneFormat.EventLine(new WorldEvent(9, "ashford", types[i], "", "", ""), cfg);
+                Check.Equal("[Day 1 \u00B7 09:00] " + tags[i] + " " + copies[i], fallback, types[i] + " fallback line");
+                Check.False(fallback.Contains(types[i]), types[i] + " fallback never leaks the raw type id");
+                Check.True(BodyOf(fallback).Length <= 64, types[i] + " fallback body <= 64 (" + BodyOf(fallback).Length + ")");
+            }
+
+            // real Core summary wording (ReturnTrackRules.Refresh / ContactRules.Refresh)
+            WorldEvent strip = new WorldEvent(24, "ashford", WorldEventTypes.CharterFragmentFound, OwnerIds.Player, "",
+                "Charter strip found \u2014 Ashford \u2014 the first still.");
+            string stripLine = PhoneFormat.EventLine(strip, cfg);
+            Check.Equal("[" + HudFormat.DayClock(24, cfg) + "] [+] Charter strip found \u2014 Ashford \u2014 the first still.", stripLine, "charter_fragment_found row");
+            WorldEvent proof = new WorldEvent(30, "ashford", WorldEventTypes.ProofFound, OwnerIds.Player, "",
+                "Proof found \u2014 Box 118 \u2014 cage slips signed R.M..");
+            string proofLine = PhoneFormat.EventLine(proof, cfg);
+            Check.Equal("[" + HudFormat.DayClock(30, cfg) + "] [+] Proof found \u2014 Box 118 \u2014 cage slips signed R.M..", proofLine, "proof_found row");
+            WorldEvent head = new WorldEvent(40, "ashford", WorldEventTypes.HeadSecured, OwnerIds.Player, "",
+                "Head secured \u2014 Siobhan O'Kane the Mother of the Corridor stands for the reading.");
+            string headLine = PhoneFormat.EventLine(head, cfg);
+            Check.True(headLine.StartsWith("[" + HudFormat.DayClock(40, cfg) + "] [+] Head secured \u2014 Siobhan O'Kane"), "head_secured row keeps the tag: " + headLine);
+            Check.True(BodyOf(headLine).Length <= 64 && BodyOf(headLine).EndsWith("\u2026", StringComparison.Ordinal), "long head_secured summary clipped to 64: " + headLine);
+            WorldEvent met = new WorldEvent(50, "ashford", WorldEventTypes.ContactMet, OwnerIds.Player, "",
+                "Contact made \u2014 Della Mae.");
+            string metLine = PhoneFormat.EventLine(met, cfg);
+            Check.Equal("[" + HudFormat.DayClock(50, cfg) + "] [>] Contact made \u2014 Della Mae.", metLine, "contact_met row");
+            WorldEvent flipped = new WorldEvent(60, "ashford", WorldEventTypes.ContactFlipped, OwnerIds.Player, "",
+                "Contact flipped \u2014 Della Mae.");
+            string flippedLine = PhoneFormat.EventLine(flipped, cfg);
+            Check.Equal("[" + HudFormat.DayClock(60, cfg) + "] [+] Contact flipped \u2014 Della Mae.", flippedLine, "contact_flipped row");
+            List<string> feed = DigestFormat.BuildFeed(new List<WorldEvent> { strip, proof, head, met, flipped }, cfg, 8);
+            Check.Equal(5, feed.Count, "digest feed carries all five Wave P3 rows");
+            Check.Equal(flippedLine, feed[0], "digest feed newest first");
         }
     }
 }

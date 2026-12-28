@@ -103,8 +103,10 @@ namespace Underlord.UI
         private void OnEnable()
         {
             Subscribe();
+            AccessibilityState.Changed += ApplySweetSpotPalette;
             ApplyStaticText();
             ApplyBandGeometry();
+            ApplySweetSpotPalette();
             SyncNow();
         }
 
@@ -115,13 +117,38 @@ namespace Underlord.UI
             Subscribe();
             ApplyStaticText();
             ApplyBandGeometry();
+            ApplySweetSpotPalette();
             SyncNow();
         }
 
         private void OnDisable()
         {
+            AccessibilityState.Changed -= ApplySweetSpotPalette;
             Unsubscribe();
             HideAll();
+        }
+
+        /// <summary>
+        /// Access tab (Phase 4): colours the SWEET SPOT meter from SweetSpotPalette.For(AccessibilityState.SweetSpotMode)
+        /// — bandPerfect = sweet spot (amber #FFD27A / white #FFFFFF / cyan #3FD0FF), bandGoodLeft/Right = good
+        /// bands, bandMissLeft/Right = miss bands, meterBack = the track backing (#1C1815 / #000000 / #0F0D0C).
+        /// Runs in OnEnable, Start and on AccessibilityState.Changed; geometry stays owned by ApplyBandGeometry.
+        /// </summary>
+        private void ApplySweetSpotPalette()
+        {
+            SweetSpotColors p = SweetSpotPalette.For(AccessibilityState.SweetSpotMode);
+            SetImageColor(bandPerfect, p.SweetR, p.SweetG, p.SweetB, p.SweetA);
+            SetImageColor(bandGoodLeft, p.GoodR, p.GoodG, p.GoodB, p.GoodA);
+            SetImageColor(bandGoodRight, p.GoodR, p.GoodG, p.GoodB, p.GoodA);
+            SetImageColor(bandMissLeft, p.MissR, p.MissG, p.MissB, p.MissA);
+            SetImageColor(bandMissRight, p.MissR, p.MissG, p.MissB, p.MissA);
+            SetImageColor(meterBack, p.TrackR, p.TrackG, p.TrackB, p.TrackA);
+        }
+
+        private static void SetImageColor(Image image, float r, float g, float b, float a)
+        {
+            if (image == null) return;
+            image.color = new Color(r, g, b, a);
         }
 
         private void Subscribe()
