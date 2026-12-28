@@ -57,6 +57,40 @@ namespace Underlord.UI
     }
 
     /// <summary>
+    /// One carried-ingredient chip of the HUD ingredient pouch view-model (pure data; no UnityEngine).
+    /// Produced by <see cref="HotbarFormat.Pouch(IReadOnlyList{IngredientStock}, Func{string, string}, int)"/>.
+    ///   IngredientId  IngredientStock.ingredientId (Core ingredient id)
+    ///   IconId        icon-kit lookup key = IngredientId (IconSprites.Get(IngredientId) -> ui_icon_&lt;id&gt;.png)
+    ///   Name          display name (catalog displayName, else Title(IngredientId))
+    ///   Count         IngredientStock.count (&gt; 0)
+    ///   CountText     "×N" (U+00D7 + invariant count)
+    /// </summary>
+    public sealed class PouchChip
+    {
+        public string IngredientId = "";
+        public string IconId = "";
+        public string Name = "";
+        public int Count;
+        public string CountText = "";
+    }
+
+    /// <summary>
+    /// View-model of the HUD ingredient pouch strip (HUD_Pouch): the carried ingredient stacks in
+    /// stack order, at most <see cref="HotbarFormat.PouchMaxChips"/> chips + the overflow count.
+    ///   Chips       up to maxChips chips (stack order; null / non-positive / blank-id entries skipped)
+    ///   Overflow    number of further distinct carried ingredients that did not fit (HUD_Pouch_More "+N")
+    ///   TotalCount  sum of every carried stack count (chips + overflow)
+    ///   Visible     true when there is at least one chip (the pouch is hidden otherwise)
+    /// </summary>
+    public sealed class PouchView
+    {
+        public List<PouchChip> Chips = new List<PouchChip>();
+        public int Overflow;
+        public int TotalCount;
+        public bool Visible;
+    }
+
+    /// <summary>
     /// Phase 1 HUD hotbar — pure, engine-free view-model (namespace Underlord.UI, assembly UL.Gameplay;
     /// BCL only, no UnityEngine). One home for the hotbar / keycap copy and tokens so the runtime
     /// renderer (HotbarHudUI) stays a thin 64 px cell painter and Tools/HandsVerifier can test the
@@ -111,6 +145,18 @@ namespace Underlord.UI
         public const string Multiply = "\u00D7";      // × (count prefix: "×5")
         public const string CapacitySuffix = " slots";
         public const string IconPrefix = "product_";
+
+        // ingredient pouch strip (HUD_Pouch, above the hotbar panel)
+        /// <summary>Max ingredient chips drawn in the pouch strip; further distinct ingredients collapse into "+N".</summary>
+        public const int PouchMaxChips = 6;
+        /// <summary>Left caption of the pouch strip.</summary>
+        public const string PouchCaption = "MIX-INS";
+        /// <summary>Height of the pouch strip (px).</summary>
+        public const float PouchHeight = 34f;
+        /// <summary>Vertical gap between the top of the hotbar root and the pouch strip (px): pouch y = RootHeight + PouchGap.</summary>
+        public const float PouchGap = 6f;
+        /// <summary>Prefix of the overflow read-out ("+N").</summary>
+        public const string PouchMorePrefix = "+";
 
         // colour tokens (mirror UiKit hexes; BCL strings so UL.Gameplay does not depend on UL.UI)
         public const string ColorCream = "cream";
@@ -482,6 +528,82 @@ namespace Underlord.UI
                 if (!current[i].Empty) return i;
             }
             return sel;
+        }
+
+        // ------------------------------------------------------------------ ingredient pouch (HUD_Pouch)
+
+        /// <summary>Pouch chip count text: "×N" (U+00D7 + invariant count); count &lt;= 0 -> "".</summary>
+        public static string PouchCountText(int count)
+        {
+            if (count <= 0) return "";
+            return Multiply + count.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Overflow read-out for the pouch strip: "+N" when overflow &gt; 0, else "".</summary>
+        public static string PouchMoreText(int overflow)
+        {
+            if (overflow <= 0) return "";
+            return PouchMorePrefix + overflow.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Ingredient pouch view-model over the carried ingredient stacks (PlayerProgress.ingredients /
+        /// GameManager.Ingredients, acquisition order). Null entries, count &lt;= 0 and blank ids are
+        /// skipped; order is kept. The first <paramref name="maxChips"/> (default 6; negative -> 0)
+        /// valid stacks become chips { IngredientId, IconId = ingredientId, Name = nameOf(id) or
+        /// Title(id) when null/blank, Count, CountText = "×N" }; the rest count toward Overflow;
+        /// TotalCount sums every valid stack. Visible = at least one chip. Null stocks -> empty view
+        /// (Visible false). Never mutates the list; never throws.
+        /// </summary>
+        public static PouchView Pouch(IReadOnlyList<IngredientStock> stocks, Func<string, string> nameOf = null, int maxChips = PouchMaxChips)
+        {
+            PouchView view = new PouchView();
+            if (stocks == null) return view;
+            int max = maxChips < 0 ? 0 : maxChips;
+            long total = 0;
+            for (int i = 0; i < stocks.Count; i++)
+            {
+                IngredientStock s = stocks[i];
+                if (s == null || s.count <= 0) continue;
+                string id = s.ingredientId;
+                if (string.IsNullOrWhiteSpace(id)) continue;
+                total += s.count;
+                if (view.Chips.Count >= max) { view.Overflow++; continue; }
+                string resolved = nameOf != null ? nameOf(id) : null;
+                string name = !string.IsNullOrWhiteSpace(resolved) ? resolved.Trim() : Title(id);
+                PouchChip chip = new PouchChip();
+                chip.IngredientId = id;
+                chip.IconId = id;
+                chip.Name = name;
+                chip.Count = s.count;
+                chip.CountText = PouchCountText(s.count);
+                view.Chips.Add(chip);
+            }
+            view.TotalCount = total > int.MaxValue ? int.MaxValue : (int)total;
+            view.Visible = view.Chips.Count > 0;
+            return view;
+        }
+
+        /// <summary>
+        /// Pouch for the current game: GameManager.Ingredients mapped with the catalog's ingredient
+        /// displayName (Catalog.FindIngredient(id).displayName; null/blank -> Title(id)), max 6 chips.
+        /// Null gm / no state / no player -> empty view (Visible false). Null-safe.
+        /// </summary>
+        public static PouchView Pouch(GameManager gm, int maxChips = PouchMaxChips)
+        {
+            if (!IsVisible(gm)) return new PouchView();
+            IReadOnlyList<IngredientStock> stocks = gm.Ingredients;
+            WorldCatalog catalog = gm.Catalog;
+            Func<string, string> nameOf = null;
+            if (catalog != null)
+            {
+                nameOf = delegate(string id)
+                {
+                    IngredientData d = catalog.FindIngredient(id);
+                    return d != null ? d.displayName : null;
+                };
+            }
+            return Pouch(stocks, nameOf, maxChips);
         }
 
         // ------------------------------------------------------------------ keycap badge geometry (prompt pill)

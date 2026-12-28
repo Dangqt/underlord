@@ -9,7 +9,7 @@ using Underlord.UI;
 
 namespace Underlord.Core.Tests
 {
-    /// <summary>Pure tests for VendorScreenFormat (vendor titles, bulk selector, capacity / affordability, rows, feedback).</summary>
+    /// <summary>Pure tests for VendorScreenFormat (vendor titles, bulk selector, capacity / affordability, rows, feedback, paged 5x3 grid, cell copy, inventory).</summary>
     [TestFixture]
     public class VendorScreenFormatTests
     {
@@ -285,10 +285,18 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("…", VendorScreenFormat.Truncate("abcdef", 1));
             Assert.AreEqual("", VendorScreenFormat.Truncate("abcdef", 0));
             Assert.AreEqual("", VendorScreenFormat.Truncate(null, 5));
-            Assert.AreEqual("[W/S] item · [A/D] bulk · [Enter] buy · [Esc] close", VendorScreenFormat.Hint);
+            Assert.AreEqual("[WASD/Arrows] pick · [Q/E] page · [Z/X] bulk · [Enter] buy · [Esc] close", VendorScreenFormat.Hint);
+            Assert.IsTrue(VendorScreenFormat.Hint.Length <= 74, "hint fits one line: " + VendorScreenFormat.Hint.Length);
             Assert.AreEqual("[Enter] Buy", VendorScreenFormat.BuyAction);
             Assert.AreEqual("Buy", VendorScreenFormat.BuyButtonLabel);
-            Assert.AreEqual(8, VendorScreenFormat.VisibleRows);
+            Assert.AreEqual(15, VendorScreenFormat.VisibleRows);
+            Assert.AreEqual(5, VendorScreenFormat.GridColumns);
+            Assert.AreEqual(3, VendorScreenFormat.GridRows);
+            Assert.AreEqual(15, VendorScreenFormat.PageSize);
+            Assert.AreEqual(26, VendorScreenFormat.MaxCellTitleLength);
+            Assert.AreEqual(8, VendorScreenFormat.InventoryMaxLines);
+            Assert.AreEqual("YOUR INVENTORY", VendorScreenFormat.InventoryTitle);
+            Assert.AreEqual("Empty — nothing bought yet.", VendorScreenFormat.InventoryEmptyLine);
             Assert.AreEqual(1, VendorScreenFormat.BulkCount(VendorScreenFormat.BulkDefaultIndex));
         }
 
@@ -305,6 +313,241 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(v.capacityOk);
             Assert.IsTrue(v.canBuy);
             Assert.AreEqual("", VendorScreenFormat.RowLine(v, true));
+        }
+
+        // ------------------------------------------------------------------ paged 5 x 3 grid + cell copy + inventory
+
+        [Test]
+        public void Pages_PageMathAndCellMapping()
+        {
+            Assert.AreEqual(1, VendorScreenFormat.PageCount(0));
+            Assert.AreEqual(1, VendorScreenFormat.PageCount(-3));
+            Assert.AreEqual(1, VendorScreenFormat.PageCount(1));
+            Assert.AreEqual(1, VendorScreenFormat.PageCount(15));
+            Assert.AreEqual(2, VendorScreenFormat.PageCount(16));
+            Assert.AreEqual(3, VendorScreenFormat.PageCount(45));
+            Assert.AreEqual(4, VendorScreenFormat.PageCount(46));
+            Assert.AreEqual(0, VendorScreenFormat.PageFor(-1));
+            Assert.AreEqual(0, VendorScreenFormat.PageFor(0));
+            Assert.AreEqual(0, VendorScreenFormat.PageFor(14));
+            Assert.AreEqual(1, VendorScreenFormat.PageFor(15));
+            Assert.AreEqual(2, VendorScreenFormat.PageFor(44));
+            Assert.AreEqual(3, VendorScreenFormat.PageFor(45));
+            Assert.AreEqual(0, VendorScreenFormat.ClampIndex(-4, 45));
+            Assert.AreEqual(44, VendorScreenFormat.ClampIndex(99, 45));
+            Assert.AreEqual(0, VendorScreenFormat.ClampIndex(7, 0), "empty list clamps to 0");
+            Assert.AreEqual(0, VendorScreenFormat.ClampPage(-2, 45));
+            Assert.AreEqual(2, VendorScreenFormat.ClampPage(9, 45));
+            Assert.AreEqual(0, VendorScreenFormat.PageStart(0, 45));
+            Assert.AreEqual(15, VendorScreenFormat.PageStart(1, 45));
+            Assert.AreEqual(30, VendorScreenFormat.PageStart(2, 45));
+            Assert.AreEqual(0, VendorScreenFormat.PageStart(5, 0));
+            Assert.AreEqual(0, VendorScreenFormat.SlotFor(0));
+            Assert.AreEqual(14, VendorScreenFormat.SlotFor(14));
+            Assert.AreEqual(0, VendorScreenFormat.SlotFor(15));
+            Assert.AreEqual(14, VendorScreenFormat.SlotFor(44));
+            Assert.AreEqual(0, VendorScreenFormat.SlotFor(-3));
+            Assert.AreEqual(0, VendorScreenFormat.CellOfferIndex(0, 0, 45));
+            Assert.AreEqual(14, VendorScreenFormat.CellOfferIndex(0, 14, 45));
+            Assert.AreEqual(15, VendorScreenFormat.CellOfferIndex(1, 0, 45));
+            Assert.AreEqual(44, VendorScreenFormat.CellOfferIndex(2, 14, 45));
+            Assert.AreEqual(-1, VendorScreenFormat.CellOfferIndex(2, 4, 34), "partial last page: empty cell");
+            Assert.AreEqual(33, VendorScreenFormat.CellOfferIndex(2, 3, 34));
+            Assert.AreEqual(-1, VendorScreenFormat.CellOfferIndex(0, -1, 45));
+            Assert.AreEqual(-1, VendorScreenFormat.CellOfferIndex(0, 15, 45));
+            Assert.AreEqual(-1, VendorScreenFormat.CellOfferIndex(0, 0, 0), "empty list has no offer cells");
+        }
+
+        [Test]
+        public void PageText_FormatAndClamp()
+        {
+            Assert.AreEqual("Page 1 / 3 · 45 items", VendorScreenFormat.PageText(1, 3, 45));
+            Assert.AreEqual("Page 2 / 3 · 45 items", VendorScreenFormat.PageText(2, 3, 45));
+            Assert.AreEqual("Page 3 / 3 · 45 items", VendorScreenFormat.PageText(9, 3, 45), "page clamped high");
+            Assert.AreEqual("Page 1 / 3 · 45 items", VendorScreenFormat.PageText(-4, 3, 45), "page clamped low");
+            Assert.AreEqual("Page 1 / 1 · 1 item", VendorScreenFormat.PageText(1, 1, 1), "singular item");
+            Assert.AreEqual("Page 1 / 1 · 0 items", VendorScreenFormat.PageText(0, 0, 0), "empty list");
+            Assert.AreEqual("Page 1 / 1 · 0 items", VendorScreenFormat.PageText(1, 1, -5));
+        }
+
+        [Test]
+        public void GridMove_HorizontalLinearClamp()
+        {
+            // 45 offers = 3 pages of 15 (5 x 3)
+            Assert.AreEqual(1, VendorScreenFormat.GridMove(0, 1, 0, 45));
+            Assert.AreEqual(0, VendorScreenFormat.GridMove(0, -1, 0, 45), "clamps at the first offer");
+            Assert.AreEqual(5, VendorScreenFormat.GridMove(4, 1, 0, 45), "row end crosses to the next row");
+            Assert.AreEqual(15, VendorScreenFormat.GridMove(14, 1, 0, 45), "last cell of a page crosses to the next page");
+            Assert.AreEqual(14, VendorScreenFormat.GridMove(15, -1, 0, 45), "first cell of a page crosses back");
+            Assert.AreEqual(44, VendorScreenFormat.GridMove(44, 1, 0, 45), "clamps at the last offer");
+            Assert.AreEqual(7, VendorScreenFormat.GridMove(7, 0, 0, 45), "no move keeps the selection");
+            Assert.AreEqual(0, VendorScreenFormat.GridMove(3, 1, 0, 0), "empty list");
+            Assert.AreEqual(3, VendorScreenFormat.GridMove(3, 1, 0, 4), "clamps to count-1");
+            Assert.AreEqual(3, VendorScreenFormat.GridMove(99, 1, 0, 4), "input clamped first");
+            Assert.AreEqual(1, VendorScreenFormat.GridMove(0, 1, 0, 20, 4, 8), "generic 4 x 2 grid: dx +1");
+            Assert.AreEqual(8, VendorScreenFormat.GridMove(7, 1, 0, 20, 4, 8), "generic grid: last cell of page 0 -> page 1 first");
+        }
+
+        [Test]
+        public void GridMove_VerticalWrapsWithinPage()
+        {
+            // 45 offers = 3 pages of 15 (5 columns x 3 rows)
+            Assert.AreEqual(5, VendorScreenFormat.GridMove(0, 0, 1, 45));
+            Assert.AreEqual(10, VendorScreenFormat.GridMove(5, 0, 1, 45));
+            Assert.AreEqual(0, VendorScreenFormat.GridMove(10, 0, 1, 45), "down from the last row wraps to the top row of the page");
+            Assert.AreEqual(10, VendorScreenFormat.GridMove(0, 0, -1, 45), "up from the top row wraps to the last row of the page");
+            Assert.AreEqual(5, VendorScreenFormat.GridMove(10, 0, -1, 45));
+            Assert.AreEqual(20, VendorScreenFormat.GridMove(15, 0, 1, 45), "page 1 stays on page 1");
+            Assert.AreEqual(37, VendorScreenFormat.GridMove(32, 0, 1, 45), "same column kept");
+            Assert.AreEqual(32, VendorScreenFormat.GridMove(42, 0, 1, 45), "page 2 wraps inside page 2");
+            Assert.AreEqual(35, VendorScreenFormat.GridMove(40, 0, -1, 45), "wrap keeps column 0 on page 2 (row 2 -> row 1 = slot 5)");
+            Assert.AreEqual(30, VendorScreenFormat.GridMove(35, 0, -1, 45), "row 1 -> row 0 = first offer of page 2");
+            Assert.AreEqual(34, VendorScreenFormat.GridMove(45, 0, 1, 45));
+            // partial last page: count 34 -> page 2 holds slots 0..3 (indices 30..33)
+            Assert.AreEqual(33, VendorScreenFormat.GridMove(30, 0, -1, 34), "missing cell on a partial page clamps to the last offer on that page");
+            Assert.AreEqual(33, VendorScreenFormat.GridMove(30, 0, 1, 34));
+            Assert.AreEqual(33, VendorScreenFormat.GridMove(31, 0, 1, 34), "col 1 row 0 -> col 1 row 1 = index 36 missing -> clamps to 33");
+            // generic 4 x 2 grid
+            Assert.AreEqual(0, VendorScreenFormat.GridMove(4, 0, 1, 20, 4, 8), "generic 4 x 2: row 1 wraps to row 0");
+            Assert.AreEqual(4, VendorScreenFormat.GridMove(0, 0, 1, 20, 4, 8));
+            Assert.AreEqual(12, VendorScreenFormat.GridMove(8, 0, -1, 20, 4, 8), "page 1 col 0 row 0 -> row 1 = 12");
+        }
+
+        [Test]
+        public void CellCopy_TitlePriceOwnedKind()
+        {
+            VendorItemView b = VendorScreenFormat.BuildView(Bottle("bourbon", "Small-Batch Bourbon", 10), 3, 160, 0, 100);
+            Assert.AreEqual("Small-Batch Bourbon", VendorScreenFormat.CellTitle(b), "19 chars fits 26");
+            Assert.AreEqual("$10", VendorScreenFormat.PriceLine(b));
+            Assert.AreEqual("3/160", VendorScreenFormat.OwnedTag(b));
+            Assert.AreEqual("BOTTLE", VendorScreenFormat.KindTag(false));
+            Assert.AreEqual("Bottle · base stock", VendorScreenFormat.KindLine(false));
+            Assert.AreEqual("Owned 3 / 160", VendorScreenFormat.DetailOwnedLine(b));
+
+            VendorItemView i = VendorScreenFormat.BuildView(Ingredient("hot_sauce", "Hot Sauce", 4), 0, 20, 0, 100);
+            Assert.AreEqual("$4", VendorScreenFormat.PriceLine(i));
+            Assert.AreEqual("0/20", VendorScreenFormat.OwnedTag(i), "capped items always show owned/cap");
+            Assert.AreEqual("MIX-IN", VendorScreenFormat.KindTag(true));
+            Assert.AreEqual("Mix-in ingredient", VendorScreenFormat.KindLine(true));
+            Assert.AreEqual("Owned 0 / 20", VendorScreenFormat.DetailOwnedLine(i));
+
+            VendorItemView uncapped = VendorScreenFormat.BuildView(Ingredient("herb", "Heartland Green", 8), 0, 0, 0, 100);
+            Assert.AreEqual("", VendorScreenFormat.OwnedTag(uncapped), "uncapped + unowned = no tag");
+            Assert.AreEqual("Owned 0", VendorScreenFormat.DetailOwnedLine(uncapped));
+            VendorItemView uncappedOwned = VendorScreenFormat.BuildView(Ingredient("herb", "Heartland Green", 8), 7, 0, 0, 100);
+            Assert.AreEqual("×7", VendorScreenFormat.OwnedTag(uncappedOwned));
+            Assert.AreEqual("Owned 7", VendorScreenFormat.DetailOwnedLine(uncappedOwned));
+
+            VendorItemView neg = VendorScreenFormat.BuildView(Ingredient("x", "X", -5), -2, -1, 0, 0);
+            Assert.AreEqual("$0", VendorScreenFormat.PriceLine(neg));
+            Assert.AreEqual("", VendorScreenFormat.CellTitle(default(VendorItemView)));
+            Assert.AreEqual("$0", VendorScreenFormat.PriceLine(default(VendorItemView)));
+        }
+
+        [Test]
+        public void TruncateWord_WordAwareAndHardClip()
+        {
+            Assert.AreEqual("", VendorScreenFormat.TruncateWord(null, 26));
+            Assert.AreEqual("abc", VendorScreenFormat.TruncateWord("abc", 26));
+            Assert.AreEqual("…", VendorScreenFormat.TruncateWord("abcdef", 1));
+            Assert.AreEqual("", VendorScreenFormat.TruncateWord("abcdef", 0));
+            string exact26 = "12345678901234567890123456";
+            Assert.AreEqual(exact26, VendorScreenFormat.TruncateWord(exact26, 26), "exactly 26 untouched");
+            // 27+ chars: word boundary cut keeps >= 8 chars
+            Assert.AreEqual("Small-Batch Bourbon…", VendorScreenFormat.TruncateWord("Small-Batch Bourbon Reserve", 22));
+            // trailing space at the boundary is trimmed
+            string spaced = "Alpha Bravo Charlie Delta Echo Foxtrot";
+            string cut = VendorScreenFormat.TruncateWord(spaced, 26);
+            Assert.IsTrue(cut.Length <= 26, cut);
+            Assert.IsTrue(cut.EndsWith("…", System.StringComparison.Ordinal), cut);
+            Assert.AreEqual("Alpha Bravo Charlie Delta…", cut);
+            // single long word: no boundary -> hard clip to max chars
+            string hard = VendorScreenFormat.TruncateWord("Supercalifragilisticexpialidocious", 26);
+            Assert.AreEqual(26, hard.Length, hard);
+            Assert.AreEqual("Supercalifragilisticexpia…", hard);
+            // only an early space (< 8 chars head) -> hard clip
+            string early = VendorScreenFormat.TruncateWord("Big Supercalifragilisticexpialidocious", 26);
+            Assert.AreEqual(26, early.Length, early);
+            Assert.AreEqual("Big Supercalifragilistice…", early);
+
+            VendorItemView longView = VendorScreenFormat.BuildView(Ingredient("tonic", "Extremely Long Imported Tonic Water", 12), 0, 20, 0, 100);
+            string title = VendorScreenFormat.CellTitle(longView);
+            Assert.AreEqual("Extremely Long Imported…", title);
+            Assert.IsTrue(title.Length <= VendorScreenFormat.MaxCellTitleLength, title);
+        }
+
+        [Test]
+        public void Inventory_EntriesLinesAndIconId()
+        {
+            InventoryEntry b = VendorScreenFormat.MakeInventoryEntry(" bourbon ", "Small-Batch Bourbon", 2, false);
+            Assert.AreEqual("bourbon", b.id);
+            Assert.AreEqual("bourbon", b.iconId, "bottle icon id = product id");
+            Assert.AreEqual("Small-Batch Bourbon", b.name);
+            Assert.AreEqual(2, b.count);
+            Assert.IsFalse(b.isIngredient);
+
+            InventoryEntry i = VendorScreenFormat.MakeInventoryEntry("hot_sauce", "", 3, true);
+            Assert.AreEqual("hot_sauce", i.iconId, "ingredient icon id = ingredient id");
+            Assert.AreEqual("hot_sauce", i.name, "missing name falls back to the id");
+            Assert.IsTrue(i.isIngredient);
+            Assert.AreEqual(0, VendorScreenFormat.MakeInventoryEntry("x", "X", -4, true).count, "negative count clamps to 0");
+            Assert.AreEqual("Hot Sauce ×10", VendorScreenFormat.InventoryLine(VendorScreenFormat.MakeInventoryEntry("hot_sauce", "Hot Sauce", 10, true)));
+            Assert.AreEqual("bourbon ×2", VendorScreenFormat.InventoryLine(VendorScreenFormat.MakeInventoryEntry("bourbon", "", 2, false)), "nameless line uses the id");
+            Assert.AreEqual("Item ×0", VendorScreenFormat.InventoryLine(default(InventoryEntry)), "empty entry line");
+
+            List<InventoryEntry> raw = new List<InventoryEntry>
+            {
+                VendorScreenFormat.MakeInventoryEntry("bourbon", "Small-Batch Bourbon", 2, false),
+                VendorScreenFormat.MakeInventoryEntry("hot_sauce", "Hot Sauce", 3, true),
+                VendorScreenFormat.MakeInventoryEntry("bourbon", "Small-Batch Bourbon", 3, false),
+                VendorScreenFormat.MakeInventoryEntry("rye", "Rye", 0, false)
+            };
+            List<InventoryEntry> merged = VendorScreenFormat.NormalizeInventory(raw);
+            Assert.AreEqual(2, merged.Count, "duplicates merged, zero-count dropped");
+            Assert.AreEqual("bourbon", merged[0].id, "first-seen order kept");
+            Assert.AreEqual(5, merged[0].count, "same-product bottle stacks summed");
+            Assert.AreEqual(3, merged[1].count);
+            Assert.AreEqual(0, VendorScreenFormat.NormalizeInventory(null).Count, "null-safe");
+            Assert.AreEqual("2 stacks · 8 items", VendorScreenFormat.InventoryCountLine(raw));
+            Assert.AreEqual("1 stack · 5 items", VendorScreenFormat.InventoryCountLine(new List<InventoryEntry> { VendorScreenFormat.MakeInventoryEntry("bourbon", "Small-Batch Bourbon", 5, false) }));
+            Assert.AreEqual("0 stacks · 0 items", VendorScreenFormat.InventoryCountLine(new List<InventoryEntry>()));
+        }
+
+        [Test]
+        public void Inventory_EmptyOverflowAndText()
+        {
+            List<InventoryEntry> empty = new List<InventoryEntry>();
+            Assert.AreEqual("Empty — nothing bought yet.", VendorScreenFormat.InventoryText(empty, 8));
+            Assert.AreEqual("Empty — nothing bought yet.", VendorScreenFormat.InventoryText(null, 8));
+            Assert.AreEqual(0, VendorScreenFormat.InventoryHidden(empty, 8));
+
+            List<InventoryEntry> one = new List<InventoryEntry> { VendorScreenFormat.MakeInventoryEntry("bourbon", "Small-Batch Bourbon", 5, false) };
+            Assert.AreEqual("Small-Batch Bourbon ×5", VendorScreenFormat.InventoryText(one, 8));
+            Assert.AreEqual(0, VendorScreenFormat.InventoryHidden(one, 8));
+
+            List<InventoryEntry> ten = new List<InventoryEntry>();
+            for (int n = 1; n <= 10; n++) ten.Add(VendorScreenFormat.MakeInventoryEntry("item_" + n, "Item " + n, n, n % 2 == 0));
+            string text = VendorScreenFormat.InventoryText(ten, 8);
+            string[] lines = text.Split('\n');
+            Assert.AreEqual(8, lines.Length, "8 rows incl. the overflow row");
+            Assert.AreEqual("Item 1 ×1", lines[0]);
+            Assert.AreEqual("Item 7 ×7", lines[6]);
+            Assert.AreEqual("+3 more", lines[7], "7 stacks shown + 3 hidden = 10");
+            Assert.AreEqual(3, VendorScreenFormat.InventoryHidden(ten, 8));
+            Assert.AreEqual("+10 more", VendorScreenFormat.InventoryText(ten, 1), "single row = overflow line only");
+            Assert.AreEqual(10, VendorScreenFormat.InventoryHidden(ten, 1));
+            string all = VendorScreenFormat.InventoryText(ten, 0);
+            Assert.AreEqual(10, all.Split('\n').Length, "maxLines <= 0 = unlimited");
+            Assert.AreEqual(0, VendorScreenFormat.InventoryHidden(ten, 0));
+            Assert.IsFalse(all.Contains("more"));
+
+            List<InventoryEntry> eight = new List<InventoryEntry>();
+            for (int n = 1; n <= 8; n++) eight.Add(VendorScreenFormat.MakeInventoryEntry("item_" + n, "Item " + n, 1, false));
+            string fit = VendorScreenFormat.InventoryText(eight, 8);
+            Assert.AreEqual(8, fit.Split('\n').Length, "exactly 8 stacks fit with no overflow row");
+            Assert.IsFalse(fit.Contains("more"));
+            Assert.AreEqual("+3 more", VendorScreenFormat.InventoryMoreLine(3));
+            Assert.AreEqual("+0 more", VendorScreenFormat.InventoryMoreLine(-2));
         }
     }
 }

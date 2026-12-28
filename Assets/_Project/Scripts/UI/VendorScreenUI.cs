@@ -11,35 +11,71 @@ namespace Underlord.UI
 {
     /// <summary>
     /// Phase 2 Shop / Vendor Counter screen (Hardware Supply, Wholesaler, Front purchases):
-    /// runtime-built legacy uGUI (UiKit tokens/sprites, no prefab, no TextMeshPro) with the item
-    /// list, per-item stock count (owned / cap), bulk +1 / +5 / +10 selector, unit × bulk = total
-    /// cost, capacity check line and clean/dirty wallet. All copy and math live in the
-    /// engine-free VendorScreenFormat (UL.Gameplay); this component only renders the view-model,
-    /// feeds keys / mouse in and calls Core on Buy.
+    /// runtime-built legacy uGUI (UiKit tokens/sprites, no prefab, no TextMeshPro) showing the
+    /// offers as a paged 5 x 3 item grid with icons, item detail, bulk selector, wallet, a live
+    /// carried-inventory panel and a footer hint. All copy and math live in the engine-free
+    /// VendorScreenFormat (UL.Gameplay); this component only renders the view-model, feeds keys /
+    /// mouse in and calls Core on Buy.
     ///
-    /// Screen contract: IScreen, ScreenId "vendor_counter", Layer LiveOverlay (cursor free,
-    /// timeScale stays 1.0 — the world keeps running and shops close at 18:00, UI_Live map),
-    /// SortOrder 0. Registered with UIScreenStack in OnEnable/Open, unregistered in
-    /// OnDisable/OnDestroy. NOTE for the host: LiveOverlay means the world keeps running while
-    /// shopping — do NOT add this to WorldTicker.pauseWhileOpen unless you want the clock frozen
-    /// (IsVisible is exposed either way).
+    /// Screen contract (unchanged): IScreen, ScreenId "vendor_counter", Layer LiveOverlay (cursor
+    /// free, timeScale stays 1.0 — the world keeps running and shops close at 18:00, UI_Live map),
+    /// BlocksWorldInput true, PausesTime false, SortOrder 0. Registered with UIScreenStack in
+    /// OnEnable/Open, unregistered in OnDisable/OnDestroy. NOTE for the host: LiveOverlay means
+    /// the world keeps running while shopping — do NOT add this to WorldTicker.pauseWhileOpen
+    /// unless you want the clock frozen (IsVisible is exposed either way).
     ///
-    /// Layout (1920 x 1080 design space): full-screen #000000 a0.55 dimmer (raycast target) +
-    /// centred 1000x720 card (ui_round_16 #14110F a0.96 + ui_outline_16 frame): VENDOR_Title,
-    /// VENDOR_Subtitle, 8 visible list rows VENDOR_Row_1..8 (Button + ui_round_8 pill;
-    /// VENDOR_Row_n_Select amber ui_outline_16 on the selected row; VENDOR_Row_n_Icon ui_icon_<id>
-    /// sprite via IconSprites with a VENDOR_Row_n_Glyph text fallback; VENDOR_Row_n_Label =
-    /// "&gt; Soda · $5 · stock 3 / 20"), detail strip VENDOR_Detail: bulk selector VENDOR_BulkLeft
-    /// "◀" / VENDOR_BulkText "+5" / VENDOR_BulkRight "▶", VENDOR_Cost "$5 × 5 = $25",
-    /// VENDOR_Summary "Bulk ×5 · $25 · clean $1,240", VENDOR_Capacity (CapacityLine, green / amber
-    /// / red by VendorCapacity), VENDOR_Wallet "Clean $1,240 · Dirty $40", VENDOR_Feedback
-    /// (green success / red refusal) and the VENDOR_Buy amber pill; VENDOR_Hint. The list scrolls
-    /// in a window of 8 rows around the selection (FirstVisibleRow).
+    /// Layout (1920 x 1080 design space; 960 x 540 = x0.5 through the CanvasScaler; runtime-built
+    /// under this transform, assumed HUD_Canvas):
+    ///   VENDOR_Panel (full-screen root, moved last-sibling on every Open so it paints over the
+    ///     HUD hotbar / pouch / all HUD widgets)
+    ///     VENDOR_Dimmer  full-screen #0F0D0C a0.985 (raycast target; opaque backdrop — 3D world
+    ///                    labels never bleed through the card)
+    ///     VENDOR_Frame   centred 1560 x 900 card, ui_round_16 #14110F opaque (a1.0), raycast ON
+    ///       VENDOR_Outline  ui_outline_16 #3A322C a0.6
+    ///       VENDOR_Accent   4 px amber strip along the top edge
+    ///       VENDOR_Title (34 Bold amber) / VENDOR_Subtitle (18 muted) / VENDOR_WalletChip
+    ///         (ui_pill panel-2) > VENDOR_Wallet ("Clean $1,240 · Dirty $40")
+    ///       VENDOR_Grid (left, x 28, y -112, 816 x 520) with 15 cells VENDOR_Cell_1..15 (Button,
+    ///         152 x 164, 14 px gaps, ui_round_8 panel-2, raycast ON): _Select (amber ui_outline_16
+    ///         when selected), _Hover (cream a0.45 ui_outline_16 on hover — visual only), _Icon
+    ///         (Image 56 x 56, IconSprites.Get(iconId), amber when selected / cream otherwise),
+    ///         _Glyph (fallback text), _Owned (top-right "3/20" / "×3"), _Name (2-line wrap,
+    ///         16 Bold, Truncate, VendorScreenFormat.CellTitle ≤ 26 chars), _Price ("$5" amber
+    ///         bold), _Kind ("BOTTLE" / "MIX-IN" 11 Bold muted).
+    ///       Pagination under the grid (y -644): VENDOR_PagePrev (◀) / VENDOR_PageText
+    ///         ("Page 1 / 3 · 45 items") / VENDOR_PageNext (▶); non-wrapping, ends disabled.
+    ///       VENDOR_Detail (right column, x 868, y -112, 664 x 340, ui_round_8 panel):
+    ///         VENDOR_Detail_Icon 72 x 72 (+ VENDOR_Detail_Glyph fallback), VENDOR_Detail_Name,
+    ///         VENDOR_Detail_Kind ("Bottle · base stock" / "Mix-in ingredient"), VENDOR_Detail_Owned
+    ///         ("Owned 3 / 20"), three bulk chips VENDOR_Bulk_0/1/2 ("+1" "+5" "+10", amber when
+    ///         selected, each with _Label), VENDOR_Cost ("$5 × 5 = $25"), VENDOR_Summary
+    ///         ("Bulk ×5 · $25 · clean $1,240"), VENDOR_Capacity (green / amber / red by
+    ///         VendorCapacity), VENDOR_Feedback (green success / red refusal, 2-line wrap, ≤ 48
+    ///         chars), VENDOR_Buy amber pill (+ VENDOR_Buy_Label).
+    ///       VENDOR_Inventory (right column, x 868, y -468, 664 x 340, ui_round_8 panel):
+    ///         VENDOR_Inventory_Title "YOUR INVENTORY", VENDOR_Inventory_Count ("2 stacks · 15
+    ///         items"), 8 rows VENDOR_InvRow_1..8 (_Icon 26 x 26 / _Glyph fallback / _Name /
+    ///         _Count "×5"), VENDOR_Inventory_Empty ("Empty — nothing bought yet."). Bottles come
+    ///         from gm.State.player.bottles (product id → icon ui_icon_<productId>, stacks of the
+    ///         same product summed), ingredients from gm.State.player.ingredients (ingredientId).
+    ///         More than 8 stacks → last row "+N more" (VendorScreenFormat.InventoryText).
+    ///       VENDOR_Hint (bottom-centre, 16 px above the card bottom).
     ///
-    /// Keys (legacy Input under #if ENABLE_LEGACY_INPUT_MANAGER): W/S or Up/Down move the item
-    /// (wrap), A/D or Left/Right cycle the bulk +1/+5/+10, Enter / KeypadEnter / Space / E buy,
-    /// Esc close. Mouse: hover selects a row (VendorRowHover), click a row selects it, ◀ / ▶
-    /// buttons cycle the bulk, Buy button buys.
+    /// Grid vs legacy row read-outs: VisibleRows = PageSize = 15 cells; FirstVisible = first
+    /// offer on the current page (PageIndex * 15); VisibleRowText/Glyph/HasIcon/Selected(slot)
+    /// address cell slot 0..14 on the current page; SelectedRowLine stays the selected offer's
+    /// list line; CellOfferIndex(slot) = page * 15 + slot (or -1 when empty).
+    ///
+    /// Interaction (no scroll/hover feedback loop): hover only paints the _Hover outline
+    /// (VendorCellHover → SetHovered/ClearHovered; never changes _selected, never re-pages).
+    /// Clicking a cell selects exactly the offer shown in it (CellOfferIndex(slot)). Keys — see
+    /// HandleKey (legacy Input in Update, guarded IsVisible && UIScreenStack.IsTop(this) &&
+    /// !ClosedThisFrame): W/A/S/D + arrows move in the 2D grid (VendorScreenFormat.GridMove:
+    /// Left/Right are linear across the list and cross page edges, Up/Down wrap rows within the
+    /// page); Q / E / PageUp / PageDown previous / next page; Z / X cycle bulk − / +;
+    /// Enter / KeypadEnter / Space buy; Esc close. MoveSelection(delta) stays a 1-D linear move
+    /// across the whole list with wrap (page follows the selection). Mouse wheel over the card
+    /// pages (VendorWheelHandler). HoveredIndex = offer index under the pointer (-1 = none).
     ///
     /// Buy: checks the shop hours (GameManager.IsShopOpenNow), then buys as many units of the
     /// selected offer as the selected bulk allows and the capacity (BottleCapacity for bottles,
@@ -50,7 +86,8 @@ namespace Underlord.UI
     /// writes Core state directly. Feedback: "Bought 5 × Soda — $25." (green), partial "Bought 3
     /// of 5 — hotbar full." / "— cap reached." / "— not enough cash.", refusals "Hotbar full." /
     /// "Ingredient cap reached." / "Not enough cash — need $N, have $M." / "Shops are shut — open
-    /// 08:00 to 18:00." (red). Rows and detail re-read Core after every buy.
+    /// 08:00 to 18:00." (red). After a buy the same offer stays selected on the same page and
+    /// the grid cells, detail, wallet and inventory panel repaint from Core.
     ///
     /// Open: Open(gm, vendorKind, vendorTitle, offers) or OpenForCounter(ShopCounterInteractable)
     /// (the hardware counter opens this through a duck-typed reflection call when
@@ -62,16 +99,44 @@ namespace Underlord.UI
     {
         public const string RuntimePanelName = "VENDOR_Panel";
         public const string VendorScreenId = "vendor_counter";
-        public const float BackdropAlpha = 0.55f;
+        /// <summary>Full-screen backdrop alpha (#0F0D0C) — opaque enough that world labels never show through the card.</summary>
+        public const float BackdropAlpha = 0.985f;
+        /// <summary>Card fill: #14110F at full opacity (no see-through).</summary>
+        public static readonly Color FrameColor = new Color(0x14 / 255f, 0x11 / 255f, 0x0F / 255f, 1f);
+        /// <summary>Backdrop fill: #0F0D0C at BackdropAlpha.</summary>
+        public static readonly Color BackdropColor = new Color(0x0F / 255f, 0x0D / 255f, 0x0C / 255f, BackdropAlpha);
 
-        private const float CardW = 1000f;
-        private const float CardH = 720f;
-        private const float RowX = 28f;
-        private const float RowW = 944f;
-        private const float RowH = 46f;
-        private const float RowPitch = 52f;
-        private const float RowTop = -96f;
-        private const float IconSize = 30f;
+        private const float CardW = 1560f;
+        private const float CardH = 900f;
+        private const float Pad = 28f;
+        private const float AccentHeight = 4f;
+
+        // Grid: 5 x 3 cells 152 x 164, 14 px gaps -> 816 x 520
+        private const float CellW = 152f;
+        private const float CellH = 164f;
+        private const float CellGap = 14f;
+        private const float GridX = Pad;
+        private const float GridY = -112f;
+        private const float GridW = VendorScreenFormat.GridColumns * CellW + (VendorScreenFormat.GridColumns - 1) * CellGap;
+        private const float GridH = VendorScreenFormat.GridRows * CellH + (VendorScreenFormat.GridRows - 1) * CellGap;
+        private const float CellIconSize = 56f;
+
+        // Pagination under the grid
+        private const float PageY = GridY - GridH - 12f;   // -644
+        private const float PageBtnW = 48f;
+        private const float PageBtnH = 44f;
+
+        // Right column: detail above, inventory below (x 868, width 664)
+        private const float ColX = GridX + GridW + 24f;    // 868
+        private const float ColW = CardW - ColX - Pad;     // 664
+        private const float DetailY = -112f;
+        private const float DetailH = 340f;
+        private const float InvY = DetailY - DetailH - 16f; // -468
+        private const float InvH = 340f;
+        private const float InvRowPitch = 36f;
+        private const float InvRowH = 30f;
+        private const float InvRowTop = -42f;
+        private const float DetailIconSize = 72f;
 
         /// <summary>Live component (set in OnEnable/Open; cleared in OnDisable when still this).</summary>
         public static VendorScreenUI Instance { get; private set; }
@@ -79,19 +144,34 @@ namespace Underlord.UI
         /// <summary>Raised after Close() when the screen was visible.</summary>
         public static Action OnClosed;
 
-        private sealed class RowWidgets
+        private sealed class CellWidgets
         {
             public GameObject root;
             public Button button;
-            public Image pill;
+            public Image background;
             public Image selection;
+            public Image hoverOutline;
             public Image icon;
             public Text glyph;
-            public Text label;
-            public VendorRowHover hover;
+            public Text name;
+            public Text price;
+            public Text owned;
+            public Text kind;
+            public VendorCellHover hover;
         }
 
-        private readonly RowWidgets[] _rows = new RowWidgets[VendorScreenFormat.VisibleRows];
+        private sealed class InventoryRowWidgets
+        {
+            public GameObject root;
+            public Image icon;
+            public Text glyph;
+            public Text name;
+            public Text count;
+        }
+
+        private readonly CellWidgets[] _cells = new CellWidgets[VendorScreenFormat.PageSize];
+        private readonly InventoryRowWidgets[] _invRows = new InventoryRowWidgets[VendorScreenFormat.InventoryMaxLines];
+        private readonly List<InventoryEntry> _inventory = new List<InventoryEntry>();
         private VendorItemOffer[] _offers = new VendorItemOffer[0];
         private ShopCounterInteractable _counter;
         private GameManager _gameOverride;
@@ -99,27 +179,51 @@ namespace Underlord.UI
         private string _vendorTitle = "";
         private int _selected;
         private int _bulkIndex = VendorScreenFormat.BulkDefaultIndex;
-        private int _scroll;
+        private int _openedFrame = -1;
+        private int _page;
+        private int _hoverIndex = -1;
         private string _feedback = "";
         private bool _feedbackError;
         private bool _uiReady;
         private GameObject _panel;
+        private Image _dimmer;
+        private Image _frame;
+        private Image _frameOutline;
+        private Image _accent;
         private Text _titleText;
         private Text _subtitleText;
-        private Text _bulkText;
+        private Text _walletText;
+        private Text _hintText;
+        private Button _pagePrev;
+        private Button _pageNext;
+        private Image _pagePrevImage;
+        private Image _pageNextImage;
+        private Text _pagePrevLabel;
+        private Text _pageNextLabel;
+        private Text _pageText;
+        private readonly Button[] _bulkChips = new Button[VendorScreenFormat.BulkStepCount];
+        private readonly Image[] _bulkChipImages = new Image[VendorScreenFormat.BulkStepCount];
+        private readonly Text[] _bulkChipLabels = new Text[VendorScreenFormat.BulkStepCount];
+        private Image _detailPanel;
+        private Image _detailIcon;
+        private Text _detailGlyph;
+        private Text _detailName;
+        private Text _detailKind;
+        private Text _detailOwned;
         private Text _costText;
         private Text _summaryText;
         private Text _capacityText;
-        private Text _walletText;
         private Text _feedbackText;
-        private Text _hintText;
-        private Button _bulkLeft;
-        private Button _bulkRight;
+        private Image _inventoryPanel;
+        private Text _inventoryTitleText;
+        private Text _inventoryCountText;
+        private Text _inventoryEmptyText;
         private Button _buyButton;
-        private UnityAction _bulkLeftAction;
-        private UnityAction _bulkRightAction;
+        private UnityAction _pagePrevAction;
+        private UnityAction _pageNextAction;
         private UnityAction _buyAction;
-        private UnityAction[] _rowActions;
+        private UnityAction[] _cellActions;
+        private UnityAction[] _bulkActions;
         private bool _buttonsBound;
 
         // ------------------------------------------------------------------ read-outs
@@ -145,11 +249,42 @@ namespace Underlord.UI
         /// <summary>Selected bulk amount (1 / 5 / 10).</summary>
         public int BulkCount { get { return VendorScreenFormat.BulkCount(_bulkIndex); } }
 
-        /// <summary>First visible list row (window of VisibleRows around the selection).</summary>
-        public int FirstVisible { get { return _scroll; } }
+        /// <summary>Zero-based grid page shown (PageFor(SelectedIndex); always valid, 0 when empty).</summary>
+        public int PageIndex { get { return _page; } }
 
-        /// <summary>Number of list rows shown at once (8).</summary>
-        public int VisibleRows { get { return VendorScreenFormat.VisibleRows; } }
+        /// <summary>Total grid pages (PageCount(OfferCount); at least 1).</summary>
+        public int PageCount { get { return VendorScreenFormat.PageCount(OfferCount); } }
+
+        /// <summary>Cells per page (15 = 5 x 3).</summary>
+        public int PageSize { get { return VendorScreenFormat.PageSize; } }
+
+        /// <summary>First visible slot on the current page = PageIndex * PageSize (0 when empty).</summary>
+        public int FirstVisible { get { return VendorScreenFormat.PageStart(_page, OfferCount); } }
+
+        /// <summary>Number of visible grid cells per page (15).</summary>
+        public int VisibleRows { get { return VendorScreenFormat.PageSize; } }
+
+        /// <summary>Offer index shown in cell slot 0..PageSize-1 on the current page, or -1 when the cell is empty.</summary>
+        public int CellOfferIndex(int slot)
+        {
+            return VendorScreenFormat.CellOfferIndex(_page, slot, OfferCount);
+        }
+
+        /// <summary>Cell slot (0..14) of the selected offer on the current page (-1 when empty).</summary>
+        public int SelectedCellSlot()
+        {
+            if (OfferCount <= 0) return -1;
+            return _selected - _page * VendorScreenFormat.PageSize;
+        }
+
+        /// <summary>Offer index under the mouse pointer (-1 when none); visual only, never the selection.</summary>
+        public int HoveredIndex { get { return _hoverIndex; } }
+
+        /// <summary>Pagination line currently painted ("Page 1 / 3 · 45 items").</summary>
+        public string PageLabel { get { return _pageText != null ? _pageText.text : ""; } }
+
+        /// <summary>Inventory panel text read-out ("Small-Batch Bourbon ×5\nHot Sauce ×10" / "Empty — nothing bought yet.").</summary>
+        public string InventoryText { get { return VendorScreenFormat.InventoryText(_inventory, VendorScreenFormat.InventoryMaxLines); } }
 
         /// <summary>List row line of the selected offer at the current bulk and Core state ("" when empty).</summary>
         public string SelectedRowLine
@@ -163,34 +298,41 @@ namespace Underlord.UI
             }
         }
 
-        /// <summary>Visible row text for slot 0..VisibleRows-1 ("" when that slot is empty).</summary>
+        /// <summary>Visible cell text for slot 0..PageSize-1 ("" when that cell is empty).</summary>
         public string VisibleRowText(int slot)
         {
-            if (slot < 0 || slot >= VendorScreenFormat.VisibleRows) return "";
-            int index = _scroll + slot;
-            if (_offers == null || index < 0 || index >= _offers.Length) return "";
+            if (slot < 0 || slot >= VendorScreenFormat.PageSize) return "";
+            int index = VendorScreenFormat.CellOfferIndex(_page, slot, OfferCount);
+            if (index < 0) return "";
             return VendorScreenFormat.RowLine(BuildViewAt(index), index == _selected);
         }
 
-        /// <summary>Glyph text currently shown for visible row slot 0..VisibleRows-1 ("" when the slot is empty or the icon sprite is shown).</summary>
+        /// <summary>Glyph text held by cell slot 0..PageSize-1 ("" when the slot is empty; retained as fallback data when the icon sprite is shown).</summary>
         public string VisibleRowGlyph(int slot)
         {
-            if (slot < 0 || slot >= _rows.Length || _rows[slot] == null || _rows[slot].glyph == null) return "";
-            return _rows[slot].glyph.text;
+            if (slot < 0 || slot >= _cells.Length || _cells[slot] == null || _cells[slot].glyph == null) return "";
+            return _cells[slot].glyph.text;
         }
 
-        /// <summary>True when visible row slot 0..VisibleRows-1 is showing the icon sprite (glyph hidden).</summary>
+        /// <summary>True when cell slot 0..PageSize-1 is showing the icon sprite (glyph hidden).</summary>
         public bool VisibleRowHasIcon(int slot)
         {
-            if (slot < 0 || slot >= _rows.Length || _rows[slot] == null) return false;
-            return _rows[slot].icon != null && _rows[slot].icon.gameObject.activeSelf && _rows[slot].icon.sprite != null;
+            if (slot < 0 || slot >= _cells.Length || _cells[slot] == null) return false;
+            return _cells[slot].icon != null && _cells[slot].icon.gameObject.activeSelf && _cells[slot].icon.sprite != null;
         }
 
-        /// <summary>True when visible row slot 0..VisibleRows-1 carries the amber selection outline.</summary>
+        /// <summary>True when cell slot 0..PageSize-1 carries the amber selection outline.</summary>
         public bool VisibleRowSelected(int slot)
         {
-            if (slot < 0 || slot >= _rows.Length || _rows[slot] == null) return false;
-            return _rows[slot].selection != null && _rows[slot].selection.gameObject.activeSelf;
+            if (slot < 0 || slot >= _cells.Length || _cells[slot] == null) return false;
+            return _cells[slot].selection != null && _cells[slot].selection.gameObject.activeSelf;
+        }
+
+        /// <summary>True when cell slot 0..PageSize-1 carries the hover outline (never affects selection).</summary>
+        public bool VisibleRowHovered(int slot)
+        {
+            if (slot < 0 || slot >= _cells.Length || _cells[slot] == null) return false;
+            return _cells[slot].hoverOutline != null && _cells[slot].hoverOutline.gameObject.activeSelf;
         }
 
         /// <summary>Last feedback line ("Bought 5 × Soda — $25." / "Hotbar full." / ...); "" when clean.</summary>
@@ -256,6 +398,7 @@ namespace Underlord.UI
         {
             IsVisible = false;
             _counter = null;
+            _hoverIndex = -1;
             UnbindButtons();
             UIScreenStack.Unregister(this);
             if (_panel != null) SetActiveSafe(_panel, false);
@@ -272,21 +415,67 @@ namespace Underlord.UI
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (!IsVisible) return;
+            if (Time.frameCount <= _openedFrame) return; // the interact key press that opened the store must not also page / close it
             if (!UIScreenStack.IsTop(this) || UIScreenStack.ClosedThisFrame) return;
-            if (Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
-            if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { MoveSelection(-1); return; }
-            if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { MoveSelection(1); return; }
-            if (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow)) { CycleBulk(-1); return; }
-            if (Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.RightArrow)) { CycleBulk(1); return; }
-            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.E)) { BuySelected(); return; }
+            if (Input.GetKeyDown(KeyCode.Escape)) { HandleKey(KeyCode.Escape); return; }
+            if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { HandleKey(KeyCode.W); return; }
+            if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { HandleKey(KeyCode.S); return; }
+            if (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow)) { HandleKey(KeyCode.A); return; }
+            if (Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.RightArrow)) { HandleKey(KeyCode.D); return; }
+            if (Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.PageUp)) { HandleKey(KeyCode.Q); return; }
+            if (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.PageDown)) { HandleKey(KeyCode.E); return; }
+            if (Input.GetKeyDown(KeyCode.Z)) { HandleKey(KeyCode.Z); return; }
+            if (Input.GetKeyDown(KeyCode.X)) { HandleKey(KeyCode.X); return; }
+            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space)) { HandleKey(KeyCode.Return); return; }
 #endif
+        }
+
+        /// <summary>
+        /// Key map (called from Update's legacy Input reads; public so tests can drive it):
+        /// Esc close · W/Up, S/Down, A/Left, D/Right = 2D grid move · Q/PageUp previous page,
+        /// E/PageDown next page · Z bulk −, X bulk + · Enter/KeypadEnter/Space buy. Returns true
+        /// when the key was handled (false when hidden or unknown).
+        /// </summary>
+        public bool HandleKey(KeyCode key)
+        {
+            if (!IsVisible) return false;
+            switch (key)
+            {
+                case KeyCode.Escape: Close(); return true;
+                case KeyCode.W:
+                case KeyCode.UpArrow: GridMoveSelection(0, -1); return true;
+                case KeyCode.S:
+                case KeyCode.DownArrow: GridMoveSelection(0, 1); return true;
+                case KeyCode.A:
+                case KeyCode.LeftArrow: GridMoveSelection(-1, 0); return true;
+                case KeyCode.D:
+                case KeyCode.RightArrow: GridMoveSelection(1, 0); return true;
+                case KeyCode.Q:
+                case KeyCode.PageUp: PageStep(-1); return true;
+                case KeyCode.E:
+                case KeyCode.PageDown: PageStep(1); return true;
+                case KeyCode.Z: CycleBulk(-1); return true;
+                case KeyCode.X: CycleBulk(1); return true;
+                case KeyCode.Return:
+                case KeyCode.KeypadEnter:
+                case KeyCode.Space: BuySelected(); return true;
+                default: return false;
+            }
+        }
+
+        /// <summary>Mouse wheel over the card: up (positive) = previous page, down = next page.</summary>
+        public void WheelStep(float scrollY)
+        {
+            if (!IsVisible) return;
+            if (scrollY > 0f) PageStep(-1);
+            else if (scrollY < 0f) PageStep(1);
         }
 
         // ------------------------------------------------------------------ open / close
 
         /// <summary>
         /// Opens the vendor screen on a list of offers. vendorTitle overrides the kind title when
-        /// non-empty (TitleFor). Works without a GameManager (rows render, buying reports "No run
+        /// non-empty (TitleFor). Works without a GameManager (cells render, buying reports "No run
         /// active."). Returns false only when no panel could be built.
         /// </summary>
         public bool Open(GameManager gm, string vendorKind, string vendorTitle, VendorItemOffer[] offers)
@@ -302,11 +491,14 @@ namespace Underlord.UI
             _counter = null;
             _selected = 0;
             _bulkIndex = VendorScreenFormat.BulkDefaultIndex;
-            _scroll = 0;
+            _page = 0;
+            _hoverIndex = -1;
             _feedback = "";
             _feedbackError = false;
             IsVisible = true;
+            _openedFrame = Time.frameCount;
             SetActiveSafe(_panel, true);
+            BringToFront();
             Refresh();
             UIScreenStack.Sync(this);
             return true;
@@ -352,6 +544,7 @@ namespace Underlord.UI
             _feedback = "";
             _feedbackError = false;
             _counter = null;
+            _hoverIndex = -1;
             if (_panel != null) SetActiveSafe(_panel, false);
             UIScreenStack.Sync(this);
             if (!wasVisible) return;
@@ -359,34 +552,108 @@ namespace Underlord.UI
             if (closed != null) closed();
         }
 
-        // ------------------------------------------------------------------ selection / bulk
+        // ------------------------------------------------------------------ selection / grid / pages / bulk
 
-        /// <summary>Selects offer `index` (clamped); clears the feedback when it changes.</summary>
+        /// <summary>Selects offer `index` (clamped); clears the feedback when it changes; the page follows the selection.</summary>
         public void Select(int index)
         {
-            if (_offers == null || _offers.Length == 0) { _selected = 0; return; }
-            int next = index < 0 ? 0 : (index >= _offers.Length ? _offers.Length - 1 : index);
+            if (_offers == null || _offers.Length == 0) { _selected = 0; _page = 0; return; }
+            int next = VendorScreenFormat.ClampIndex(index, _offers.Length);
             if (next != _selected)
             {
                 _selected = next;
+                _page = VendorScreenFormat.ClampPage(VendorScreenFormat.PageFor(_selected), _offers.Length);
+                _hoverIndex = -1;
                 ClearFeedback();
             }
             if (IsVisible) Refresh();
         }
 
-        /// <summary>Moves the selection by delta with wrap-around (W/S, Up/Down, hover).</summary>
+        /// <summary>Moves the selection by delta in 1-D linear order with wrap-around across the whole list (the page follows).</summary>
         public void MoveSelection(int delta)
         {
             if (_offers == null || _offers.Length == 0) return;
             int count = _offers.Length;
             int next = ((_selected + delta) % count + count) % count;
             if (next == _selected) return;
+            int oldPage = _page;
             _selected = next;
+            _page = VendorScreenFormat.ClampPage(VendorScreenFormat.PageFor(_selected), count);
+            if (_page != oldPage) _hoverIndex = -1;
             ClearFeedback();
             if (IsVisible) Refresh();
         }
 
-        /// <summary>Cycles the bulk selector (+1 / +5 / +10) by delta with wrap-around (A/D, Left/Right, ◀ ▶).</summary>
+        /// <summary>
+        /// 2-D grid move on the paged 5 x 3 grid (VendorScreenFormat.GridMove: dx linear with
+        /// clamp across the whole list / page edges, dy wraps rows within the page).
+        /// </summary>
+        public void GridMoveSelection(int dx, int dy)
+        {
+            int count = OfferCount;
+            if (count <= 0) return;
+            int next = VendorScreenFormat.GridMove(_selected, dx, dy, count);
+            if (next == _selected) return;
+            int oldPage = _page;
+            _selected = next;
+            _page = VendorScreenFormat.ClampPage(VendorScreenFormat.PageFor(_selected), count);
+            if (_page != oldPage) _hoverIndex = -1;
+            ClearFeedback();
+            if (IsVisible) Refresh();
+        }
+
+        /// <summary>Pages forward (delta &gt; 0) or back (delta &lt; 0) with non-wrapping ends; selection resets to the page's first offer.</summary>
+        public void PageStep(int delta)
+        {
+            if (delta == 0) return;
+            GoToPage(_page + delta);
+        }
+
+        /// <summary>
+        /// Jumps to a zero-based page (clamped, non-wrapping): no-op at the same page; the
+        /// selection moves to the first offer of that page and the feedback clears.
+        /// </summary>
+        public void GoToPage(int page)
+        {
+            int count = OfferCount;
+            if (count <= 0) return;
+            int target = VendorScreenFormat.ClampPage(page, count);
+            if (target == _page) return;
+            _page = target;
+            _selected = VendorScreenFormat.ClampIndex(target * VendorScreenFormat.PageSize, count);
+            _hoverIndex = -1;
+            ClearFeedback();
+            if (IsVisible) Refresh();
+        }
+
+        /// <summary>Hover = visual only: records the offer under the pointer and repaints the cell outlines (never touches the selection or the page).</summary>
+        public void SetHovered(int offerIndex)
+        {
+            int count = OfferCount;
+            int next = offerIndex >= 0 && offerIndex < count ? offerIndex : -1;
+            if (next == _hoverIndex) return;
+            _hoverIndex = next;
+            RepaintCellOutlines();
+        }
+
+        /// <summary>Clears the hover when offerIndex is the hovered offer (pointer exit).</summary>
+        public void ClearHovered(int offerIndex)
+        {
+            if (_hoverIndex != offerIndex) return;
+            _hoverIndex = -1;
+            RepaintCellOutlines();
+        }
+
+        /// <summary>Click on cell slot 0..PageSize-1: selects exactly the offer shown in that cell (same offer = no-op).</summary>
+        public void ClickCell(int slot)
+        {
+            if (!IsVisible) return;
+            int index = CellOfferIndex(slot);
+            if (index < 0 || index == _selected) return;
+            Select(index);
+        }
+
+        /// <summary>Cycles the bulk selector (+1 / +5 / +10) by delta with wrap-around (Z/X, ◀ ▶ chips).</summary>
         public void CycleBulk(int delta)
         {
             int next = VendorScreenFormat.CycleBulk(_bulkIndex, delta);
@@ -414,7 +681,8 @@ namespace Underlord.UI
         /// full buy the feedback is green "Bought N × Name — $Total."; a partial buy reports
         /// "Bought X of N — hotbar full." / "cap reached." / "not enough cash."; refusals are red
         /// ("Hotbar full.", "Ingredient cap reached.", "Not enough cash — need $N, have $M.",
-        /// "Shops are shut — open 08:00 to 18:00.").
+        /// "Shops are shut — open 08:00 to 18:00."). The same offer stays selected on the same
+        /// page after a buy; the grid, detail, wallet and inventory panel repaint from Core.
         /// </summary>
         public bool BuySelected()
         {
@@ -514,72 +782,97 @@ namespace Underlord.UI
 
         // ------------------------------------------------------------------ refresh
 
-        /// <summary>Re-reads Core and repaints the title, list window, detail strip, capacity line, wallet and feedback.</summary>
+        /// <summary>Re-reads Core and repaints the header, grid page, pagination, detail column, inventory panel, wallet and feedback.</summary>
         public void Refresh()
         {
             if (!_uiReady || _panel == null) return;
             GameManager gm = EffectiveGame();
             bool hasGame = gm != null && gm.State != null && gm.State.player != null && gm.Config != null;
-            int count = _offers != null ? _offers.Length : 0;
-            _selected = count <= 0 ? 0 : ClampIndex(_selected);
-            _scroll = VendorScreenFormat.FirstVisibleRow(_selected, count, VendorScreenFormat.VisibleRows);
+            int count = OfferCount;
+            _selected = count <= 0 ? 0 : VendorScreenFormat.ClampIndex(_selected, count);
+            _page = count <= 0 ? 0 : VendorScreenFormat.ClampPage(VendorScreenFormat.PageFor(_selected), count);
+            if (count > 0)
+            {
+                int start = _page * VendorScreenFormat.PageSize;
+                if (_selected < start || _selected >= start + VendorScreenFormat.PageSize) _selected = start;
+            }
+            if (_hoverIndex >= 0 && (_hoverIndex >= count || VendorScreenFormat.PageFor(_hoverIndex) != _page)) _hoverIndex = -1;
 
             if (_titleText != null) _titleText.text = VendorScreenFormat.TitleFor(_vendorKind, _vendorTitle);
             if (_subtitleText != null) _subtitleText.text = VendorScreenFormat.SubtitleFor(_vendorKind);
             if (_hintText != null) _hintText.text = VendorScreenFormat.Hint;
 
-            // list window
-            for (int slot = 0; slot < _rows.Length; slot++)
+            // ---- grid cells (slot 0..14 -> offer page*15 + slot)
+            for (int slot = 0; slot < _cells.Length; slot++)
             {
-                RowWidgets row = _rows[slot];
-                if (row == null || row.root == null) continue;
-                int index = _scroll + slot;
-                if (index < 0 || index >= count)
+                CellWidgets cell = _cells[slot];
+                if (cell == null || cell.root == null) continue;
+                int index = VendorScreenFormat.CellOfferIndex(_page, slot, count);
+                if (index < 0)
                 {
-                    SetActiveSafe(row.root, false);
+                    SetActiveSafe(cell.root, false);
                     continue;
                 }
-                SetActiveSafe(row.root, true);
+                SetActiveSafe(cell.root, true);
                 bool selected = index == _selected;
                 VendorItemView view = BuildViewAt(index);
-                if (row.pill != null) UiKit.Style(row.pill, UiKit.Round8(), selected ? UiKit.Panel : UiKit.Panel2, true);
-                if (row.selection != null) SetActiveSafe(row.selection.gameObject, selected);
-                if (row.label != null)
+                if (cell.background != null) UiKit.Style(cell.background, UiKit.Round8(), UiKit.Panel2, true);
+                if (cell.name != null)
                 {
-                    row.label.text = VendorScreenFormat.RowLine(view, selected);
-                    row.label.color = selected ? UiKit.Amber : UiKit.Cream;
+                    cell.name.text = VendorScreenFormat.CellTitle(view);
+                    cell.name.color = selected ? UiKit.Amber : UiKit.Cream;
                 }
+                if (cell.price != null) cell.price.text = VendorScreenFormat.PriceLine(view);
+                if (cell.owned != null)
+                {
+                    string tag = VendorScreenFormat.OwnedTag(view);
+                    cell.owned.text = tag;
+                    SetActiveSafe(cell.owned.gameObject, tag.Length > 0);
+                }
+                if (cell.kind != null) cell.kind.text = VendorScreenFormat.KindTag(view.isIngredient);
+                if (cell.glyph != null) cell.glyph.text = view.glyph;
                 Sprite sprite = IconSprites.Get(view.iconId);
                 if (sprite != null)
                 {
-                    if (row.icon != null)
+                    if (cell.icon != null)
                     {
-                        row.icon.sprite = sprite;
-                        row.icon.type = Image.Type.Simple;
-                        row.icon.color = selected ? UiKit.Amber : UiKit.Cream;
-                        SetActiveSafe(row.icon.gameObject, true);
+                        cell.icon.sprite = sprite;
+                        cell.icon.type = Image.Type.Simple;
+                        cell.icon.color = selected ? UiKit.Amber : UiKit.Cream;
+                        SetActiveSafe(cell.icon.gameObject, true);
                     }
-                    if (row.glyph != null) SetActiveSafe(row.glyph.gameObject, false);
+                    if (cell.glyph != null) SetActiveSafe(cell.glyph.gameObject, false);
                 }
                 else
                 {
-                    if (row.icon != null) SetActiveSafe(row.icon.gameObject, false);
-                    if (row.glyph != null)
+                    if (cell.icon != null) SetActiveSafe(cell.icon.gameObject, false);
+                    if (cell.glyph != null)
                     {
-                        row.glyph.text = view.glyph;
-                        row.glyph.color = selected ? UiKit.Amber : UiKit.Muted;
-                        SetActiveSafe(row.glyph.gameObject, true);
+                        cell.glyph.color = selected ? UiKit.Amber : UiKit.Muted;
+                        SetActiveSafe(cell.glyph.gameObject, true);
                     }
                 }
             }
+            RepaintCellOutlines();
 
-            // detail strip
-            if (_bulkText != null) _bulkText.text = VendorScreenFormat.BulkLabel(_bulkIndex);
+            // ---- pagination
+            int pages = VendorScreenFormat.PageCount(count);
+            if (_pageText != null) _pageText.text = VendorScreenFormat.PageText(_page + 1, pages, count);
+            StylePageButton(_pagePrev, _pagePrevImage, _pagePrevLabel, _page > 0);
+            StylePageButton(_pageNext, _pageNextImage, _pageNextLabel, _page < pages - 1);
+
+            // ---- detail column
             if (count <= 0)
             {
+                if (_detailName != null) _detailName.text = "";
+                if (_detailKind != null) _detailKind.text = "";
+                if (_detailOwned != null) _detailOwned.text = "";
+                if (_detailGlyph != null) { _detailGlyph.text = ""; SetActiveSafe(_detailGlyph.gameObject, false); }
+                if (_detailIcon != null) SetActiveSafe(_detailIcon.gameObject, false);
+                for (int i = 0; i < _bulkChips.Length; i++) StyleBulkChip(i, i == _bulkIndex);
                 if (_costText != null) _costText.text = "";
                 if (_summaryText != null) _summaryText.text = VendorScreenFormat.NothingForSaleLine;
-                if (_capacityText != null) { _capacityText.text = ""; }
+                if (_capacityText != null) _capacityText.text = "";
                 if (_walletText != null) _walletText.text = hasGame ? WalletLineOf(gm) : VendorScreenFormat.NoRunLine;
             }
             else
@@ -592,6 +885,31 @@ namespace Underlord.UI
                 int dirty = hasGame ? Math.Max(0, gm.State.player.dirtyCash) : 0;
                 int wallet = clean + dirty;
                 VendorItemView view = VendorScreenFormat.BuildView(offer, owned, cap, _bulkIndex, wallet);
+                if (_detailName != null) _detailName.text = VendorScreenFormat.Truncate(view.name, 40);
+                if (_detailKind != null) _detailKind.text = VendorScreenFormat.KindLine(view.isIngredient);
+                if (_detailOwned != null) _detailOwned.text = VendorScreenFormat.DetailOwnedLine(view);
+                Sprite detailSprite = IconSprites.Get(view.iconId);
+                if (detailSprite != null)
+                {
+                    if (_detailIcon != null)
+                    {
+                        _detailIcon.sprite = detailSprite;
+                        _detailIcon.type = Image.Type.Simple;
+                        _detailIcon.color = UiKit.Cream;
+                        SetActiveSafe(_detailIcon.gameObject, true);
+                    }
+                    if (_detailGlyph != null) SetActiveSafe(_detailGlyph.gameObject, false);
+                }
+                else
+                {
+                    if (_detailIcon != null) SetActiveSafe(_detailIcon.gameObject, false);
+                    if (_detailGlyph != null)
+                    {
+                        _detailGlyph.text = view.glyph;
+                        SetActiveSafe(_detailGlyph.gameObject, true);
+                    }
+                }
+                for (int i = 0; i < _bulkChips.Length; i++) StyleBulkChip(i, i == _bulkIndex);
                 if (_costText != null) _costText.text = VendorScreenFormat.CostLine(view.unitCost, view.bulkCount, view.totalCost);
                 if (_summaryText != null) _summaryText.text = hasGame ? VendorScreenFormat.SummaryLine(view.bulkCount, view.totalCost, clean, dirty) : "";
                 if (_capacityText != null)
@@ -602,11 +920,182 @@ namespace Underlord.UI
                 if (_walletText != null) _walletText.text = hasGame ? VendorScreenFormat.WalletLine(clean, dirty) : VendorScreenFormat.NoRunLine;
             }
 
+            // ---- inventory panel (live carried bottles + ingredients)
+            BuildInventoryEntries(gm, hasGame, _inventory);
+            PaintInventory();
+
+            // ---- feedback
             if (_feedbackText != null)
             {
                 _feedbackText.text = _feedback;
                 _feedbackText.color = _feedbackError ? UiKit.Red : UiKit.Green;
                 SetActiveSafe(_feedbackText.gameObject, _feedback.Length > 0);
+            }
+        }
+
+        private void RepaintCellOutlines()
+        {
+            int count = OfferCount;
+            for (int slot = 0; slot < _cells.Length; slot++)
+            {
+                CellWidgets cell = _cells[slot];
+                if (cell == null) continue;
+                int index = VendorScreenFormat.CellOfferIndex(_page, slot, count);
+                if (index < 0) continue;
+                bool selected = index == _selected;
+                bool hovered = index == _hoverIndex;
+                if (cell.selection != null) SetActiveSafe(cell.selection.gameObject, selected);
+                if (cell.hoverOutline != null) SetActiveSafe(cell.hoverOutline.gameObject, hovered && !selected);
+            }
+        }
+
+        private void StylePageButton(Button button, Image image, Text label, bool enabled)
+        {
+            if (button != null) button.interactable = enabled;
+            if (image != null) UiKit.Style(image, UiKit.Pill(), enabled ? UiKit.Panel2 : DisabledFill(), true);
+            if (label != null) label.color = enabled ? UiKit.Cream : UiKit.Muted;
+        }
+
+        private static Color DisabledFill()
+        {
+            Color c = UiKit.Panel2;
+            c.a = 0.45f;
+            return c;
+        }
+
+        private void StyleBulkChip(int index, bool selected)
+        {
+            if (index < 0 || index >= _bulkChips.Length) return;
+            Image image = _bulkChipImages[index];
+            if (image != null) UiKit.Style(image, UiKit.Pill(), selected ? UiKit.Amber : UiKit.Panel2, true);
+            Text label = _bulkChipLabels[index];
+            if (label != null) label.color = selected ? UiKit.Ink : UiKit.Cream;
+        }
+
+        private void BuildInventoryEntries(GameManager gm, bool hasGame, List<InventoryEntry> outList)
+        {
+            outList.Clear();
+            if (!hasGame || gm == null || gm.State == null || gm.State.player == null) return;
+            List<InventoryEntry> raw = new List<InventoryEntry>();
+            List<BottleStock> bottles = gm.State.player.bottles;
+            if (bottles != null)
+            {
+                for (int i = 0; i < bottles.Count; i++)
+                {
+                    BottleStock b = bottles[i];
+                    if (b == null || b.count <= 0) continue;
+                    string id = b.productId ?? "";
+                    raw.Add(VendorScreenFormat.MakeInventoryEntry(id, ProductName(gm, id), b.count, false));
+                }
+            }
+            List<IngredientStock> ingredients = gm.State.player.ingredients;
+            if (ingredients != null)
+            {
+                for (int i = 0; i < ingredients.Count; i++)
+                {
+                    IngredientStock s = ingredients[i];
+                    if (s == null || s.count <= 0) continue;
+                    string id = s.ingredientId ?? "";
+                    raw.Add(VendorScreenFormat.MakeInventoryEntry(id, IngredientName(gm, id), s.count, true));
+                }
+            }
+            List<InventoryEntry> merged = VendorScreenFormat.NormalizeInventory(raw);
+            for (int i = 0; i < merged.Count; i++) outList.Add(merged[i]);
+        }
+
+        private string ProductName(GameManager gm, string id)
+        {
+            if (gm != null && gm.Catalog != null && !string.IsNullOrEmpty(id))
+            {
+                ProductData p = gm.Catalog.FindProduct(id);
+                if (p != null && !string.IsNullOrEmpty(p.displayName)) return p.displayName;
+            }
+            return OfferNameFor(id);
+        }
+
+        private string IngredientName(GameManager gm, string id)
+        {
+            if (gm != null && gm.Catalog != null && !string.IsNullOrEmpty(id))
+            {
+                IngredientData d = gm.Catalog.FindIngredient(id);
+                if (d != null && !string.IsNullOrEmpty(d.displayName)) return d.displayName;
+            }
+            return OfferNameFor(id);
+        }
+
+        private string OfferNameFor(string id)
+        {
+            if (string.IsNullOrEmpty(id) || _offers == null) return "";
+            for (int i = 0; i < _offers.Length; i++)
+            {
+                if (string.Equals(_offers[i].id, id, StringComparison.Ordinal) && !string.IsNullOrEmpty(_offers[i].name)) return _offers[i].name;
+            }
+            return "";
+        }
+
+        private void PaintInventory()
+        {
+            if (_inventoryTitleText != null) _inventoryTitleText.text = VendorScreenFormat.InventoryTitle;
+            if (_inventoryCountText != null) _inventoryCountText.text = VendorScreenFormat.InventoryCountLine(_inventory);
+            int lines = _inventory.Count;
+            bool empty = lines == 0;
+            if (_inventoryEmptyText != null)
+            {
+                _inventoryEmptyText.text = empty ? VendorScreenFormat.InventoryEmptyLine : "";
+                SetActiveSafe(_inventoryEmptyText.gameObject, empty);
+            }
+            int maxRows = _invRows.Length;
+            bool overflow = lines > maxRows;
+            int shownEntries = overflow ? maxRows - 1 : lines;
+            for (int i = 0; i < maxRows; i++)
+            {
+                InventoryRowWidgets row = _invRows[i];
+                if (row == null || row.root == null) continue;
+                if (i < shownEntries)
+                {
+                    InventoryEntry e = _inventory[i];
+                    SetActiveSafe(row.root, true);
+                    PaintInventoryIcon(row, e.iconId, VendorScreenFormat.GlyphFor(string.IsNullOrEmpty(e.name) ? e.id : e.name));
+                    if (row.name != null) row.name.text = VendorScreenFormat.Truncate(e.name, 34);
+                    if (row.count != null) row.count.text = "×" + e.count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                else if (overflow && i == shownEntries)
+                {
+                    SetActiveSafe(row.root, true);
+                    if (row.icon != null) SetActiveSafe(row.icon.gameObject, false);
+                    if (row.glyph != null) SetActiveSafe(row.glyph.gameObject, false);
+                    if (row.name != null) row.name.text = VendorScreenFormat.InventoryMoreLine(lines - shownEntries);
+                    if (row.count != null) row.count.text = "";
+                }
+                else
+                {
+                    SetActiveSafe(row.root, false);
+                }
+            }
+        }
+
+        private static void PaintInventoryIcon(InventoryRowWidgets row, string iconId, string glyphText)
+        {
+            Sprite sprite = IconSprites.Get(iconId);
+            if (sprite != null)
+            {
+                if (row.icon != null)
+                {
+                    row.icon.sprite = sprite;
+                    row.icon.type = Image.Type.Simple;
+                    row.icon.color = UiKit.Cream;
+                    SetActiveSafe(row.icon.gameObject, true);
+                }
+                if (row.glyph != null) SetActiveSafe(row.glyph.gameObject, false);
+            }
+            else
+            {
+                if (row.icon != null) SetActiveSafe(row.icon.gameObject, false);
+                if (row.glyph != null)
+                {
+                    row.glyph.text = glyphText ?? "";
+                    SetActiveSafe(row.glyph.gameObject, true);
+                }
             }
         }
 
@@ -646,11 +1135,7 @@ namespace Underlord.UI
 
         private int ClampIndex(int index)
         {
-            int count = _offers != null ? _offers.Length : 0;
-            if (count <= 0) return 0;
-            if (index < 0) return 0;
-            if (index >= count) return count - 1;
-            return index;
+            return VendorScreenFormat.ClampIndex(index, OfferCount);
         }
 
         private void SetFeedback(string message, bool error)
@@ -672,10 +1157,10 @@ namespace Underlord.UI
             return false;
         }
 
-        private void OnRowClicked(int index)
+        private void BringToFront()
         {
-            if (!IsVisible) return;
-            Select(index);
+            if (_panel == null || _panel.transform == null) return;
+            _panel.transform.SetAsLastSibling();
         }
 
         // ------------------------------------------------------------------ UI build
@@ -688,10 +1173,15 @@ namespace Underlord.UI
 
         /// <summary>
         /// Builds the vendor screen in code under this transform (idempotent): VENDOR_Panel
-        /// (full-screen dimmer + 1000x720 card) with VENDOR_Title/Subtitle, VENDOR_Row_1..8 (+
-        /// _Label, _Select, _Icon, _Glyph), VENDOR_Detail (VENDOR_BulkLeft/BulkText/BulkRight,
-        /// VENDOR_Cost, VENDOR_Summary, VENDOR_Capacity, VENDOR_Wallet, VENDOR_Feedback,
-        /// VENDOR_Buy + _Label) and VENDOR_Hint.
+        /// (full-screen opaque #0F0D0C dimmer + centred opaque 1560x900 VENDOR_Frame) with
+        /// VENDOR_Outline / VENDOR_Accent, VENDOR_Title / VENDOR_Subtitle / VENDOR_WalletChip >
+        /// VENDOR_Wallet, VENDOR_Grid > VENDOR_Cell_1..15 (+ _Select, _Hover, _Icon, _Glyph,
+        /// _Owned, _Name, _Price, _Kind), pagination VENDOR_PagePrev / VENDOR_PageText /
+        /// VENDOR_PageNext, VENDOR_Detail > VENDOR_Detail_Icon / _Glyph / _Name / _Kind / _Owned,
+        /// VENDOR_Bulk_0/1/2 (+ _Label), VENDOR_Cost, VENDOR_Summary, VENDOR_Capacity,
+        /// VENDOR_Feedback, VENDOR_Buy (+ _Label), VENDOR_Inventory > VENDOR_Inventory_Title /
+        /// _Count / VENDOR_InvRow_1..8 (_Icon, _Glyph, _Name, _Count) / VENDOR_Inventory_Empty,
+        /// and VENDOR_Hint.
         /// </summary>
         public void BuildRuntimePanel()
         {
@@ -699,115 +1189,218 @@ namespace Underlord.UI
             GameObject panel = UiKit.NewUiObject(RuntimePanelName, transform);
             _panel = panel;
             UiKit.Stretch(UiKit.RectOf(panel));
-            UiKit.MakeStretchedImage(panel.transform, "VENDOR_Dimmer", null, new Color(0f, 0f, 0f, BackdropAlpha), true);
 
-            Image frame = UiKit.MakeSizedImage(panel.transform, "VENDOR_Frame", UiKit.Round16(), UiKit.PanelOpaque,
+            // Opaque backdrop (#0F0D0C a0.985, raycast ON) + opaque 1560x900 card: nothing behind shows through.
+            _dimmer = UiKit.MakeStretchedImage(panel.transform, "VENDOR_Dimmer", null, BackdropColor, true);
+            _frame = UiKit.MakeSizedImage(panel.transform, "VENDOR_Frame", UiKit.Round16(), FrameColor,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardW, CardH, true);
-            Transform ft = frame.transform;
-            UiKit.MakeSizedImage(ft, "VENDOR_Outline", UiKit.Outline16(), UiKit.Line,
+            Transform ft = _frame.transform;
+            _frameOutline = UiKit.MakeSizedImage(ft, "VENDOR_Outline", UiKit.Outline16(), new Color(UiKit.Line.r, UiKit.Line.g, UiKit.Line.b, 0.6f),
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardW, CardH, false);
+            _accent = UiKit.MakeImage(ft, "VENDOR_Accent", null, UiKit.Amber,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -AccentHeight), new Vector2(0f, 0f), false);
+            VendorWheelHandler wheel = _frame.gameObject.AddComponent<VendorWheelHandler>();
+            wheel.owner = this;
 
-            _titleText = UiKit.MakeText(ft, "VENDOR_Title", "", 30, UiKit.Amber, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 28f, -20f, 720f, 40f);
-            _subtitleText = UiKit.MakeText(ft, "VENDOR_Subtitle", "", 17, UiKit.Muted, false, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 30f, -58f, 720f, 24f);
+            // ---- header
+            _titleText = UiKit.MakeText(ft, "VENDOR_Title", "", 34, UiKit.Amber, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, Pad, -16f, 820f, 46f);
+            _subtitleText = UiKit.MakeText(ft, "VENDOR_Subtitle", "", 18, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, Pad + 2f, -62f, 820f, 26f);
+            Image walletChip = UiKit.MakeSizedImage(ft, "VENDOR_WalletChip", UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -Pad, -22f, 380f, 44f, false);
+            _walletText = UiKit.MakeText(walletChip.transform, "VENDOR_Wallet", "", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(_walletText.gameObject), 14f, 2f, 14f, 2f);
 
-            for (int i = 0; i < VendorScreenFormat.VisibleRows; i++)
+            // ---- item grid: VENDOR_Grid > VENDOR_Cell_1..15 (5 x 3, 152 x 164, 14 px gaps)
+            GameObject grid = UiKit.NewUiObject("VENDOR_Grid", ft);
+            UiKit.Place(UiKit.RectOf(grid), 0f, 1f, 0f, 1f, GridX, GridY, GridW, GridH);
+            for (int i = 0; i < VendorScreenFormat.PageSize; i++)
             {
-                string node = "VENDOR_Row_" + (i + 1);
-                float y = RowTop - i * RowPitch;
-                Image pill = UiKit.MakeSizedImage(ft, node, UiKit.Round8(), UiKit.Panel2,
-                    0f, 1f, 0f, 1f, RowX, y, RowW, RowH, true);
-                Button btn = pill.gameObject.AddComponent<Button>();
-                Image selection = UiKit.MakeImage(pill.transform, node + "_Select", UiKit.Outline16(), UiKit.Amber,
+                int col = i % VendorScreenFormat.GridColumns;
+                int row = i / VendorScreenFormat.GridColumns;
+                string node = "VENDOR_Cell_" + (i + 1);
+                float x = col * (CellW + CellGap);
+                float y = -row * (CellH + CellGap);
+                Image bg = UiKit.MakeSizedImage(grid.transform, node, UiKit.Round8(), UiKit.Panel2,
+                    0f, 1f, 0f, 1f, x, y, CellW, CellH, true);
+                Button btn = bg.gameObject.AddComponent<Button>();
+                Image selection = UiKit.MakeImage(bg.transform, node + "_Select", UiKit.Outline16(), UiKit.Amber,
                     Vector2.zero, new Vector2(1f, 1f), Vector2.zero, Vector2.zero, false);
                 selection.gameObject.SetActive(false);
-                Image icon = UiKit.MakeSizedImage(pill.transform, node + "_Icon", null, UiKit.Cream,
-                    0f, 0.5f, 0f, 0.5f, 10f, 0f, IconSize, IconSize, false);
+                Image hoverOutline = UiKit.MakeImage(bg.transform, node + "_Hover", UiKit.Outline16(), new Color(UiKit.Cream.r, UiKit.Cream.g, UiKit.Cream.b, 0.45f),
+                    Vector2.zero, new Vector2(1f, 1f), Vector2.zero, Vector2.zero, false);
+                hoverOutline.gameObject.SetActive(false);
+
+                // Cell vertical bands (152 x 164): _Owned -4..-18, _Icon/_Glyph -20..-76 (56 px),
+                // _Name -79..-118 (2 lines, Truncate), _Price -120..-142, _Kind -144..-160 — no overlap.
+                Text owned = UiKit.MakeText(bg.transform, node + "_Owned", "", 12, UiKit.Muted, false, TextAnchor.MiddleRight,
+                    1f, 1f, 1f, 1f, -8f, -4f, 76f, 14f);
+
+                Image icon = UiKit.MakeSizedImage(bg.transform, node + "_Icon", null, UiKit.Cream,
+                    0.5f, 1f, 0.5f, 1f, 0f, -20f, CellIconSize, CellIconSize, false);
                 icon.gameObject.SetActive(false);
-                Text glyph = UiKit.MakeText(pill.transform, node + "_Glyph", "", 15, UiKit.Muted, true, TextAnchor.MiddleCenter,
-                    0f, 0.5f, 0f, 0.5f, 10f, 0f, IconSize, IconSize);
-                Text label = UiKit.MakeText(pill.transform, node + "_Label", "", 18, UiKit.Cream, false, TextAnchor.MiddleLeft,
-                    0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
-                UiKit.Stretch(UiKit.RectOf(label.gameObject), 50f, 2f, 12f, 2f);
-                VendorRowHover hover = pill.gameObject.AddComponent<VendorRowHover>();
+                Text glyph = UiKit.MakeText(bg.transform, node + "_Glyph", "", 20, UiKit.Muted, true, TextAnchor.MiddleCenter,
+                    0.5f, 1f, 0.5f, 1f, 0f, -20f, CellIconSize, CellIconSize);
+
+                Text nameText = UiKit.MakeText(bg.transform, node + "_Name", "", 16, UiKit.Cream, true, TextAnchor.UpperCenter,
+                    0.5f, 1f, 0.5f, 1f, 0f, -79f, 136f, 39f, true);
+                nameText.verticalOverflow = VerticalWrapMode.Truncate;
+                Text price = UiKit.MakeText(bg.transform, node + "_Price", "", 16, UiKit.Amber, true, TextAnchor.MiddleCenter,
+                    0.5f, 0f, 0.5f, 0f, 0f, 22f, 136f, 22f);
+                Text kind = UiKit.MakeText(bg.transform, node + "_Kind", "", 11, UiKit.Muted, true, TextAnchor.MiddleCenter,
+                    0.5f, 0f, 0.5f, 0f, 0f, 4f, 136f, 16f);
+
+                VendorCellHover hover = bg.gameObject.AddComponent<VendorCellHover>();
                 hover.owner = this;
-                hover.index = i;
-                RowWidgets row = new RowWidgets();
-                row.root = pill.gameObject;
-                row.button = btn;
-                row.pill = pill;
-                row.selection = selection;
-                row.icon = icon;
-                row.glyph = glyph;
-                row.label = label;
-                row.hover = hover;
-                _rows[i] = row;
+                hover.slot = i;
+
+                CellWidgets cell = new CellWidgets();
+                cell.root = bg.gameObject;
+                cell.button = btn;
+                cell.background = bg;
+                cell.selection = selection;
+                cell.hoverOutline = hoverOutline;
+                cell.icon = icon;
+                cell.glyph = glyph;
+                cell.name = nameText;
+                cell.price = price;
+                cell.owned = owned;
+                cell.kind = kind;
+                cell.hover = hover;
+                _cells[i] = cell;
             }
 
-            Image detail = UiKit.MakeSizedImage(ft, "VENDOR_Detail", UiKit.Round16(), UiKit.Panel,
-                0f, 1f, 0f, 1f, RowX, -516f, RowW, 120f, false);
-            Transform dt = detail.transform;
+            // ---- pagination under the grid (non-wrapping; ends disabled)
+            _pagePrevImage = UiKit.MakeSizedImage(ft, "VENDOR_PagePrev", UiKit.Pill(), UiKit.Panel2,
+                0f, 1f, 0f, 1f, GridX, PageY, PageBtnW, PageBtnH, true);
+            _pagePrev = _pagePrevImage.gameObject.AddComponent<Button>();
+            _pagePrevLabel = UiKit.MakeText(_pagePrevImage.transform, "VENDOR_PagePrev_Label", "◀", 18, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(_pagePrevLabel.gameObject), 2f, 2f, 2f, 2f);
 
-            // bulk selector: ◀ +5 ▶
-            _bulkLeft = MakeSmallButton(dt, "VENDOR_BulkLeft", "◀", 14f, -10f, 40f, 40f);
-            _bulkText = UiKit.MakeText(dt, "VENDOR_BulkText", "+1", 22, UiKit.Amber, true, TextAnchor.MiddleCenter,
-                0f, 1f, 0f, 1f, 58f, -10f, 76f, 40f);
-            _bulkRight = MakeSmallButton(dt, "VENDOR_BulkRight", "▶", 138f, -10f, 40f, 40f);
+            _pageText = UiKit.MakeText(ft, "VENDOR_PageText", "", 16, UiKit.Muted, false, TextAnchor.MiddleCenter,
+                0f, 1f, 0f, 1f, GridX + PageBtnW + 4f, PageY, GridW - 2f * PageBtnW - 8f, PageBtnH);
+
+            _pageNextImage = UiKit.MakeSizedImage(ft, "VENDOR_PageNext", UiKit.Pill(), UiKit.Panel2,
+                0f, 1f, 0f, 1f, GridX + GridW - PageBtnW, PageY, PageBtnW, PageBtnH, true);
+            _pageNext = _pageNextImage.gameObject.AddComponent<Button>();
+            _pageNextLabel = UiKit.MakeText(_pageNextImage.transform, "VENDOR_PageNext_Label", "▶", 18, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(_pageNextLabel.gameObject), 2f, 2f, 2f, 2f);
+
+            // ---- detail column (right): VENDOR_Detail 664 x 340
+            _detailPanel = UiKit.MakeSizedImage(ft, "VENDOR_Detail", UiKit.Round8(), UiKit.Panel,
+                0f, 1f, 0f, 1f, ColX, DetailY, ColW, DetailH, false);
+            Transform dt = _detailPanel.transform;
+
+            _detailIcon = UiKit.MakeSizedImage(dt, "VENDOR_Detail_Icon", null, UiKit.Cream,
+                0f, 1f, 0f, 1f, 20f, -18f, DetailIconSize, DetailIconSize, false);
+            _detailIcon.gameObject.SetActive(false);
+            _detailGlyph = UiKit.MakeText(dt, "VENDOR_Detail_Glyph", "", 24, UiKit.Muted, true, TextAnchor.MiddleCenter,
+                0f, 1f, 0f, 1f, 20f, -18f, DetailIconSize, DetailIconSize);
+            _detailName = UiKit.MakeText(dt, "VENDOR_Detail_Name", "", 24, UiKit.Cream, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 108f, -14f, 536f, 32f);
+            _detailKind = UiKit.MakeText(dt, "VENDOR_Detail_Kind", "", 16, UiKit.Amber, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 108f, -50f, 536f, 22f);
+            _detailOwned = UiKit.MakeText(dt, "VENDOR_Detail_Owned", "", 16, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 108f, -74f, 536f, 22f);
+
+            for (int i = 0; i < VendorScreenFormat.BulkStepCount; i++)
+            {
+                string node = "VENDOR_Bulk_" + i;
+                Image chip = UiKit.MakeSizedImage(dt, node, UiKit.Pill(), UiKit.Panel2,
+                    0f, 1f, 0f, 1f, 20f + i * 106f, -116f, 96f, 40f, true);
+                Button btn = chip.gameObject.AddComponent<Button>();
+                Text label = UiKit.MakeText(chip.transform, node + "_Label", VendorScreenFormat.BulkLabel(i), 18, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                    0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+                UiKit.Stretch(UiKit.RectOf(label.gameObject), 4f, 2f, 4f, 2f);
+                _bulkChips[i] = btn;
+                _bulkChipImages[i] = chip;
+                _bulkChipLabels[i] = label;
+            }
+
             _costText = UiKit.MakeText(dt, "VENDOR_Cost", "", 19, UiKit.Cream, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 196f, -10f, 260f, 40f);
-            _summaryText = UiKit.MakeText(dt, "VENDOR_Summary", "", 16, UiKit.Muted, false, TextAnchor.MiddleRight,
-                1f, 1f, 1f, 1f, -16f, -10f, 470f, 40f);
-
-            _capacityText = UiKit.MakeText(dt, "VENDOR_Capacity", "", 18, UiKit.Green, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 16f, -58f, 560f, 26f);
-            _walletText = UiKit.MakeText(dt, "VENDOR_Wallet", "", 15, UiKit.Muted, false, TextAnchor.MiddleRight,
-                1f, 1f, 1f, 1f, -16f, -58f, 320f, 26f);
+                0f, 1f, 0f, 1f, 20f, -166f, 300f, 28f);
+            _summaryText = UiKit.MakeText(dt, "VENDOR_Summary", "", 15, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 20f, -198f, 624f, 24f);
+            _capacityText = UiKit.MakeText(dt, "VENDOR_Capacity", "", 17, UiKit.Green, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 20f, -228f, 624f, 24f);
             _feedbackText = UiKit.MakeText(dt, "VENDOR_Feedback", "", 17, UiKit.Green, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 16f, -87f, 620f, 26f);
+                0f, 1f, 0f, 1f, 20f, -262f, 416f, 44f, true);
+            _feedbackText.verticalOverflow = VerticalWrapMode.Truncate;
 
-            // Right-anchored inside the detail card: anchor (1,1), pivot (1,1).
             Image buy = UiKit.MakeSizedImage(dt, "VENDOR_Buy", UiKit.Pill(), UiKit.Amber,
-                1f, 1f, 1f, 1f, -16f, -78f, 190f, 38f, true);
+                1f, 1f, 1f, 1f, -20f, -258f, 190f, 50f, true);
             _buyButton = buy.gameObject.AddComponent<Button>();
-            Text buyLabel = UiKit.MakeText(buy.transform, "VENDOR_Buy_Label", VendorScreenFormat.BuyButtonLabel, 18, UiKit.Ink, true, TextAnchor.MiddleCenter,
+            Text buyLabel = UiKit.MakeText(buy.transform, "VENDOR_Buy_Label", VendorScreenFormat.BuyButtonLabel, 20, UiKit.Ink, true, TextAnchor.MiddleCenter,
                 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
             UiKit.Stretch(UiKit.RectOf(buyLabel.gameObject), 8f, 2f, 8f, 2f);
 
+            // ---- inventory column (right, under the detail card): VENDOR_Inventory 664 x 340
+            _inventoryPanel = UiKit.MakeSizedImage(ft, "VENDOR_Inventory", UiKit.Round8(), UiKit.Panel,
+                0f, 1f, 0f, 1f, ColX, InvY, ColW, InvH, false);
+            Transform it = _inventoryPanel.transform;
+            _inventoryTitleText = UiKit.MakeText(it, "VENDOR_Inventory_Title", VendorScreenFormat.InventoryTitle, 14, UiKit.Amber, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 18f, -10f, 280f, 22f);
+            _inventoryCountText = UiKit.MakeText(it, "VENDOR_Inventory_Count", "", 13, UiKit.Muted, false, TextAnchor.MiddleRight,
+                1f, 1f, 1f, 1f, -18f, -10f, 300f, 22f);
+            UiKit.MakeSizedImage(it, "VENDOR_Inventory_Divider", null, new Color(UiKit.Line.r, UiKit.Line.g, UiKit.Line.b, 0.6f),
+                0f, 1f, 0f, 1f, 18f, -36f, ColW - 36f, 1f, false);
+
+            for (int i = 0; i < VendorScreenFormat.InventoryMaxLines; i++)
+            {
+                string node = "VENDOR_InvRow_" + (i + 1);
+                GameObject rowGo = UiKit.NewUiObject(node, it);
+                UiKit.Place(UiKit.RectOf(rowGo), 0f, 1f, 0f, 1f, 14f, InvRowTop - i * InvRowPitch, ColW - 28f, InvRowH);
+                Image icon = UiKit.MakeSizedImage(rowGo.transform, node + "_Icon", null, UiKit.Cream,
+                    0f, 0.5f, 0f, 0.5f, 4f, 0f, 26f, 26f, false);
+                icon.gameObject.SetActive(false);
+                Text glyph = UiKit.MakeText(rowGo.transform, node + "_Glyph", "", 12, UiKit.Muted, true, TextAnchor.MiddleCenter,
+                    0f, 0.5f, 0f, 0.5f, 4f, 0f, 26f, 26f);
+                Text rowName = UiKit.MakeText(rowGo.transform, node + "_Name", "", 16, UiKit.Cream, false, TextAnchor.MiddleLeft,
+                    0f, 0.5f, 0f, 0.5f, 40f, 0f, 440f, 26f);
+                Text rowCount = UiKit.MakeText(rowGo.transform, node + "_Count", "", 16, UiKit.Amber, true, TextAnchor.MiddleRight,
+                    1f, 0.5f, 1f, 0.5f, -6f, 0f, 130f, 26f);
+                InventoryRowWidgets row = new InventoryRowWidgets();
+                row.root = rowGo;
+                row.icon = icon;
+                row.glyph = glyph;
+                row.name = rowName;
+                row.count = rowCount;
+                _invRows[i] = row;
+            }
+
+            _inventoryEmptyText = UiKit.MakeText(it, "VENDOR_Inventory_Empty", VendorScreenFormat.InventoryEmptyLine, 16, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 18f, -48f, ColW - 36f, 26f);
+
+            // ---- footer hint (bottom-centre, clear of the card edges)
             _hintText = UiKit.MakeText(ft, "VENDOR_Hint", VendorScreenFormat.Hint, 15, UiKit.Muted, false, TextAnchor.MiddleCenter,
-                0.5f, 0f, 0.5f, 0f, 0f, 12f, 900f, 22f);
+                0.5f, 0f, 0.5f, 0f, 0f, 16f, 1200f, 24f);
 
             _uiReady = true;
-            _rowActions = null;
+            _cellActions = null;
+            _bulkActions = null;
             _buttonsBound = false;
             BindButtons();
             SetActiveSafe(_panel, false);
         }
 
-        private static Button MakeSmallButton(Transform parent, string name, string caption, float x, float y, float w, float h)
-        {
-            Image img = UiKit.MakeSizedImage(parent, name, UiKit.Pill(), UiKit.Panel2, 0f, 1f, 0f, 1f, x, y, w, h, true);
-            Button btn = img.gameObject.AddComponent<Button>();
-            Text label = UiKit.MakeText(img.transform, name + "_Label", caption, 18, UiKit.Cream, true, TextAnchor.MiddleCenter,
-                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
-            UiKit.Stretch(UiKit.RectOf(label.gameObject), 2f, 2f, 2f, 2f);
-            return btn;
-        }
-
         private void BindButtons()
         {
             if (_buttonsBound) return;
-            if (_bulkLeft != null)
+            if (_pagePrev != null)
             {
-                if (_bulkLeftAction == null) _bulkLeftAction = delegate { CycleBulk(-1); };
-                _bulkLeft.onClick.RemoveListener(_bulkLeftAction);
-                _bulkLeft.onClick.AddListener(_bulkLeftAction);
+                if (_pagePrevAction == null) _pagePrevAction = delegate { PageStep(-1); };
+                _pagePrev.onClick.RemoveListener(_pagePrevAction);
+                _pagePrev.onClick.AddListener(_pagePrevAction);
             }
-            if (_bulkRight != null)
+            if (_pageNext != null)
             {
-                if (_bulkRightAction == null) _bulkRightAction = delegate { CycleBulk(1); };
-                _bulkRight.onClick.RemoveListener(_bulkRightAction);
-                _bulkRight.onClick.AddListener(_bulkRightAction);
+                if (_pageNextAction == null) _pageNextAction = delegate { PageStep(1); };
+                _pageNext.onClick.RemoveListener(_pageNextAction);
+                _pageNext.onClick.AddListener(_pageNextAction);
             }
             if (_buyButton != null)
             {
@@ -815,18 +1408,31 @@ namespace Underlord.UI
                 _buyButton.onClick.RemoveListener(_buyAction);
                 _buyButton.onClick.AddListener(_buyAction);
             }
-            if (_rowActions == null || _rowActions.Length != _rows.Length) _rowActions = new UnityAction[_rows.Length];
-            for (int i = 0; i < _rows.Length; i++)
+            if (_bulkActions == null || _bulkActions.Length != _bulkChips.Length) _bulkActions = new UnityAction[_bulkChips.Length];
+            for (int i = 0; i < _bulkChips.Length; i++)
             {
-                RowWidgets row = _rows[i];
-                if (row == null || row.button == null) continue;
-                if (_rowActions[i] == null)
+                Button chip = _bulkChips[i];
+                if (chip == null) continue;
+                if (_bulkActions[i] == null)
                 {
                     int index = i;
-                    _rowActions[i] = delegate { OnRowClicked(index); };
+                    _bulkActions[i] = delegate { SelectBulk(index); };
                 }
-                row.button.onClick.RemoveListener(_rowActions[i]);
-                row.button.onClick.AddListener(_rowActions[i]);
+                chip.onClick.RemoveListener(_bulkActions[i]);
+                chip.onClick.AddListener(_bulkActions[i]);
+            }
+            if (_cellActions == null || _cellActions.Length != _cells.Length) _cellActions = new UnityAction[_cells.Length];
+            for (int i = 0; i < _cells.Length; i++)
+            {
+                CellWidgets cell = _cells[i];
+                if (cell == null || cell.button == null) continue;
+                if (_cellActions[i] == null)
+                {
+                    int slot = i;
+                    _cellActions[i] = delegate { ClickCell(slot); };
+                }
+                cell.button.onClick.RemoveListener(_cellActions[i]);
+                cell.button.onClick.AddListener(_cellActions[i]);
             }
             _buttonsBound = true;
         }
@@ -835,14 +1441,21 @@ namespace Underlord.UI
         {
             if (!_buttonsBound) return;
             _buttonsBound = false;
-            if (_bulkLeft != null && _bulkLeftAction != null) _bulkLeft.onClick.RemoveListener(_bulkLeftAction);
-            if (_bulkRight != null && _bulkRightAction != null) _bulkRight.onClick.RemoveListener(_bulkRightAction);
+            if (_pagePrev != null && _pagePrevAction != null) _pagePrev.onClick.RemoveListener(_pagePrevAction);
+            if (_pageNext != null && _pageNextAction != null) _pageNext.onClick.RemoveListener(_pageNextAction);
             if (_buyButton != null && _buyAction != null) _buyButton.onClick.RemoveListener(_buyAction);
-            if (_rowActions != null)
+            if (_bulkActions != null)
             {
-                for (int i = 0; i < _rows.Length && i < _rowActions.Length; i++)
+                for (int i = 0; i < _bulkChips.Length && i < _bulkActions.Length; i++)
                 {
-                    if (_rows[i] != null && _rows[i].button != null && _rowActions[i] != null) _rows[i].button.onClick.RemoveListener(_rowActions[i]);
+                    if (_bulkChips[i] != null && _bulkActions[i] != null) _bulkChips[i].onClick.RemoveListener(_bulkActions[i]);
+                }
+            }
+            if (_cellActions != null)
+            {
+                for (int i = 0; i < _cells.Length && i < _cellActions.Length; i++)
+                {
+                    if (_cells[i] != null && _cells[i].button != null && _cellActions[i] != null) _cells[i].button.onClick.RemoveListener(_cellActions[i]);
                 }
             }
         }
@@ -853,17 +1466,34 @@ namespace Underlord.UI
         }
     }
 
-    /// <summary>Pointer hover on a VENDOR_Row_n row selects that offer (EventSystem).</summary>
-    public sealed class VendorRowHover : MonoBehaviour, IPointerEnterHandler
+    /// <summary>Pointer hover on a VENDOR_Cell_n cell: visual highlight only (never changes the selection or the page).</summary>
+    public sealed class VendorCellHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
     {
         public VendorScreenUI owner;
-        public int index;
+        public int slot;
 
         public void OnPointerEnter(PointerEventData eventData)
         {
             if (owner == null) return;
-            int offerIndex = owner.FirstVisible + index;
-            if (offerIndex >= 0 && offerIndex < owner.OfferCount) owner.Select(offerIndex);
+            owner.SetHovered(owner.CellOfferIndex(slot));
+        }
+
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            if (owner == null) return;
+            owner.ClearHovered(owner.CellOfferIndex(slot));
+        }
+    }
+
+    /// <summary>Mouse wheel over the vendor card pages the grid (up = previous page, down = next page).</summary>
+    public sealed class VendorWheelHandler : MonoBehaviour, IScrollHandler
+    {
+        public VendorScreenUI owner;
+
+        public void OnScroll(PointerEventData eventData)
+        {
+            if (owner == null || eventData == null) return;
+            owner.WheelStep(eventData.scrollDelta.y);
         }
     }
 }

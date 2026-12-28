@@ -18,18 +18,39 @@ namespace Underlord.UI
     /// shakeQualityHigh, shown as an 8-cell bottom-centre strip above the HUD_Prompt pill
     /// (HUD_Prompt occupies y 48..116 from the bottom; the hotbar sits at y = 124):
     ///   HUD_Hotbar                 bottom-centre, 584 × 102 at (0, 124)
+    ///     HUD_Pouch                ingredient pouch strip, child of HUD_Hotbar, 584 × 34 at (0, 108)
+    ///                              (= RootHeight 102 + PouchGap 6 -> HUD y 232..266, above the hotbar)
+    ///       HUD_Pouch_Outline      ui_outline_16 #3A322C
+    ///       HUD_Pouch_Caption      "MIX-INS" (10 Bold muted, left)
+    ///       HUD_Pouch_Chip_1..6    carried-ingredient chips (stack order)
+    ///         HUD_Pouch_Chip_N_Icon   20 × 20 icon (IconSprites.Get(ingredientId), cream)
+    ///         HUD_Pouch_Chip_N_Count  "×3" (12 Bold amber)
+    ///       HUD_Pouch_More         "+N" (11 Bold muted, right) when more than 6 distinct ingredients
     ///     HUD_Hotbar_Capacity      "5 / 8 slots" (11 pt muted, top-right above the panel)
     ///     HUD_Hotbar_Panel         ui_round_8 #1C1815 α0.92, 584 × 80 + HUD_Hotbar_Outline (ui_outline_16 #3A322C)
     ///       HUD_Hotbar_Slot_1..8   64 × 64 ui_round_8 #14110F α0.92, 8 px gaps (x = 8 + i·72, y = -8)
     ///         HUD_Hotbar_Slot_N_Selected   ui_outline_16 #FFD27A, active only on the selected / last-changed cell
     ///         HUD_Hotbar_Key_N     18 × 18 ui_round_8 #3A322C pill, top-left (+4, -4) -> HUD_Hotbar_Key_N_Text digit 1..8 (12 Bold cream)
-    ///         HUD_Hotbar_Label_N   product short label (11 Bold cream, centred, ≤ 10 chars)
+    ///         HUD_Hotbar_Icon_N    product icon sprite 26 × 26 at top-centre (0, -5): IconSprites.Get(productId),
+    ///                              cream (amber while the cell is selected); hidden when empty / no sprite
+    ///         HUD_Hotbar_Label_N   product short label (9 Bold cream, bottom band y 22..33, ≤ 10 chars) when an
+    ///                              icon is shown; 11 Bold centred at y +4 (old look) when the sprite is missing
     ///         HUD_Hotbar_Tier_N    "L" / "B" / "J" / "Br" (10 Bold, top-right, tier colour)
     ///         HUD_Hotbar_Count_N   "×5" or "20/20" (14 Bold amber, bottom-right)
     ///         HUD_Hotbar_Bar_N     quality bar track 48 × 4 ui_round_8 #0F0D0C α0.85 under the cell (y = -6)
     ///           HUD_Hotbar_Bar_N_Fill   width = Fill01 × 48 px, #9AD6A0 (quality ≥ 100 %) or #FFD27A (< 100 %)
     ///   Empty cells: dimmed to HotbarFormat.EmptyAlpha (0.35) with just the keycap digit; label / count /
-    ///   tier / bar hidden. Count colour amber for non-empty cells.
+    ///   tier / bar / icon hidden. Count colour amber for non-empty cells. Cell vertical bands (64 px):
+    ///   icon -5..-31, label -31..-42, count -42..-58, quality bar under the cell (-6); keycap 4..22 and
+    ///   tier 42..60 sit in the top row (the icon is drawn UNDER the keycap / tier / label).
+    ///
+    /// Ingredient pouch (HUD_Pouch): a compact strip above the hotbar (child of HUD_Hotbar, so it scales
+    /// with the HUD scale and hides with the title gate / no-game collapse) showing the carried ingredients
+    /// (GameManager.Ingredients) in acquisition order — up to 6 chips (icon + "×N") + "+N" overflow. It
+    /// is visible only while the hotbar is visible AND at least one ingredient chip exists; it refreshes
+    /// in RefreshNow() and immediately on GameEvents.OnIngredientsChanged (HandleIngredientsChanged ->
+    /// RefreshPouch, no throttle), and re-evaluates on OnStateReplaced (via RefreshNow). Read-outs:
+    /// PouchRoot, PouchVisible, Pouch (last PouchView).
     ///
     /// Prompt keycap badge (HUD_Keycap): a 34 × 34 ui_round_8 amber #FFD27A pill with #0F0D0C 20 Bold
     /// key text (the HudController.InteractKeyHint, default "E"), parented next to the HUD_Prompt pill
@@ -83,6 +104,22 @@ namespace Underlord.UI
         public const float KeycapBadgeSize = 34f;
         public const float KeycapBadgeGap = 8f;
         public const float RefreshInterval = 0.25f;
+        public const float IconSize = 26f;
+        public const float IconTopY = -5f;
+        public const float IconLabelFontSize = 9f;
+        public const float IconLabelY = 22f;
+        public const float IconLabelHeight = 11f;
+        public const float LabelHeight = 16f;
+        public const float LabelY = 4f;
+        public const float PouchWidth = PanelWidth;                       // 584
+        public const float PouchY = RootHeight + HotbarFormat.PouchGap;  // 108 inside HUD_Hotbar -> HUD y 232..266
+        public const int PouchMaxChips = HotbarFormat.PouchMaxChips;     // 6
+        public const float PouchChipIconSize = 20f;
+        public const float PouchChipStartX = 74f;
+        public const float PouchChipPitch = 76f;
+        public const float PouchChipWidth = 52f;
+        public const float PouchCaptionX = 10f;
+        public const float PouchCaptionWidth = 60f;
         public const float PanelAlpha = 0.92f;
         public const float CellAlpha = 0.92f;
         public const float EmptyCellAlpha = 0.55f;
@@ -96,6 +133,7 @@ namespace Underlord.UI
         public const string SelectedSuffix = "_Selected";
         public const string KeycapNodePrefix = "HUD_Hotbar_Key_";    // + "1".."8"
         public const string KeycapTextSuffix = "_Text";
+        public const string IconNodePrefix = "HUD_Hotbar_Icon_";
         public const string LabelNodePrefix = "HUD_Hotbar_Label_";
         public const string TierNodePrefix = "HUD_Hotbar_Tier_";
         public const string CountNodePrefix = "HUD_Hotbar_Count_";
@@ -104,6 +142,13 @@ namespace Underlord.UI
         public const string KeycapBadgeName = "HUD_Keycap";
         public const string KeycapBadgeTextName = "HUD_Keycap_Text";
         public const string OwnCanvasName = "HUD_Hotbar_Canvas";
+        public const string PouchName = "HUD_Pouch";
+        public const string PouchOutlineName = "HUD_Pouch_Outline";
+        public const string PouchCaptionName = "HUD_Pouch_Caption";
+        public const string PouchChipPrefix = "HUD_Pouch_Chip_";       // + "1".."6"
+        public const string PouchChipIconSuffix = "_Icon";
+        public const string PouchChipCountSuffix = "_Count";
+        public const string PouchMoreName = "HUD_Pouch_More";
 
         // runtime-built nodes
         private RectTransform _root;
@@ -114,6 +159,8 @@ namespace Underlord.UI
         private Image[] _cellBack;
         private Image[] _cellSelected;
         private Image[] _cellKeycap;
+        private Image[] _cellIcon;
+        private string[] _cellIconId;
         private Text[] _keyText;
         private Text[] _label;
         private Text[] _tier;
@@ -125,6 +172,13 @@ namespace Underlord.UI
         private Image _badgeBack;
         private Text _badgeText;
         private string _badgeKey = "";
+        private RectTransform _pouchRoot;
+        private RectTransform[] _pouchChip;
+        private Image[] _pouchChipIcon;
+        private Text[] _pouchChipCount;
+        private Text _pouchMore;
+        private PouchView _pouch;
+        private bool _pouchShown;
 
         // state
         private Transform _parentOverride;
@@ -154,6 +208,29 @@ namespace Underlord.UI
 
         /// <summary>Last view-model applied to the cells (null while collapsed / before the first refresh).</summary>
         public List<HotbarSlot> Slots { get { return _slots; } }
+
+        /// <summary>Root of the runtime-built ingredient pouch strip (HUD_Pouch; child of HUD_Hotbar; null before the first build).</summary>
+        public RectTransform PouchRoot { get { return _pouchRoot; } }
+
+        /// <summary>True while the pouch strip is actually on screen: hotbar visible AND at least one carried-ingredient chip.</summary>
+        public bool PouchVisible { get { return _visible && _pouchShown; } }
+
+        /// <summary>Last ingredient pouch view-model (never null after the first build; empty view = not visible).</summary>
+        public PouchView Pouch { get { return _pouch; } }
+
+        /// <summary>True when cell <paramref name="i"/> currently draws a product icon sprite (false: empty cell, no sprite, or out of range).</summary>
+        public bool CellHasIcon(int i)
+        {
+            if (i < 0 || i >= SlotCount || _cellIcon == null || _cellIconId == null) return false;
+            return _cellIcon[i] != null && !string.IsNullOrEmpty(_cellIconId[i]);
+        }
+
+        /// <summary>Product id of the icon shown in cell <paramref name="i"/> ("" when the cell has no icon / is out of range).</summary>
+        public string CellIconId(int i)
+        {
+            if (i < 0 || i >= SlotCount || _cellIconId == null) return "";
+            return _cellIconId[i] ?? "";
+        }
 
         /// <summary>0-based index of the cell with the amber outline (selected / last-changed slot).</summary>
         public int SelectedIndex { get { return _selected; } }
@@ -272,7 +349,9 @@ namespace Underlord.UI
             {
                 _slots = null;
                 _previous = null;
+                ClearIcons();
                 SetVisible(false);
+                ApplyPouch(null);
                 UpdateBadge();
                 return;
             }
@@ -286,7 +365,18 @@ namespace Underlord.UI
             }
             Apply(slots);
             SetVisible(true);
+            RefreshPouch(gm);
             UpdateBadge();
+        }
+
+        /// <summary>
+        /// Re-reads the ingredient pouch view-model (HotbarFormat.Pouch(GameManager.Instance)) and
+        /// repaints HUD_Pouch immediately (no throttle). Called by RefreshNow() and by
+        /// GameEvents.OnIngredientsChanged so a purchase / consume shows on the HUD at once. Never throws.
+        /// </summary>
+        public void RefreshPouch()
+        {
+            RefreshPouch(GameManager.Instance);
         }
 
         /// <summary>Moves the amber selection outline to a 0-based cell (clamped 0..7).</summary>
@@ -307,6 +397,7 @@ namespace Underlord.UI
             GameEvents.OnStateReplaced += HandleStateReplaced;
             GameEvents.OnWorldEvent += HandleWorldEvent;
             GameEvents.OnBottlesChanged += HandleBottlesChanged;
+            GameEvents.OnIngredientsChanged += HandleIngredientsChanged;
         }
 
         private void Unsubscribe()
@@ -316,6 +407,7 @@ namespace Underlord.UI
             GameEvents.OnStateReplaced -= HandleStateReplaced;
             GameEvents.OnWorldEvent -= HandleWorldEvent;
             GameEvents.OnBottlesChanged -= HandleBottlesChanged;
+            GameEvents.OnIngredientsChanged -= HandleIngredientsChanged;
         }
 
         private void HandleStateReplaced()
@@ -332,6 +424,11 @@ namespace Underlord.UI
         private void HandleBottlesChanged(int carriedBottles, int crateBottles)
         {
             RefreshNow();
+        }
+
+        private void HandleIngredientsChanged(string ingredientId, int newCount)
+        {
+            RefreshPouch(GameManager.Instance);   // immediate, no throttle: bought mix-ins appear at once
         }
 
         // ------------------------------------------------------------------ build (runtime uGUI, UiKit)
@@ -373,6 +470,8 @@ namespace Underlord.UI
             _cellBack = new Image[SlotCount];
             _cellSelected = new Image[SlotCount];
             _cellKeycap = new Image[SlotCount];
+            _cellIcon = new Image[SlotCount];
+            _cellIconId = new string[SlotCount];
             _keyText = new Text[SlotCount];
             _label = new Text[SlotCount];
             _tier = new Text[SlotCount];
@@ -387,12 +486,20 @@ namespace Underlord.UI
                     0f, 1f, 0f, 1f, PanelPadding + i * (SlotSize + SlotGap), -PanelPadding, SlotSize, SlotSize);
                 _cellBack[i] = cell;
                 _cellSelected[i] = UiKit.MakeStretchedImage(cell.transform, SlotNodePrefix + n + SelectedSuffix, UiKit.Outline16(), Token(HotbarFormat.SelectedSlotColor, 1f));
+                _cellIconId[i] = "";
+                Image cellIcon = UiKit.MakeSizedImage(cell.transform, IconNodePrefix + n, null, Token(HotbarFormat.LabelColor, 1f),
+                    0.5f, 1f, 0.5f, 1f, 0f, IconTopY, IconSize, IconSize);
+                cellIcon.type = Image.Type.Simple;
+                cellIcon.preserveAspect = true;
+                cellIcon.raycastTarget = false;
+                cellIcon.gameObject.SetActive(false);
+                _cellIcon[i] = cellIcon;
                 _cellKeycap[i] = UiKit.MakeSizedImage(cell.transform, KeycapNodePrefix + n, UiKit.Round8(), Token(HotbarFormat.KeycapBackColor, 1f),
                     0f, 1f, 0f, 1f, KeycapInset, -KeycapInset, KeycapSize, KeycapSize);
                 _keyText[i] = UiKit.MakeText(_cellKeycap[i].transform, KeycapNodePrefix + n + KeycapTextSuffix, HotbarFormat.Keycap(i), 12,
                     Token(HotbarFormat.KeycapTextColor, 1f), true, TextAnchor.MiddleCenter, 0f, 0f, 0.5f, 0.5f, 0f, 0f, KeycapSize, KeycapSize);
                 _label[i] = UiKit.MakeText(cell.transform, LabelNodePrefix + n, "", (int)LabelFontSize, Token(HotbarFormat.LabelColor, 1f), true,
-                    TextAnchor.MiddleCenter, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 4f, SlotSize - 8f, 16f);
+                    TextAnchor.MiddleCenter, 0.5f, 0.5f, 0.5f, 0.5f, 0f, LabelY, SlotSize - 8f, LabelHeight);
                 _tier[i] = UiKit.MakeText(cell.transform, TierNodePrefix + n, "", 10, Token(HotbarFormat.LabelColor, 1f), true,
                     TextAnchor.MiddleRight, 1f, 1f, 1f, 1f, -KeycapInset, -KeycapInset, 18f, 14f);
                 _count[i] = UiKit.MakeText(cell.transform, CountNodePrefix + n, "", 14, Token(HotbarFormat.CountColor, 1f), true,
@@ -413,8 +520,48 @@ namespace Underlord.UI
                 _barFill[i] = fill;
             }
 
+            BuildPouch();
+
             _root.gameObject.SetActive(false);
             _visible = false;
+        }
+
+        private void BuildPouch()
+        {
+            _pouchRoot = UiKit.RectOf(UiKit.NewUiObject(PouchName, _root));
+            UiKit.Place(_pouchRoot, 0.5f, 0f, 0.5f, 0f, 0f, PouchY, PouchWidth, HotbarFormat.PouchHeight);
+            Image back = _pouchRoot.gameObject.AddComponent<Image>();
+            UiKit.Style(back, UiKit.Round8(), Token(HotbarFormat.PanelColor, PanelAlpha));
+            back.raycastTarget = false;
+            UiKit.MakeStretchedImage(_pouchRoot, PouchOutlineName, UiKit.Outline16(), Token(HotbarFormat.OutlineColor, 0.9f));
+            UiKit.MakeText(_pouchRoot, PouchCaptionName, HotbarFormat.PouchCaption, 10, Token(HotbarFormat.CapacityColor, 1f), true,
+                TextAnchor.MiddleLeft, 0f, 0.5f, 0f, 0.5f, PouchCaptionX, 0f, PouchCaptionWidth, 16f);
+            _pouchChip = new RectTransform[PouchMaxChips];
+            _pouchChipIcon = new Image[PouchMaxChips];
+            _pouchChipCount = new Text[PouchMaxChips];
+            for (int i = 0; i < PouchMaxChips; i++)
+            {
+                string n = (i + 1).ToString();
+                RectTransform chip = UiKit.RectOf(UiKit.NewUiObject(PouchChipPrefix + n, _pouchRoot));
+                UiKit.Place(chip, 0f, 0.5f, 0f, 0.5f, PouchChipStartX + i * PouchChipPitch, 0f, PouchChipWidth, 24f);
+                Image icon = UiKit.MakeSizedImage(chip, PouchChipPrefix + n + PouchChipIconSuffix, null, Token(HotbarFormat.LabelColor, 1f),
+                    0f, 0.5f, 0f, 0.5f, 0f, 0f, PouchChipIconSize, PouchChipIconSize);
+                icon.type = Image.Type.Simple;
+                icon.preserveAspect = true;
+                icon.raycastTarget = false;
+                icon.gameObject.SetActive(false);
+                _pouchChipIcon[i] = icon;
+                _pouchChipCount[i] = UiKit.MakeText(chip, PouchChipPrefix + n + PouchChipCountSuffix, "", 12, Token(HotbarFormat.CountColor, 1f), true,
+                    TextAnchor.MiddleLeft, 0f, 0.5f, 0f, 0.5f, PouchChipIconSize + 2f, 0f, PouchChipWidth - PouchChipIconSize - 2f, 16f);
+                chip.gameObject.SetActive(false);
+                _pouchChip[i] = chip;
+            }
+            _pouchMore = UiKit.MakeText(_pouchRoot, PouchMoreName, "", 11, Token(HotbarFormat.CapacityColor, 1f), true,
+                TextAnchor.MiddleRight, 1f, 0.5f, 1f, 0.5f, -10f, 0f, 44f, 16f);
+            _pouchMore.gameObject.SetActive(false);
+            _pouchRoot.gameObject.SetActive(false);
+            _pouch = new PouchView();
+            _pouchShown = false;
         }
 
         // ------------------------------------------------------------------ painting
@@ -427,7 +574,45 @@ namespace Underlord.UI
             {
                 HotbarSlot s = i < count ? slots[i] : null;
                 bool empty = s == null || s.Empty;
-                if (_label[i] != null) _label[i].text = empty ? "" : (s.Label ?? "");
+
+                // Product icon (HUD_Hotbar_Icon_N): IconSprites.Get(productId); no sprite -> text-only look.
+                string iconKey = "";
+                Image icon = _cellIcon != null ? _cellIcon[i] : null;
+                if (!empty && icon != null)
+                {
+                    string pid = s.ProductId ?? "";
+                    Sprite sprite = pid.Length > 0 ? IconSprites.Get(pid) : null;
+                    if (sprite != null)
+                    {
+                        if (!ReferenceEquals(icon.sprite, sprite)) icon.sprite = sprite;
+                        icon.type = Image.Type.Simple;
+                        icon.preserveAspect = true;
+                        icon.raycastTarget = false;
+                        iconKey = pid;
+                    }
+                }
+                if (_cellIconId != null) _cellIconId[i] = iconKey;
+                if (icon != null)
+                {
+                    bool showIcon = iconKey.Length > 0;
+                    if (icon.gameObject.activeSelf != showIcon) icon.gameObject.SetActive(showIcon);
+                    if (!showIcon && icon.sprite != null) icon.sprite = null;
+                }
+
+                Text label = _label[i];
+                if (label != null)
+                {
+                    label.text = empty ? "" : (s.Label ?? "");
+                    bool compact = iconKey.Length > 0;
+                    int size = compact ? (int)IconLabelFontSize : (int)LabelFontSize;
+                    if (label.fontSize != size) label.fontSize = size;
+                    RectTransform lrt = label.rectTransform;
+                    if (lrt != null)
+                    {
+                        if (compact) UiKit.Place(lrt, 0.5f, 0f, 0.5f, 0f, 0f, IconLabelY, SlotSize - 8f, IconLabelHeight);
+                        else UiKit.Place(lrt, 0.5f, 0.5f, 0.5f, 0.5f, 0f, LabelY, SlotSize - 8f, LabelHeight);
+                    }
+                }
                 if (_count[i] != null) _count[i].text = empty ? "" : (s.CountText ?? "");
                 if (_tier[i] != null)
                 {
@@ -456,7 +641,96 @@ namespace Underlord.UI
             for (int i = 0; i < SlotCount; i++)
             {
                 if (_cellSelected[i] != null) _cellSelected[i].gameObject.SetActive(i == _selected);
+                Image icon = _cellIcon != null ? _cellIcon[i] : null;
+                if (icon != null && icon.gameObject.activeSelf)
+                {
+                    icon.color = Token(i == _selected ? HotbarFormat.SelectedSlotColor : HotbarFormat.LabelColor, 1f);
+                }
             }
+        }
+
+        private void ClearIcons()
+        {
+            if (_cellIconId == null) return;
+            for (int i = 0; i < SlotCount; i++)
+            {
+                _cellIconId[i] = "";
+                Image icon = _cellIcon != null ? _cellIcon[i] : null;
+                if (icon == null) continue;
+                if (icon.gameObject.activeSelf) icon.gameObject.SetActive(false);
+                if (icon.sprite != null) icon.sprite = null;
+            }
+        }
+
+        // ------------------------------------------------------------------ ingredient pouch (HUD_Pouch)
+
+        private void RefreshPouch(GameManager gm)
+        {
+            if (!_built) EnsureBuilt();
+            ApplyPouch(HotbarFormat.Pouch(gm));
+        }
+
+        private void ApplyPouch(PouchView view)
+        {
+            _pouch = view ?? new PouchView();
+            bool show = _pouchRoot != null && _pouch.Visible && _pouch.Chips != null && _pouch.Chips.Count > 0;
+            _pouchShown = show;
+            if (_pouchRoot == null) return;
+
+            if (show)
+            {
+                int n = _pouch.Chips.Count < PouchMaxChips ? _pouch.Chips.Count : PouchMaxChips;
+                for (int i = 0; i < PouchMaxChips; i++)
+                {
+                    bool on = i < n;
+                    RectTransform chipRt = _pouchChip != null ? _pouchChip[i] : null;
+                    if (chipRt != null && chipRt.gameObject.activeSelf != on) chipRt.gameObject.SetActive(on);
+                    if (!on) continue;
+                    PouchChip chip = _pouch.Chips[i];
+                    if (chip == null) continue;
+                    Image icon = _pouchChipIcon != null ? _pouchChipIcon[i] : null;
+                    string iconId = chip.IconId ?? "";
+                    Sprite sprite = iconId.Length > 0 ? IconSprites.Get(iconId) : null;
+                    bool hasSprite = sprite != null;
+                    if (icon != null)
+                    {
+                        if (!ReferenceEquals(icon.sprite, sprite)) icon.sprite = sprite;
+                        if (hasSprite)
+                        {
+                            icon.type = Image.Type.Simple;
+                            icon.preserveAspect = true;
+                            icon.raycastTarget = false;
+                            icon.color = Token(HotbarFormat.LabelColor, 1f);
+                        }
+                        if (icon.gameObject.activeSelf != hasSprite) icon.gameObject.SetActive(hasSprite);
+                    }
+                    Text count = _pouchChipCount != null ? _pouchChipCount[i] : null;
+                    if (count != null)
+                    {
+                        string text = chip.CountText ?? "";
+                        if (count.text != text) count.text = text;
+                        float x = hasSprite ? PouchChipIconSize + 2f : 0f;
+                        RectTransform crt = count.rectTransform;
+                        if (crt != null)
+                        {
+                            float w = PouchChipWidth - x;
+                            if (crt.anchoredPosition.x != x || crt.sizeDelta.x != w)
+                            {
+                                crt.anchoredPosition = new Vector2(x, 0f);
+                                crt.sizeDelta = new Vector2(w, 16f);
+                            }
+                        }
+                    }
+                }
+                string more = HotbarFormat.PouchMoreText(_pouch.Overflow);
+                if (_pouchMore != null)
+                {
+                    if (_pouchMore.text != more) _pouchMore.text = more;
+                    bool showMore = more.Length > 0;
+                    if (_pouchMore.gameObject.activeSelf != showMore) _pouchMore.gameObject.SetActive(showMore);
+                }
+            }
+            if (_pouchRoot.gameObject.activeSelf != show) _pouchRoot.gameObject.SetActive(show);
         }
 
         private void SetVisible(bool visible)

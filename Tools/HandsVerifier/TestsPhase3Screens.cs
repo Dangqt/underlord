@@ -1020,10 +1020,13 @@ namespace Underlord.HandsVerifier
             Check.True(charterUi.Contains("Time.timeScale = 0f;") && charterUi.Contains("Time.timeScale = 1f;"), "CharterBoardUI freezes/restores timeScale inside its ownership helpers");
             Check.True(charterUi.Contains("private void OnDestroy()") && charterUi.Contains("ReleaseTimeScale();"), "CharterBoardUI releases timeScale on OnDisable/OnDestroy");
             Check.False(CodeOnly(charterUi).Contains(".witnessedHeads.Add(") || CodeOnly(charterUi).Contains(".forcedHeads.Add(") || CodeOnly(charterUi).Contains(".fragments.Add("), "CharterBoardUI never writes Core state directly");
-            Check.True(charterUi.Contains("class CharterBoardHotkey"), "CharterBoardHotkey in the same file");
-            Check.True(charterUi.Contains("KeyCode openKey = KeyCode.J"), "hotkey J");
-            Check.True(charterUi.Contains("UIScreenRules.WorldInputBlocked"), "hotkey gated by WorldInputBlocked");
-            Check.True(charterUi.Contains("CharterBoardUI.OpenIfAvailable()"), "hotkey opens the board");
+            // CharterBoardHotkey lives in its own file (built-player fix: one MonoBehaviour per file, Unity level serialization).
+            string charterHotkey = ReadSource("UI/CharterBoardHotkey.cs");
+            Check.False(charterUi.Contains("class CharterBoardHotkey"), "CharterBoardHotkey NOT in CharterBoardUI.cs (own file per Unity rule)");
+            Check.True(charterHotkey.Contains("class CharterBoardHotkey"), "CharterBoardHotkey in CharterBoardHotkey.cs");
+            Check.True(charterHotkey.Contains("KeyCode openKey = KeyCode.J"), "hotkey J");
+            Check.True(charterHotkey.Contains("UIScreenRules.WorldInputBlocked"), "hotkey gated by WorldInputBlocked");
+            Check.True(charterHotkey.Contains("CharterBoardUI.OpenIfAvailable()"), "hotkey opens the board");
 
             // ContactsDossierUI: Meta IScreen, read-only, filters/keys/hotkey
             Check.True(contactsUi.Contains("public sealed class ContactsDossierUI : MonoBehaviour, IScreen"), "ContactsDossierUI implements IScreen");

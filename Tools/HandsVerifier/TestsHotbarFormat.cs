@@ -22,6 +22,8 @@ namespace Underlord.HandsVerifier
             l.Add(T("HotbarFormat_RealCore_Add_Add_Take_Clear_Slots", HotbarFormat_RealCore_Add_Add_Take_Clear_Slots));
             l.Add(T("HotbarFormat_RealCore_StateReplace_Collapse_Config", HotbarFormat_RealCore_StateReplace_Collapse_Config));
             l.Add(T("HotbarFormat_NextSelected_And_KeycapBadgeGeometry", HotbarFormat_NextSelected_And_KeycapBadgeGeometry));
+            // --- HUD ingredient pouch view-model (HotbarFormat.Pouch, TestsHotbarPouch.cs)
+            RegisterHotbarPouch(l);
         }
 
         // ------------------------------------------------------------------ 1. pure copy + tokens

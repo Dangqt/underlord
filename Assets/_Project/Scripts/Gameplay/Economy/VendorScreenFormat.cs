@@ -1,9 +1,24 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 
 namespace Underlord.UI
 {
+    /// <summary>
+    /// One line of the vendor screen's live inventory read-out (the player's carried bottles and
+    /// ingredients). Pure view data: id = product id (bottles) or ingredient id (mix-ins) and is
+    /// also the icon id (Resources/UI/Icons/ui_icon_&lt;id&gt;.png); count = carried units.
+    /// </summary>
+    public struct InventoryEntry
+    {
+        public string id;
+        public string iconId;
+        public string name;
+        public int count;
+        public bool isIngredient;
+    }
+
     /// <summary>Visual state of the vendor capacity line (Ok green / Tight amber / Full red).</summary>
     public enum VendorCapacity
     {
@@ -73,12 +88,25 @@ namespace Underlord.UI
         public static readonly int[] BulkCounts = { 1, 5, 10 };
         public const int BulkDefaultIndex = 0;
         public const int MaxFeedbackLength = 48;
-        public const int VisibleRows = 8;
+        /// <summary>Item grid: 5 columns x 3 rows = 15 cells per page.</summary>
+        public const int GridColumns = 5;
+        public const int GridRows = 3;
+        public const int PageSize = GridColumns * GridRows;
+        /// <summary>Legacy name for the number of visible slots; now the 15 grid cells of one page (PageSize).</summary>
+        public const int VisibleRows = PageSize;
+        /// <summary>Max characters of an item name rendered in a grid cell (word-aware clip with "…").</summary>
+        public const int MaxCellTitleLength = 26;
+        /// <summary>Max inventory lines shown at once in the VENDOR_Inventory panel (the rest collapse to "+N more").</summary>
+        public const int InventoryMaxLines = 8;
 
         // ------------------------------------------------------------------ copy
 
         /// <summary>Footer hint for the vendor screen keys.</summary>
-        public const string Hint = "[W/S] item · [A/D] bulk · [Enter] buy · [Esc] close";
+        public const string Hint = "[WASD/Arrows] pick · [Q/E] page · [Z/X] bulk · [Enter] buy · [Esc] close";
+        /// <summary>Inventory panel header.</summary>
+        public const string InventoryTitle = "YOUR INVENTORY";
+        /// <summary>Inventory panel line when the player carries nothing.</summary>
+        public const string InventoryEmptyLine = "Empty — nothing bought yet.";
         /// <summary>Buy action label.</summary>
         public const string BuyAction = "[Enter] Buy";
         /// <summary>Buy button caption.</summary>
@@ -335,6 +363,303 @@ namespace Underlord.UI
             if (start < 0) start = 0;
             if (start > max) start = max;
             return start;
+        }
+
+        // ------------------------------------------------------------------ paged grid math (5 x 3 = 15 cells)
+
+        /// <summary>Pages needed for count offers (always at least 1: an empty list is "Page 1 / 1 · 0 items").</summary>
+        public static int PageCount(int count)
+        {
+            if (count <= 0) return 1;
+            return (count + PageSize - 1) / PageSize;
+        }
+
+        /// <summary>Zero-based page of an offer index (-1 / negative → 0).</summary>
+        public static int PageFor(int index)
+        {
+            if (index < 0) return 0;
+            return index / PageSize;
+        }
+
+        /// <summary>Clamps an offer index to 0..count-1 (0 when the list is empty).</summary>
+        public static int ClampIndex(int index, int count)
+        {
+            if (count <= 0) return 0;
+            if (index < 0) return 0;
+            if (index >= count) return count - 1;
+            return index;
+        }
+
+        /// <summary>Clamps a zero-based page to 0..PageCount(count)-1.</summary>
+        public static int ClampPage(int page, int count)
+        {
+            int pages = PageCount(count);
+            if (page < 0) return 0;
+            if (page >= pages) return pages - 1;
+            return page;
+        }
+
+        /// <summary>First offer index shown on a zero-based page (page * PageSize, clamped to the list).</summary>
+        public static int PageStart(int page, int count)
+        {
+            if (count <= 0) return 0;
+            return ClampPage(page, count) * PageSize;
+        }
+
+        /// <summary>Cell slot (0..PageSize-1) of an offer index on its page (0 for negative / empty input).</summary>
+        public static int SlotFor(int index)
+        {
+            if (index < 0) return 0;
+            return index % PageSize;
+        }
+
+        /// <summary>
+        /// Offer index shown in a cell: page * PageSize + slot, or -1 when the slot is outside
+        /// 0..PageSize-1 or the page has no offer there (partial last page / empty list).
+        /// </summary>
+        public static int CellOfferIndex(int page, int slot, int count)
+        {
+            if (count <= 0 || slot < 0 || slot >= PageSize) return -1;
+            int index = page * PageSize + slot;
+            if (index < 0 || index >= count) return -1;
+            return index;
+        }
+
+        /// <summary>
+        /// Grid navigation for the 5-column x 3-row page (GridMove with GridColumns / PageSize).
+        /// </summary>
+        public static int GridMove(int selected, int dx, int dy, int count)
+        {
+            return GridMove(selected, dx, dy, count, GridColumns, PageSize);
+        }
+
+        /// <summary>
+        /// Pure 2D grid move for a paged grid of `columns` columns and `pageSize` cells per page.
+        /// Rule (tested):
+        ///   Horizontal (dx != 0): the selection moves by dx in row-major order and clamps at the
+        ///     ends of the whole list — so Left at the first cell of a row stays linear (crosses to
+        ///     the previous row / previous page's last cell), Right at a row end crosses to the
+        ///     next row / next page's first cell; no wrap around the whole list.
+        ///   Vertical (dy != 0, dx == 0): the selection stays on its page and wraps rows within
+        ///     the page ((row + dy) mod rows); on a partial last page a missing cell clamps to the
+        ///     page's last offer.
+        /// Returns the selected index clamped to 0..count-1 (0 when count &lt;= 0).
+        /// </summary>
+        public static int GridMove(int selected, int dx, int dy, int count, int columns, int pageSize)
+        {
+            if (count <= 0) return 0;
+            if (columns < 1) columns = 1;
+            if (pageSize < columns) pageSize = columns;
+            int cur = ClampIndex(selected, count);
+            if (dx == 0 && dy == 0) return cur;
+            if (dx != 0)
+            {
+                int next = cur + dx;
+                if (next < 0) next = 0;
+                if (next >= count) next = count - 1;
+                return next;
+            }
+            int rows = pageSize / columns;
+            if (rows < 1) rows = 1;
+            int page = cur / pageSize;
+            int pageStart = page * pageSize;
+            int pageEnd = pageStart + pageSize;
+            if (pageEnd > count) pageEnd = count;
+            int slot = cur - pageStart;
+            int row = slot / columns;
+            int col = slot % columns;
+            int newRow = ((row + dy) % rows + rows) % rows;
+            int index = pageStart + newRow * columns + col;
+            if (index >= pageEnd) index = pageEnd - 1;
+            if (index < pageStart) index = pageStart;
+            return index;
+        }
+
+        /// <summary>"Page 1 / 3 · 45 items" (page is 1-based; "1 item" singular; page/pageCount clamped to 1..max(1, pageCount)).</summary>
+        public static string PageText(int page, int pageCount, int offerCount)
+        {
+            int pages = pageCount < 1 ? 1 : pageCount;
+            int p = page < 1 ? 1 : (page > pages ? pages : page);
+            int n = offerCount < 0 ? 0 : offerCount;
+            return "Page " + I(p) + " / " + I(pages) + Sep + I(n) + (n == 1 ? " item" : " items");
+        }
+
+        // ------------------------------------------------------------------ grid cell + detail copy
+
+        /// <summary>
+        /// Word-aware clip of an item name for a grid cell: at most MaxCellTitleLength (26) chars,
+        /// cut at the last word boundary when that keeps at least 8 characters, else a hard clip;
+        /// a clipped name ends with "…" (1 char).
+        /// </summary>
+        public static string TruncateWord(string text, int max)
+        {
+            string s = Clean(text);
+            if (max <= 0) return "";
+            if (s.Length <= max) return s;
+            if (max == 1) return "…";
+            int limit = max - 1;
+            int cut = s.LastIndexOf(' ', limit);
+            if (cut > 0)
+            {
+                string head = s.Substring(0, cut).TrimEnd();
+                if (head.Length >= 8) return head + "…";
+            }
+            return Truncate(s, max);
+        }
+
+        /// <summary>Grid cell title: the item name clipped to 26 chars (word-aware); "" when nameless.</summary>
+        public static string CellTitle(VendorItemView view)
+        {
+            string name = Clean(view.name);
+            if (name.Length == 0) return "";
+            return TruncateWord(name, MaxCellTitleLength);
+        }
+
+        /// <summary>Grid cell price line: "$5".</summary>
+        public static string PriceLine(VendorItemView view)
+        {
+            return Money(Math.Max(0, view.unitCost));
+        }
+
+        /// <summary>
+        /// Grid cell corner tag: "3/20" when the item is capped, "×3" for an uncapped item the
+        /// player already owns, "" when uncapped and not owned.
+        /// </summary>
+        public static string OwnedTag(VendorItemView view)
+        {
+            int have = view.owned < 0 ? 0 : view.owned;
+            if (view.cap > 0) return I(have) + "/" + I(view.cap);
+            if (have > 0) return "×" + I(have);
+            return "";
+        }
+
+        /// <summary>Grid cell kind tag: "MIX-IN" for ingredients, "BOTTLE" for bottles.</summary>
+        public static string KindTag(bool isIngredient)
+        {
+            return isIngredient ? "MIX-IN" : "BOTTLE";
+        }
+
+        /// <summary>Detail kind line: "Mix-in ingredient" / "Bottle · base stock".</summary>
+        public static string KindLine(bool isIngredient)
+        {
+            return isIngredient ? "Mix-in ingredient" : "Bottle · base stock";
+        }
+
+        /// <summary>Detail owned line: "Owned 3 / 20" (capped) or "Owned 3" (uncapped).</summary>
+        public static string DetailOwnedLine(VendorItemView view)
+        {
+            int have = view.owned < 0 ? 0 : view.owned;
+            return view.cap > 0 ? "Owned " + I(have) + " / " + I(view.cap) : "Owned " + I(have);
+        }
+
+        // ------------------------------------------------------------------ inventory panel copy
+
+        /// <summary>Builds an inventory entry (iconId = item id itself; name falls back to the id; count clamped ≥ 0).</summary>
+        public static InventoryEntry MakeInventoryEntry(string id, string name, int count, bool isIngredient)
+        {
+            InventoryEntry e = new InventoryEntry();
+            e.id = Clean(id);
+            string n = Clean(name);
+            e.name = n.Length > 0 ? n : e.id;
+            e.count = count < 0 ? 0 : count;
+            e.isIngredient = isIngredient;
+            e.iconId = IconIdFor(e.id);
+            return e;
+        }
+
+        /// <summary>
+        /// Merges inventory entries with the same (isIngredient, id) by summing counts (first-seen
+        /// order kept), drops count ≤ 0 lines and fills a missing name from the id. Null-safe.
+        /// </summary>
+        public static List<InventoryEntry> NormalizeInventory(IList<InventoryEntry> entries)
+        {
+            List<InventoryEntry> result = new List<InventoryEntry>();
+            if (entries == null) return result;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                InventoryEntry e = entries[i];
+                if (e.count <= 0) continue;
+                string id = Clean(e.id);
+                string name = Clean(e.name);
+                if (name.Length == 0) name = id;
+                int found = -1;
+                for (int j = 0; j < result.Count; j++)
+                {
+                    InventoryEntry r = result[j];
+                    if (r.isIngredient == e.isIngredient && string.Equals(r.id, id, StringComparison.Ordinal)) { found = j; break; }
+                }
+                if (found >= 0)
+                {
+                    InventoryEntry r = result[found];
+                    long sum = (long)r.count + e.count;
+                    r.count = sum > int.MaxValue ? int.MaxValue : (int)sum;
+                    result[found] = r;
+                }
+                else
+                {
+                    result.Add(MakeInventoryEntry(id, name, e.count, e.isIngredient));
+                }
+            }
+            return result;
+        }
+
+        /// <summary>One inventory line: "Hot Sauce ×10".</summary>
+        public static string InventoryLine(InventoryEntry entry)
+        {
+            string name = Clean(entry.name);
+            if (name.Length == 0) name = Clean(entry.id);
+            if (name.Length == 0) name = "Item";
+            return name + " ×" + I(Math.Max(0, entry.count));
+        }
+
+        /// <summary>Inventory header count: "2 stacks · 15 items" ("1 stack · 5 items"; "0 stacks · 0 items").</summary>
+        public static string InventoryCountLine(IList<InventoryEntry> entries)
+        {
+            List<InventoryEntry> list = NormalizeInventory(entries);
+            int stacks = list.Count;
+            long total = 0;
+            for (int i = 0; i < list.Count; i++) total += list[i].count;
+            return I(stacks) + (stacks == 1 ? " stack" : " stacks") + Sep + I((int)Math.Min(int.MaxValue, total)) + (total == 1 ? " item" : " items");
+        }
+
+        /// <summary>Overflow line under the inventory list: "+3 more".</summary>
+        public static string InventoryMoreLine(int hidden)
+        {
+            return "+" + I(hidden < 0 ? 0 : hidden) + " more";
+        }
+
+        /// <summary>
+        /// Inventory panel text: normalized lines joined with '\n' in at most maxLines rows. When
+        /// there are more stacks than rows the last row becomes "+N more" (so 9 stacks at
+        /// maxLines 8 → 7 lines + "+2 more"). maxLines &lt;= 0 means no limit. Empty → InventoryEmptyLine.
+        /// </summary>
+        public static string InventoryText(IList<InventoryEntry> entries, int maxLines)
+        {
+            List<InventoryEntry> list = NormalizeInventory(entries);
+            if (list.Count == 0) return InventoryEmptyLine;
+            if (maxLines <= 0) maxLines = int.MaxValue;
+            int hidden = list.Count > maxLines ? list.Count - (maxLines - 1) : 0;
+            int shown = hidden > 0 ? maxLines - 1 : list.Count;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < shown; i++)
+            {
+                if (i > 0) sb.Append('\n');
+                sb.Append(InventoryLine(list[i]));
+            }
+            if (hidden > 0)
+            {
+                if (shown > 0) sb.Append('\n');
+                sb.Append(InventoryMoreLine(hidden));
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Number of normalized inventory stacks hidden behind "+N more" (0 when everything fits / empty / unlimited).</summary>
+        public static int InventoryHidden(IList<InventoryEntry> entries, int maxLines)
+        {
+            List<InventoryEntry> list = NormalizeInventory(entries);
+            if (maxLines <= 0 || list.Count <= maxLines) return 0;
+            return list.Count - (maxLines - 1);
         }
 
         // ------------------------------------------------------------------ feedback lines (≤ 48 chars)
