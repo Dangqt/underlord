@@ -82,6 +82,7 @@ namespace Underlord.EditorTools
         public const string ArtFolder = "Assets/_Project/Art";
         public const string ProcFolder = ArtFolder + "/Textures/Proc";
         public const string MicroFolder = ArtFolder + "/Textures/Micro";
+        public const string VehiclesTexFolder = ArtFolder + "/Textures/Vehicles";
         public const string MatFolder = ArtFolder + "/Materials";
         public const string HousesMatFolder = MatFolder + "/Houses";
         public const string GrowMatFolder = MatFolder + "/Growroom";
@@ -285,9 +286,10 @@ namespace Underlord.EditorTools
                 string microNote = ImportMicroTextures(ref warnings);
                 string skyNote = ImportPhase2Skyboxes(ref warnings);
 
-                // ---- 3. World / home materials + 79 gameplay prop materials ----
+                // ---- 3. World / home materials + gameplay prop & dressing/vehicle materials ----
                 string mapNote = MapWorldMaterials(ref warnings);
                 string propNote = MapPropMaterials(ref warnings);
+                string dressNote = MapDressingAndVehicleMaterials(ref warnings);
 
                 // ---- 4. VT-06 albedo audit + CC0 normalisation tint audit ----
                 string albedoNote = AuditAlbedo(ref warnings);
@@ -325,6 +327,7 @@ namespace Underlord.EditorTools
                 Debug.Log("[VisualTone] skyboxes: " + skyNote);
                 Debug.Log("[VisualTone] materials: " + mapNote);
                 Debug.Log("[VisualTone] prop materials: " + propNote);
+                Debug.Log("[VisualTone] dressing & vehicle materials: " + dressNote);
                 Debug.Log("[VisualTone] albedo audit: " + albedoNote);
                 Debug.Log("[VisualTone] tint audit: " + tintNote);
                 Debug.Log("[VisualTone] characters: " + charNote);
@@ -532,6 +535,180 @@ namespace Underlord.EditorTools
                 }
             }
             return mapped + "/" + total + " gameplay prop materials bound to micro-detail PBR (_BumpMap + _MetallicGlossMap + _OcclusionMap, _BaseColor preserved; " + skippedEmissive + " emissive skipped)";
+        }
+
+        [MenuItem("Underlord/Apply Dressing & Vehicle PBR", false, 87)]
+        public static void ApplyDressingAndVehiclePbr()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            int warnings = 0;
+            AssetDatabase.Refresh();
+            string note = MapDressingAndVehicleMaterials(ref warnings);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[VisualTone] Dressing & Vehicle PBR: " + note + "; warnings=" + warnings);
+        }
+
+        private static void ConfigureVehicleTexture(string assetPath, bool isNormal, bool srgb)
+        {
+            TextureImporter ti = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (ti == null) return;
+            bool dirty = false;
+            TextureImporterType wt = isNormal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (ti.textureType != wt) { ti.textureType = wt; dirty = true; }
+            if (ti.sRGBTexture != (!isNormal && srgb)) { ti.sRGBTexture = (!isNormal && srgb); dirty = true; }
+            if (ti.wrapMode != TextureWrapMode.Repeat) { ti.wrapMode = TextureWrapMode.Repeat; dirty = true; }
+            if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; dirty = true; }
+            if (ti.maxTextureSize != 512) { ti.maxTextureSize = 512; dirty = true; }
+            if (ti.textureCompression != TextureImporterCompression.Compressed) { ti.textureCompression = TextureImporterCompression.Compressed; dirty = true; }
+            if (dirty) ti.SaveAndReimport();
+        }
+
+        private static string MapDressingAndVehicleMaterials(ref int warnings)
+        {
+            Shader lit = Shader.Find(LitShaderName);
+            if (lit == null) return "URP Lit missing";
+
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Paint_Base.png", false, true);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Paint_Normal.png", true, false);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Paint_MetSmooth.png", false, false);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Paint_Occ.png", false, false);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Tire_Base.png", false, true);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Tire_Normal.png", true, false);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Tire_MetSmooth.png", false, false);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Grille_Base.png", false, true);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Grille_Normal.png", true, false);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Grille_MetSmooth.png", false, false);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Glass_Base.png", false, true);
+            ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Glass_MetSmooth.png", false, false);
+
+            Texture carPaintBase = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Paint_Base.png");
+            Texture carPaintNrm  = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Paint_Normal.png");
+            Texture carPaintMs   = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Paint_MetSmooth.png");
+            Texture carPaintOcc  = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Paint_Occ.png");
+            Texture carTireBase  = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Tire_Base.png");
+            Texture carTireNrm   = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Tire_Normal.png");
+            Texture carTireMs    = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Tire_MetSmooth.png");
+            Texture carGlassBase = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Glass_Base.png");
+            Texture carGlassMs   = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Glass_MetSmooth.png");
+
+            Dictionary<string, Texture> nrm = new Dictionary<string, Texture>(StringComparer.Ordinal);
+            Dictionary<string, Texture> ms  = new Dictionary<string, Texture>(StringComparer.Ordinal);
+            Dictionary<string, Texture> occ = new Dictionary<string, Texture>(StringComparer.Ordinal);
+            for (int i = 0; i < MicroFamilies.Length; i++)
+            {
+                string f = MicroFamilies[i];
+                nrm[f] = AssetDatabase.LoadAssetAtPath<Texture>(MicroFolder + "/T_Micro_" + f + "_Normal.png");
+                ms[f]  = AssetDatabase.LoadAssetAtPath<Texture>(MicroFolder + "/T_Micro_" + f + "_MetSmooth.png");
+                occ[f] = AssetDatabase.LoadAssetAtPath<Texture>(MicroFolder + "/T_Micro_" + f + "_Occ.png");
+            }
+
+            List<string> paths = new List<string>();
+            string dressDir = MatFolder + "/Dressing";
+            if (AssetDatabase.IsValidFolder(dressDir))
+            {
+                string[] guids = AssetDatabase.FindAssets("t:Material", new[] { dressDir });
+                Array.Sort(guids, StringComparer.Ordinal);
+                for (int i = 0; i < guids.Length; i++) paths.Add(AssetDatabase.GUIDToAssetPath(guids[i]));
+            }
+            string handCar = MatFolder + "/Hands/M_Hand_CarPaint.mat";
+            if (File.Exists(FullPath(handCar))) paths.Add(handCar);
+
+            int total = 0, mapped = 0, cars = 0, skippedEmissive = 0;
+            for (int i = 0; i < paths.Count; i++)
+            {
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(paths[i]);
+                if (mat == null) continue;
+                total++;
+                string nm = mat.name;
+                string low = nm.ToLowerInvariant();
+                if ((mat.shader != null && mat.shader.name.IndexOf("Emissive", StringComparison.OrdinalIgnoreCase) >= 0)
+                    || low.Contains("room_") || low.Contains("lit"))
+                {
+                    skippedEmissive++;
+                    continue;
+                }
+
+                if (mat.shader != lit) mat.shader = lit;
+
+                if (low.StartsWith("d_car_", StringComparison.Ordinal) || low.Contains("carpaint"))
+                {
+                    mat.SetTexture("_BaseMap", carPaintBase);
+                    mat.SetTextureScale("_BaseMap", new Vector2(1.5f, 1.5f));
+                    mat.SetTexture("_BumpMap", carPaintNrm);
+                    mat.SetTextureScale("_BumpMap", new Vector2(1.5f, 1.5f));
+                    mat.SetFloat("_BumpScale", 0.45f);
+                    mat.SetTexture("_MetallicGlossMap", carPaintMs);
+                    mat.SetTexture("_OcclusionMap", carPaintOcc);
+                    mat.SetFloat("_OcclusionStrength", 0.85f);
+                    mat.SetFloat("_Metallic", 0.45f);
+                    mat.SetFloat("_Smoothness", 0.92f);
+                    mat.SetFloat("_SmoothnessTextureChannel", 0f);
+                    mat.EnableKeyword("_NORMALMAP");
+                    mat.EnableKeyword("_OCCLUSIONMAP");
+                    mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                    cars++;
+                }
+                else if (low.Contains("glass_auto"))
+                {
+                    mat.SetTexture("_BaseMap", carGlassBase);
+                    mat.SetTexture("_BumpMap", nrm["Surface"]);
+                    mat.SetFloat("_BumpScale", 0.08f);
+                    mat.SetTexture("_MetallicGlossMap", carGlassMs);
+                    mat.SetFloat("_Metallic", 0.15f);
+                    mat.SetFloat("_Smoothness", 0.95f);
+                    mat.SetFloat("_SmoothnessTextureChannel", 0f);
+                    mat.EnableKeyword("_NORMALMAP");
+                    mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                    cars++;
+                }
+                else if (low.Contains("tire") || low.Contains("rubber"))
+                {
+                    mat.SetTexture("_BaseMap", carTireBase);
+                    mat.SetTextureScale("_BaseMap", new Vector2(2f, 2f));
+                    mat.SetTexture("_BumpMap", carTireNrm);
+                    mat.SetTextureScale("_BumpMap", new Vector2(2f, 2f));
+                    mat.SetFloat("_BumpScale", 0.85f);
+                    mat.SetTexture("_MetallicGlossMap", carTireMs);
+                    mat.SetFloat("_Metallic", 0f);
+                    mat.SetFloat("_Smoothness", 0.45f);
+                    mat.SetFloat("_SmoothnessTextureChannel", 0f);
+                    mat.EnableKeyword("_NORMALMAP");
+                    mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                    cars++;
+                }
+                else
+                {
+                    string family;
+                    float bumpScale, occStrength, targetSmooth, metallicVal, tile;
+                    ClassifyPropMaterial(nm, out family, out bumpScale, out occStrength, out targetSmooth, out metallicVal, out tile);
+                    if (low.Contains("awning") || low.Contains("curtain") || low.Contains("tarp") || low.Contains("blind"))
+                    { family = "Fabric"; bumpScale = 0.55f; targetSmooth = 0.18f; metallicVal = 0f; tile = 3f; }
+                    else if (low.Contains("chrome") || low.Contains("hydrant") || low.Contains("mailbox") || low.Contains("dumpster") || low.Contains("ac") || low.Contains("vent") || low.Contains("meter"))
+                    { family = "Metal"; bumpScale = 0.40f; targetSmooth = low.Contains("chrome") ? 0.82f : 0.42f; metallicVal = low.Contains("chrome") ? 0.90f : 0.65f; tile = 2f; }
+
+                    mat.SetTexture("_BumpMap", nrm[family]);
+                    mat.SetTextureScale("_BumpMap", new Vector2(tile, tile));
+                    mat.SetFloat("_BumpScale", bumpScale);
+                    mat.SetTexture("_OcclusionMap", occ[family]);
+                    mat.SetFloat("_OcclusionStrength", occStrength);
+                    mat.SetTexture("_MetallicGlossMap", ms[family]);
+                    mat.SetFloat("_Metallic", metallicVal);
+                    mat.SetFloat("_Smoothness", Mathf.Clamp(targetSmooth / 0.82f, 0.12f, 1.0f));
+                    mat.SetFloat("_SmoothnessTextureChannel", 0f);
+                    mat.EnableKeyword("_NORMALMAP");
+                    mat.EnableKeyword("_OCCLUSIONMAP");
+                    mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                }
+
+                mat.SetFloat("_WorkflowMode", 1f);
+                mat.SetFloat("_SpecularHighlights", 1f);
+                mat.SetFloat("_EnvironmentReflections", 1f);
+                mat.SetFloat("_ReceiveShadows", 1f);
+                for (int k = 0; k < StaleLitKeywords.Length; k++) mat.DisableKeyword(StaleLitKeywords[k]);
+                EditorUtility.SetDirty(mat);
+                mapped++;
+            }
+            return mapped + "/" + total + " dressing & vehicle mats bound (" + cars + " automotive PBR, " + skippedEmissive + " emissive skipped)";
         }
 
         private static void ClassifyPropMaterial(string matName, out string family, out float bumpScale,

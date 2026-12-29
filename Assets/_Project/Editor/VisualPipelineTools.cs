@@ -453,6 +453,14 @@ namespace Underlord.EditorTools
                     ? (sharedCharMats + " shared + " + perKeyCharMats + " textured = " + totalCharMats + " mats (589 -> " + totalCharMats + ")")
                     : "unconsolidated (" + totalCharMats + " mats)");
 
+            // 14. Wave 7: Dressing & Vehicle PBR coverage (all non-emissive Dressing mats + Car paint/glass textured)
+            int dressTotal, dressBound, carBound;
+            AuditDressingAndVehicleMaterials(out dressTotal, out dressBound, out carBound);
+            bool dressOk = dressTotal > 0 && dressBound == dressTotal && carBound >= 3;
+            if (!dressOk) fails++;
+            AppendRow(sb, "Dressing & Vehicle PBR", dressOk ? "PASS" : "FAIL",
+                dressBound + "/" + dressTotal + " bound (_BumpMap + _MetallicGlossMap), " + carBound + " car/auto textured");
+
             sb.AppendLine("[AssetAudit] ===========================================================================");
             sb.AppendLine("[AssetAudit] Summary: fails=" + fails);
             Debug.Log(sb.ToString());
@@ -476,6 +484,31 @@ namespace Underlord.EditorTools
                     bool hasNrm = m.HasProperty("_BumpMap") && m.GetTexture("_BumpMap") != null;
                     bool hasMs = m.HasProperty("_MetallicGlossMap") && m.GetTexture("_MetallicGlossMap") != null;
                     if (hasNrm && hasMs) bound++;
+                }
+            }
+        }
+
+        private static void AuditDressingAndVehicleMaterials(out int total, out int bound, out int carTextured)
+        {
+            total = 0; bound = 0; carTextured = 0;
+            string dir = VisualToneBuilder.MatFolder + "/Dressing";
+            if (!AssetDatabase.IsValidFolder(dir)) return;
+            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { dir });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                Material m = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guids[i]));
+                if (m == null) continue;
+                string low = m.name.ToLowerInvariant();
+                if ((m.shader != null && m.shader.name.IndexOf("Emissive", StringComparison.OrdinalIgnoreCase) >= 0)
+                    || low.Contains("room_") || low.Contains("lit")) continue;
+                total++;
+                bool hasNrm = m.HasProperty("_BumpMap") && m.GetTexture("_BumpMap") != null;
+                bool hasMs = m.HasProperty("_MetallicGlossMap") && m.GetTexture("_MetallicGlossMap") != null;
+                if (hasNrm && hasMs) bound++;
+                if ((low.StartsWith("d_car_", StringComparison.Ordinal) || low.Contains("glass_auto"))
+                    && m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null)
+                {
+                    carTextured++;
                 }
             }
         }
