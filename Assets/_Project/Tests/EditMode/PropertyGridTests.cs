@@ -98,5 +98,37 @@ namespace Underlord.Tests.EditMode
             Assert.AreEqual("bourbon", taken.productId);
             Assert.AreEqual(4, gm.BarCounterBottleCount);
         }
+
+        [Test]
+        public void WeeklyTribute_EscalatesEachWeek_AndContinuesUntilTributesToWin()
+        {
+            BalanceConfig cfg = new BalanceConfig();
+            cfg.baseTribute = 1000;
+            cfg.tributeWeeklyEscalation = 0.35f;
+            cfg.tributesToWin = 8;
+
+            WorldCatalog cat = new WorldCatalog();
+            cat.cities.Add(new CityData { id = "ashford", displayName = "Ashford", unlockLevel = 1 });
+            GameManager gm = new GameManager(cfg, cat, null);
+            gm.NewGame();
+
+            // Week 1: $1,000
+            Assert.AreEqual(1000, TributeRules.Quota(gm.State, cfg, cat));
+
+            // Pay Week 1 -> run stays InProgress (not Won yet!), Week 2 escalates to $1,350
+            gm.AddCleanCash(5000);
+            long due1 = TributeRules.NextDueTick(gm.State, cfg);
+            Assert.AreEqual(TributeOutcome.Paid, TributeRules.ProcessIfDue(gm.State, cfg, due1, cat));
+            Assert.AreEqual(1, gm.State.player.tributesPaid);
+            Assert.AreEqual(RunOutcomes.InProgress, gm.State.player.runOutcome);
+            Assert.AreEqual(1350, TributeRules.Quota(gm.State, cfg, cat));
+
+            // Pay Week 2 -> still InProgress, Week 3 escalates to $1,700
+            long due2 = TributeRules.NextDueTick(gm.State, cfg);
+            Assert.AreEqual(TributeOutcome.Paid, TributeRules.ProcessIfDue(gm.State, cfg, due2, cat));
+            Assert.AreEqual(2, gm.State.player.tributesPaid);
+            Assert.AreEqual(RunOutcomes.InProgress, gm.State.player.runOutcome);
+            Assert.AreEqual(1700, TributeRules.Quota(gm.State, cfg, cat));
+        }
     }
 }

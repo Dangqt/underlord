@@ -69,8 +69,10 @@ namespace Underlord.Core
         public float heatMaxIncomePenalty = 0.5f;  // starting guess: at Heat 100 a site earns half
 
         // ------------------------------------------------------------------ Tribute
-        public int baseTribute = 1000;             // $1,000 clean, scales with owned cities
-        public float tributeCityScaling = 0.5f;    // quota = baseTribute * (1 + 0.5 * ownedCities)
+        public int baseTribute = 1000;             // $1,000 clean, scales with owned cities and weeks paid
+        public float tributeCityScaling = 0.5f;    // quota = baseTribute * (1 + 0.5 * ownedCities + weeklyEscalation * tributesPaid)
+        public float tributeWeeklyEscalation = 0f; // per-week escalation multiplier added per paid tribute (live BalanceConfig.asset = 0.35)
+        public int tributesToWin = 1;              // weekly payments needed for tribute victory (live BalanceConfig.asset = 8 for long campaign)
         public int strikeHeat = 25;                // missed tribute -> strike: Heat +25
         public int strikeAggressionBump = 5;       // starting guess: rival aggression +5 after a strike
         public int strikesBeforeLoss = 2;          // miss twice -> run is over (M7 wires the lose screen)
@@ -716,6 +718,8 @@ namespace Underlord.Core
                 heatMaxIncomePenalty = heatMaxIncomePenalty,
                 baseTribute = baseTribute,
                 tributeCityScaling = tributeCityScaling,
+                tributeWeeklyEscalation = tributeWeeklyEscalation,
+                tributesToWin = tributesToWin,
                 strikeHeat = strikeHeat,
                 strikeAggressionBump = strikeAggressionBump,
                 tributeDecisionLeadTicks = tributeDecisionLeadTicks,

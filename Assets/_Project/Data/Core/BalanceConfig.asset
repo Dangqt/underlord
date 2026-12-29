@@ -49,6 +49,8 @@ MonoBehaviour:
     heatMaxIncomePenalty: 0.5
     baseTribute: 1000
     tributeCityScaling: 0.5
+    tributeWeeklyEscalation: 0.35
+    tributesToWin: 8
     strikeHeat: 25
     strikeAggressionBump: 5
     strikesBeforeLoss: 2

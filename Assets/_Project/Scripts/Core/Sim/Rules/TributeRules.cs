@@ -91,15 +91,24 @@ namespace Underlord.Core
         /// </summary>
         public static int Quota(WorldState state, BalanceConfig cfg, WorldCatalog catalog)
         {
-            int baseQuota = QuotaForOwnedCities(OwnedCityCount(state), cfg);
+            int owned = OwnedCityCount(state);
+            int paid = (state != null && state.player != null && state.player.tributesPaid > 0) ? state.player.tributesPaid : 0;
+            int baseQuota = QuotaForOwnedCities(owned, paid, cfg);
             if (state == null || state.player == null || catalog == null) return baseQuota;
             return CityTraitRules.ApplyTribute(baseQuota, CurrentCityData(state, catalog));
         }
 
         public static int QuotaForOwnedCities(int ownedCities, BalanceConfig cfg)
         {
+            return QuotaForOwnedCities(ownedCities, 0, cfg);
+        }
+
+        public static int QuotaForOwnedCities(int ownedCities, int tributesPaid, BalanceConfig cfg)
+        {
             if (ownedCities < 0) ownedCities = 0;
-            double raw = cfg.baseTribute * (1.0 + cfg.tributeCityScaling * ownedCities);
+            if (tributesPaid < 0) tributesPaid = 0;
+            double weeklyEsc = cfg != null && cfg.tributeWeeklyEscalation > 0f ? cfg.tributeWeeklyEscalation : 0.0;
+            double raw = cfg.baseTribute * (1.0 + cfg.tributeCityScaling * ownedCities + weeklyEsc * tributesPaid);
             if (raw < 0.0) raw = 0.0;
             return (int)Math.Round(raw, MidpointRounding.AwayFromZero);
         }
@@ -306,7 +315,8 @@ namespace Underlord.Core
             ProgressionSystem.AwardXp(player, xp, cfg, out _);
             LogEvent(state, cfg, tick, player.homeCityId, WorldEventTypes.TributePaid,
                 "Tribute paid: " + Money(quota) + " clean.", events);
-            if (player.tributesPaid == 1) RunStateRules.MarkWon(state, RunStateRules.WinReasonTribute);
+            int target = cfg.tributesToWin > 0 ? cfg.tributesToWin : 1;
+            if (player.tributesPaid >= target) RunStateRules.MarkWon(state, RunStateRules.WinReasonTribute);
             return CoreResult.Ok();
         }
 
