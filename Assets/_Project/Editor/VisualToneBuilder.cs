@@ -81,6 +81,7 @@ namespace Underlord.EditorTools
         public const string ScenePath = "Assets/_Project/Scenes/City_Ashford.unity";
         public const string ArtFolder = "Assets/_Project/Art";
         public const string ProcFolder = ArtFolder + "/Textures/Proc";
+        public const string MicroFolder = ArtFolder + "/Textures/Micro";
         public const string MatFolder = ArtFolder + "/Materials";
         public const string HousesMatFolder = MatFolder + "/Houses";
         public const string GrowMatFolder = MatFolder + "/Growroom";
@@ -279,11 +280,14 @@ namespace Underlord.EditorTools
                 }
                 else Debug.Log("[VisualTone] colorSpace: already Linear");
 
-                // ---- 2. Proc textures ----
+                // ---- 2. Proc + Micro textures + Day/Night 2K skyboxes ----
                 string procNote = ImportProcTextures(ref warnings);
+                string microNote = ImportMicroTextures(ref warnings);
+                string skyNote = ImportPhase2Skyboxes(ref warnings);
 
-                // ---- 3. World / home materials ----
+                // ---- 3. World / home materials + 79 gameplay prop materials ----
                 string mapNote = MapWorldMaterials(ref warnings);
+                string propNote = MapPropMaterials(ref warnings);
 
                 // ---- 4. VT-06 albedo audit + CC0 normalisation tint audit ----
                 string albedoNote = AuditAlbedo(ref warnings);
@@ -317,7 +321,10 @@ namespace Underlord.EditorTools
                 bool saved = EditorSceneManager.SaveScene(scene, ScenePath);
 
                 Debug.Log("[VisualTone] proc textures: " + procNote);
+                Debug.Log("[VisualTone] micro textures: " + microNote);
+                Debug.Log("[VisualTone] skyboxes: " + skyNote);
                 Debug.Log("[VisualTone] materials: " + mapNote);
+                Debug.Log("[VisualTone] prop materials: " + propNote);
                 Debug.Log("[VisualTone] albedo audit: " + albedoNote);
                 Debug.Log("[VisualTone] tint audit: " + tintNote);
                 Debug.Log("[VisualTone] characters: " + charNote);
@@ -357,6 +364,242 @@ namespace Underlord.EditorTools
             return SurfaceNames.Length + " surfaces (40 PNGs): Base sRGB " + baseOk + "/" + SurfaceNames.Length + ", Normal NormalMap " + normalOk + "/" + SurfaceNames.Length
                 + ", MetSmooth linear (R=Metallic, A=Smoothness) " + metSmoothOk + "/" + SurfaceNames.Length + ", Occ linear (G=AO) " + occOk + "/" + SurfaceNames.Length
                 + " - Repeat, mips, aniso " + ProcAniso + ", max " + ProcMaxSize + ", CompressedHQ; " + reimported + " importer(s) updated";
+        }
+
+        // =====================================================================================================
+        //  PHASE 2: MICRO-DETAIL PBR TEXTURES (512 px shared Normal/MetSmooth/Occ for 79 gameplay props)
+        // =====================================================================================================
+        private static readonly string[] MicroFamilies = { "Metal", "Wood", "Fabric", "Surface" };
+
+        private static string ImportMicroTextures(ref int warnings)
+        {
+            int ok = 0, reimported = 0;
+            List<string> missing = new List<string>();
+            for (int i = 0; i < MicroFamilies.Length; i++)
+            {
+                string f = MicroFamilies[i];
+                string nrm = MicroFolder + "/T_Micro_" + f + "_Normal.png";
+                string ms = MicroFolder + "/T_Micro_" + f + "_MetSmooth.png";
+                string occ = MicroFolder + "/T_Micro_" + f + "_Occ.png";
+                if (!File.Exists(FullPath(nrm))) missing.Add(f + " Normal"); else if (ConfigureTextureWithSize(nrm, true, false, 512, ref reimported)) ok++;
+                if (!File.Exists(FullPath(ms))) missing.Add(f + " MetSmooth"); else if (ConfigureTextureWithSize(ms, false, false, 512, ref reimported)) ok++;
+                if (!File.Exists(FullPath(occ))) missing.Add(f + " Occ"); else if (ConfigureTextureWithSize(occ, false, false, 512, ref reimported)) ok++;
+            }
+            if (missing.Count > 0) { warnings += missing.Count; Debug.LogWarning("[VisualTone] micro textures missing: " + string.Join(", ", missing.ToArray())); }
+            return MicroFamilies.Length + " families (" + ok + "/12 PNGs, max 512, Repeat, mips, aniso " + ProcAniso + ", CompressedHQ; " + reimported + " updated)";
+        }
+
+        private static bool ConfigureTextureWithSize(string assetPath, bool normalMap, bool srgb, int maxSize, ref int reimported)
+        {
+            TextureImporter ti = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (ti == null) return false;
+            bool dirty = false;
+            TextureImporterType wantType = normalMap ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (ti.textureType != wantType) { ti.textureType = wantType; dirty = true; }
+            bool wantSrgb = !normalMap && srgb;
+            if (ti.sRGBTexture != wantSrgb) { ti.sRGBTexture = wantSrgb; dirty = true; }
+            if (ti.wrapMode != TextureWrapMode.Repeat) { ti.wrapMode = TextureWrapMode.Repeat; dirty = true; }
+            if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; dirty = true; }
+            if (ti.anisoLevel != ProcAniso) { ti.anisoLevel = ProcAniso; dirty = true; }
+            if (ti.maxTextureSize != maxSize) { ti.maxTextureSize = maxSize; dirty = true; }
+            if (ti.textureCompression != TextureImporterCompression.CompressedHQ) { ti.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
+            if (ti.filterMode != FilterMode.Trilinear) { ti.filterMode = FilterMode.Trilinear; dirty = true; }
+            if (ti.alphaIsTransparency) { ti.alphaIsTransparency = false; dirty = true; }
+            if (!dirty) return true;
+            ti.SaveAndReimport();
+            reimported++;
+            return true;
+        }
+
+        private static string ImportPhase2Skyboxes(ref int warnings)
+        {
+            Shader pano = Shader.Find("Skybox/Panoramic");
+            string[] pairTex = { ArtFolder + "/Textures/T_Sky_Day_Equirect.png", ArtFolder + "/Textures/T_Sky_Night_Equirect.png" };
+            string[] pairMat = { MatFolder + "/Sky_Ashford_Day.mat", MatFolder + "/Sky_Ashford_Night.mat" };
+            int ok = 0;
+            for (int i = 0; i < 2; i++)
+            {
+                if (!File.Exists(FullPath(pairTex[i]))) continue;
+                TextureImporter ti = AssetImporter.GetAtPath(pairTex[i]) as TextureImporter;
+                if (ti != null)
+                {
+                    bool dirty = false;
+                    if (ti.textureType != TextureImporterType.Default) { ti.textureType = TextureImporterType.Default; dirty = true; }
+                    if (!ti.sRGBTexture) { ti.sRGBTexture = true; dirty = true; }
+                    if (ti.wrapMode != TextureWrapMode.Clamp) { ti.wrapMode = TextureWrapMode.Clamp; dirty = true; }
+                    if (ti.mipmapEnabled) { ti.mipmapEnabled = false; dirty = true; }
+                    if (ti.maxTextureSize != 2048) { ti.maxTextureSize = 2048; dirty = true; }
+                    if (ti.npotScale != TextureImporterNPOTScale.None) { ti.npotScale = TextureImporterNPOTScale.None; dirty = true; }
+                    if (ti.textureCompression != TextureImporterCompression.CompressedHQ) { ti.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
+                    if (dirty) ti.SaveAndReimport();
+                }
+                Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>(pairTex[i]);
+                if (tex == null || pano == null) continue;
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(pairMat[i]);
+                if (mat == null)
+                {
+                    mat = new Material(pano);
+                    mat.name = Path.GetFileNameWithoutExtension(pairMat[i]);
+                    AssetDatabase.CreateAsset(mat, pairMat[i]);
+                }
+                else if (mat.shader != pano) mat.shader = pano;
+                mat.SetTexture("_MainTex", tex);
+                mat.SetColor("_Tint", new Color(0.5f, 0.5f, 0.5f, 1f));
+                mat.SetFloat("_Exposure", 1.0f);
+                EditorUtility.SetDirty(mat);
+                ok++;
+            }
+            return ok + "/2 Phase-2 2K equirect skyboxes (Sky_Ashford_Day, Sky_Ashford_Night) ready";
+        }
+
+        // =====================================================================================================
+        //  PHASE 2: 79 GAMEPLAY PROP MATERIALS (Bar/Furniture/Growroom/Hands/Schemes) -> micro-detail PBR
+        // =====================================================================================================
+        private static readonly string[] PropFolders = { "Bar", "Furniture", "Growroom", "Hands", "Schemes" };
+
+        private static string MapPropMaterials(ref int warnings)
+        {
+            Shader lit = Shader.Find(LitShaderName);
+            if (lit == null) return "URP Lit missing";
+
+            Dictionary<string, Texture> nrm = new Dictionary<string, Texture>(StringComparer.Ordinal);
+            Dictionary<string, Texture> ms = new Dictionary<string, Texture>(StringComparer.Ordinal);
+            Dictionary<string, Texture> occ = new Dictionary<string, Texture>(StringComparer.Ordinal);
+            for (int i = 0; i < MicroFamilies.Length; i++)
+            {
+                string f = MicroFamilies[i];
+                nrm[f] = AssetDatabase.LoadAssetAtPath<Texture>(MicroFolder + "/T_Micro_" + f + "_Normal.png");
+                ms[f] = AssetDatabase.LoadAssetAtPath<Texture>(MicroFolder + "/T_Micro_" + f + "_MetSmooth.png");
+                occ[f] = AssetDatabase.LoadAssetAtPath<Texture>(MicroFolder + "/T_Micro_" + f + "_Occ.png");
+            }
+
+            int total = 0, mapped = 0, skippedEmissive = 0;
+            for (int fi = 0; fi < PropFolders.Length; fi++)
+            {
+                string dir = MatFolder + "/" + PropFolders[fi];
+                if (!AssetDatabase.IsValidFolder(dir)) continue;
+                string[] guids = AssetDatabase.FindAssets("t:Material", new[] { dir });
+                Array.Sort(guids, StringComparer.Ordinal);
+                for (int i = 0; i < guids.Length; i++)
+                {
+                    string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                    Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                    if (mat == null) continue;
+                    total++;
+                    if (mat.shader != null && mat.shader.name.IndexOf("Emissive", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        skippedEmissive++;
+                        continue;
+                    }
+                    if (mat.name == "M_Grow_Glow")
+                    {
+                        skippedEmissive++;
+                        continue;
+                    }
+
+                    string family;
+                    float bumpScale, occStrength, targetSmooth, metallicVal, tile;
+                    ClassifyPropMaterial(mat.name, out family, out bumpScale, out occStrength, out targetSmooth, out metallicVal, out tile);
+
+                    Texture nTex = nrm[family];
+                    Texture msTex = ms[family];
+                    Texture oTex = occ[family];
+                    if (nTex == null || msTex == null || oTex == null) { warnings++; continue; }
+
+                    if (mat.shader != lit) mat.shader = lit;
+                    // Keep _BaseColor untouched! Do not overwrite _BaseMap if a material has a custom albedo map.
+                    mat.SetTexture("_BumpMap", nTex);
+                    mat.SetTextureScale("_BumpMap", new Vector2(tile, tile));
+                    mat.SetFloat("_BumpScale", bumpScale);
+                    mat.SetTexture("_OcclusionMap", oTex);
+                    mat.SetFloat("_OcclusionStrength", occStrength);
+                    mat.SetTexture("_MetallicGlossMap", msTex);
+                    mat.SetFloat("_Metallic", metallicVal);
+                    // Micro MetSmooth alpha mean ~0.82 -> scale _Smoothness deterministically so repeated runs are idempotent
+                    float smoothScale = Mathf.Clamp(targetSmooth / 0.82f, 0.10f, 1.0f);
+                    mat.SetFloat("_Smoothness", smoothScale);
+                    mat.SetFloat("_SmoothnessTextureChannel", 0f);
+                    mat.SetFloat("_WorkflowMode", 1f);
+                    mat.SetFloat("_SpecularHighlights", 1f);
+                    mat.SetFloat("_EnvironmentReflections", 1f);
+                    mat.SetFloat("_ReceiveShadows", 1f);
+                    mat.EnableKeyword("_NORMALMAP");
+                    mat.EnableKeyword("_OCCLUSIONMAP");
+                    mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                    for (int k = 0; k < StaleLitKeywords.Length; k++) mat.DisableKeyword(StaleLitKeywords[k]);
+                    EditorUtility.SetDirty(mat);
+                    mapped++;
+                }
+            }
+            return mapped + "/" + total + " gameplay prop materials bound to micro-detail PBR (_BumpMap + _MetallicGlossMap + _OcclusionMap, _BaseColor preserved; " + skippedEmissive + " emissive skipped)";
+        }
+
+        private static void ClassifyPropMaterial(string matName, out string family, out float bumpScale,
+            out float occStrength, out float targetSmooth, out float metallicVal, out float tile)
+        {
+            string n = matName.ToLowerInvariant();
+            // 1. Metallic props (chrome, steel, brass, foil, lid, cap, metal)
+            if (n.Contains("chrome") || n.Contains("steel") || n.Contains("metal") || n.Contains("brass")
+                || n.Contains("foil") || n.Contains("lid") || n.Contains("grid"))
+            {
+                family = "Metal";
+                bumpScale = n.Contains("chrome") ? 0.22f : 0.36f;
+                occStrength = 0.60f;
+                targetSmooth = n.Contains("chrome") ? 0.62f : (n.Contains("foil") || n.Contains("brass") ? 0.50f : 0.44f);
+                metallicVal = n.Contains("chrome") ? 0.85f : 0.60f;
+                tile = 3f;
+                return;
+            }
+            // 2. Wood / Cork / Stems
+            if (n.Contains("wood") || n.Contains("cork") || n.Contains("stem"))
+            {
+                family = "Wood";
+                bumpScale = 0.45f;
+                occStrength = 0.68f;
+                targetSmooth = 0.18f;
+                metallicVal = 0f;
+                tile = 2.5f;
+                return;
+            }
+            // 3. Fabric / Felt / Paper / Cardboard / Canvas / Label / Card / Velvet / Rope / Soil / Substrate
+            if (n.Contains("canvas") || n.Contains("felt") || n.Contains("cardboard") || n.Contains("paper")
+                || n.Contains("label") || n.Contains("card") || n.Contains("velvet") || n.Contains("rope")
+                || n.Contains("soil") || n.Contains("substrate") || n.Contains("chalk"))
+            {
+                family = "Fabric";
+                bumpScale = (n.Contains("paper") || n.Contains("card") || n.Contains("label")) ? 0.24f : 0.48f;
+                occStrength = 0.65f;
+                targetSmooth = (n.Contains("felt") || n.Contains("velvet") || n.Contains("canvas") || n.Contains("soil")) ? 0.12f : 0.16f;
+                metallicVal = 0f;
+                tile = 4f;
+                return;
+            }
+            // 4. Glass / Crystal / Fluid / Amber / Jar / Water (sleek specular, ultra-subtle micro-normal)
+            if (n.Contains("glass") || n.Contains("crystal") || n.Contains("fluid") || n.Contains("amber")
+                || n.Contains("jar") || n.Contains("water"))
+            {
+                family = "Surface";
+                bumpScale = 0.12f;
+                occStrength = 0.30f;
+                targetSmooth = (n.Contains("crystal") || n.Contains("glass") || n.Contains("fluid")) ? 0.62f : 0.52f;
+                metallicVal = 0f;
+                tile = 2f;
+                return;
+            }
+            // 5. Painted / Enamel / Plastic / Organic / Pods / Chips / Rubber / Clay
+            family = "Surface";
+            bumpScale = n.Contains("carpaint") || n.Contains("pod") ? 0.16f : 0.32f;
+            occStrength = 0.55f;
+            if (n.Contains("pod") || n.Contains("carpaint")) targetSmooth = 0.48f;
+            else if (n.Contains("chip") || n.Contains("plastic") || n.Contains("cap") || n.Contains("gauge")
+                || n.Contains("pack") || n.Contains("red") || n.Contains("blue") || n.Contains("green") || n.Contains("yellow"))
+                targetSmooth = 0.34f;
+            else if (n.Contains("rubber") || n.Contains("clay") || n.Contains("bud") || n.Contains("leaf") || n.Contains("herb") || n.Contains("dry"))
+                targetSmooth = 0.18f;
+            else
+                targetSmooth = 0.22f;
+            metallicVal = 0f;
+            tile = 3f;
         }
 
         /// <summary>One proc texture importer: Base = Default + sRGB, Normal = NormalMap, MetSmooth / Occ = Default + linear.</summary>

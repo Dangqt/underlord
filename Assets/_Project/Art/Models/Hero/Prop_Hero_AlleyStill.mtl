@@ -1,0 +1,46 @@
+# UNDERLORD Hero Materials: Prop_Hero_AlleyStill
+newmtl M_Still_Concrete
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_Iron
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_Ember
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_Copper
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_Brass
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_Dial
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_Wood
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_Glass
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_WoodDark
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+

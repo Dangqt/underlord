@@ -1,0 +1,16 @@
+# UNDERLORD Hero Materials: Prop_Hero_HeartlandTree
+newmtl M_Tree_Bark
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Tree_CanopyMain
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Tree_CanopyAlt
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
