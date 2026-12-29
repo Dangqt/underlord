@@ -174,6 +174,8 @@ namespace Underlord.EditorTools
                     Debug.LogError("[BakeBuilder] NavMesh built: FAILED - BuildNavMesh produced no NavMeshData on '" + geometryRootName + "' (" + scene.name + ")");
                     return "FAILED (no NavMeshData)";
                 }
+                // Externalize NavMeshData so the .unity scene stays ForceText YAML (scene-embedded NavMeshData forces binary .unity).
+                data = ExternalizeNavMeshData(scene, surface, geometryRootName);
                 Bounds b = data.sourceBounds;
                 NavMeshBuildSettings bs = surface.GetBuildSettings();
                 string info = "surface on '" + geometryRootName + "' (" + scene.name + "), agentTypeID " + surface.agentTypeID
@@ -429,6 +431,40 @@ namespace Underlord.EditorTools
                 if (!AssetDatabase.IsValidFolder(next)) AssetDatabase.CreateFolder(current, parts[i]);
                 current = next;
             }
+        }
+
+        /// <summary>
+        /// Saves a scene-embedded NavMeshData into Assets/_Project/Scenes/&lt;Scene&gt;/NavMesh-&lt;Root&gt;.asset
+        /// and rebinds surface.navMeshData to that external asset so the scene serializes cleanly as ForceText YAML.
+        /// </summary>
+        public static NavMeshData ExternalizeNavMeshData(Scene scene, NavMeshSurface surface, string rootName)
+        {
+            if (surface == null || surface.navMeshData == null) return null;
+            string existingPath = AssetDatabase.GetAssetPath(surface.navMeshData);
+            if (!string.IsNullOrEmpty(existingPath) && existingPath.EndsWith(".asset", StringComparison.OrdinalIgnoreCase))
+            {
+                return surface.navMeshData;
+            }
+            string sceneDir = "Assets/_Project/Scenes/" + scene.name;
+            EnsureFolder(sceneDir);
+            string assetPath = sceneDir + "/NavMesh-" + rootName + ".asset";
+            NavMeshData clone = UnityEngine.Object.Instantiate(surface.navMeshData);
+            clone.name = "NavMesh-" + rootName;
+            if (File.Exists(Path.GetFullPath(assetPath)))
+            {
+                AssetDatabase.DeleteAsset(assetPath);
+            }
+            AssetDatabase.CreateAsset(clone, assetPath);
+            AssetDatabase.SaveAssets();
+            NavMeshData savedAsset = AssetDatabase.LoadAssetAtPath<NavMeshData>(assetPath);
+            if (savedAsset != null)
+            {
+                surface.navMeshData = savedAsset;
+                EditorUtility.SetDirty(surface);
+                Debug.Log("[BakeBuilder] externalized NavMeshData -> " + assetPath);
+                return savedAsset;
+            }
+            return surface.navMeshData;
         }
     }
 }
