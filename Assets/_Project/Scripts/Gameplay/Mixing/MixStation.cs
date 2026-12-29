@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
 using Underlord.Core;
 using UnityEngine;
 
@@ -387,6 +388,7 @@ namespace Underlord.Gameplay
             switch (State)
             {
                 case MixStationState.Empty:
+                    if (TryOpenCraftingWorkbench(DefaultProductIdOrFallback())) break;
                     LoadBase();
                     break;
 
@@ -425,6 +427,34 @@ namespace Underlord.Gameplay
                     CollectIntoInventory();
                     break;
             }
+        }
+
+        /// <summary>
+        /// Opens the Schedule I Prepare-Make-Mix workbench (Underlord.UI.ScheduleCraftingWorkbench)
+        /// when present in a live gameplay scene; returns false in headless/unit tests so the legacy
+        /// MixStation state machine keeps working identically.
+        /// </summary>
+        private static bool TryOpenCraftingWorkbench(string productId)
+        {
+            if (!Application.isPlaying) return false;
+            try
+            {
+                MonoBehaviour[] all = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include);
+                if (all == null) return false;
+                for (int i = 0; i < all.Length; i++)
+                {
+                    MonoBehaviour mb = all[i];
+                    if (mb == null || mb.GetType().FullName != "Underlord.UI.ScheduleCraftingWorkbench") continue;
+                    MethodInfo open = mb.GetType().GetMethod("OpenForProduct", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(string) }, null);
+                    if (open == null) continue;
+                    object result = open.Invoke(mb, new object[] { productId ?? "" });
+                    if (result is bool && (bool)result) return true;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return false;
         }
 
         // ------------------------------------------------------------------ pour / shake input hooks

@@ -70,6 +70,9 @@ namespace Underlord.Gameplay
                 return;
             }
 
+            if (TryOpenCraftingWorkbench(ResolveProductId(def)))
+                return;
+
             long now = gm.State.tickIndex;
             if (!_batchActive)
             {
@@ -129,6 +132,29 @@ namespace Underlord.Gameplay
                     return;
                 }
             }
+        }
+
+        private static bool TryOpenCraftingWorkbench(string productId)
+        {
+            if (!Application.isPlaying) return false;
+            try
+            {
+                MonoBehaviour[] all = UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include);
+                if (all == null) return false;
+                for (int i = 0; i < all.Length; i++)
+                {
+                    MonoBehaviour mb = all[i];
+                    if (mb == null || mb.GetType().FullName != "Underlord.UI.ScheduleCraftingWorkbench") continue;
+                    MethodInfo open = mb.GetType().GetMethod("OpenForProduct", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(string) }, null);
+                    if (open == null) continue;
+                    object result = open.Invoke(mb, new object[] { productId ?? "" });
+                    if (result is bool && (bool)result) return true;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return false;
         }
 
         private static void TryOpenContainerScreen(string containerId)
