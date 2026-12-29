@@ -82,6 +82,29 @@ namespace Underlord.EditorTools
             "Bar_Table_2_Top", "Bar_Table_2_Post", "Bar_Table_2_ChairA", "Bar_Table_2_ChairB"
         };
 
+        private static readonly string[] SupersededMotelWalkwayPrimitives =
+        {
+            "Motel_Vending", "Motel_Vending_Panel", "Motel_Ice"
+        };
+
+        private static readonly string[] SupersededCarWashPrimitives =
+        {
+            "CarWash_ChangeMachine", "CarWash_ChangeMachine_Glow",
+            "CarWash_Vacuum_1", "CarWash_Vacuum_1_Head",
+            "CarWash_Vacuum_2", "CarWash_Vacuum_2_Head",
+            "CarWash_ServiceDoor"
+        };
+
+        private static readonly string[] SupersededTrashCanPrimitives =
+        {
+            "Dressing_TrashCan_1", "Dressing_TrashCan_2"
+        };
+
+        private static readonly string[] SupersededHardwareDoors = { "Hardware_DoorLeaf_L", "Hardware_DoorLeaf_R" };
+        private static readonly string[] SupersededAshfordSpurDoors = { "Spur_DoorLeaf" };
+        private static readonly string[] SupersededCityBBarDoors = { "Bar_DoorLeaf" };
+        private static readonly string[] SupersededCityBStorefrontDoors = { "Storefront_ServiceDoor" };
+
         [MenuItem("Underlord/Apply Hero 3D Upgrades", false, 84)]
         public static void Apply()
         {
@@ -160,6 +183,31 @@ namespace Underlord.EditorTools
             }
             int hiddenBarSeat = HideSupersededGroupRenderers(scene, "Zone_RustySpur", SupersededAshfordBarSeatingPrimitives);
 
+            // Wave 6: Articulated 6-Panel Hero Doors (hinge edge at local X=0, StaticEditorFlags=0 for DoorFeel!)
+            Transform doorsGrp = new GameObject("Hero_Doors").transform;
+            doorsGrp.SetParent(root.transform, false);
+            placed += PlaceDynamicModel(scene, doorsGrp, "Prop_Hero_DoorLeaf.obj", "Hero_Door_MotelRoom8", new Vector3(41.00f, 0.10f, 50.10f), -72f, new Vector3(1.00f, 1.00f, 1.00f), mats);
+            placed += PlaceDynamicModel(scene, doorsGrp, "Prop_Hero_DoorLeaf.obj", "Hero_Door_Spur", new Vector3(26.60f, 0.10f, 22.02f), 180f, new Vector3(1.05f, 1.00f, 1.00f), mats);
+            placed += PlaceDynamicModel(scene, doorsGrp, "Prop_Hero_DoorLeaf.obj", "Hero_Door_Hardware_L", new Vector3(44.75f, 0.10f, 22.02f), 180f, new Vector3(1.20f, 1.11f, 1.00f), mats);
+            placed += PlaceDynamicModel(scene, doorsGrp, "Prop_Hero_DoorLeaf.obj", "Hero_Door_Hardware_R", new Vector3(47.25f, 0.10f, 22.02f), 0f, new Vector3(1.20f, 1.11f, 1.00f), mats);
+            placed += PlaceDynamicModel(scene, doorsGrp, "Prop_Hero_DoorLeaf.obj", "Hero_Door_CarWashService", new Vector3(87.00f, 0.10f, 21.99f), 0f, new Vector3(1.10f, 0.98f, 1.00f), mats);
+            int hiddenDoors = HideSupersededGroupRenderers(scene, "Zone_RustySpur", SupersededAshfordSpurDoors)
+                + HideSupersededGroupRenderers(scene, "Zone_HardwareStore", SupersededHardwareDoors);
+
+            // Wave 6: Hero Exterior & Street Props (Motel Vending/ICE, Car Wash Vacuums/Changer, Hooded Trash Cans)
+            Transform extGrp = new GameObject("Hero_StreetAmenities").transform;
+            extGrp.SetParent(root.transform, false);
+            placed += PlaceModel(scene, extGrp, "Prop_Hero_VendingMachine.obj", "Hero_MotelVending", new Vector3(9.75f, 0.10f, 49.60f), 0f, 1f, mats);
+            placed += PlaceModel(scene, extGrp, "Prop_Hero_IceBox.obj", "Hero_MotelIceBox", new Vector3(25.05f, 0.10f, 49.60f), 0f, 1f, mats);
+            placed += PlaceModel(scene, extGrp, "Prop_Hero_ChangeMachine.obj", "Hero_CarWashChangeMachine", new Vector3(62.625f, 0.10f, 22.18f), 0f, 1f, mats);
+            placed += PlaceModel(scene, extGrp, "Prop_Hero_CarWashVacuum.obj", "Hero_CarWashVacuum_1", new Vector3(64.0f, 0.10f, 22.75f), 0f, 1f, mats);
+            placed += PlaceModel(scene, extGrp, "Prop_Hero_CarWashVacuum.obj", "Hero_CarWashVacuum_2", new Vector3(89.0f, 0.10f, 22.75f), 0f, 1f, mats);
+            placed += PlaceModel(scene, extGrp, "Prop_Hero_TrashCan.obj", "Hero_TrashCan_1", new Vector3(36.0f, 0.10f, 23.30f), 0f, 1f, mats);
+            placed += PlaceModel(scene, extGrp, "Prop_Hero_TrashCan.obj", "Hero_TrashCan_2", new Vector3(56.0f, 0.10f, 36.70f), 180f, 1f, mats);
+            int hiddenExt = HideSupersededGroupRenderers(scene, "Zone_Motel", SupersededMotelWalkwayPrimitives)
+                + HideSupersededGroupRenderers(scene, "Zone_CarWash", SupersededCarWashPrimitives)
+                + HideSupersededGroupRenderers(scene, "Zone_Dressing", SupersededTrashCanPrimitives);
+
             // 4. Wave 3: Motel Neon Sign Pylon (west edge of motel court facing Main Street)
             placed += PlaceModel(scene, root.transform, "Prop_Hero_MotelPylon.obj", "Hero_MotelPylon", new Vector3(5.6f, 0.10f, 40.2f), 12f, 1f, mats);
 
@@ -223,7 +271,8 @@ namespace Underlord.EditorTools
             VisualPipelineTools.EnsureAshfordForceTextAndRoots();
             Debug.Log("[HeroVisual] Ashford: placed " + placed + " hero objects/decals under " + RootName
                 + ", hid still=" + hiddenStill + " tower=" + hiddenTower + " pump=" + hiddenPump + " bill=" + hiddenBill
-                + " juke=" + hiddenJuke + " motel=" + hiddenMotel + " barSeat=" + hiddenBarSeat + " lamps=" + hiddenLamps + "; saved=" + saved);
+                + " juke=" + hiddenJuke + " motel=" + hiddenMotel + " barSeat=" + hiddenBarSeat
+                + " doors=" + hiddenDoors + " ext=" + hiddenExt + " lamps=" + hiddenLamps + "; saved=" + saved);
         }
 
         [MenuItem("Underlord/Apply City B Hero 3D Upgrades", false, 85)]
@@ -296,6 +345,28 @@ namespace Underlord.EditorTools
             }
             int hiddenBarSeatB = HideSupersededGroupRenderers(scene, "Zone_Bar", SupersededCityBBarSeatingPrimitives);
 
+            // Wave 6: City_B Articulated 6-Panel Hero Doors (hinge edge at local X=0, StaticEditorFlags=0 for DoorFeel!)
+            Transform doorsGrpB = new GameObject("Hero_Doors").transform;
+            doorsGrpB.SetParent(root.transform, false);
+            placed += PlaceDynamicModel(scene, doorsGrpB, "Prop_Hero_DoorLeaf.obj", "Hero_Door_MotelRoom1", new Vector3(72.00f, 0.10f, 50.10f), -72f, new Vector3(1.00f, 1.00f, 1.00f), mats);
+            placed += PlaceDynamicModel(scene, doorsGrpB, "Prop_Hero_DoorLeaf.obj", "Hero_Door_Bar", new Vector3(68.10f, 0.10f, 22.02f), 0f, new Vector3(1.05f, 1.00f, 1.00f), mats);
+            placed += PlaceDynamicModel(scene, doorsGrpB, "Prop_Hero_DoorLeaf.obj", "Hero_Door_Hardware_L", new Vector3(48.75f, 0.10f, 22.02f), 180f, new Vector3(1.20f, 1.11f, 1.00f), mats);
+            placed += PlaceDynamicModel(scene, doorsGrpB, "Prop_Hero_DoorLeaf.obj", "Hero_Door_Hardware_R", new Vector3(51.25f, 0.10f, 22.02f), 0f, new Vector3(1.20f, 1.11f, 1.00f), mats);
+            placed += PlaceDynamicModel(scene, doorsGrpB, "Prop_Hero_DoorLeaf.obj", "Hero_Door_StorefrontService", new Vector3(31.40f, 0.10f, 21.99f), 0f, new Vector3(1.10f, 0.98f, 1.00f), mats);
+            int hiddenDoorsB = HideSupersededGroupRenderers(scene, "Zone_Bar", SupersededCityBBarDoors)
+                + HideSupersededGroupRenderers(scene, "Zone_HardwareStore", SupersededHardwareDoors)
+                + HideSupersededGroupRenderers(scene, "Zone_Storefront", SupersededCityBStorefrontDoors);
+
+            // Wave 6: City_B Hero Exterior & Street Props (Motel Vending/ICE + Hooded Trash Cans)
+            Transform extGrpB = new GameObject("Hero_StreetAmenities").transform;
+            extGrpB.SetParent(root.transform, false);
+            placed += PlaceModel(scene, extGrpB, "Prop_Hero_VendingMachine.obj", "Hero_MotelVending", new Vector3(76.05f, 0.10f, 49.60f), 0f, 1f, mats);
+            placed += PlaceModel(scene, extGrpB, "Prop_Hero_IceBox.obj", "Hero_MotelIceBox", new Vector3(91.05f, 0.10f, 49.60f), 0f, 1f, mats);
+            placed += PlaceModel(scene, extGrpB, "Prop_Hero_TrashCan.obj", "Hero_TrashCan_1", new Vector3(40.0f, 0.10f, 23.30f), 0f, 1f, mats);
+            placed += PlaceModel(scene, extGrpB, "Prop_Hero_TrashCan.obj", "Hero_TrashCan_2", new Vector3(64.0f, 0.10f, 36.70f), 180f, 1f, mats);
+            int hiddenExtB = HideSupersededGroupRenderers(scene, "Zone_Motel", SupersededMotelWalkwayPrimitives)
+                + HideSupersededGroupRenderers(scene, "Zone_Dressing", SupersededTrashCanPrimitives);
+
             // 4. Red Mesa Motel Neon Pylon (motel is north-east X 70..110) + Blue Lantern Roof Sign (bar X 66..90) + Oak Barrels
             placed += PlaceModel(scene, root.transform, "Prop_Hero_MotelPylon.obj", "Hero_MotelPylon", new Vector3(71.5f, 0.10f, 40.2f), -10f, 1f, mats);
             placed += PlaceModel(scene, root.transform, "Prop_Hero_SpurRoofSign.obj", "Hero_BarRoofSign", new Vector3(78.0f, 4.55f, 21.5f), 0f, 1f, mats);
@@ -319,7 +390,8 @@ namespace Underlord.EditorTools
             bool saved = EditorSceneManager.SaveScene(scene, CityBScenePath);
             Debug.Log("[HeroVisual] City_B (Red Mesa): placed " + placed + " hero objects/decals under " + RootName
                 + ", hid still=" + hiddenStill + " tower=" + hiddenTower + " pump=" + hiddenPump + " bill=" + hiddenBill
-                + " juke=" + hiddenJuke + " motel=" + hiddenMotelB + " barSeat=" + hiddenBarSeatB + "; saved=" + saved);
+                + " juke=" + hiddenJuke + " motel=" + hiddenMotelB + " barSeat=" + hiddenBarSeatB
+                + " doors=" + hiddenDoorsB + " ext=" + hiddenExtB + "; saved=" + saved);
         }
 
         private static GameObject RecreateHeroRoot(Scene scene)
@@ -353,6 +425,26 @@ namespace Underlord.EditorTools
             go.transform.localScale = Vector3.one * scale;
             AssignMaterialsByGroupName(go, mats);
             StripCollidersAndMarkStatic(go, HeroStaticFlags);
+            return 1;
+        }
+
+        private static int PlaceDynamicModel(Scene scene, Transform parent, string objFile, string name, Vector3 pos, float yaw, Vector3 scale, Dictionary<string, Material> mats)
+        {
+            GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(ModelsFolder + "/" + objFile);
+            if (asset == null)
+            {
+                Debug.LogWarning("[HeroVisual] missing model asset: " + ModelsFolder + "/" + objFile);
+                return 0;
+            }
+            GameObject go = PrefabUtility.InstantiatePrefab(asset, scene) as GameObject;
+            if (go == null) return 0;
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            go.transform.localScale = scale;
+            AssignMaterialsByGroupName(go, mats);
+            StripCollidersAndMarkStatic(go, 0);
             return 1;
         }
 
@@ -534,6 +626,12 @@ namespace Underlord.EditorTools
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_BarStool.obj", mats, 55f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_PubTable.obj", mats, 50f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_PubChair.obj", mats, 35f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_DoorLeaf.obj", mats, 35f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_VendingMachine.obj", mats, 35f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_IceBox.obj", mats, 35f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_CarWashVacuum.obj", mats, 55f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_ChangeMachine.obj", mats, 35f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_TrashCan.obj", mats, 50f);
         }
 
         private static Dictionary<string, Material> BuildDecalMaterials()
