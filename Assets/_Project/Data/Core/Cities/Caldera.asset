@@ -36,3 +36,11 @@ MonoBehaviour:
   - id: foundry
     displayName: Foundry Row
     kind: industrial
+  traitId: foundry
+  traitName: Foundry
+  traitLine: The statehouse listens to the smoke, and the smoke pays.
+  salePricePct: 20
+  tributePct: 10
+  heatGainPct: 25
+  xpPct: 0
+  launderPct: 0

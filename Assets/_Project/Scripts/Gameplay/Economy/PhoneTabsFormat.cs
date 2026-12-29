@@ -17,7 +17,8 @@ namespace Underlord.UI
     /// Bank shows the clean-money bank (balance, interest per day, clean cash, four action rows
     /// Deposit $100 / Withdraw $100 / Deposit all / Withdraw all, feedback + error lines) and
     /// Ledger is the read-only money page: clean / dirty / bank line, tribute countdown
-    /// ("Tribute due Day 7 — $1,000 clean (3 days left)" / "Tribute paid this week"), and today's
+    /// ("Tribute due Day 7 — $1,000 clean (3 days left)" / "Tribute paid this week"), the current
+    /// city's identity trait row ("Ashford: Home Turf — heat -10% · XP +10%"), and today's
     /// ledger (sales, other income / expenses, net).
     /// Keys: A/D (or Q/E / arrows / click) switch tabs; 1-7 jump to a tab; Tab/Esc closing the
     /// phone stays PhoneController's job; on the Bank tab W/S select a row and Enter confirms.
@@ -573,6 +574,24 @@ namespace Underlord.UI
         public const string LedgerUnavailableLine = "The ledger is not open yet.";
         /// <summary>Ledger page section header when a day ledger exists.</summary>
         public const string TributePaidLine = "Tribute paid this week";
+        /// <summary>Ledger trait row suffix when the current city has no trait on record.</summary>
+        public const string LedgerNoTraitSuffix = "no city trait recorded";
+
+        /// <summary>
+        /// Current-city identity trait row for the Ledger, fed by CityData + CityTraitRules.LineFor:
+        ///   ("Ashford", "Home Turf — heat -10% · XP +10%") -> "Ashford: Home Turf — heat -10% · XP +10%"
+        ///   ("Ashford", "")                                -> "Ashford: no city trait recorded"
+        ///   ("", "Boomtown — sale prices +15%")            -> "Boomtown — sale prices +15%"
+        ///   ("", "")                                       -> ""
+        /// </summary>
+        public static string LedgerTraitLine(string cityName, string traitLine)
+        {
+            string city = Clean(cityName);
+            string line = Clean(traitLine);
+            if (city.Length == 0 && line.Length == 0) return "";
+            if (line.Length == 0) return city + ": " + LedgerNoTraitSuffix;
+            return city.Length == 0 ? line : city + ": " + line;
+        }
 
         /// <summary>"Clean $1,240 · Dirty $340 · Bank $2,000" (negative values clamp to 0).</summary>
         public static string LedgerCashLine(int cleanCash, int dirtyCash, int bankBalance)
@@ -629,19 +648,31 @@ namespace Underlord.UI
         }
 
         /// <summary>
-        /// Full Ledger page body: cash line, tribute line, then "Today · Day n" + the day lines
-        /// (sales / flows / net) when given. Empty cash+tribute and no day lines →
-        /// LedgerUnavailableLine.
+        /// Full Ledger page body without a trait row (kept for existing callers): cash line,
+        /// tribute line, then "Today · Day n" + the day lines (sales / flows / net) when given.
+        /// Empty cash+tribute and no day lines → LedgerUnavailableLine.
         /// </summary>
         public static string LedgerText(string cashLine, string tributeLine, int day, IList<string> dayLines)
+        {
+            return LedgerText(cashLine, tributeLine, "", day, dayLines);
+        }
+
+        /// <summary>
+        /// Full Ledger page body: cash line, tribute line, the current-city trait row
+        /// (LedgerTraitLine), then "Today · Day n" + the day lines (sales / flows / net) when
+        /// given. Empty cash, tribute, trait and no day lines → LedgerUnavailableLine.
+        /// </summary>
+        public static string LedgerText(string cashLine, string tributeLine, string traitLine, int day, IList<string> dayLines)
         {
             List<string> lines = new List<string>();
             string cash = Clean(cashLine);
             string tribute = Clean(tributeLine);
+            string trait = Clean(traitLine);
             List<string> dayRows = CleanLines(dayLines);
-            if (cash.Length == 0 && tribute.Length == 0 && dayRows.Count == 0) return LedgerUnavailableLine;
+            if (cash.Length == 0 && tribute.Length == 0 && trait.Length == 0 && dayRows.Count == 0) return LedgerUnavailableLine;
             if (cash.Length > 0) lines.Add(cash);
             if (tribute.Length > 0) lines.Add(tribute);
+            if (trait.Length > 0) lines.Add(trait);
             if (dayRows.Count > 0)
             {
                 lines.Add(LedgerDayHeader(day));

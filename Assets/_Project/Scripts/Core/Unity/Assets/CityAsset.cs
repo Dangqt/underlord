@@ -18,6 +18,15 @@ namespace Underlord.Core
         public int threat;
         /// <summary>L7: multi-district cities (3 districts for the scene cities, 2 for the mid-ladder ones; empty otherwise).</summary>
         public List<DistrictData> districts = new List<DistrictData>();
+        // City identity traits (CityTraitRules): defaults 0/"" = no modifier.
+        public string traitId;
+        public string traitName;
+        public string traitLine;
+        public int salePricePct;
+        public int tributePct;
+        public int heatGainPct;
+        public int xpPct;
+        public int launderPct;
 
         public CityData ToData()
         {
@@ -32,6 +41,14 @@ namespace Underlord.Core
             data.mapPosition = new Vec2(mapPosition.x, mapPosition.y);
             data.threat = threat;
             data.districts = districts != null ? new List<DistrictData>(districts) : new List<DistrictData>();
+            data.traitId = traitId ?? "";
+            data.traitName = traitName ?? "";
+            data.traitLine = traitLine ?? "";
+            data.salePricePct = salePricePct;
+            data.tributePct = tributePct;
+            data.heatGainPct = heatGainPct;
+            data.xpPct = xpPct;
+            data.launderPct = launderPct;
             return data;
         }
     }

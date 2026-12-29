@@ -39,3 +39,11 @@ MonoBehaviour:
   - id: subway_row
     displayName: Subway Row
     kind: underground
+  traitId: big_apple
+  traitName: The Big Apple
+  traitLine: "The biggest stage and the hungriest Commission \u2014 everything costs more here."
+  salePricePct: 30
+  tributePct: 25
+  heatGainPct: 20
+  xpPct: 15
+  launderPct: 0

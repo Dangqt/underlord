@@ -430,6 +430,15 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Tribute due Day 14 — $1,500 clean (5 days left)", PhoneTabsFormat.LedgerTributeLine(false, true, 1500, 14, 5));
             Assert.AreEqual("", PhoneTabsFormat.LedgerTributeLine(false, false, 0, 0, 0));
             Assert.AreEqual("", PhoneTabsFormat.LedgerTributeLine(false, true, 0, 0, 0));
+            // current-city trait row (CityTraitRules.LineFor feeds traitLine)
+            Assert.AreEqual("no city trait recorded", PhoneTabsFormat.LedgerNoTraitSuffix);
+            Assert.AreEqual("Ashford: Home Turf — heat -10% · XP +10%", PhoneTabsFormat.LedgerTraitLine("Ashford", "Home Turf — heat -10% · XP +10%"));
+            Assert.AreEqual("Red Mesa: Boomtown — sale prices +15% · heat +15%", PhoneTabsFormat.LedgerTraitLine(" Red Mesa ", "  Boomtown — sale prices +15% · heat +15%  "));
+            Assert.AreEqual("Ashford: no city trait recorded", PhoneTabsFormat.LedgerTraitLine("Ashford", ""));
+            Assert.AreEqual("Ashford: no city trait recorded", PhoneTabsFormat.LedgerTraitLine("Ashford", null));
+            Assert.AreEqual("Boomtown — sale prices +15%", PhoneTabsFormat.LedgerTraitLine("", "Boomtown — sale prices +15%"));
+            Assert.AreEqual("", PhoneTabsFormat.LedgerTraitLine("", ""));
+            Assert.AreEqual("", PhoneTabsFormat.LedgerTraitLine(null, null));
         }
 
         [Test]
@@ -460,6 +469,16 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Clean $10 · Dirty $0 · Bank $0", withoutTribute);
             string dayOnly = PhoneTabsFormat.LedgerText("", "", 4, new List<string> { "Sales: $5 · 1 units" });
             Assert.AreEqual("Today · Day 4\nSales: $5 · 1 units", dayOnly);
+            // 5-arg overload: trait row sits after the tribute line and before "Today · Day n"
+            string withTrait = PhoneTabsFormat.LedgerText("Clean $10 · Dirty $0 · Bank $0", "Tribute paid this week",
+                "Ashford: Home Turf — heat -10% · XP +10%", 2, new List<string> { "Sales: $5 · 1 units" });
+            Assert.AreEqual("Clean $10 · Dirty $0 · Bank $0\nTribute paid this week\nAshford: Home Turf — heat -10% · XP +10%\nToday · Day 2\nSales: $5 · 1 units", withTrait);
+            // empty trait row is dropped -> identical to the 4-arg overload
+            Assert.AreEqual(PhoneTabsFormat.LedgerText("Clean $10 · Dirty $0 · Bank $0", "Tribute paid this week", 2, null),
+                PhoneTabsFormat.LedgerText("Clean $10 · Dirty $0 · Bank $0", "Tribute paid this week", "  ", 2, null));
+            // only a trait row still renders (never the unavailable line)
+            Assert.AreEqual("Ashford: no city trait recorded", PhoneTabsFormat.LedgerText("", "", "Ashford: no city trait recorded", 1, null));
+            Assert.AreEqual("The ledger is not open yet.", PhoneTabsFormat.LedgerText(null, null, null, 1, null));
         }
 
         [Test]

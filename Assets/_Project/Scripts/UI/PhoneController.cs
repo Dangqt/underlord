@@ -19,7 +19,7 @@ namespace Underlord.UI
     ///     OnEnable, unsubscribes in OnDisable. The optional PHONE_Stock line reads
     ///     GameManager.Instance.Ingredients (T-035 ingredient inventory) via PhoneFormat.StockLine.
     ///   - Never mutates WorldState, never runs gameplay rules and holds no balance numbers:
-    ///     quota comes from TributeRules.Quota, the next due tick from GameClock.TributeDueTick /
+    ///     quota comes from GameManager.TributeQuota() (trait-aware TributeRules.Quota with the catalog), the next due tick from GameClock.TributeDueTick /
     ///     TicksPerWeek (via PhoneFormat), XP/level from ProgressionSystem, all strings from
     ///     PhoneFormat (engine-free).
     ///   - Seeded in Start / on OnStateReplaced (new game / load) by re-reading state; the feed
@@ -494,7 +494,8 @@ namespace Underlord.UI
         private void ApplyTribute(long tick, GameManager gm)
         {
             if (gm == null || gm.State == null || gm.Config == null) return;
-            int quota = TributeRules.Quota(gm.State, gm.Config);
+            // Trait-aware quota: the current city's tributePct applies (CityTraitRules via TributeRules.Quota).
+            int quota = gm.TributeQuota();
             SetText(tributeText, PhoneFormat.TributeLine(tick, quota, gm.Config));
         }
 

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>AwayVerifier</AssemblyName>
+    <RootNamespace>Underlord.AwayVerifier</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WarningLevel>4</WarningLevel>
+    <!-- AwayDigestUI legacy-input paths (Enter/Space/Esc dismiss, 1/2 choose) live under this guard, as in Unity (Active Input Handling = Both). -->
+    <DefineConstants>ENABLE_LEGACY_INPUT_MANAGER</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Harness: assert helper, UnityEngine/uGUI stubs, UiKit stub, UIScreenStack stub, tests. -->
+    <Compile Include="*.cs" Exclude="bin/**;obj/**" />
+    <!-- Real engine-free Core (compiled WITHOUT UnityEngine, exactly like Tools/CoreVerifier). -->
+    <Compile Include="../../Assets/_Project/Scripts/Core/Sim/**/*.cs" />
+    <!-- Pure screen-layer policy + stack core (BCL only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/UIScreenRules.cs" />
+    <!-- Real pure UI formatters (UL.UI, BCL + Core only). -->
+    <Compile Include="../../Assets/_Project/Scripts/UI/HudFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/UI/PhoneFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/UI/DigestFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/AwayDigestFormat.cs" />
+    <!-- The real runtime screen under test (compiled against the UnityEngine/uGUI/UiKit/UIScreenStack stubs above). -->
+    <Compile Include="../../Assets/_Project/Scripts/UI/AwayDigestUI.cs" />
+  </ItemGroup>
+
+</Project>

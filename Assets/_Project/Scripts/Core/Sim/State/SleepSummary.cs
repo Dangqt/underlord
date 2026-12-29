@@ -142,11 +142,11 @@ namespace Underlord.Core
         ///     after `tick` (GameClock.TributeDueTick + whole weeks), quota = TributeRules.Quota,
         ///     daysLeft = dueDay - GameClock.DayOf(tick).
         /// </summary>
-        public static SleepTributeInfo Tribute(WorldState state, BalanceConfig cfg, long tick)
+        public static SleepTributeInfo Tribute(WorldState state, BalanceConfig cfg, long tick, WorldCatalog catalog = null)
         {
             SleepTributeInfo info = new SleepTributeInfo();
             if (state == null || state.player == null || cfg == null) return info;
-            info.quota = TributeRules.Quota(state, cfg);
+            info.quota = TributeRules.Quota(state, cfg, catalog);
             PlayerProgress p = state.player;
             string outcome = RunOutcomes.Normalise(p.runOutcome);
             if (outcome != RunOutcomes.InProgress)

@@ -310,7 +310,11 @@ namespace Underlord.Core
                 case "heat":
                 {
                     CityState city = state.FindCity(p.currentCityId);
-                    if (city != null) city.heat = Clamp(city.heat + delta, cfg.heatMin, cfg.heatMax);
+                    if (city != null)
+                    {
+                        int heatDelta = CityTraitRules.ApplyHeatDelta(delta, catalog != null ? catalog.FindCity(city.cityId) : null);
+                        city.heat = Clamp(city.heat + heatDelta, cfg.heatMin, cfg.heatMax);
+                    }
                     break;
                 }
                 case "audit":

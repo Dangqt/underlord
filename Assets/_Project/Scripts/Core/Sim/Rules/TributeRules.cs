@@ -81,7 +81,19 @@ namespace Underlord.Core
 
         public static int Quota(WorldState state, BalanceConfig cfg)
         {
-            return QuotaForOwnedCities(OwnedCityCount(state), cfg);
+            return Quota(state, cfg, null);
+        }
+
+        /// <summary>
+        /// Weekly quota with the current city's trait (CityTraitRules.ApplyTribute, tributePct)
+        /// when a catalog is given: the bill is collected where the player stands at the due
+        /// tick / when it is paid. Without a catalog the trait-free base quota is returned.
+        /// </summary>
+        public static int Quota(WorldState state, BalanceConfig cfg, WorldCatalog catalog)
+        {
+            int baseQuota = QuotaForOwnedCities(OwnedCityCount(state), cfg);
+            if (state == null || state.player == null || catalog == null) return baseQuota;
+            return CityTraitRules.ApplyTribute(baseQuota, CurrentCityData(state, catalog));
         }
 
         public static int QuotaForOwnedCities(int ownedCities, BalanceConfig cfg)
@@ -142,12 +154,12 @@ namespace Underlord.Core
         }
 
         /// <summary>Read-only snapshot for the Tribute Prompt (see TributeStatus).</summary>
-        public static TributeStatus Status(WorldState state, BalanceConfig cfg, long tick)
+        public static TributeStatus Status(WorldState state, BalanceConfig cfg, long tick, WorldCatalog catalog = null)
         {
             TributeStatus s = new TributeStatus();
             if (state == null || state.player == null || cfg == null) return s;
             PlayerProgress p = state.player;
-            s.quota = Quota(state, cfg);
+            s.quota = Quota(state, cfg, catalog);
             s.cleanCash = p.cleanCash;
             s.canAffordClean = p.cleanCash >= s.quota;
             s.runOver = RunOutcomes.IsOver(p.runOutcome);
@@ -184,13 +196,13 @@ namespace Underlord.Core
         /// On success: settled (the due tick skips it), +xpTributeHit XP, tribute_paid event,
         /// first payment marks the run Won.
         /// </summary>
-        public static CoreResult PayClean(WorldState state, BalanceConfig cfg, long tick, List<WorldEvent> events = null)
+        public static CoreResult PayClean(WorldState state, BalanceConfig cfg, long tick, List<WorldEvent> events = null, WorldCatalog catalog = null)
         {
             if (state == null || state.player == null || cfg == null) return CoreResult.Fail("state unavailable");
             if (RunOutcomes.IsOver(state.player.runOutcome)) return CoreResult.Fail("no tribute due");
             long dueTick, deadlineTick;
             if (!IsWindowOpen(state, cfg, tick, out dueTick, out deadlineTick)) return CoreResult.Fail("no tribute due");
-            return PayCore(state, cfg, tick, dueTick, events);
+            return PayCore(state, cfg, tick, dueTick, events, catalog);
         }
 
         /// <summary>
@@ -199,7 +211,7 @@ namespace Underlord.Core
         /// default deadline moves to dueTick + tributeStallGraceTicks. Refusals:
         /// "no tribute due", "already stalled this week".
         /// </summary>
-        public static CoreResult Stall(WorldState state, BalanceConfig cfg, long tick, List<WorldEvent> events = null)
+        public static CoreResult Stall(WorldState state, BalanceConfig cfg, long tick, List<WorldEvent> events = null, WorldCatalog catalog = null)
         {
             if (state == null || state.player == null || cfg == null) return CoreResult.Fail("state unavailable");
             if (RunOutcomes.IsOver(state.player.runOutcome)) return CoreResult.Fail("no tribute due");
@@ -209,9 +221,9 @@ namespace Underlord.Core
             if (p.tributeStallDueTick == dueTick) return CoreResult.Fail("already stalled this week");
             p.tributeStallDueTick = dueTick;
             int respectPenalty = Math.Max(0, cfg.tributeStallRespectPenalty);
-            int heatPenalty = Math.Max(0, cfg.tributeStallHeatPenalty);
-            p.respect = Clamp(p.respect - respectPenalty, cfg.respectMin, cfg.respectMax);
             CityState home = HomeCity(state);
+            int heatPenalty = CityTraitRules.ApplyHeatDelta(Math.Max(0, cfg.tributeStallHeatPenalty), HomeCityData(state, catalog, home));
+            p.respect = Clamp(p.respect - respectPenalty, cfg.respectMin, cfg.respectMax);
             string homeId = home != null ? home.cityId : (p.homeCityId ?? "");
             if (home != null) home.heat = Clamp(home.heat + heatPenalty, cfg.heatMin, cfg.heatMax);
             long newDeadline = dueTick + Math.Max(0, cfg.tributeStallGraceTicks);
@@ -226,13 +238,13 @@ namespace Underlord.Core
         /// +strikeHeat, rival aggression bump, tribute_missed + tribute_defaulted, Lost at
         /// strikesBeforeLoss). Refusal: "no tribute due".
         /// </summary>
-        public static CoreResult Default(WorldState state, BalanceConfig cfg, long tick, List<WorldEvent> events = null)
+        public static CoreResult Default(WorldState state, BalanceConfig cfg, long tick, List<WorldEvent> events = null, WorldCatalog catalog = null)
         {
             if (state == null || state.player == null || cfg == null) return CoreResult.Fail("state unavailable");
             if (RunOutcomes.IsOver(state.player.runOutcome)) return CoreResult.Fail("no tribute due");
             long dueTick, deadlineTick;
             if (!IsWindowOpen(state, cfg, tick, out dueTick, out deadlineTick)) return CoreResult.Fail("no tribute due");
-            ApplyDefault(state, cfg, tick, dueTick, events);
+            ApplyDefault(state, cfg, tick, dueTick, events, catalog);
             return CoreResult.Ok();
         }
 
@@ -244,7 +256,7 @@ namespace Underlord.Core
         /// GameManager raises GameEvents). Skips weeks settled early (tributeSettledTick) and
         /// defers stalled weeks (Stalled) until dueTick + tributeStallGraceTicks.
         /// </summary>
-        public static TributeOutcome ProcessIfDue(WorldState state, BalanceConfig cfg, long tick)
+        public static TributeOutcome ProcessIfDue(WorldState state, BalanceConfig cfg, long tick, WorldCatalog catalog = null)
         {
             if (state == null || state.player == null || cfg == null) return TributeOutcome.NotDue;
             PlayerProgress player = state.player;
@@ -267,22 +279,22 @@ namespace Underlord.Core
                 return TributeOutcome.NotDue;
             }
 
-            int quota = Quota(state, cfg);
+            int quota = Quota(state, cfg, catalog);
             if (player.cleanCash >= quota)
             {
-                CoreResult paid = PayCore(state, cfg, tick, dueTick, null);
+                CoreResult paid = PayCore(state, cfg, tick, dueTick, null, catalog);
                 return paid.success ? TributeOutcome.Paid : TributeOutcome.NotDue;
             }
-            ApplyDefault(state, cfg, tick, dueTick, null);
+            ApplyDefault(state, cfg, tick, dueTick, null, catalog);
             return TributeOutcome.Missed;
         }
 
         // ------------------------------------------------------------------ internals
 
-        private static CoreResult PayCore(WorldState state, BalanceConfig cfg, long tick, long dueTick, List<WorldEvent> events)
+        private static CoreResult PayCore(WorldState state, BalanceConfig cfg, long tick, long dueTick, List<WorldEvent> events, WorldCatalog catalog)
         {
             PlayerProgress player = state.player;
-            int quota = Quota(state, cfg);
+            int quota = Quota(state, cfg, catalog);
             if (player.cleanCash < quota)
             {
                 return CoreResult.Fail("not enough clean cash (need $" + quota.ToString(CultureInfo.InvariantCulture) + ")");
@@ -290,24 +302,26 @@ namespace Underlord.Core
             player.cleanCash -= quota;
             player.tributesPaid++;
             if (dueTick > player.tributeSettledTick) player.tributeSettledTick = dueTick;
-            ProgressionSystem.AwardXp(player, cfg.xpTributeHit, cfg, out _);
+            int xp = CityTraitRules.ApplyXp(cfg.xpTributeHit, CurrentCityData(state, catalog));
+            ProgressionSystem.AwardXp(player, xp, cfg, out _);
             LogEvent(state, cfg, tick, player.homeCityId, WorldEventTypes.TributePaid,
                 "Tribute paid: " + Money(quota) + " clean.", events);
             if (player.tributesPaid == 1) RunStateRules.MarkWon(state, RunStateRules.WinReasonTribute);
             return CoreResult.Ok();
         }
 
-        private static void ApplyDefault(WorldState state, BalanceConfig cfg, long tick, long dueTick, List<WorldEvent> events)
+        private static void ApplyDefault(WorldState state, BalanceConfig cfg, long tick, long dueTick, List<WorldEvent> events, WorldCatalog catalog)
         {
             PlayerProgress player = state.player;
-            int quota = Quota(state, cfg);
+            int quota = Quota(state, cfg, catalog);
             int shortfall = quota - player.cleanCash;
             player.strikes++;
             if (dueTick > player.tributeSettledTick) player.tributeSettledTick = dueTick;
             CityState home = HomeCity(state);
+            int heatGain = CityTraitRules.ApplyHeatDelta(cfg.strikeHeat, HomeCityData(state, catalog, home));
             if (home != null)
             {
-                home.heat = Clamp(home.heat + cfg.strikeHeat, cfg.heatMin, cfg.heatMax);
+                home.heat = Clamp(home.heat + heatGain, cfg.heatMin, cfg.heatMax);
             }
 
             if (state.cities != null && cfg.strikeAggressionBump > 0)
@@ -320,16 +334,29 @@ namespace Underlord.Core
             }
 
             LogEvent(state, cfg, tick, player.homeCityId, WorldEventTypes.TributeMissed,
-                "Tribute missed by " + Money(shortfall) + " (quota " + Money(quota) + "). Strike " + player.strikes + " of " + cfg.strikesBeforeLoss + "; Heat +" + cfg.strikeHeat + ".", events);
+                "Tribute missed by " + Money(shortfall) + " (quota " + Money(quota) + "). Strike " + player.strikes + " of " + cfg.strikesBeforeLoss + "; Heat +" + heatGain + ".", events);
             string homeId = home != null ? home.cityId : (player.homeCityId ?? "");
             LogEvent(state, cfg, tick, homeId, WorldEventTypes.TributeDefaulted,
                 "Tribute defaulted: enforcement — strike " + player.strikes.ToString(CultureInfo.InvariantCulture) + " of "
-                + cfg.strikesBeforeLoss.ToString(CultureInfo.InvariantCulture) + ", Heat +" + cfg.strikeHeat.ToString(CultureInfo.InvariantCulture)
+                + cfg.strikesBeforeLoss.ToString(CultureInfo.InvariantCulture) + ", Heat +" + heatGain.ToString(CultureInfo.InvariantCulture)
                 + " in " + homeId + ".", events);
             if (cfg.strikesBeforeLoss > 0 && player.strikes >= cfg.strikesBeforeLoss)
             {
                 RunStateRules.MarkLost(state, RunStateRules.LossReasonStrikes(cfg));
             }
+        }
+
+        private static CityData CurrentCityData(WorldState state, WorldCatalog catalog)
+        {
+            if (state == null || state.player == null || catalog == null) return null;
+            return catalog.FindCity(state.player.currentCityId);
+        }
+
+        private static CityData HomeCityData(WorldState state, WorldCatalog catalog, CityState home)
+        {
+            if (catalog == null) return null;
+            if (home != null && !string.IsNullOrEmpty(home.cityId)) return catalog.FindCity(home.cityId);
+            return state != null && state.player != null ? catalog.FindCity(state.player.homeCityId) : null;
         }
 
         private static CityState HomeCity(WorldState state)

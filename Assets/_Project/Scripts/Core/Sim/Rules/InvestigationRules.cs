@@ -223,7 +223,7 @@ namespace Underlord.Core
         /// wantedUntilTick); lethal -> Heat + assaultLethalHeatGain, state WantedDeadOrAlive.
         /// No jail is applied immediately. Returns false only when state/player/cfg are missing.
         /// </summary>
-        public static bool TryAssaultOfficer(WorldState state, BalanceConfig cfg, long tick, string currentCityId, bool lethal, out int heatAdded, out string newState)
+        public static bool TryAssaultOfficer(WorldState state, BalanceConfig cfg, long tick, string currentCityId, bool lethal, out int heatAdded, out string newState, WorldCatalog catalog = null)
         {
             heatAdded = 0;
             newState = state != null && state.player != null ? InvestigationStates.Normalise(state.player.investigationState) : InvestigationStates.Clear;
@@ -232,6 +232,7 @@ namespace Underlord.Core
             CityState city = string.IsNullOrEmpty(currentCityId) ? null : state.FindCity(currentCityId);
             int heat = lethal ? cfg.assaultLethalHeatGain : cfg.assaultShoveHeat;
             if (heat < 0) heat = 0;
+            heat = CityTraitRules.ApplyHeatDelta(heat, catalog != null ? catalog.FindCity(currentCityId) : null);
             if (city != null && heat != 0)
             {
                 int next = city.heat + heat;
@@ -325,6 +326,7 @@ namespace Underlord.Core
                 p.investigationState = target;
                 p.wantedUntilTick = tick + Math.Max(0, cfg.wantedDurationTicks);
                 int heat = cfg.assaultShoveHeat < 0 ? 0 : cfg.assaultShoveHeat;
+                heat = CityTraitRules.ApplyHeatDelta(heat, catalog != null ? catalog.FindCity(currentCityId) : null);
                 if (city != null && heat != 0)
                 {
                     int next = city.heat + heat;

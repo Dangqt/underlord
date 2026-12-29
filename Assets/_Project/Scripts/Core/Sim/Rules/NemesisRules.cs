@@ -188,7 +188,8 @@ namespace Underlord.Core
                 }
                 else if (n.traitId == NemesisTraits.Snitch)
                 {
-                    city.heat = Clamp(city.heat + Math.Max(0, cfg.nemesisSnitchHeatPerDay), cfg.heatMin, cfg.heatMax);
+                    int snitchHeat = CityTraitRules.ApplyHeatDelta(Math.Max(0, cfg.nemesisSnitchHeatPerDay), catalog != null ? catalog.FindCity(city.cityId) : null);
+                    city.heat = Clamp(city.heat + snitchHeat, cfg.heatMin, cfg.heatMax);
                     int auditMax = cfg.auditHeatMax > 0 ? cfg.auditHeatMax : AuditRules.AuditHeatCap;
                     city.auditHeat = Clamp(city.auditHeat + Math.Max(0, cfg.nemesisSnitchAuditPerDay), 0, auditMax);
                     DeterministicRng rng = DeterministicRng.Create(city.cityId ?? "", tick, RngSalts.NemesisSnitch);
@@ -276,7 +277,8 @@ namespace Underlord.Core
             CityState city = state.FindCity(n.cityId);
             if (city != null && cfg.nemesisStrikeHeatCost > 0)
             {
-                city.heat = Clamp(city.heat + cfg.nemesisStrikeHeatCost, cfg.heatMin, cfg.heatMax);
+                int strikeHeat = CityTraitRules.ApplyHeatDelta(cfg.nemesisStrikeHeatCost, catalog != null ? catalog.FindCity(city.cityId) : null);
+                city.heat = Clamp(city.heat + strikeHeat, cfg.heatMin, cfg.heatMax);
             }
             n.grudge = Clamp(n.grudge + Math.Max(0, cfg.nemesisStrikeGrudgeGain), 0, 100);
 

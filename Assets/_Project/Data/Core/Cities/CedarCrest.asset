@@ -36,3 +36,11 @@ MonoBehaviour:
   - id: hills
     displayName: The Hills
     kind: residential
+  traitId: college_town
+  traitName: College Town
+  traitLine: Trust-fund money, hungry students and a professor who reads ledgers.
+  salePricePct: 0
+  tributePct: 10
+  heatGainPct: 0
+  xpPct: 25
+  launderPct: 0

@@ -47,3 +47,11 @@ MonoBehaviour:
   - id: cannery_row
     displayName: Cannery Row
     kind: industrial
+  traitId: home_turf
+  traitName: Home Turf
+  traitLine: You know every dirt road and every cop on the take.
+  salePricePct: 0
+  tributePct: 0
+  heatGainPct: -10
+  xpPct: 10
+  launderPct: 0

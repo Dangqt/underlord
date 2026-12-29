@@ -148,6 +148,42 @@ namespace Underlord.Core.Tests
                 "Districts: —", "", "Locked — unlocks at level 3");
             Assert.AreEqual("Millport · T3\nLocked — unlocks at level 3\nSites: 0/2 owned\nHeat 5\nDistricts: —\nLocked — unlocks at level 3", withRefusal);
             Assert.AreEqual("", MapScreenFormat.DetailText(null, "", " ", null, null, null, null));
+
+            // 8-arg overload: the city trait row sits after heat and before districts
+            string withTrait = MapScreenFormat.DetailText("Red Mesa · T2", "Unlocked", "Sites: 0/3 owned", "Heat 0",
+                "Character: Boomtown — sale prices +15% · heat +15%", "Districts: —", "[Enter] Travel", "");
+            Assert.AreEqual("Red Mesa · T2\nUnlocked\nSites: 0/3 owned\nHeat 0\nCharacter: Boomtown — sale prices +15% · heat +15%\nDistricts: —\n[Enter] Travel", withTrait);
+            // an empty trait row is dropped like any other empty line (same as the 7-arg overload)
+            string emptyTrait = MapScreenFormat.DetailText("Ashford · T1", "You are here", "Sites: 1/5 owned", "Heat 20 · Wanted",
+                "", "Districts: Downtown", "", "");
+            Assert.AreEqual("Ashford · T1\nYou are here\nSites: 1/5 owned\nHeat 20 · Wanted\nDistricts: Downtown", emptyTrait);
+            // trait row with refusal + action keeps order: trait before districts before action before refusal
+            string full = MapScreenFormat.DetailText("Millport · T3", "Locked — unlocks at level 3", "Sites: 0/2 owned", "Heat 5",
+                "Character: Harbor Town — sale prices -5% · launder +25%", "Districts: —", "[Enter] Travel", "Locked — unlocks at level 3");
+            Assert.AreEqual("Millport · T3\nLocked — unlocks at level 3\nSites: 0/2 owned\nHeat 5\nCharacter: Harbor Town — sale prices -5% · launder +25%\nDistricts: —\n[Enter] Travel\nLocked — unlocks at level 3", full);
+        }
+
+        [Test]
+        public void TraitLine_FormatsCityIdentity()
+        {
+            Assert.AreEqual("Character: ", MapScreenFormat.TraitPrefix);
+            Assert.AreEqual("No trait recorded.", MapScreenFormat.NoTraitLine);
+            // the real CityTraitRules.LineFor shape (name + " — " + modifiers) is not repeated
+            Assert.AreEqual("Character: Boomtown — sale prices +15% · heat +15%",
+                MapScreenFormat.TraitLine("Boomtown", "Boomtown — sale prices +15% · heat +15%"));
+            Assert.AreEqual("Character: Home Turf — heat -10% · XP +10%",
+                MapScreenFormat.TraitLine("Home Turf", "Home Turf — heat -10% · XP +10%"));
+            // name only (trait with no modifiers yet), line only, name + bare line, both empty
+            Assert.AreEqual("Character: Quiet Parish", MapScreenFormat.TraitLine("Quiet Parish", ""));
+            Assert.AreEqual("Character: Boomtown — sale prices +15%", MapScreenFormat.TraitLine("", "Boomtown — sale prices +15%"));
+            Assert.AreEqual("Character: Foundry — sale prices +20%", MapScreenFormat.TraitLine(" Foundry ", "sale prices +20%"));
+            Assert.AreEqual("Character: Boomtown — sale prices +15%", MapScreenFormat.TraitLine("Boomtown", "  Boomtown — sale prices +15%  "));
+            Assert.AreEqual("Character: Big Apple", MapScreenFormat.TraitLine("Big Apple", null));
+            Assert.AreEqual("No trait recorded.", MapScreenFormat.TraitLine("", ""));
+            Assert.AreEqual("No trait recorded.", MapScreenFormat.TraitLine("   ", null));
+            Assert.AreEqual("No trait recorded.", MapScreenFormat.TraitLine(null, null));
+            // different name + line are joined with " — " (not doubled)
+            Assert.AreEqual("Character: Boomtown — heat +15%", MapScreenFormat.TraitLine("Boomtown", "heat +15%"));
         }
 
         [Test]
@@ -271,6 +307,29 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("No districts on record.", empty[1]);
             Assert.AreEqual("Sites (0)", empty[2]);
             Assert.AreEqual("No sites on record.", empty[3]);
+
+            // trait row overload: trait sits right after the header and before "Districts (n)"
+            List<string> withTrait = MapScreenFormat.CityPageLines("Ashford · 1/2 sites owned",
+                "Character: Home Turf — heat -10% · XP +10%",
+                new List<string> { "Downtown · street · sites 1/2" },
+                new List<string> { "Dive Bar · Downtown · Owned", "Card Room · — · For sale $400" });
+            Assert.AreEqual(7, withTrait.Count);
+            Assert.AreEqual("Ashford · 1/2 sites owned", withTrait[0]);
+            Assert.AreEqual("Character: Home Turf — heat -10% · XP +10%", withTrait[1]);
+            Assert.AreEqual("Districts (1)", withTrait[2]);
+            Assert.AreEqual("Downtown · street · sites 1/2", withTrait[3]);
+            Assert.AreEqual("Sites (2)", withTrait[4]);
+            Assert.AreEqual("Dive Bar · Downtown · Owned", withTrait[5]);
+            Assert.AreEqual("Card Room · — · For sale $400", withTrait[6]);
+            // an empty / whitespace trait line is dropped (same page as the 3-arg call)
+            List<string> noTrait = MapScreenFormat.CityPageLines("Ashford · 1/2 sites owned", "   ",
+                new List<string> { "Downtown · street · sites 1/2" }, new List<string> { "Dive Bar · Downtown · Owned" });
+            Assert.AreEqual(5, noTrait.Count);
+            Assert.AreEqual("Districts (1)", noTrait[1]);
+            // "No trait recorded." (from TraitLine) is kept as a row when the caller passes it
+            List<string> fallback = MapScreenFormat.CityPageLines("", MapScreenFormat.TraitLine("", ""), null, null);
+            Assert.AreEqual("No trait recorded.", fallback[0]);
+            Assert.AreEqual("Districts (0)", fallback[1]);
         }
 
         [Test]

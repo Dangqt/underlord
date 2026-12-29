@@ -481,7 +481,7 @@ namespace Underlord.Core
                 // 4. clock + calendar + tribute
                 GameEvents.RaiseTimeChanged(tick);
                 if (dayRollover) GameEvents.RaiseDayRolled(GameClock.DayOf(tick, Config));
-                if (tributeDue) GameEvents.RaiseTributeDue(TributeRules.Quota(State, Config));
+                if (tributeDue) GameEvents.RaiseTributeDue(TributeRules.Quota(State, Config, Catalog));
                 // 5. run outcome (Won on the first paid tribute / Lost on strikes or losing the last city)
                 string afterOutcome = RunOutcomes.Normalise(State.player.runOutcome);
                 if (afterOutcome != RunOutcomes.Normalise(beforeOutcome))
@@ -743,7 +743,7 @@ namespace Underlord.Core
             s.heatAfter = heatAfter;
             s.heatDecay = heatBefore - heatAfter;
 
-            SleepTributeInfo tribute = SleepSummaryRules.Tribute(State, Config, State.tickIndex);
+            SleepTributeInfo tribute = SleepSummaryRules.Tribute(State, Config, State.tickIndex, Catalog);
             s.tributeDue = tribute.due;
             s.tributePaidThisWeek = tribute.paidThisWeek;
             s.tributeQuota = tribute.quota;
@@ -847,6 +847,9 @@ namespace Underlord.Core
             EnsureState();
             CityState city = State.FindCity(cityId);
             if (city == null) return -1;
+            // City trait (CityTraitRules.ApplyHeatDelta, heatGainPct): Heat GAINS only; decay / relief
+            // and negative deltas are never scaled.
+            if (delta > 0) delta = CityTraitRules.ApplyHeatDelta(delta, Catalog.FindCity(city.cityId));
             int next = Clamp(city.heat + delta, Config.heatMin, Config.heatMax);
             if (next != city.heat)
             {
@@ -1010,6 +1013,10 @@ namespace Underlord.Core
             }
             int demandPct = RegularRules.DemandingTipPercent(State, Config, State.player.currentCityId, batch.productId, resolvedEffectForTips);
             if (demandPct > 0) price += (int)((long)price * demandPct / 100);
+            // City trait (CityTraitRules.ApplySalePrice, salePricePct): applied ONCE on the final
+            // payout of the sale city (after market / boon / connector / tips) — not inside MixCalculator.
+            CityData saleCityData = Catalog.FindCity(State.player.currentCityId);
+            if (saleCityData != null && saleCityData.salePricePct != 0) price = CityTraitRules.ApplySalePrice(price, saleCityData);
             result.basePrice = mix.price;
             result.marketModifier = market;
             result.price = price;
@@ -1061,6 +1068,7 @@ namespace Underlord.Core
             QuestRules.Evaluate(State, Config, Catalog);
 
             int xp = Config.xpPerSale + (isNew ? Config.xpFirstSaleNewRecipe : 0);
+            if (saleCityData != null && saleCityData.xpPct != 0) xp = CityTraitRules.ApplyXp(xp, saleCityData);
             result.xpAwarded = xp;
             result.level = AddXp(xp);
             result.success = true;
@@ -3072,7 +3080,7 @@ namespace Underlord.Core
             string cityId = State.player.currentCityId;
             int heatAdded;
             string newState;
-            if (!InvestigationRules.TryAssaultOfficer(State, Config, State.tickIndex, cityId, lethal, out heatAdded, out newState)) return false;
+            if (!InvestigationRules.TryAssaultOfficer(State, Config, State.tickIndex, cityId, lethal, out heatAdded, out newState, Catalog)) return false;
             LogAndRaise(cityId, WorldEventTypes.AssaultOfficer, OwnerIds.Player, "",
                 (lethal ? "Assaulted an officer (lethal)" : "Shoved an officer") + " in " + CityName(cityId) + " — Heat +" + heatAdded.ToString(CultureInfo.InvariantCulture) + ".");
             if (newState == InvestigationStates.WantedDeadOrAlive)
@@ -3406,7 +3414,7 @@ namespace Underlord.Core
         public int TributeQuota()
         {
             EnsureState();
-            return TributeRules.Quota(State, Config);
+            return TributeRules.Quota(State, Config, Catalog);
         }
 
         /// <summary>
@@ -3420,14 +3428,14 @@ namespace Underlord.Core
             get
             {
                 EnsureState();
-                return TributeRules.Status(State, Config, State.tickIndex);
+                return TributeRules.Status(State, Config, State.tickIndex, Catalog);
             }
         }
 
         /// <summary>True while the weekly tribute bill is open awaiting the player's decision (TributeStatus.dueNow).</summary>
         public bool TributeDueNow
         {
-            get { EnsureState(); return TributeRules.Status(State, Config, State.tickIndex).dueNow; }
+            get { EnsureState(); return TributeRules.Status(State, Config, State.tickIndex, Catalog).dueNow; }
         }
 
         /// <summary>
@@ -3443,7 +3451,7 @@ namespace Underlord.Core
             int levelBefore = State.player.level;
             string outcomeBefore = RunOutcomes.Normalise(State.player.runOutcome);
             List<WorldEvent> events = new List<WorldEvent>();
-            CoreResult r = TributeRules.PayClean(State, Config, State.tickIndex, events);
+            CoreResult r = TributeRules.PayClean(State, Config, State.tickIndex, events, Catalog);
             if (!r.success) return r;
             RaiseLedgerEvents(events);
             GameEvents.RaiseCashChanged(State.player.cleanCash, State.player.dirtyCash);
@@ -3472,7 +3480,7 @@ namespace Underlord.Core
             if (home != null) heatBefore = home.heat;
             int respectBefore = State.player.respect;
             List<WorldEvent> events = new List<WorldEvent>();
-            CoreResult r = TributeRules.Stall(State, Config, State.tickIndex, events);
+            CoreResult r = TributeRules.Stall(State, Config, State.tickIndex, events, Catalog);
             if (!r.success) return r;
             RaiseLedgerEvents(events);
             if (State.player.respect != respectBefore) GameEvents.RaiseRespectChanged(State.player.respect);
@@ -3495,7 +3503,7 @@ namespace Underlord.Core
             CityState home = FindHomeCity();
             if (home != null) heatBefore = home.heat;
             List<WorldEvent> events = new List<WorldEvent>();
-            CoreResult r = TributeRules.Default(State, Config, State.tickIndex, events);
+            CoreResult r = TributeRules.Default(State, Config, State.tickIndex, events, Catalog);
             if (!r.success) return r;
             RaiseLedgerEvents(events);
             home = FindHomeCity();

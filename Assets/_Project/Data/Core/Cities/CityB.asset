@@ -45,3 +45,11 @@ MonoBehaviour:
   - id: airstrip
     displayName: The Airstrip
     kind: industrial
+  traitId: boomtown
+  traitName: Boomtown
+  traitLine: The Strip pays fast and the sheriffs notice faster.
+  salePricePct: 15
+  tributePct: 0
+  heatGainPct: 15
+  xpPct: 0
+  launderPct: 0

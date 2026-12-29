@@ -52,6 +52,8 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/MinimapFormat.cs" />
     <!-- The title screen copy (namespace Underlord.UI, UL.Gameplay assembly after the Phase 1 move from UI/ so EditMode tests can reference it; BCL only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/TitleFormat.cs" />
+    <!-- The away digest personality + pending-crisis decision copy (namespace Underlord.UI, UL.UI assembly; BCL + Core only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/AwayDigestFormat.cs" />
     <!-- The EditMode format fixture (same source Unity's Test Runner runs). -->
     <Compile Include="../../Assets/_Project/Tests/EditMode/WarRoomFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/SyndicateFormatTests.cs" />
@@ -67,6 +69,7 @@
     <Compile Include="../../Assets/_Project/Tests/EditMode/LawStatusFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/ReadingFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/MinimapFormatTests.cs" />
+    <Compile Include="../../Assets/_Project/Tests/EditMode/AwayDigestFormatTests.cs" />
   </ItemGroup>
 
 </Project>

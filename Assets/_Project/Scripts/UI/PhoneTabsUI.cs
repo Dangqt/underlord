@@ -17,7 +17,8 @@ namespace Underlord.UI
     /// interest per day, clean cash, four action rows (Deposit $100, Withdraw $100, Deposit all,
     /// Withdraw all), selection with W/S and Enter to confirm, and a green/red feedback line.
     /// The Ledger page (Phase 2 UI, PM T-36) is read-only: clean / dirty / bank cash, the tribute
-    /// countdown (SleepSummaryRules.Tribute) and today's ledger (gm.Ledger: sales, other income /
+    /// countdown (trait-aware SleepSummaryRules.Tribute with gm.Catalog), the current city's
+    /// identity trait row (CityTraitRules.LineFor) and today's ledger (gm.Ledger: sales, other income /
     /// expenses, net).
     ///
     /// Coexistence with PhoneController (kept stable — only additive hooks there: PanelRoot,
@@ -1162,9 +1163,11 @@ namespace Underlord.UI
 
         /// <summary>
         /// Ledger page (Phase 2 UI, PM T-36 — read-only): clean / dirty / bank cash, the tribute
-        /// countdown from SleepSummaryRules.Tribute (Tribute due Day 7 — $1,000 clean (3 days
-        /// left) / Tribute paid this week) and today's ledger from GameManager.Ledger (sales,
-        /// other income / expenses, net). Without an active game: "The ledger is not open yet.".
+        /// countdown from SleepSummaryRules.Tribute with the catalog (trait-aware quota: Tribute
+        /// due Day 7 — $1,000 clean (3 days left) / Tribute paid this week), the current city's
+        /// identity trait row (CityTraitRules.LineFor -> "Ashford: Home Turf — heat -10% · XP
+        /// +10%") and today's ledger from GameManager.Ledger (sales, other income / expenses,
+        /// net). Without an active game: "The ledger is not open yet.".
         /// </summary>
         private void ComputeLedger(GameManager gm, bool hasGame)
         {
@@ -1177,8 +1180,12 @@ namespace Underlord.UI
             int dirty = gm.State.player.dirtyCash;
             int bank = gm.BankBalance;
             string cashLine = PhoneTabsFormat.LedgerCashLine(clean, dirty, bank);
-            SleepTributeInfo tribute = SleepSummaryRules.Tribute(gm.State, gm.Config, gm.State.tickIndex);
+            // gm.Catalog keeps the tribute countdown trait-aware (the current city's tributePct).
+            SleepTributeInfo tribute = SleepSummaryRules.Tribute(gm.State, gm.Config, gm.State.tickIndex, gm.Catalog);
             string tributeLine = PhoneTabsFormat.LedgerTributeLine(tribute.paidThisWeek, tribute.due, tribute.quota, tribute.dueDay, tribute.daysLeft);
+            string cityId = gm.State.player.currentCityId ?? "";
+            CityData ledgerCity = gm.Catalog.FindCity(cityId);
+            string traitLine = PhoneTabsFormat.LedgerTraitLine(gm.CityName(cityId), CityTraitRules.LineFor(ledgerCity));
             List<string> dayLines = new List<string>();
             int day = GameClock.DayOf(gm.State.tickIndex, gm.Config);
             DailyLedger ledger = gm.Ledger;
@@ -1188,7 +1195,7 @@ namespace Underlord.UI
                 dayLines.Add(PhoneTabsFormat.LedgerFlowLine(ledger.IncomeOther, ledger.ExpenseTotal));
                 dayLines.Add(PhoneTabsFormat.LedgerNetLine(ledger.NetChange));
             }
-            _ledgerValue = PhoneTabsFormat.LedgerText(cashLine, tributeLine, day, dayLines);
+            _ledgerValue = PhoneTabsFormat.LedgerText(cashLine, tributeLine, traitLine, day, dayLines);
         }
 
         private static string ProductNameOf(GameManager gm, string productId)

@@ -156,7 +156,7 @@ namespace Underlord.Core
             }
 
             // 6. Weekly tribute.
-            TributeRules.ProcessIfDue(state, cfg, tick);
+            TributeRules.ProcessIfDue(state, cfg, tick, catalog);
         }
 
         /// <summary>

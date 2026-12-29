@@ -44,3 +44,11 @@ MonoBehaviour:
   - id: rail_yard
     displayName: Rail Yard
     kind: industrial
+  traitId: harbor_town
+  traitName: Harbor Town
+  traitLine: Docks, bookkeepers and a union that knows how to wash money.
+  salePricePct: -5
+  tributePct: 0
+  heatGainPct: 0
+  xpPct: 0
+  launderPct: 25

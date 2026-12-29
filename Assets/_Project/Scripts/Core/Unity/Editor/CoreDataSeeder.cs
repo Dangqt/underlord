@@ -877,6 +877,14 @@ namespace Underlord.Core.UnityEditorTools
             ashford.businessSites = new List<string> { "ashford_motel_hq", "ashford_spur", "ashford_diner", "ashford_hardware", "ashford_carwash", "ashford_grow", "ashford_vape_kiosk", "ashford_pack_shop", "ashford_chop_shop", "ashford_shroom_cellar", "ashford_kitchen_lab", "ashford_press_room" };
             ashford.mapPosition = new Vector2(0.22f, 0.62f);
             ashford.threat = 2;
+            ashford.traitId = "home_turf";
+            ashford.traitName = "Home Turf";
+            ashford.traitLine = "You know every dirt road and every cop on the take.";
+            ashford.salePricePct = 0;
+            ashford.tributePct = 0;
+            ashford.heatGainPct = -10;
+            ashford.xpPct = 10;
+            ashford.launderPct = 0;
             ashford.districts = new List<DistrictData>
             {
                 new DistrictData { id = "downtown", displayName = "Downtown", kind = "commercial" },
@@ -901,6 +909,14 @@ namespace Underlord.Core.UnityEditorTools
             };
             cityB.mapPosition = new Vector2(0.58f, 0.40f);
             cityB.threat = 3;
+            cityB.traitId = "boomtown";
+            cityB.traitName = "Boomtown";
+            cityB.traitLine = "The Strip pays fast and the sheriffs notice faster.";
+            cityB.salePricePct = 15;
+            cityB.tributePct = 0;
+            cityB.heatGainPct = 15;
+            cityB.xpPct = 0;
+            cityB.launderPct = 0;
             cityB.districts = new List<DistrictData>
             {
                 new DistrictData { id = "old_town", displayName = "Old Town", kind = "residential" },
@@ -930,6 +946,14 @@ namespace Underlord.Core.UnityEditorTools
             };
             millport.mapPosition = new Vector2(0.74f, 0.60f);
             millport.threat = 3;
+            millport.traitId = "harbor_town";
+            millport.traitName = "Harbor Town";
+            millport.traitLine = "Docks, bookkeepers and a union that knows how to wash money.";
+            millport.salePricePct = -5;
+            millport.tributePct = 0;
+            millport.heatGainPct = 0;
+            millport.xpPct = 0;
+            millport.launderPct = 25;
             millport.districts = new List<DistrictData>
             {
                 new DistrictData { id = "harbor", displayName = "Harbor", kind = "waterfront" },
@@ -949,6 +973,14 @@ namespace Underlord.Core.UnityEditorTools
             stJude.businessSites = new List<string> { "st_jude_hq", "st_jude_protection", "st_jude_club" };
             stJude.mapPosition = new Vector2(0.86f, 0.78f);
             stJude.threat = 2;
+            stJude.traitId = "quiet_parish";
+            stJude.traitName = "Quiet Parish";
+            stJude.traitLine = "A judge on a riverboat and a parish that keeps its voice down.";
+            stJude.salePricePct = -10;
+            stJude.tributePct = 0;
+            stJude.heatGainPct = -25;
+            stJude.xpPct = 0;
+            stJude.launderPct = 0;
             stJude.districts = new List<DistrictData>
             {
                 new DistrictData { id = "chapel", displayName = "Chapel", kind = "civic" },
@@ -967,6 +999,14 @@ namespace Underlord.Core.UnityEditorTools
             timberline.businessSites = new List<string> { "timberline_hq", "timberline_pack_shop", "timberline_vape_kiosk" };
             timberline.mapPosition = new Vector2(0.62f, 0.88f);
             timberline.threat = 4;
+            timberline.traitId = "company_mill";
+            timberline.traitName = "Company Mill";
+            timberline.traitLine = "The company owns the mill, the store and most of your attention.";
+            timberline.salePricePct = 0;
+            timberline.tributePct = -10;
+            timberline.heatGainPct = 0;
+            timberline.xpPct = 0;
+            timberline.launderPct = 10;
             timberline.districts = new List<DistrictData>
             {
                 new DistrictData { id = "mill", displayName = "The Mill", kind = "industrial" },
@@ -985,6 +1025,14 @@ namespace Underlord.Core.UnityEditorTools
             cedarCrest.businessSites = new List<string> { "cedar_crest_hq", "cedar_crest_club", "cedar_crest_card_room" };
             cedarCrest.mapPosition = new Vector2(0.40f, 0.84f);
             cedarCrest.threat = 3;
+            cedarCrest.traitId = "college_town";
+            cedarCrest.traitName = "College Town";
+            cedarCrest.traitLine = "Trust-fund money, hungry students and a professor who reads ledgers.";
+            cedarCrest.salePricePct = 0;
+            cedarCrest.tributePct = 10;
+            cedarCrest.heatGainPct = 0;
+            cedarCrest.xpPct = 25;
+            cedarCrest.launderPct = 0;
             cedarCrest.districts = new List<DistrictData>
             {
                 new DistrictData { id = "campus", displayName = "Campus", kind = "college" },
@@ -1003,6 +1051,14 @@ namespace Underlord.Core.UnityEditorTools
             caldera.businessSites = new List<string> { "caldera_hq", "caldera_protection", "caldera_card_room" };
             caldera.mapPosition = new Vector2(0.20f, 0.34f);
             caldera.threat = 4;
+            caldera.traitId = "foundry";
+            caldera.traitName = "Foundry";
+            caldera.traitLine = "The statehouse listens to the smoke, and the smoke pays.";
+            caldera.salePricePct = 20;
+            caldera.tributePct = 10;
+            caldera.heatGainPct = 25;
+            caldera.xpPct = 0;
+            caldera.launderPct = 0;
             caldera.districts = new List<DistrictData>
             {
                 new DistrictData { id = "capitol", displayName = "Capitol", kind = "civic" },
@@ -1021,6 +1077,14 @@ namespace Underlord.Core.UnityEditorTools
             newYork.businessSites = new List<string> { "new_york_hq", "new_york_club", "new_york_pack_shop", "new_york_protection" };
             newYork.mapPosition = new Vector2(0.92f, 0.22f);
             newYork.threat = 5;
+            newYork.traitId = "big_apple";
+            newYork.traitName = "The Big Apple";
+            newYork.traitLine = "The biggest stage and the hungriest Commission — everything costs more here.";
+            newYork.salePricePct = 30;
+            newYork.tributePct = 25;
+            newYork.heatGainPct = 20;
+            newYork.xpPct = 15;
+            newYork.launderPct = 0;
             newYork.districts = new List<DistrictData>
             {
                 new DistrictData { id = "midtown", displayName = "Midtown", kind = "commercial" },
@@ -1859,6 +1923,17 @@ namespace Underlord.Core.UnityEditorTools
             return ok;
         }
 
+        /// <summary>City trait percent must stay inside +-limit (limit 50 = -50..+50, 200 = -50..+200).</summary>
+        private static int ValidateTraitPct(string cityId, string field, int value, int maxUp)
+        {
+            if (value < -50 || value > maxUp)
+            {
+                Debug.LogError("[CoreDataSeeder] city '" + cityId + "' trait " + field + " = " + value + " is out of range [-50.." + maxUp + "]");
+                return 1;
+            }
+            return 0;
+        }
+
         private static int Validate(WorldCatalog catalog, BalanceConfig cfg)
         {
             int errors = 0;
@@ -1890,6 +1965,27 @@ namespace Underlord.Core.UnityEditorTools
                     BusinessSiteData site = catalog.FindSite(city.businessSites[s]);
                     if (site == null) { Debug.LogError("[CoreDataSeeder] city '" + city.id + "' lists unknown business site '" + city.businessSites[s] + "'"); errors++; }
                 }
+                // City identity traits (docs/design/city-traits.md): every city carries a unique
+                // traitId, a name, a one-line flavour and sane percent ranges.
+                if (string.IsNullOrEmpty(city.traitId)) { Debug.LogError("[CoreDataSeeder] city '" + city.id + "' has no traitId"); errors++; }
+                else
+                {
+                    for (int j = 0; j < i; j++)
+                    {
+                        if (catalog.cities[j] != null && catalog.cities[j].traitId == city.traitId)
+                        {
+                            Debug.LogError("[CoreDataSeeder] duplicate traitId '" + city.traitId + "' on cities '" + catalog.cities[j].id + "' and '" + city.id + "'");
+                            errors++;
+                        }
+                    }
+                }
+                if (string.IsNullOrEmpty(city.traitName)) { Debug.LogError("[CoreDataSeeder] city '" + city.id + "' trait has no traitName"); errors++; }
+                if (string.IsNullOrEmpty(city.traitLine)) { Debug.LogError("[CoreDataSeeder] city '" + city.id + "' trait has no traitLine"); errors++; }
+                errors += ValidateTraitPct(city.id, "salePricePct", city.salePricePct, 50);
+                errors += ValidateTraitPct(city.id, "tributePct", city.tributePct, 50);
+                errors += ValidateTraitPct(city.id, "heatGainPct", city.heatGainPct, 50);
+                errors += ValidateTraitPct(city.id, "xpPct", city.xpPct, 50);
+                errors += ValidateTraitPct(city.id, "launderPct", city.launderPct, 200);
             }
 
             // Sites -> kind must resolve to a BusinessData (TryBuyBusiness(siteId) fails on unknown kinds).

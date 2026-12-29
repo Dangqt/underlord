@@ -84,6 +84,8 @@ namespace Underlord.WarRoomVerifier
             RunFixture(typeof(Underlord.Core.Tests.ReadingFormatTests));
             // HUD minimap layout / projection / markers / legend copy (MinimapFormat)
             RunFixture(typeof(Underlord.Core.Tests.MinimapFormatTests));
+            // Away digest personality + pending-crisis decision copy (AwayDigestFormat)
+            RunFixture(typeof(Underlord.Core.Tests.AwayDigestFormatTests));
             // 4) real Core-backed L8-L10 flow (nemesis, sit-down, shells, case file, storylets, endings, finale)
             Run("Syndicate flow", SyndicateFlow);
             // 5) real Core-backed character select flow (20 playable characters: NewGame(characterId), start city, rivals, boons)

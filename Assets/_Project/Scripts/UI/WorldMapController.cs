@@ -33,7 +33,9 @@ namespace Underlord.UI
     /// owned/total sites (WorldCatalog.sites in the city whose BusinessState.owner is the player).
     ///
     /// Details panel (selected city): title "Name · T#", state line, "Sites: o/t owned", heat +
-    /// wanted label ("Heat 20 · Wanted" / "Wanted: dead or alive"), districts list, "[Enter] Travel"
+    /// wanted label ("Heat 20 · Wanted" / "Wanted: dead or alive"), city identity trait row
+    /// ("Character: Boomtown — sale prices +15% · heat +15%" from CityTraitRules.LineFor(city),
+    /// "No trait recorded." when the city has none), districts list, "[Enter] Travel"
     /// when travel would be accepted, and a muted refusal line (last Core error, "Jailed — cannot
     /// travel", or the lock line). Travel goes through the serialized `travelService`
     /// (CityTravelService.TryTravel — GameManager.Travel + scene load) when assigned, else
@@ -41,7 +43,7 @@ namespace Underlord.UI
     /// the Core / service error in MAP_Error. Locked and current-city nodes never call travel;
     /// a direct TryTravel on them only shows the lock line / nothing.
     ///
-    /// City view ([C]): page of the CURRENT city — districts (name · kind · sites o/t, counted
+    /// City view ([C]): page of the CURRENT city — header, the city identity trait row, districts (name · kind · sites o/t, counted
     /// from BusinessSiteData.districtId; a single "—" row for single-district cities) and sites
     /// (business name · district · Owned / For sale $X / Other). W/S (Up/Down) scrolls the page
     /// (CityViewRows rows visible, readout via WindowReadout); [C] or [Esc] returns to the
@@ -844,12 +846,15 @@ namespace Underlord.UI
             int heat = cs != null ? cs.heat : 0;
             string heatLine = MapScreenFormat.HeatLine(heat, wanted);
             string districts = MapScreenFormat.DistrictsLine(DistrictNames(city));
+            // City identity trait (Sal's CityTraitRules): traitName + the mechanical LineFor(city)
+            // ("Boomtown — sale prices +15% · heat +15%"); "No trait recorded." for trait-less cities.
+            string trait = MapScreenFormat.TraitLine(city.traitName, CityTraitRules.LineFor(city));
             bool traveling = IsTravelInProgress;
             bool jailed = gm.IsJailed;
             bool canTravel = unlocked && !isCurrent;
             string action = MapScreenFormat.TravelActionLine(canTravel, isCurrent, jailed, traveling);
             string refusal = MapScreenFormat.RefusalLine(isCurrent, jailed, _errorValue);
-            return MapScreenFormat.DetailText(title, state, sites, heatLine, districts, action, refusal);
+            return MapScreenFormat.DetailText(title, state, sites, heatLine, trait, districts, action, refusal);
         }
 
         private void BuildCityView(GameManager gm)
@@ -932,7 +937,8 @@ namespace Underlord.UI
             }
 
             string header = MapScreenFormat.CityHeader(CityDisplayName(city), ownedTotal, sites.Count);
-            _cityLines.AddRange(MapScreenFormat.CityPageLines(header, districtLines, siteLines));
+            string traitLine = MapScreenFormat.TraitLine(city.traitName, CityTraitRules.LineFor(city));
+            _cityLines.AddRange(MapScreenFormat.CityPageLines(header, traitLine, districtLines, siteLines));
             _cityViewScroll = MapScreenFormat.ClampScroll(_cityViewScroll, _cityLines.Count, CityViewRows);
             _cityValue = MapScreenFormat.CityViewText(_cityLines, _cityViewScroll, CityViewRows);
         }

@@ -51,7 +51,10 @@ namespace Underlord.Core
                 int percent = LieutenantRules.BookkeeperLaunderPercent(state, cfg);
                 if (percent > 0) raw += (int)((long)raw * percent / 100);
             }
-            return raw;
+            // City trait (CityTraitRules.ApplyLaunder, launderPct): the city's fronts hold more or
+            // less dirty per day. The single launder-capacity call site (DailyCapacity /
+            // RemainingCapacity / Apply all read CityCapacity).
+            return CityTraitRules.ApplyLaunder(raw, catalog.FindCity(city.cityId));
         }
 
         /// <summary>Dirty dollars already laundered through this city's fronts today (0 once the day changes or never used).</summary>

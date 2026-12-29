@@ -121,7 +121,8 @@ namespace Underlord.Core
             {
                 if (effect.heat != 0)
                 {
-                    city.heat = ClampInt(city.heat + effect.heat, cfg.heatMin, cfg.heatMax);
+                    int crisisHeat = CityTraitRules.ApplyHeatDelta(effect.heat, catalog != null ? catalog.FindCity(city.cityId) : null);
+                    city.heat = ClampInt(city.heat + crisisHeat, cfg.heatMin, cfg.heatMax);
                 }
                 if (effect.auditHeat != 0)
                 {

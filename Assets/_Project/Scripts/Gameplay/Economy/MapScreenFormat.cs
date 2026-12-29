@@ -52,6 +52,10 @@ namespace Underlord.UI
         public const string SiteForSale = "For sale";
         /// <summary>Status word for a site owned by somebody else.</summary>
         public const string SiteOther = "Other";
+        /// <summary>Prefix of the city identity trait row in the detail panel / city page.</summary>
+        public const string TraitPrefix = "Character: ";
+        /// <summary>Trait row when the city has no trait on record (empty trait name and line).</summary>
+        public const string NoTraitLine = "No trait recorded.";
 
         private const string Sep = " · ";
 
@@ -113,6 +117,26 @@ namespace Underlord.UI
         }
 
         // ------------------------------------------------------------------ detail panel
+
+        /// <summary>
+        /// City identity trait row (Core CityTraitRules.LineFor / traitName passed in as plain
+        /// strings so this file stays Core-free):
+        ///   "Character: Boomtown — sale prices +15% · heat +15%"
+        ///   "Character: Home Turf"          (name, no modifiers line)
+        ///   "Character: Boomtown — ..."     (line only)
+        ///   "No trait recorded."            (both empty)
+        /// The name is never repeated when the trait line already starts with it (LineFor does:
+        /// "Boomtown — sale prices +15% · heat +15%").
+        /// </summary>
+        public static string TraitLine(string traitName, string traitLine)
+        {
+            string name = Clean(traitName);
+            string line = Clean(traitLine);
+            if (name.Length == 0 && line.Length == 0) return NoTraitLine;
+            if (line.Length == 0) return TraitPrefix + name;
+            if (name.Length == 0 || line.StartsWith(name, StringComparison.Ordinal)) return TraitPrefix + line;
+            return TraitPrefix + name + " — " + line;
+        }
 
         /// <summary>"Ashford · T1".</summary>
         public static string DetailTitle(string displayName, int tier)
@@ -178,11 +202,24 @@ namespace Underlord.UI
             return "";
         }
 
-        /// <summary>Joins the non-empty detail-panel lines with "\n", in the given order (title, state, sites, heat, districts, action, refusal).</summary>
+        /// <summary>
+        /// Joins the non-empty detail-panel lines with "\n", in the given order: title, state,
+        /// sites, heat, districts, action, refusal (no trait row — kept for existing callers).
+        /// </summary>
         public static string DetailText(string titleLine, string stateLine, string sitesLine, string heatLine, string districtsLine, string actionLine, string refusalLine)
         {
+            return DetailText(titleLine, stateLine, sitesLine, heatLine, districtsLine, "", actionLine, refusalLine);
+        }
+
+        /// <summary>
+        /// Joins the non-empty detail-panel lines with "\n" in the given order: title, state,
+        /// sites, heat, trait (city identity, MapScreenFormat.TraitLine), districts, action,
+        /// refusal. An empty trait line is dropped like any other empty line.
+        /// </summary>
+        public static string DetailText(string titleLine, string stateLine, string sitesLine, string heatLine, string traitLine, string districtsLine, string actionLine, string refusalLine)
+        {
             List<string> lines = new List<string>();
-            string[] parts = { titleLine, stateLine, sitesLine, heatLine, districtsLine, actionLine, refusalLine };
+            string[] parts = { titleLine, stateLine, sitesLine, heatLine, traitLine, districtsLine, actionLine, refusalLine };
             for (int i = 0; i < parts.Length; i++)
             {
                 string part = Clean(parts[i]);
@@ -342,14 +379,27 @@ namespace Underlord.UI
         }
 
         /// <summary>
-        /// Full city-view page (before scrolling): header, "Districts (n)" + district rows (or
-        /// NoDistrictsLine), "Sites (n)" + site rows (or NoSitesLine). Empty rows are dropped.
+        /// Full city-view page without a trait row (kept for existing callers): header,
+        /// "Districts (n)" + district rows (or NoDistrictsLine), "Sites (n)" + site rows (or
+        /// NoSitesLine). Empty rows are dropped.
         /// </summary>
         public static List<string> CityPageLines(string header, IList<string> districtLines, IList<string> siteLines)
+        {
+            return CityPageLines(header, "", districtLines, siteLines);
+        }
+
+        /// <summary>
+        /// Full city-view page (before scrolling): header, the city identity trait row (when
+        /// non-empty, MapScreenFormat.TraitLine), "Districts (n)" + district rows (or
+        /// NoDistrictsLine), "Sites (n)" + site rows (or NoSitesLine). Empty rows are dropped.
+        /// </summary>
+        public static List<string> CityPageLines(string header, string traitLine, IList<string> districtLines, IList<string> siteLines)
         {
             List<string> lines = new List<string>();
             string h = Clean(header);
             if (h.Length > 0) lines.Add(h);
+            string trait = Clean(traitLine);
+            if (trait.Length > 0) lines.Add(trait);
             List<string> districts = CleanList(districtLines);
             lines.Add("Districts (" + I(districts.Count) + ")");
             if (districts.Count == 0) lines.Add(NoDistrictsLine); else lines.AddRange(districts);

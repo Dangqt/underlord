@@ -36,3 +36,11 @@ MonoBehaviour:
   - id: orchards
     displayName: Orchards
     kind: rural
+  traitId: quiet_parish
+  traitName: Quiet Parish
+  traitLine: A judge on a riverboat and a parish that keeps its voice down.
+  salePricePct: -10
+  tributePct: 0
+  heatGainPct: -25
+  xpPct: 0
+  launderPct: 0

@@ -36,3 +36,11 @@ MonoBehaviour:
   - id: ridge
     displayName: The Ridge
     kind: wild
+  traitId: company_mill
+  traitName: Company Mill
+  traitLine: The company owns the mill, the store and most of your attention.
+  salePricePct: 0
+  tributePct: -10
+  heatGainPct: 0
+  xpPct: 0
+  launderPct: 10
