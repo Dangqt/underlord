@@ -316,6 +316,7 @@ namespace Underlord.UI
             // Card 900 x 680 centered + ui_outline_16 frame outline.
             _frameImage = UiKit.MakeSizedImage(panel.transform, FrameName, UiKit.Round16(), UiKit.PanelOpaque,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 900f, 680f, true);
+            UiKit.EnsureMask(_frameImage);
             Transform frame = _frameImage.transform;
             UiKit.MakeSizedImage(frame, "CREDITS_Outline", UiKit.Outline16(), UiKit.Line,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 900f, 680f, false);

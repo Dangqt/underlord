@@ -182,6 +182,44 @@ namespace Underlord.Gameplay
             }
         }
 
+        /// <summary>
+        /// 0..1 progress through the current in-game hour (tick): _accumulator / (secondsPerCycle / ticksPerCycle),
+        /// clamped 0..1 (GameClock.SubTickFraction). 0 when not running, the Core clock is locked, a blocker holds
+        /// the clock, or there is no active game / invalid timing. Allocation-free read-out (no per-frame allocs);
+        /// drives smooth lighting (DayNightLightingRig) and the live HUD minute clock (HudController).
+        /// Sub-tick time is DROPPED on any external tick discontinuity (Sleep / Travel / bulk AdvanceTicks): the
+        /// same ResetPartialCycle path zeroes _accumulator, so this read-out (and ContinuousTimeOfDay01) snap back
+        /// to a whole-hour boundary - correct, because a sleep jump is a hard cut, not a smooth slide.
+        /// </summary>
+        public float SubTickProgress01
+        {
+            get
+            {
+                if (!running || IsLocked || IsBlocked) return 0f;
+                GameManager gm = GameManager.Instance;
+                if (gm == null || gm.State == null || gm.State.player == null || gm.Config == null || gm.Catalog == null) return 0f;
+                return GameClock.SubTickFraction(_accumulator, secondsPerCycle, ticksPerCycle);
+            }
+        }
+
+        /// <summary>
+        /// Continuous normalized time of day 0..1 (0 = midnight): (GameClock.HourOf(tickIndex, cfg) +
+        /// SubTickProgress01) / hoursPerDay, wrapped into [0, 1) by GameClock.ContinuousTimeOfDay01. Null-safe:
+        /// without an active game (or with hoursPerDay &lt;= 0) returns the rig default
+        /// GameClock.DefaultTimeOfDay01 (0.30, the rig's dusk reference). Allocation-free; see SubTickProgress01 for the
+        /// discontinuity note (Sleep / Travel drop sub-tick time back to a whole-hour boundary).
+        /// </summary>
+        public float ContinuousTimeOfDay01
+        {
+            get
+            {
+                GameManager gm = GameManager.Instance;
+                if (gm == null || gm.State == null || gm.Config == null || gm.Config.hoursPerDay <= 0)
+                    return GameClock.DefaultTimeOfDay01; // 0.30, matches DayNightLightingRig.DefaultTimeOfDay01
+                return GameClock.ContinuousTimeOfDay01(gm.State.tickIndex, SubTickProgress01, gm.Config);
+            }
+        }
+
         /// <summary>True when the clock is held: not running, the Core clock is locked (04:00-06:59, see <see cref="IsLocked"/>) or a blocker is open (minigame, dialogue, report panel, away digest, pauseWhileOpen).</summary>
         public bool IsPaused { get { return !running || IsLocked || IsBlocked; } }
 

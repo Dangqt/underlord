@@ -604,6 +604,7 @@ namespace Underlord.UI
             Image rightPane = UiKit.MakeSizedImage(panel.transform, "RB_RightPane", UiKit.Round16(), UiKit.Panel,
                 0f, 1f, 0f, 1f, 900f, -150f, 920f, 700f, false);
             _rightRoot = UiKit.RectOf(rightPane.gameObject);
+            UiKit.EnsureMask(rightPane);
             BuildRightPane(rightPane.transform);
 
             _feedbackText = UiKit.MakeText(panel.transform, "RB_Feedback", "", 18, UiKit.Green, true, TextAnchor.MiddleLeft,
@@ -626,6 +627,7 @@ namespace Underlord.UI
             SlotCell cell = new SlotCell();
             cell.root = cellBg.gameObject;
             cell.background = cellBg;
+            UiKit.EnsureMask(cellBg);
             cell.selection = UiKit.MakeImage(cellBg.transform, "RB_SlotSel_" + n, UiKit.Outline16(), UiKit.Amber,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, false);
             cell.selection.gameObject.SetActive(false);

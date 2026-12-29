@@ -1,4 +1,5 @@
 using Underlord.Core;
+using Underlord.Gameplay;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -108,6 +109,17 @@ namespace Underlord.UI
         private Color _dirtyBaseColor = UiKit.Amber;
         private Color _heatBaseColor = UiKit.Amber;
 
+        // Live day clock (smooth time): tick + config from the last SetTime, minute-driven refresh from the
+        // scene WorldTicker's SubTickProgress01. Runtime-only; the strings are cached so Text.text is only
+        // assigned when the visible line actually changed (no per-frame string allocations, ~minute cadence).
+        private long _clockTick;
+        private BalanceConfig _clockConfig;
+        private int _clockMinuteShown = -1;
+        private string _lastClockLine;
+        private string _lastPhaseLine;
+        private WorldTicker _ticker;
+        private float _nextTickerLookup;
+
         private void OnEnable()
         {
             GameEvents.OnCashChanged += HandleCashChanged;
@@ -125,6 +137,13 @@ namespace Underlord.UI
 
         private void OnDisable()
         {
+            _ticker = null;
+            _nextTickerLookup = 0f;
+            _clockConfig = null;
+            _clockTick = 0;
+            _clockMinuteShown = -1;
+            _lastClockLine = null;
+            _lastPhaseLine = null;
             AccessibilityState.Changed -= ApplyHudScale;
             GameEvents.OnCashChanged -= HandleCashChanged;
             GameEvents.OnRespectChanged -= HandleRespectChanged;
@@ -159,6 +178,10 @@ namespace Underlord.UI
         /// </summary>
         private void Update()
         {
+            // Live minute clock: runs before the paused / reduced-motion early-outs so the read-out follows
+            // the ticker whenever it advances (a held clock yields the same minute and writes nothing).
+            RefreshClockMinute();
+
             if (UiTransitionFormat.ReducedMotion(AccessibilityState.CameraBob) || Time.timeScale <= 0f)
             {
                 SettleInstantly();
@@ -552,12 +575,81 @@ namespace Underlord.UI
         private void SetTime(long tick, BalanceConfig config)
         {
             if (config == null) return;
-            // Wave A hands-loop §1.2: HUD_DayClock_Text carries the schedule suffix ("Day 3 · 14:00 — Day · shops open",
+            _clockTick = tick;
+            _clockConfig = config;
+            float hourFraction = CurrentHourFraction();
+            if (!(hourFraction > 0f))
+            {
+                // Whole-hour boundary (ticker held/missing): the original tick-only lines, via the cache-aware assigners.
+                _clockMinuteShown = HudFormat.MinuteOfHour(hourFraction);
+                AssignClockLine(HudFormat.DayClockWithPhase(tick, config));
+                AssignPhaseLine(HudFormat.PhaseLabel(tick, config));
+                return;
+            }
+            PushClock(hourFraction);
+        }
+
+        /// <summary>Sub-hour fraction 0..1 from the cached scene WorldTicker (null-safe: 0 = ":00" fallback).</summary>
+        private float CurrentHourFraction()
+        {
+            WorldTicker ticker = ResolveTicker();
+            return ticker != null ? ticker.SubTickProgress01 : 0f;
+        }
+
+        /// <summary>
+        /// Per-frame live clock check: rebuilds the clock line only when the displayed minute (or the tick, via
+        /// SetTime) changed. The ticker lookup is cached; no string is allocated while the minute is unchanged.
+        /// </summary>
+        private void RefreshClockMinute()
+        {
+            if (_clockConfig == null || dayClockText == null) return;
+            WorldTicker ticker = ResolveTicker();
+            if (ticker == null) return;
+            float fraction = ticker.SubTickProgress01;
+            if (HudFormat.MinuteOfHour(fraction) == _clockMinuteShown) return;
+            PushClock(fraction);
+        }
+
+        /// <summary>Writes the live day clock + phase label, assigning Text.text only when the line changed.</summary>
+        private void PushClock(float hourFraction)
+        {
+            if (_clockConfig == null) return;
+            _clockMinuteShown = HudFormat.MinuteOfHour(hourFraction);
+            // Wave A hands-loop §1.2: HUD_DayClock_Text carries the schedule suffix ("Day 3 · 14:37 — Day · shops open",
             // "… — Curfew · shops shut", "… — Locked · go to bed", "… — Morning · shops open at 08:00",
             // "… — Dusk · warehouse open") from HudFormat.DayClockWithPhase (ScheduleRules.PhaseOf + BalanceConfig hours).
             // phaseText stays the old Day/Night label.
-            if (dayClockText != null) dayClockText.text = HudFormat.DayClockWithPhase(tick, config);
-            if (phaseText != null) phaseText.text = HudFormat.PhaseLabel(tick, config);
+            AssignClockLine(HudFormat.DayClockWithPhase(_clockTick, hourFraction, _clockConfig));
+            AssignPhaseLine(HudFormat.PhaseLabel(_clockTick, _clockConfig));
+        }
+
+        /// <summary>Cached assign for dayClockText: Text.text is written only when the line actually changed.</summary>
+        private void AssignClockLine(string line)
+        {
+            if (dayClockText == null) return;
+            if (string.Equals(line, _lastClockLine)) return;
+            _lastClockLine = line;
+            dayClockText.text = line;
+        }
+
+        /// <summary>Cached assign for phaseText: Text.text is written only when the label actually changed.</summary>
+        private void AssignPhaseLine(string phase)
+        {
+            if (phaseText == null) return;
+            if (string.Equals(phase, _lastPhaseLine)) return;
+            _lastPhaseLine = phase;
+            phaseText.text = phase;
+        }
+
+        /// <summary>Cached scene WorldTicker lookup (retried every ~2 s while missing).</summary>
+        private WorldTicker ResolveTicker()
+        {
+            if (_ticker != null) return _ticker;
+            float now = Time.unscaledTime;
+            if (now < _nextTickerLookup) return null;
+            _nextTickerLookup = now + 2f;
+            _ticker = FindAnyObjectByType<WorldTicker>(FindObjectsInactive.Include);
+            return _ticker;
         }
 
         private void ShowPrompt(string prompt)

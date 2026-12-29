@@ -518,6 +518,7 @@ namespace Underlord.UI
             p.panelImage = p.panel.gameObject.AddComponent<Image>();
             UiKit.Style(p.panelImage, UiKit.Round16(), UiKit.PanelOpaque);
             p.outline = UiKit.MakeStretchedImage(p.panel, LoadingScreenUI.OutlineName, UiKit.Outline16(), UiKit.Amber);
+            UiKit.EnsureMask(p.panel);
 
             p.dusk = UiKit.MakeSizedImage(p.panel, LoadingScreenUI.DuskName, UiKit.ShadeV(),
                 new Color(1f, 0xD2 / 255f, 0x7A / 255f, 0.14f), 0.5f, 1f, 0.5f, 1f, 0f, -24f, 820f, 150f);

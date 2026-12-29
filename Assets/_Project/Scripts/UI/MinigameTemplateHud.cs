@@ -427,6 +427,7 @@ namespace Underlord.UI
             panelImage.color = PanelColor;
             panelImage.raycastTarget = false;
             _panel = panel;
+            UiKit.EnsureMask(panel.gameObject); // DEF_Panel clips template texts to the panel rect
 
             // ---- header ----
             _titleText = NewText("DEF_Title", panel, 26, FontStyle.Bold, Cream, TextAnchor.MiddleLeft, true, true);
@@ -1003,8 +1004,8 @@ namespace Underlord.UI
             text.color = color;
             text.supportRichText = false;
             text.resizeTextForBestFit = false;
-            text.horizontalOverflow = overflowSingleLine ? HorizontalWrapMode.Overflow : HorizontalWrapMode.Wrap;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
             text.raycastTarget = false;
             text.text = "";
             if (shadow)

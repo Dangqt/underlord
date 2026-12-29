@@ -332,6 +332,316 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Districts (0)", fallback[1]);
         }
 
+        // ------------------------------------------------------------------ LayoutNodes / Truncate
+
+        private static bool Overlaps(MapScreenPoint a, MapScreenPoint b, float nodeW, float nodeH)
+        {
+            return MathAbs(a.x - b.x) < nodeW - 0.001f && MathAbs(a.y - b.y) < nodeH - 0.001f;
+        }
+
+        private static float MathAbs(float v) { return v < 0f ? -v : v; }
+
+        private static void AssertNoPairwiseOverlap(List<MapScreenPoint> pts, float nodeW, float nodeH)
+        {
+            for (int i = 0; i < pts.Count; i++)
+                for (int j = i + 1; j < pts.Count; j++)
+                    Assert.IsFalse(Overlaps(pts[i], pts[j], nodeW, nodeH),
+                        "nodes " + i + " and " + j + " overlap");
+        }
+
+        private static void AssertInsidePadded(List<MapScreenPoint> pts, float nodeW, float nodeH, float areaW, float areaH, float padding)
+        {
+            float maxX = areaW * 0.5f - padding - nodeW * 0.5f;
+            float maxY = areaH * 0.5f - padding - nodeH * 0.5f;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                Assert.IsTrue(pts[i].x >= -maxX - 0.001f && pts[i].x <= maxX + 0.001f, "node " + i + " x outside padded area: " + pts[i].x);
+                Assert.IsTrue(pts[i].y >= -maxY - 0.001f && pts[i].y <= maxY + 0.001f, "node " + i + " y outside padded area: " + pts[i].y);
+            }
+        }
+
+        private static List<MapScreenPoint> CatalogLikeRaw()
+        {
+            // Raw NodePosition-style points for the 8 catalog cities in the 1180x660 map area
+            // (padding 72), incl. the historically crowding Timberline/CedarCrest and
+            // StJude/Millport/CityB clusters.
+            float[] xs = { -290f, 84f, 250f, 374f, 124f, -104f, -311f, 436f };
+            float[] ys = { 62f, -52f, 52f, 145f, 197f, 176f, -83f, -145f };
+            List<MapScreenPoint> raw = new List<MapScreenPoint>();
+            for (int i = 0; i < xs.Length; i++)
+            {
+                MapScreenPoint pt;
+                pt.x = xs[i];
+                pt.y = ys[i];
+                raw.Add(pt);
+            }
+            return raw;
+        }
+
+        [Test]
+        public void LayoutNodes_CountPreservedAndDeterministic()
+        {
+            List<MapScreenPoint> raw = CatalogLikeRaw();
+            List<MapScreenPoint> a = MapScreenFormat.LayoutNodes(raw, 220f, 56f, 1180f, 660f, 72f);
+            List<MapScreenPoint> b = MapScreenFormat.LayoutNodes(raw, 220f, 56f, 1180f, 660f, 72f);
+            Assert.AreEqual(raw.Count, a.Count);
+            Assert.AreEqual(a.Count, b.Count);
+            for (int i = 0; i < a.Count; i++)
+            {
+                Assert.AreEqual(a[i].x, b[i].x, 0.0001f);
+                Assert.AreEqual(a[i].y, b[i].y, 0.0001f);
+            }
+            // input is not mutated
+            Assert.AreEqual(124f, raw[4].x, 0.001f);
+            Assert.AreEqual(0, MapScreenFormat.LayoutNodes(null, 220f, 56f, 1180f, 660f, 72f).Count);
+            Assert.AreEqual(0, MapScreenFormat.LayoutNodes(new List<MapScreenPoint>(), 220f, 56f, 1180f, 660f, 72f).Count);
+        }
+
+        [Test]
+        public void LayoutNodes_ZeroPairwiseOverlapAndInsidePaddedBounds()
+        {
+            List<MapScreenPoint> laid = MapScreenFormat.LayoutNodes(CatalogLikeRaw(), 220f, 56f, 1180f, 660f, 72f);
+            Assert.AreEqual(8, laid.Count);
+            AssertNoPairwiseOverlap(laid, 220f, 56f);
+            AssertInsidePadded(laid, 220f, 56f, 1180f, 660f, 72f);
+        }
+
+        [Test]
+        public void LayoutNodes_SingleNodeClampedInside()
+        {
+            List<MapScreenPoint> raw = new List<MapScreenPoint>
+            {
+                new MapScreenPoint { x = 9999f, y = -9999f }
+            };
+            List<MapScreenPoint> laid = MapScreenFormat.LayoutNodes(raw, 220f, 56f, 1180f, 660f, 72f);
+            Assert.AreEqual(1, laid.Count);
+            AssertInsidePadded(laid, 220f, 56f, 1180f, 660f, 72f);
+            // an already-inside single node does not move
+            List<MapScreenPoint> inside = MapScreenFormat.LayoutNodes(
+                new List<MapScreenPoint> { new MapScreenPoint { x = 10f, y = 20f } }, 220f, 56f, 1180f, 660f, 72f);
+            Assert.AreEqual(10f, inside[0].x, 0.001f);
+            Assert.AreEqual(20f, inside[0].y, 0.001f);
+        }
+
+        [Test]
+        public void LayoutNodes_TwoOverlappingAndDegenerateResolve()
+        {
+            // identical points
+            List<MapScreenPoint> same = new List<MapScreenPoint>
+            {
+                new MapScreenPoint { x = 0f, y = 0f },
+                new MapScreenPoint { x = 0f, y = 0f }
+            };
+            List<MapScreenPoint> laidSame = MapScreenFormat.LayoutNodes(same, 220f, 56f, 1180f, 660f, 72f);
+            Assert.AreEqual(2, laidSame.Count);
+            AssertNoPairwiseOverlap(laidSame, 220f, 56f);
+            AssertInsidePadded(laidSame, 220f, 56f, 1180f, 660f, 72f);
+            // partially overlapping pair (the Timberline/CedarCrest shape)
+            List<MapScreenPoint> pair = new List<MapScreenPoint>
+            {
+                new MapScreenPoint { x = 124f, y = 197f },
+                new MapScreenPoint { x = -104f, y = 176f }
+            };
+            List<MapScreenPoint> laidPair = MapScreenFormat.LayoutNodes(pair, 220f, 56f, 1180f, 660f, 72f);
+            AssertNoPairwiseOverlap(laidPair, 220f, 56f);
+            AssertInsidePadded(laidPair, 220f, 56f, 1180f, 660f, 72f);
+            // NaN / infinite coordinates are sanitized deterministically, still no overlap
+            List<MapScreenPoint> bogus = new List<MapScreenPoint>
+            {
+                new MapScreenPoint { x = float.NaN, y = float.PositiveInfinity },
+                new MapScreenPoint { x = 0f, y = 0f },
+                new MapScreenPoint { x = float.NegativeInfinity, y = float.NaN }
+            };
+            List<MapScreenPoint> laidBogus = MapScreenFormat.LayoutNodes(bogus, 220f, 56f, 1180f, 660f, 72f);
+            Assert.AreEqual(3, laidBogus.Count);
+            AssertNoPairwiseOverlap(laidBogus, 220f, 56f);
+            for (int i = 0; i < laidBogus.Count; i++)
+            {
+                Assert.IsFalse(float.IsNaN(laidBogus[i].x) || float.IsInfinity(laidBogus[i].x));
+                Assert.IsFalse(float.IsNaN(laidBogus[i].y) || float.IsInfinity(laidBogus[i].y));
+            }
+        }
+
+        [Test]
+        public void LayoutNodes_DisplacementBoundedForSpreadInput()
+        {
+            // Well-separated input must stay (nearly) put: relaxation only moves overlaps.
+            List<MapScreenPoint> raw = new List<MapScreenPoint>
+            {
+                new MapScreenPoint { x = -400f, y = 200f },
+                new MapScreenPoint { x = 0f, y = 200f },
+                new MapScreenPoint { x = 400f, y = 200f },
+                new MapScreenPoint { x = -400f, y = -200f },
+                new MapScreenPoint { x = 0f, y = -200f },
+                new MapScreenPoint { x = 400f, y = -200f }
+            };
+            List<MapScreenPoint> laid = MapScreenFormat.LayoutNodes(raw, 220f, 56f, 1180f, 660f, 72f);
+            AssertNoPairwiseOverlap(laid, 220f, 56f);
+            for (int i = 0; i < raw.Count; i++)
+            {
+                float dx = laid[i].x - raw[i].x;
+                float dy = laid[i].y - raw[i].y;
+                Assert.IsTrue(dx * dx + dy * dy < 1f, "spread node " + i + " moved");
+            }
+        }
+
+        [Test]
+        public void Truncate_RespectsBudgetNullSafe()
+        {
+            Assert.AreEqual("", MapScreenFormat.Truncate(null, 10));
+            Assert.AreEqual("", MapScreenFormat.Truncate("", 10));
+            Assert.AreEqual("", MapScreenFormat.Truncate("abc", 0));
+            Assert.AreEqual("", MapScreenFormat.Truncate("abc", -3));
+            Assert.AreEqual("abc", MapScreenFormat.Truncate("abc", 3));
+            Assert.AreEqual("abc", MapScreenFormat.Truncate("abc", 10));
+            string cut = MapScreenFormat.Truncate("ABCDEFGHIJ", 5);
+            Assert.AreEqual(5, cut.Length);
+            Assert.AreEqual("ABCD\u2026", cut);
+            Assert.AreEqual("\u2026", MapScreenFormat.Truncate("ABCDEFGHIJ", 1));
+            string longLine = new string('x', 500);
+            for (int budget = 1; budget <= 80; budget++)
+            {
+                string t = MapScreenFormat.Truncate(longLine, budget);
+                Assert.IsTrue(t.Length <= budget, "budget " + budget + " exceeded: " + t.Length);
+            }
+            Assert.AreEqual(72, MapScreenFormat.Truncate(longLine, 72).Length);
+        }
+
+        [Test]
+        public void NodePosition_ClampUnchangedByLayout()
+        {
+            // NodePosition contract is untouched by LayoutNodes (raw mapping still clamps 0..1).
+            MapScreenPoint corner = MapScreenFormat.NodePosition(0f, 1f, 1000f, 600f, 50f);
+            Assert.AreEqual(-450f, corner.x, 0.001f);
+            Assert.AreEqual(250f, corner.y, 0.001f);
+            MapScreenPoint beyond = MapScreenFormat.NodePosition(9f, -9f, 1000f, 600f, 50f);
+            Assert.AreEqual(450f, beyond.x, 0.001f);
+            Assert.AreEqual(-250f, beyond.y, 0.001f);
+        }
+
+        [Test]
+        public void LayoutNodes_AnchorStaysAtRawClampedSpot()
+        {
+            // Three cards stacked on the same spot; the anchor (index 1) stays exactly at its raw
+            // point (displacement 0) while the other two separate around it.
+            List<MapScreenPoint> raw = new List<MapScreenPoint>
+            {
+                new MapScreenPoint { x = 100f, y = 50f },
+                new MapScreenPoint { x = 100f, y = 50f },
+                new MapScreenPoint { x = 100f, y = 50f }
+            };
+            List<MapScreenPoint> laid = MapScreenFormat.LayoutNodes(raw, 220f, 56f, 1180f, 660f, 72f, MapScreenFormat.NodeLayoutGap, 1);
+            Assert.AreEqual(3, laid.Count);
+            Assert.AreEqual(100f, laid[1].x, 0.001f);
+            Assert.AreEqual(50f, laid[1].y, 0.001f);
+            AssertNoPairwiseOverlap(laid, 220f, 56f);
+            AssertInsidePadded(laid, 220f, 56f, 1180f, 660f, 72f);
+            // the anchor is the only node with zero displacement (nearest to its raw spot)
+            for (int i = 0; i < laid.Count; i++)
+            {
+                float d = MathAbs(laid[i].x - raw[i].x) + MathAbs(laid[i].y - raw[i].y);
+                if (i == 1) Assert.AreEqual(0f, d, 0.001f);
+                else Assert.IsTrue(d > 0.001f, "non-anchor node " + i + " should have moved");
+            }
+            // out-of-range anchor index is ignored (same result as no anchor)
+            List<MapScreenPoint> fallback = MapScreenFormat.LayoutNodes(raw, 220f, 56f, 1180f, 660f, 72f, MapScreenFormat.NodeLayoutGap, 99);
+            List<MapScreenPoint> plain = MapScreenFormat.LayoutNodes(raw, 220f, 56f, 1180f, 660f, 72f);
+            for (int i = 0; i < fallback.Count; i++)
+            {
+                Assert.AreEqual(plain[i].x, fallback[i].x, 0.0001f);
+                Assert.AreEqual(plain[i].y, fallback[i].y, 0.0001f);
+            }
+        }
+
+        [Test]
+        public void LayoutNodes_GapAndCrowdedCornerResolveInsideBounds()
+        {
+            // Five cards piled on the top-right corner: clamp + relaxation + repair must keep all
+            // cards inside the padded area with the full clear gap (nodeW + gap / nodeH + gap).
+            List<MapScreenPoint> raw = new List<MapScreenPoint>();
+            for (int i = 0; i < 5; i++) raw.Add(new MapScreenPoint { x = 5000f, y = 5000f });
+            List<MapScreenPoint> laid = MapScreenFormat.LayoutNodes(raw, 220f, 56f, 1180f, 660f, 72f);
+            Assert.AreEqual(5, laid.Count);
+            AssertInsidePadded(laid, 220f, 56f, 1180f, 660f, 72f);
+            float needX = 220f + MapScreenFormat.NodeLayoutGap;
+            float needY = 56f + MapScreenFormat.NodeLayoutGap;
+            for (int i = 0; i < laid.Count; i++)
+            {
+                for (int j = i + 1; j < laid.Count; j++)
+                {
+                    bool apart = MathAbs(laid[i].x - laid[j].x) >= needX - 0.01f || MathAbs(laid[i].y - laid[j].y) >= needY - 0.01f;
+                    Assert.IsTrue(apart, "crowded pair " + i + "/" + j + " closer than card + gap");
+                }
+            }
+            // twelve identical points still resolve (grid capacity 4 x 8 in 816 x 460)
+            List<MapScreenPoint> crowd = new List<MapScreenPoint>();
+            for (int i = 0; i < 12; i++) crowd.Add(new MapScreenPoint { x = 0f, y = 0f });
+            List<MapScreenPoint> laidCrowd = MapScreenFormat.LayoutNodes(crowd, 220f, 56f, 1180f, 660f, 72f);
+            Assert.AreEqual(12, laidCrowd.Count);
+            AssertInsidePadded(laidCrowd, 220f, 56f, 1180f, 660f, 72f);
+            AssertNoPairwiseOverlap(laidCrowd, 220f, 56f);
+            for (int i = 0; i < laidCrowd.Count; i++)
+                for (int j = i + 1; j < laidCrowd.Count; j++)
+                    Assert.IsTrue(MathAbs(laidCrowd[i].x - laidCrowd[j].x) >= needX - 0.01f || MathAbs(laidCrowd[i].y - laidCrowd[j].y) >= needY - 0.01f,
+                        "crowd pair " + i + "/" + j + " closer than card + gap");
+        }
+
+        [Test]
+        public void LayoutNodes_SanitizesSizesAndPadding()
+        {
+            // Zero / negative / NaN area or padding must never throw or produce NaN.
+            List<MapScreenPoint> raw = new List<MapScreenPoint>
+            {
+                new MapScreenPoint { x = 10f, y = 20f },
+                new MapScreenPoint { x = -10f, y = -20f }
+            };
+            List<MapScreenPoint> degenerate = MapScreenFormat.LayoutNodes(raw, 220f, 56f, -5f, float.NaN, 72f);
+            Assert.AreEqual(2, degenerate.Count);
+            for (int i = 0; i < degenerate.Count; i++)
+            {
+                Assert.IsFalse(float.IsNaN(degenerate[i].x) || float.IsNaN(degenerate[i].y));
+                Assert.AreEqual(0f, degenerate[i].x, 0.001f);
+                Assert.AreEqual(0f, degenerate[i].y, 0.001f);
+            }
+            List<MapScreenPoint> negativePad = MapScreenFormat.LayoutNodes(raw, 220f, 56f, 1180f, 660f, -50f);
+            Assert.AreEqual(2, negativePad.Count);
+            for (int i = 0; i < negativePad.Count; i++)
+                Assert.IsFalse(float.IsNaN(negativePad[i].x) || float.IsNaN(negativePad[i].y));
+        }
+
+        [Test]
+        public void LayoutConstants_MatchCompactCardAndButtonCopy()
+        {
+            Assert.AreEqual(220f, MapScreenFormat.CompactNodeWidth, 0.001f);
+            Assert.AreEqual(56f, MapScreenFormat.CompactNodeHeight, 0.001f);
+            Assert.AreEqual(8f, MapScreenFormat.NodeLayoutGap, 0.001f);
+            Assert.AreEqual("[C] City View", MapScreenFormat.CityViewButtonLabel);
+            Assert.AreEqual("[C] Map", MapScreenFormat.MapViewButtonLabel);
+            Assert.AreEqual("[Esc] Close", MapScreenFormat.CloseButtonLabel);
+            Assert.IsTrue(MapScreenFormat.DetailLineMaxChars > 0);
+        }
+
+        [Test]
+        public void TruncateLines_BudgetPerLineAndNullSafe()
+        {
+            Assert.AreEqual("", MapScreenFormat.TruncateLines(null, 10));
+            Assert.AreEqual("", MapScreenFormat.TruncateLines("", 10));
+            Assert.AreEqual("", MapScreenFormat.TruncateLines("abc\ndef", 0));
+            Assert.AreEqual("abc\ndef", MapScreenFormat.TruncateLines("abc\ndef", 5));
+            string longLine = new string('y', 200);
+            string text = "short\n" + longLine + "\nok";
+            string cut = MapScreenFormat.TruncateLines(text, 12);
+            string[] lines = cut.Split('\n');
+            Assert.AreEqual(3, lines.Length);
+            Assert.AreEqual("short", lines[0]);
+            Assert.AreEqual(12, lines[1].Length);
+            Assert.IsTrue(lines[1].EndsWith("\u2026"));
+            Assert.AreEqual("ok", lines[2]);
+            // real trait line fits the 72-char budget untouched
+            string trait = "Character: Boomtown — sale prices +15% · tribute +10% · heat +15%";
+            Assert.AreEqual(trait, MapScreenFormat.TruncateLines(trait, MapScreenFormat.DetailLineMaxChars));
+        }
+
         [Test]
         public void ScrollWindowAndClamp()
         {

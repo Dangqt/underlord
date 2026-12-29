@@ -16,7 +16,7 @@
          Tools/CoreVerifier (which compiles Tests/EditMode without the gameplay assembly) stays
          engine-free; this verifier compiles WarRoomFormat.cs + that test file together and
          defines UNITY_EDITOR so the same NUnit fixture runs here too. -->
-    <DefineConstants>UNITY_EDITOR</DefineConstants>
+    <DefineConstants>UNITY_EDITOR;UNDERLORD_WARROOM_VERIFIER</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -96,6 +96,11 @@
     <Compile Include="../../Assets/_Project/Tests/EditMode/UiTransitionFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/HudCounterTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/HudPolishTests.cs" />
+    <!-- Text-overflow guards: UiKit.MakeText/ClampText settings + zero-Overflow source guard over Scripts/UI. -->
+    <Compile Include="../../Assets/_Project/Tests/EditMode/TextOverflowTests.cs" />
+    <!-- Smooth time progression: live HUD minute clock (HudFormat BCL-only in UL.UI) + sub-tick helpers. -->
+    <Compile Include="../../Assets/_Project/Scripts/UI/HudFormat.cs" />
+    <Compile Include="../../Assets/_Project/Tests/EditMode/TimeProgressionTests.cs" />
   </ItemGroup>
 
 </Project>

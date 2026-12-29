@@ -27,6 +27,7 @@ namespace Underlord.Core
         public static GameManager Instance { get; private set; }
 
         private readonly Func<long> _utcNow;
+        private string _newGameSignature;
         private bool _refreshingStory;
         private DailyLedger _ledger;
         private DailyLedger _closedLedger;
@@ -122,6 +123,7 @@ namespace Underlord.Core
             if (!string.IsNullOrEmpty(characterId)) VehicleRules.EnsureStartingVehicle(State, Config, Catalog);
             ReturnTrackRules.Ensure(State, Catalog); // syncs returnTrack.characterId / familyId (character select)
             if (_utcNow != null) State.lastSimUtc = _utcNow();
+            _newGameSignature = ProgressSignature(State);
             StartFreshLedger();
             LastSleepSummary = null;
             LastEpilogue = "";
@@ -246,6 +248,7 @@ namespace Underlord.Core
             }
 
             State = result.state;
+            _newGameSignature = null; // loaded state: never treated as a pristine NewGame
             // L2 crew defaults for saves written before the crew fields existed (wage from the
             // UnderlinkData, loyalty to the start value when the whole record was missing).
             CrewRules.EnsureDefaults(State, Config, Catalog);
@@ -299,10 +302,31 @@ namespace Underlord.Core
             return result;
         }
 
+        /// <summary>
+        /// True while State is the untouched run created by the most recent NewGame() (no tick,
+        /// purchase, sale, travel or other progress since). SaveNow() uses this so a transient
+        /// pristine NewGame state never overwrites an existing save: PauseMenuUI.QuitToTitle()
+        /// saves the played run and then calls NewGame(), and CoreHost.OnApplicationQuit() calls
+        /// SaveNow() on whatever State is current — without the guard the fresh new game (empty
+        /// inventory, starting cash) overwrote the just-saved run, so every bottle/ingredient
+        /// bought and the whole run were lost on the next launch.
+        /// </summary>
+        public bool IsFreshNewGame
+        {
+            get
+            {
+                if (_newGameSignature == null || State == null || State.player == null) return false;
+                return ProgressSignature(State) == _newGameSignature;
+            }
+        }
+
         /// <summary>Writes the current state to the default slot. Returns false with SaveSystem.LastError on failure.</summary>
         public bool SaveNow()
         {
             if (SaveSystem == null || State == null) return false;
+            // A pristine new run has no progress to save and must never clobber an existing save
+            // (nothing is lost: the existing save is kept and the call still reports success).
+            if (IsFreshNewGame && SaveSystem.HasSave(Underlord.Core.SaveSystem.DefaultSlot)) return true;
             return SaveSystem.Save(State, Underlord.Core.SaveSystem.DefaultSlot);
         }
 
@@ -4381,6 +4405,364 @@ namespace Underlord.Core
         private void RaiseBottlesChanged()
         {
             GameEvents.RaiseBottlesChanged(TotalCarriedBottles(), TotalCrateBottles());
+        }
+
+        // ===================================================================== fresh-run signature
+
+        /// <summary>
+        /// Cheap deterministic fingerprint of everything a player can change in a run (progress
+        /// fields + inventories + ownership + roster/list shapes). Captured at NewGame() and
+        /// compared by IsFreshNewGame: any purchase, sale, tick, travel, dialogue, recruit, stash
+        /// move, etc. changes it. Not saved and not part of WorldState.
+        /// </summary>
+        private const ulong SignatureSeed = 14695981039346656037UL;
+        private const ulong SignaturePrime = 1099511628211UL;
+
+        private static void SigInt(ref ulong hash, long value)
+        {
+            ulong v = (ulong)value;
+            for (int i = 0; i < 8; i++)
+            {
+                hash ^= (byte)(v >> (i * 8));
+                hash *= SignaturePrime;
+            }
+        }
+
+        private static void SigStr(ref ulong hash, string value)
+        {
+            if (value == null) { SigInt(ref hash, -1L); return; }
+            SigInt(ref hash, value.Length);
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                hash ^= (byte)(c & 0xFF);
+                hash *= SignaturePrime;
+                hash ^= (byte)(c >> 8);
+                hash *= SignaturePrime;
+            }
+        }
+
+        private static void SigBottles(ref ulong hash, List<BottleStock> list)
+        {
+            SigInt(ref hash, list == null ? -1 : list.Count);
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                BottleStock b = list[i];
+                if (b == null) { SigStr(ref hash, null); continue; }
+                SigStr(ref hash, b.productId);
+                SigInt(ref hash, b.qualityPercent);
+                SigInt(ref hash, b.count);
+                SigStr(ref hash, b.packageTier);
+                SigInt(ref hash, b.ingredientIds == null ? -1 : b.ingredientIds.Count);
+                if (b.ingredientIds != null)
+                {
+                    for (int j = 0; j < b.ingredientIds.Count; j++) SigStr(ref hash, b.ingredientIds[j]);
+                }
+            }
+        }
+
+        private static void SigIngredients(ref ulong hash, List<IngredientStock> list)
+        {
+            SigInt(ref hash, list == null ? -1 : list.Count);
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                IngredientStock s = list[i];
+                if (s == null) { SigStr(ref hash, null); continue; }
+                SigStr(ref hash, s.ingredientId);
+                SigInt(ref hash, s.count);
+            }
+        }
+
+        private static void SigContainers(ref ulong hash, List<ContainerState> list)
+        {
+            SigInt(ref hash, list == null ? -1 : list.Count);
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                ContainerState c = list[i];
+                if (c == null) { SigStr(ref hash, null); continue; }
+                SigStr(ref hash, c.id);
+                SigStr(ref hash, c.kind);
+                SigStr(ref hash, c.cityId);
+                SigStr(ref hash, c.siteId);
+                SigStr(ref hash, c.ownerId);
+                SigInt(ref hash, c.maxSlots);
+                SigInt(ref hash, c.stacks == null ? -1 : c.stacks.Count);
+                if (c.stacks == null) continue;
+                for (int j = 0; j < c.stacks.Count; j++)
+                {
+                    ItemStack s = c.stacks[j];
+                    if (s == null) { SigStr(ref hash, null); continue; }
+                    SigStr(ref hash, s.itemId);
+                    SigStr(ref hash, s.productId);
+                    SigStr(ref hash, s.effectId);
+                    SigInt(ref hash, s.count);
+                    SigStr(ref hash, s.packageTier);
+                    SigInt(ref hash, BottleStock.QualityPercentOf(s.quality));
+                    SigInt(ref hash, s.ingredientIds == null ? -1 : s.ingredientIds.Count);
+                    if (s.ingredientIds != null)
+                    {
+                        for (int k = 0; k < s.ingredientIds.Count; k++) SigStr(ref hash, s.ingredientIds[k]);
+                    }
+                }
+            }
+        }
+
+        private static string ProgressSignature(WorldState state)
+        {
+            ulong h = SignatureSeed;
+            if (state == null) return "0";
+            SigInt(ref h, state.tickIndex);
+            PlayerProgress p = state.player;
+            if (p != null)
+            {
+                SigInt(ref h, p.level);
+                SigInt(ref h, p.xp);
+                SigInt(ref h, p.respect);
+                SigInt(ref h, p.cleanCash);
+                SigInt(ref h, p.dirtyCash);
+                SigInt(ref h, p.bankBalance);
+                SigInt(ref h, p.bankInterestPaid);
+                SigInt(ref h, p.strikes);
+                SigInt(ref h, p.tributesPaid);
+                SigInt(ref h, p.storyStepIndex);
+                SigInt(ref h, p.totalLaundered);
+                SigInt(ref h, p.jailUntilTick);
+                SigInt(ref h, p.wantedUntilTick);
+                SigInt(ref h, p.lastFriskTick);
+                SigInt(ref h, p.tributeSettledTick);
+                SigInt(ref h, p.tributeStallDueTick);
+                SigInt(ref h, p.investigationHeat);
+                SigInt(ref h, p.crisesResolved);
+                SigInt(ref h, p.unitsSold);
+                SigInt(ref h, p.totalDirtyEarned);
+                SigStr(ref h, p.homeCityId);
+                SigStr(ref h, p.currentCityId);
+                SigStr(ref h, p.characterId);
+                SigStr(ref h, p.runOutcome);
+                SigStr(ref h, p.runOutcomeReason);
+                SigStr(ref h, p.investigationState);
+                SigStr(ref h, p.pendingCrisisId);
+                SigStr(ref h, p.pendingStoryletId);
+                SigInt(ref h, p.finaleComplete ? 1 : 0);
+                SigBottles(ref h, p.bottles);
+                SigIngredients(ref h, p.ingredients);
+                SigInt(ref h, p.discoveredRecipeIds == null ? -1 : p.discoveredRecipeIds.Count);
+                SigInt(ref h, p.capturedCityIds == null ? -1 : p.capturedCityIds.Count);
+                SigInt(ref h, p.unlockedCityIds == null ? -1 : p.unlockedCityIds.Count);
+                SigInt(ref h, p.rivalClaimants == null ? -1 : p.rivalClaimants.Count);
+                SigInt(ref h, p.underlings == null ? -1 : p.underlings.Count);
+                if (p.underlings != null)
+                {
+                    for (int i = 0; i < p.underlings.Count; i++)
+                    {
+                        UnderlingAssignment u = p.underlings[i];
+                        if (u == null) { SigStr(ref h, null); continue; }
+                        SigStr(ref h, u.underlingId);
+                        SigStr(ref h, u.cityId);
+                        SigInt(ref h, u.loyalty);
+                        SigInt(ref h, u.wagePerDay);
+                        SigInt(ref h, u.daysUnpaid);
+                    }
+                }
+                SigInt(ref h, p.lieutenants == null ? -1 : p.lieutenants.Count);
+                SigInt(ref h, p.convoys == null ? -1 : p.convoys.Count);
+                SigInt(ref h, p.quests == null ? -1 : p.quests.Count);
+                if (p.quests != null)
+                {
+                    for (int i = 0; i < p.quests.Count; i++)
+                    {
+                        QuestState q = p.quests[i];
+                        if (q == null) { SigStr(ref h, null); continue; }
+                        SigStr(ref h, q.questId);
+                        SigStr(ref h, q.state);
+                        SigInt(ref h, q.progress);
+                        SigInt(ref h, q.target);
+                    }
+                }
+                SigInt(ref h, p.nemeses == null ? -1 : p.nemeses.Count);
+                if (p.nemeses != null)
+                {
+                    for (int i = 0; i < p.nemeses.Count; i++)
+                    {
+                        NemesisState n = p.nemeses[i];
+                        if (n == null) { SigStr(ref h, null); continue; }
+                        SigStr(ref h, n.id);
+                        SigInt(ref h, n.grudge);
+                        SigInt(ref h, n.standing);
+                        SigInt(ref h, n.coupProgress);
+                        SigInt(ref h, n.truceUntilTick);
+                        SigInt(ref h, n.defeated ? 1 : 0);
+                        SigInt(ref h, n.tributeCooldownUntilTick);
+                    }
+                }
+                if (p.sitDown != null)
+                {
+                    SigStr(ref h, p.sitDown.nemesisId);
+                    SigStr(ref h, p.sitDown.lastOutcome);
+                    SigInt(ref h, p.sitDown.round);
+                    SigInt(ref h, p.sitDown.playerLeverage);
+                    SigInt(ref h, p.sitDown.nemesisLeverage);
+                    SigInt(ref h, p.sitDown.active ? 1 : 0);
+                }
+                SigInt(ref h, p.shells == null ? -1 : p.shells.Count);
+                SigInt(ref h, p.caseFile == null ? -1 : p.caseFile.Count);
+                SigInt(ref h, p.storyletHistory == null ? -1 : p.storyletHistory.Count);
+                SigInt(ref h, p.stashes == null ? -1 : p.stashes.Count);
+                if (p.stashes != null)
+                {
+                    for (int i = 0; i < p.stashes.Count; i++)
+                    {
+                        StashState s = p.stashes[i];
+                        if (s == null) { SigStr(ref h, null); continue; }
+                        SigStr(ref h, s.id);
+                        SigStr(ref h, s.kind);
+                        SigStr(ref h, s.cityId);
+                        SigStr(ref h, s.productId);
+                        SigInt(ref h, s.count);
+                        SigInt(ref h, s.capacity);
+                        SigStr(ref h, s.containerId);
+                    }
+                }
+                SigContainers(ref h, p.containers);
+                SigInt(ref h, p.dealOffers == null ? -1 : p.dealOffers.Count);
+                SigInt(ref h, p.pendingDeals == null ? -1 : p.pendingDeals.Count);
+                SigInt(ref h, p.regulars == null ? -1 : p.regulars.Count);
+                SigInt(ref h, p.staff == null ? -1 : p.staff.Count);
+                if (p.staff != null)
+                {
+                    for (int i = 0; i < p.staff.Count; i++)
+                    {
+                        StaffMember m = p.staff[i];
+                        if (m == null) { SigStr(ref h, null); continue; }
+                        SigStr(ref h, m.id);
+                        SigStr(ref h, m.role);
+                        SigStr(ref h, m.cityId);
+                        SigStr(ref h, m.siteId);
+                        SigInt(ref h, m.wagePerDay);
+                        SigInt(ref h, m.unpaidDays);
+                        SigInt(ref h, m.active ? 1 : 0);
+                        SigStr(ref h, m.containerId);
+                    }
+                }
+                if (p.returnTrack != null)
+                {
+                    SigStr(ref h, p.returnTrack.characterId);
+                    SigStr(ref h, p.returnTrack.familyId);
+                    SigInt(ref h, p.returnTrack.leverageMinted);
+                    SigInt(ref h, p.returnTrack.fragments == null ? -1 : p.returnTrack.fragments.Count);
+                    SigInt(ref h, p.returnTrack.proofs == null ? -1 : p.returnTrack.proofs.Count);
+                    SigInt(ref h, p.returnTrack.witnessedHeads == null ? -1 : p.returnTrack.witnessedHeads.Count);
+                    SigInt(ref h, p.returnTrack.forcedHeads == null ? -1 : p.returnTrack.forcedHeads.Count);
+                    SigInt(ref h, p.returnTrack.leverageTokens == null ? -1 : p.returnTrack.leverageTokens.Count);
+                }
+            }
+            SigInt(ref h, state.vehicles == null ? -1 : state.vehicles.Count);
+            if (state.vehicles != null)
+            {
+                for (int i = 0; i < state.vehicles.Count; i++)
+                {
+                    VehicleState v = state.vehicles[i];
+                    if (v == null) { SigStr(ref h, null); continue; }
+                    SigStr(ref h, v.id);
+                    SigStr(ref h, v.cityId);
+                    SigStr(ref h, v.parkedSpotId);
+                    SigInt(ref h, v.fuel);
+                    SigInt(ref h, v.trips);
+                    SigStr(ref h, v.trunkStashId);
+                }
+            }
+            SigInt(ref h, state.contacts == null ? -1 : state.contacts.Count);
+            SigInt(ref h, state.log == null ? -1 : state.log.Count);
+            if (state.cities != null)
+            {
+                SigInt(ref h, state.cities.Count);
+                for (int i = 0; i < state.cities.Count; i++)
+                {
+                    CityState c = state.cities[i];
+                    if (c == null) { SigStr(ref h, null); continue; }
+                    SigStr(ref h, c.cityId);
+                    SigStr(ref h, c.ownerFactionId);
+                    SigStr(ref h, c.underlinkId);
+                    SigInt(ref h, c.heat);
+                    SigInt(ref h, c.unrest);
+                    SigInt(ref h, c.rivalAggressionBonus);
+                    SigInt(ref h, c.auditHeat);
+                    SigInt(ref h, c.undercoverUntilTick);
+                    SigInt(ref h, c.wiretapUntilTick);
+                    SigInt(ref h, c.launderUsedToday);
+                    SigInt(ref h, c.launderUsedTick);
+                    SigBottles(ref h, c.crate);
+                    SigInt(ref h, c.businesses == null ? -1 : c.businesses.Count);
+                    if (c.businesses != null)
+                    {
+                        for (int j = 0; j < c.businesses.Count; j++)
+                        {
+                            BusinessState b = c.businesses[j];
+                            if (b == null) { SigStr(ref h, null); continue; }
+                            SigStr(ref h, b.siteId);
+                            SigStr(ref h, b.kind);
+                            SigStr(ref h, b.owner);
+                            SigInt(ref h, b.integrity);
+                            SigInt(ref h, b.stockpile);
+                            SigInt(ref h, b.labLevel);
+                            SigInt(ref h, b.waste);
+                            SigInt(ref h, b.care);
+                            SigInt(ref h, b.productionSlots == null ? -1 : b.productionSlots.Count);
+                        }
+                    }
+                    SigInt(ref h, c.pillars == null ? -1 : c.pillars.Count);
+                    if (c.pillars != null)
+                    {
+                        for (int j = 0; j < c.pillars.Count; j++)
+                        {
+                            PillarState pl = c.pillars[j];
+                            if (pl == null) { SigStr(ref h, null); continue; }
+                            SigStr(ref h, pl.pillarId);
+                            SigInt(ref h, pl.favor);
+                            SigStr(ref h, pl.state);
+                            SigInt(ref h, pl.receipts);
+                        }
+                    }
+                    SigInt(ref h, c.districtTurf == null ? -1 : c.districtTurf.Count);
+                    if (c.districtTurf != null)
+                    {
+                        for (int j = 0; j < c.districtTurf.Count; j++)
+                        {
+                            DistrictState d = c.districtTurf[j];
+                            if (d == null) { SigStr(ref h, null); continue; }
+                            SigStr(ref h, d.districtId);
+                            SigStr(ref h, d.ownerFactionId);
+                            SigInt(ref h, d.control);
+                        }
+                    }
+                    SigInt(ref h, c.marketDemand == null ? -1 : c.marketDemand.Count);
+                    if (c.marketDemand != null)
+                    {
+                        for (int j = 0; j < c.marketDemand.Count; j++)
+                        {
+                            ProductDemand d = c.marketDemand[j];
+                            if (d == null) { SigStr(ref h, null); continue; }
+                            SigStr(ref h, d.productId);
+                            SigInt(ref h, (long)Math.Round(d.modifier * 10000.0, MidpointRounding.AwayFromZero));
+                        }
+                    }
+                    SigInt(ref h, c.preferences == null ? -1 : c.preferences.Count);
+                    if (c.preferences != null)
+                    {
+                        for (int j = 0; j < c.preferences.Count; j++)
+                        {
+                            ProductPreference pref = c.preferences[j];
+                            if (pref == null) { SigStr(ref h, null); continue; }
+                            SigStr(ref h, pref.productId);
+                            SigInt(ref h, (long)Math.Round(pref.weight * 10000.0, MidpointRounding.AwayFromZero));
+                        }
+                    }
+                }
+            }
+            return h.ToString("x16", CultureInfo.InvariantCulture);
         }
 
         private void RaiseStateReplaced()

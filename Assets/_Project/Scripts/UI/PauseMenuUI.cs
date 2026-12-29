@@ -37,15 +37,29 @@ namespace Underlord.UI
     ///
     /// Panel: full-screen dimmer #000000 a0.55 (raycast target: blocks clicks to the HUD/world)
     /// + 760x760 card #14110F a0.96 (ui_round_16) + ui_outline_16 outline; kicker "PAUSED" amber,
-    /// title "Take a breath." cream, subtitle "Day N · HH:00 · City" muted; SIX pill rows 520x52
-    /// (ui_round_8): Resume, Save Game, Load Game, Settings, Return to Main Menu, Quit — selected
-    /// row amber fill + dark ink text, others panel-2 + cream; feedback line (green saved / red
-    /// error / muted unavailable); hint "[W/S] select · [Enter] confirm · [Esc] resume"; controls legend
-    /// between feedback and hint: two aligned columns — PAUSE_Controls_Headers (16 Bold amber:
-    /// MOVEMENT / INTERACT / MENUS / SCREENS / EXTRAS) beside PAUSE_Controls (16 muted key rows),
-    /// five lines, PauseMenuFormat.LegendHeaders / LegendEntries. Legacy
-    /// keys while open: W/S or Up/Down move (wrap), Enter / KeypadEnter / Space / E confirm, Esc
-    /// resume. Mouse: hover selects a row (PauseRowHover), click selects + confirms (Button.onClick).
+    /// title "Take a breath." cream, subtitle "Day N · HH:00 · City" muted; SEVEN pill rows 520x52
+    /// (ui_round_8) at 56 px steps: Resume, Save Game, Load Game, Settings, Return to Main Menu,
+    /// Quit, Controls — selected row amber fill + dark ink text, others panel-2 + cream; feedback
+    /// line (green saved / red error / muted unavailable); hint "[W/S] select · [Enter] confirm ·
+    /// [Esc] resume"; controls legend between feedback and hint: two aligned columns —
+    /// PAUSE_Controls_Headers (16 Bold amber: MOVEMENT / INTERACT / MENUS / SCREENS / EXTRAS)
+    /// beside PAUSE_Controls (16 muted key rows), five lines, PauseMenuFormat.LegendHeaders /
+    /// LegendEntries. Legacy keys while open: W/S or Up/Down move (wrap), Enter / KeypadEnter /
+    /// Space / E confirm, Esc resume. Mouse: hover selects a row (PauseRowHover), click selects +
+    /// confirms (Button.onClick).
+    ///
+    /// Controls page (row 6 "Controls"): a dedicated sub-page on the SAME card — PAUSE_ControlsPage
+    /// (stretched over PAUSE_Frame) holding PAUSE_ControlsPage_Title ("CONTROLS"), PAUSE_ControlsPage_Body
+    /// (one rich-text body: amber bold section headers + cream key rows, Wrap + Truncate, RectMask2D)
+    /// and PAUSE_ControlsPage_Back ("[Esc] / Back" pill + Button). While the page is open the seven
+    /// row pills, the main title/subtitle, feedback, hint and legend are hidden (the PAUSED kicker
+    /// stays); Time.timeScale stays 0 and IsVisible/ScreenId are unchanged. Esc returns to the pause
+    /// menu (it does NOT resume/close); Enter / KeypadEnter / Space / E confirm the Back button (same
+    /// effect); W/S do nothing. The Back button click calls CloseControlsPage(). Reached by
+    /// confirming row 6 (Confirm case PauseMenuFormat.ControlsIndex -> OpenControlsPage()). Built
+    /// lazily + idempotently by EnsureControlsPage() (called from BuildRuntimePanel and from
+    /// OpenControlsPage, so a wired prefab with a frameImage also gets the page). Read-outs:
+    /// IsControlsPage, ControlsPageText, OpenControlsPage(), CloseControlsPage().
     ///
     /// UIScreenStack: PauseMenuUI implements IScreen (ScreenId "pause_menu", Layer System,
     /// IsOpen == IsVisible, InputMap UI_System) and registers itself in OnEnable / unregisters in
@@ -55,7 +69,7 @@ namespace Underlord.UI
     /// ReleaseTimeScale() clears it after restoring Time.timeScale = 1, so the stack never
     /// double-applies or fights the pause.
     ///
-    /// Actions (rows 0..5):
+    /// Actions (rows 0..6):
     ///   Resume               Close().
     ///   Save Game            GameManager.Instance.SaveNow() (stays open): feedback "Saved · Day N,
     ///                        HH:00" or "Save failed — &lt;SaveSystem.LastError&gt;" (clears on move).
@@ -68,12 +82,14 @@ namespace Underlord.UI
     ///                        raises StateReplaced) and the scene TitleScreenUI.Show(). No scene reload.
     ///   Quit                 QuitHandler when set (test seam), else EditorApplication.isPlaying =
     ///                        false in the Editor, Application.Quit() in a build.
+    ///   Controls             OpenControlsPage() — shows the dedicated Controls page (stays open).
     ///
-    /// Prefab path: wire 6 rows (PAUSE_Row_1..6). A wired panel with fewer rows logs one warning
-    /// and renders only the rows it has (the runtime-built panel always has 6).
+    /// Prefab path: wire 7 rows (PAUSE_Row_1..7). A wired panel with fewer rows logs one warning
+    /// and renders only the rows it has (the runtime-built panel always has 7).
     ///
     /// Public: IsVisible, IsOpen, Open(), Close(), Select(int), Confirm(), SelectedIndex, Feedback,
-    /// FeedbackIsError, FeedbackIsMuted, plus CanOpen(), MoveSelection(int), SaveGame(),
+    /// FeedbackIsError, FeedbackIsMuted, IsControlsPage, ControlsPageText, OpenControlsPage(),
+    /// CloseControlsPage(), plus CanOpen(), MoveSelection(int), SaveGame(),
     /// ActLoadGame(), ActSettings(), QuitToTitle(), QuitGame(), Wire(...), static LoadHandler /
     /// SettingsHandler / QuitHandler / AfterQuitToTitleHook.
     /// </summary>
@@ -85,7 +101,7 @@ namespace Underlord.UI
         /// <summary>Live pause menu instance (set in OnEnable, cleared in OnDisable when still this).</summary>
         public static PauseMenuUI Instance { get; private set; }
 
-        /// <summary>Number of pause rows (6, from PauseMenuFormat.RowCount).</summary>
+        /// <summary>Number of pause rows (7, from PauseMenuFormat.RowCount).</summary>
         public static int RowCount { get { return PauseMenuFormat.RowCount; } }
 
         [Header("Panel nodes (optional — leave empty to build the panel in code)")]
@@ -105,6 +121,15 @@ namespace Underlord.UI
         // BuildRuntimePanel); a wired prefab panel without it simply skips the legend (null-safe).
         private Text controlsText;
         private Text controlsHeadersText;
+        // PAUSE_ControlsPage: dedicated Controls page on the same card (row 6). Runtime panel only
+        // (built lazily by EnsureControlsPage); a wired prefab without a frameImage skips it.
+        private GameObject controlsPageRoot;
+        private Text controlsPageTitleText;
+        private Text controlsPageBodyText;
+        private Button controlsPageBackButton;
+        private Text controlsPageBackLabel;
+        private UnityAction _controlsBackAction;
+        private bool _controlsPageOpen;
 
         [Header("Behaviour")]
         [Tooltip("When no serialized nodes are assigned, build PAUSE_Panel in code on Open().")]
@@ -169,8 +194,14 @@ namespace Underlord.UI
         /// <summary>IScreen.IsOpen: same as IsVisible.</summary>
         public bool IsOpen { get { return IsVisible; } }
 
-        /// <summary>Selected row 0..5 (0 Resume, 1 Save Game, 2 Load Game, 3 Settings, 4 Return to Main Menu, 5 Quit).</summary>
+        /// <summary>Selected row 0..6 (0 Resume, 1 Save Game, 2 Load Game, 3 Settings, 4 Return to Main Menu, 5 Quit, 6 Controls).</summary>
         public int SelectedIndex { get { return _selected; } }
+
+        /// <summary>True while the dedicated Controls page is showing on the pause card (row 6). Esc / Back returns to the rows.</summary>
+        public bool IsControlsPage { get { return _controlsPageOpen; } }
+
+        /// <summary>Plain-text body of the Controls page (PauseMenuFormat.ControlsPageText(): 5 grouped sections, header + key rows).</summary>
+        public string ControlsPageText { get { return PauseMenuFormat.ControlsPageText(); } }
 
         /// <summary>Last feedback line ("Saved · Day N, HH:00" / "Save failed — …" / "No saves yet." / "Settings unavailable."); "" when clean.</summary>
         public string Feedback { get { return _feedback; } }
@@ -213,6 +244,7 @@ namespace Underlord.UI
         {
             UnbindButtons();
             IsVisible = false;
+            _controlsPageOpen = false;
             _feedback = "";
             ReleaseTimeScale();
             UIScreenStack.Unregister(this);
@@ -235,6 +267,15 @@ namespace Underlord.UI
                 // Ada audit: a System screen above the pause (Settings / Save-Load / Confirm ...) owns
                 // the keys, and no key is handled on the frame any screen closed (one Esc = one close).
                 if (!UIScreenStack.IsTop(this) || UIScreenStack.ClosedThisFrame) return;
+                // Controls page: Esc (and Enter/Space/E = the Back button) returns to the pause rows.
+                // It never resumes/closes the pause menu and never moves the row selection.
+                if (_controlsPageOpen)
+                {
+                    if (Input.GetKeyDown(KeyCode.Escape)) { CloseControlsPage(); return; }
+                    if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.E))
+                        CloseControlsPage();
+                    return;
+                }
                 if (Input.GetKeyDown(KeyCode.Escape)) { Close(); _blockedLastFrame = false; return; }
                 if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { MoveSelection(-1); return; }
                 if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { MoveSelection(1); return; }
@@ -394,6 +435,7 @@ namespace Underlord.UI
             EnsureUi();
             if (panelRoot == null) return false;
             _selected = PauseMenuFormat.ResumeIndex;
+            _controlsPageOpen = false;
             _feedback = "";
             _feedbackOk = true;
             _feedbackMuted = false;
@@ -416,6 +458,7 @@ namespace Underlord.UI
         public void Close()
         {
             IsVisible = false;
+            _controlsPageOpen = false;
             _feedback = "";
             _feedbackMuted = false;
             ReleaseTimeScale();
@@ -452,11 +495,17 @@ namespace Underlord.UI
 
         /// <summary>
         /// Enter / click on the selected row: 0 Resume (Close), 1 Save Game, 2 Load Game, 3 Settings,
-        /// 4 Return to Main Menu, 5 Quit. Returns false when the menu is not open.
+        /// 4 Return to Main Menu, 5 Quit, 6 Controls (OpenControlsPage). While the Controls page is
+        /// open, Confirm acts as Back (CloseControlsPage). Returns false when the menu is not open.
         /// </summary>
         public bool Confirm()
         {
             if (!IsVisible) return false;
+            if (_controlsPageOpen)
+            {
+                CloseControlsPage();
+                return true;
+            }
             switch (_selected)
             {
                 case PauseMenuFormat.ResumeIndex:
@@ -476,9 +525,40 @@ namespace Underlord.UI
                     return true;
                 case PauseMenuFormat.QuitGameIndex:
                     return ActQuitGame();
+                case PauseMenuFormat.ControlsIndex:
+                    return OpenControlsPage();
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        /// Controls page (row 6): hides the seven row pills, main title/subtitle, feedback, hint and
+        /// legend and shows PAUSE_ControlsPage on the same card (title "CONTROLS", grouped keybind
+        /// body, "[Esc] / Back" button). Time.timeScale stays 0; IsVisible / ScreenId are unchanged.
+        /// Returns false when the pause menu is closed or no card could host the page.
+        /// </summary>
+        public bool OpenControlsPage()
+        {
+            if (!IsVisible) return false;
+            EnsureControlsPage();
+            if (controlsPageRoot == null) return false;
+            _controlsPageOpen = true;
+            _feedback = "";
+            _feedbackMuted = false;
+            Refresh();
+            return true;
+        }
+
+        /// <summary>
+        /// Returns from the Controls page to the pause rows (Esc / Back button). Never resumes or
+        /// closes the pause menu; the previously selected row (Controls) stays selected.
+        /// </summary>
+        public void CloseControlsPage()
+        {
+            if (!_controlsPageOpen) return;
+            _controlsPageOpen = false;
+            if (IsVisible) Refresh();
         }
 
         /// <summary>
@@ -664,7 +744,7 @@ namespace Underlord.UI
             // Full-screen dimmer: raycast target, blocks pointer input to the world and the HUD underneath.
             UiKit.MakeStretchedImage(panel.transform, "PAUSE_Dimmer", null, UiKit.Dim, true);
 
-            // Card 760 x 760 centered (6 rows + the five-line sectioned controls legend), with the rounded outline overlay.
+            // Card 760 x 760 centered (7 rows + the five-line sectioned controls legend), with the rounded outline overlay.
             frameImage = UiKit.MakeSizedImage(panel.transform, "PAUSE_Frame", UiKit.Round16(), UiKit.PanelOpaque,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 760f, 760f, true);
             Transform frame = frameImage.transform;
@@ -684,12 +764,15 @@ namespace Underlord.UI
             for (int i = 0; i < RowCount; i++)
             {
                 string node = "PAUSE_Row_" + (i + 1);
-                float y = -152f - i * 64f;
+                // 7 rows at 56 px steps from -148: row 7 spans -484..-536, 4 px above the feedback
+                // band (-540..-566); legend stays at -584..-692 and PAUSE_Hint at bottom y 22.
+                float y = -148f - i * 56f;
                 Image rowImg = UiKit.MakeSizedImage(frame, node, UiKit.Round8(), UiKit.Panel2, 0.5f, 1f, 0.5f, 1f, 0f, y, 520f, 52f, true);
                 Button btn = rowImg.gameObject.AddComponent<Button>();
                 Text label = UiKit.MakeText(rowImg.transform, node + "_Label", PauseMenuFormat.RowLabel(i), 21, UiKit.Cream, true, TextAnchor.MiddleCenter,
                     0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
                 UiKit.Stretch(UiKit.RectOf(label.gameObject), 16f, 4f, 16f, 4f);
+                ApplyNoOverflow(label);   // single line, Truncate (fits the 520x52 pill incl. "Controls")
                 PauseRowHover hover = rowImg.gameObject.AddComponent<PauseRowHover>();
                 hover.owner = this;
                 hover.index = i;
@@ -714,12 +797,103 @@ namespace Underlord.UI
             controlsText.lineSpacing = 1.1f;
             hintText = UiKit.MakeText(frame, "PAUSE_Hint", PauseMenuFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,
                 0.5f, 0f, 0.5f, 0f, 0f, 22f, 660f, 26f);
+            EnsureControlsPage();
 
             _runtimeBuilt = true;
             _rowActions = null;
             _buttonsBound = false;
             BindButtons();
             UiTransition.Deactivate(panelRoot);
+        }
+
+        // ------------------------------------------------------------------ controls page (row 6)
+
+        /// <summary>
+        /// Builds the dedicated Controls page under the card (PAUSE_Frame) once: PAUSE_ControlsPage
+        /// (stretched root) -> PAUSE_ControlsPage_Title ("CONTROLS") + PAUSE_ControlsPage_Body
+        /// (rich-text grouped sections, Wrap + Truncate, RectMask2D) + PAUSE_ControlsPage_Back
+        /// (ui_pill Button, "[Esc] / Back"). No new sprites; idempotent; needs a frameImage.
+        /// </summary>
+        private void EnsureControlsPage()
+        {
+            if (controlsPageRoot != null) return;
+            if (frameImage == null) return;
+            Transform frame = frameImage.transform;
+
+            controlsPageRoot = UiKit.NewUiObject("PAUSE_ControlsPage", frame);
+            UiKit.Stretch(UiKit.RectOf(controlsPageRoot));
+
+            controlsPageTitleText = UiKit.MakeText(controlsPageRoot.transform, "PAUSE_ControlsPage_Title", PauseMenuFormat.ControlsPageTitle, 40, UiKit.Cream, true, TextAnchor.MiddleLeft,
+                0.5f, 1f, 0.5f, 1f, 0f, -62f, 660f, 54f);
+            ApplyNoOverflow(controlsPageTitleText);
+
+            // Body: top-centre, 640x520 from -140 to -660; the Back pill starts at -690 (760-22-48),
+            // so the body clears it by 30 px. Text = PauseMenuFormat.ControlsPageRichText().
+            controlsPageBodyText = UiKit.MakeText(controlsPageRoot.transform, "PAUSE_ControlsPage_Body", PauseMenuFormat.ControlsPageRichText(), 17, UiKit.Cream, false, TextAnchor.UpperLeft,
+                0.5f, 1f, 0.5f, 1f, 0f, -140f, 640f, 520f, true);
+            controlsPageBodyText.lineSpacing = 1.05f;
+            ApplyNoOverflow(controlsPageBodyText);
+            if (controlsPageBodyText.gameObject.GetComponent<RectMask2D>() == null)
+                controlsPageBodyText.gameObject.AddComponent<RectMask2D>();
+
+            Image backImg = UiKit.MakeSizedImage(controlsPageRoot.transform, "PAUSE_ControlsPage_Back", UiKit.Pill(), UiKit.Panel2,
+                0.5f, 0f, 0.5f, 0f, 0f, 22f, 240f, 48f, true);
+            controlsPageBackButton = backImg.gameObject.AddComponent<Button>();
+            controlsPageBackLabel = UiKit.MakeText(backImg.transform, "PAUSE_ControlsPage_Back_Label", PauseMenuFormat.ControlsPageBackLabel, 19, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(controlsPageBackLabel.gameObject));
+            ApplyNoOverflow(controlsPageBackLabel);
+            controlsPageRoot.SetActive(false);
+            BindBackButton();
+        }
+
+        /// <summary>
+        /// Explicit overflow on the Texts built here: HorizontalWrapMode.Wrap (never Overflow) +
+        /// VerticalWrapMode.Truncate (never Overflow), so a line that does not fit its rect is
+        /// clipped inside the card/row instead of spilling out.
+        /// </summary>
+        private static void ApplyNoOverflow(Text text)
+        {
+            if (text == null) return;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+        }
+
+        private void BindBackButton()
+        {
+            if (controlsPageBackButton == null) return;
+            if (_controlsBackAction == null) _controlsBackAction = delegate { CloseControlsPage(); };
+            controlsPageBackButton.onClick.RemoveListener(_controlsBackAction);
+            controlsPageBackButton.onClick.AddListener(_controlsBackAction);
+        }
+
+        /// <summary>Shows the Controls page and hides the main-card nodes (or the reverse) inside the same card.</summary>
+        private void ApplyPageState()
+        {
+            bool page = _controlsPageOpen && controlsPageRoot != null;
+            SetActiveSafe(controlsPageRoot, page);
+            if (page)
+            {
+                SetText(controlsPageTitleText, PauseMenuFormat.ControlsPageTitle);
+                SetText(controlsPageBodyText, PauseMenuFormat.ControlsPageRichText());
+                SetText(controlsPageBackLabel, PauseMenuFormat.ControlsPageBackLabel);
+            }
+            for (int i = 0; i < RowCount; i++)
+            {
+                Button b = RowButton(i);
+                if (b != null) SetActiveSafe(b.gameObject, !page);
+                else
+                {
+                    Image img = RowImage(i);
+                    if (img != null) SetActiveSafe(img.gameObject, !page);
+                }
+            }
+            SetActiveSafe(titleText != null ? titleText.gameObject : null, !page);
+            SetActiveSafe(subtitleText != null ? subtitleText.gameObject : null, !page);
+            SetActiveSafe(feedbackText != null ? feedbackText.gameObject : null, !page && _feedback.Length > 0);
+            SetActiveSafe(hintText != null ? hintText.gameObject : null, !page);
+            SetActiveSafe(controlsHeadersText != null ? controlsHeadersText.gameObject : null, !page);
+            SetActiveSafe(controlsText != null ? controlsText.gameObject : null, !page);
         }
 
         // ------------------------------------------------------------------ internals
@@ -732,7 +906,7 @@ namespace Underlord.UI
                 {
                     _warnedRowCount = true;
                     Debug.LogWarning("PauseMenuUI: wired panel has " + rowButtons.Length + " row(s) but the pause menu has "
-                        + RowCount + " (PAUSE_Row_1..6). Missing rows are skipped; rebuild the prefab or leave the panel unwired for the runtime 6-row panel.");
+                        + RowCount + " (PAUSE_Row_1..7). Missing rows are skipped; rebuild the prefab or leave the panel unwired for the runtime 7-row panel.");
                 }
                 BindButtons();
                 return;
@@ -769,6 +943,7 @@ namespace Underlord.UI
                 Image img = RowImage(i);
                 if (img != null) UiKit.Style(img, UiKit.Round8(), selected ? UiKit.Amber : UiKit.Panel2, true);
             }
+            ApplyPageState();
         }
 
         private string LocationLine()
@@ -846,6 +1021,7 @@ namespace Underlord.UI
                     b.onClick.AddListener(_rowActions[i]);
                 }
             }
+            BindBackButton();
             _buttonsBound = true;
         }
 
@@ -853,6 +1029,8 @@ namespace Underlord.UI
         {
             if (!_buttonsBound) return;
             _buttonsBound = false;
+            if (controlsPageBackButton != null && _controlsBackAction != null)
+                controlsPageBackButton.onClick.RemoveListener(_controlsBackAction);
             if (rowButtons == null || _rowActions == null) return;
             for (int i = 0; i < rowButtons.Length && i < _rowActions.Length; i++)
             {

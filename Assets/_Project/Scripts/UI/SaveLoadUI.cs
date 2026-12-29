@@ -639,6 +639,7 @@ namespace Underlord.UI
             UiKit.MakeStretchedImage(panel.transform, "SAVELOAD_Dimmer", null, UiKit.Dim, true);
             Image frame = UiKit.MakeSizedImage(panel.transform, "SAVELOAD_Frame", UiKit.Round16(), UiKit.PanelOpaque,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 1040f, 700f, true);
+            UiKit.EnsureMask(frame);
             Transform ft = frame.transform;
             UiKit.MakeSizedImage(ft, "SAVELOAD_Outline", UiKit.Outline16(), UiKit.Line, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 1040f, 700f, false);
 

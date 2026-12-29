@@ -138,6 +138,8 @@ namespace Underlord.HandsVerifier
             RegisterWave4Rocco(l);
             // --- AAA Wave 5 Rocco: sprint breath settle, door cue + hinge tween maths, Wave 5 hero pumpjack names (source guards)
             RegisterWave5Rocco(l);
+            // --- store purchases staying in the player's inventory (real BuyOffer + hotbar/bag view-models)
+            RegisterStoreInventory(l);
             // --- static source scans
             l.Add(T("Static_HandsSources_NoStateWrites_GatesWired", Static_HandsSources_NoStateWrites_GatesWired));
             return l;

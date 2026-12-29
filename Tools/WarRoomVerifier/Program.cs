@@ -100,6 +100,10 @@ namespace Underlord.WarRoomVerifier
             RunFixture(typeof(Underlord.Core.Tests.HudCounterTests));
             // AAA Wave 4 HUD polish: screen-edge law vignette + toast slide-in easing (ScreenEdgePulseFormat / ToastSlideFormat)
             RunFixture(typeof(Underlord.Core.Tests.HudPolishTests));
+            // Text-overflow guards (engine-free source guards over Scripts/UI; Unity runtime block excluded here)
+            RunFixture(typeof(Underlord.Core.Tests.TextOverflowTests));
+            // Smooth time progression: WorldTicker sub-tick helpers + live HUD minute clock (HudFormat) + source guards
+            RunFixture(typeof(Underlord.Tests.EditMode.TimeProgressionTests));
             // 4) real Core-backed L8-L10 flow (nemesis, sit-down, shells, case file, storylets, endings, finale)
             Run("Syndicate flow", SyndicateFlow);
             // 5) real Core-backed character select flow (20 playable characters: NewGame(characterId), start city, rivals, boons)

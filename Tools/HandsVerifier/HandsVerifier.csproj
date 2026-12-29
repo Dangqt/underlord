@@ -74,6 +74,8 @@
     <Compile Include="../../Assets/_Project/Scripts/UI/HudFormat.cs" />
     <!-- Phase 1 HUD hotbar view-model (pure BCL, namespace Underlord.UI; HotbarHudUI itself is csc-only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/HotbarFormat.cs" />
+    <!-- Inventory screen pure formatter (Duffel Bag rows / overflow lines; InventoryUI itself is csc-only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/InventoryFormat.cs" />
     <!-- Pure screen-layer policy (BCL only): BustedDirector / TributeDirector read UIScreenRules.WorldInputBlocked (HEAD 626a047 referenced it without this include -> harness did not build). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/UIScreenRules.cs" />
     <!-- Phase 1 Sleep / End-of-Day Summary layout + the Motel bed's duck-typed hook (SleepSummaryUI itself is csc + temp UI harness only). -->

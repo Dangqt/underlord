@@ -238,6 +238,7 @@ namespace Underlord.UI
         private UnityAction[] _cellActions;
         private UnityAction[] _bulkActions;
         private bool _buttonsBound;
+        private bool _eventsSubscribed;
 
         // ------------------------------------------------------------------ read-outs
 
@@ -403,6 +404,7 @@ namespace Underlord.UI
         private void OnEnable()
         {
             Instance = this;
+            SubscribeInventoryEvents();
             UIScreenStack.Register(this);
             if (!IsVisible && _panel != null) UiTransition.Deactivate(_panel);
         }
@@ -412,6 +414,7 @@ namespace Underlord.UI
             IsVisible = false;
             _counter = null;
             _hoverIndex = -1;
+            UnsubscribeInventoryEvents();
             UnbindButtons();
             UIScreenStack.Unregister(this);
             if (_panel != null) UiTransition.Deactivate(_panel);
@@ -420,8 +423,50 @@ namespace Underlord.UI
 
         private void OnDestroy()
         {
+            UnsubscribeInventoryEvents();
             UIScreenStack.Unregister(this);
             UIScreenStack.Apply(false);
+        }
+
+        // ---- carried-inventory events: the store is LiveOverlay (the world keeps ticking while
+        // it is open), so a purchase, a mix-in consumed elsewhere or a state swap (load) must
+        // repaint the live YOUR INVENTORY panel + "Owned" counts without a click. Subscribed only
+        // while the component is enabled; Refresh() repaints only while the screen is visible.
+
+        private void SubscribeInventoryEvents()
+        {
+            if (_eventsSubscribed) return;
+            _eventsSubscribed = true;
+            GameEvents.OnBottlesChanged += HandleBottlesChanged;
+            GameEvents.OnIngredientsChanged += HandleIngredientsChanged;
+            GameEvents.OnStateReplaced += HandleStateReplaced;
+        }
+
+        private void UnsubscribeInventoryEvents()
+        {
+            if (!_eventsSubscribed) return;
+            _eventsSubscribed = false;
+            GameEvents.OnBottlesChanged -= HandleBottlesChanged;
+            GameEvents.OnIngredientsChanged -= HandleIngredientsChanged;
+            GameEvents.OnStateReplaced -= HandleStateReplaced;
+        }
+
+        private void HandleBottlesChanged(int carriedBottles, int crateBottles)
+        {
+            if (IsVisible) Refresh();
+        }
+
+        private void HandleIngredientsChanged(string ingredientId, int newCount)
+        {
+            if (IsVisible) Refresh();
+        }
+
+        private void HandleStateReplaced()
+        {
+            if (!IsVisible) return;
+            _feedback = "";
+            _feedbackError = false;
+            Refresh();
         }
 
         private void Update()

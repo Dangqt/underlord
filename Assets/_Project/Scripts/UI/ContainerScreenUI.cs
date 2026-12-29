@@ -460,13 +460,16 @@ namespace Underlord.UI
             GameObject hotbarGo = UiKit.NewUiObject("STG_HotbarGrid", panel.transform);
             _hotbarGrid = UiKit.RectOf(hotbarGo);
             UiKit.Place(_hotbarGrid, 0f, 1f, 0f, 1f, 100f, -152f, 644f, 608f);
+            UiKit.EnsureMask(_hotbarGrid);
 
             GameObject containerGo = UiKit.NewUiObject("STG_ContainerGrid", panel.transform);
             _containerGrid = UiKit.RectOf(containerGo);
             UiKit.Place(_containerGrid, 0f, 1f, 0f, 1f, 780f, -152f, 1040f, 764f);
+            UiKit.EnsureMask(_containerGrid);
 
             Image detail = UiKit.MakeSizedImage(panel.transform, "STG_Detail", UiKit.Round16(), UiKit.Panel,
                 0f, 1f, 0f, 1f, 100f, -924f, 1720f, 110f, false);
+            UiKit.EnsureMask(detail);
             _detailTitle = UiKit.MakeText(detail.transform, "STG_DetailTitle", ContainerScreenFormat.EmptyTitle, 22, UiKit.Cream, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 24f, -10f, 900f, 30f);
             _detailBody = UiKit.MakeText(detail.transform, "STG_DetailBody", "", 16, UiKit.Muted, false, TextAnchor.MiddleLeft,
@@ -491,6 +494,7 @@ namespace Underlord.UI
             SlotCell cell = new SlotCell();
             cell.root = bg.gameObject;
             cell.background = bg;
+            UiKit.EnsureMask(bg);
             cell.selection = UiKit.MakeImage(bg.transform, "STG_Sel", UiKit.Outline16(), UiKit.Amber,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, false);
             cell.selection.gameObject.SetActive(false);

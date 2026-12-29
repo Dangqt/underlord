@@ -126,6 +126,64 @@ namespace Underlord.Core
             return cfg.secondsPerTickReal < 1 ? 1f : cfg.secondsPerTickReal;
         }
 
+        // ------------------------------------------------------------------ sub-tick (smooth time) helpers
+
+        /// <summary>Default normalized time-of-day (0.30 = the dusk reference look) used when no game is active.</summary>
+        public const float DefaultTimeOfDay01 = 0.30f;
+
+        /// <summary>Minimum |next - applied| normalized-time change that is worth re-applying the lighting rig (1e-4).</summary>
+        public const float TimeReapplyEpsilon = 1e-4f;
+
+        /// <summary>
+        /// Pure sub-tick fraction: how far the sub-tick accumulator is through one tick, clamped 0..1.
+        /// One tick lasts secondsPerCycle / ticksPerCycle (WorldTicker: 1800 / 24 = 75 s per in-game hour).
+        /// Invalid timing (secondsPerCycle &lt;= 0, ticksPerCycle &lt;= 0), NaN / infinite / negative / zero
+        /// accumulators all yield 0. Never allocates.
+        /// </summary>
+        public static float SubTickFraction(float accumulator, float secondsPerCycle, int ticksPerCycle)
+        {
+            if (ticksPerCycle <= 0 || !(secondsPerCycle > 0f)) return 0f;
+            double perTick = (double)secondsPerCycle / ticksPerCycle;
+            if (!(perTick > 0.0)) return 0f;
+            double acc = accumulator;
+            if (!(acc > 0.0) || double.IsInfinity(acc)) return 0f;
+            double fraction = acc / perTick;
+            if (!(fraction > 0.0)) return 0f;
+            return fraction >= 1.0 ? 1f : (float)fraction;
+        }
+
+        /// <summary>
+        /// Pure continuous time-of-day 0..1: (HourOf(tick, cfg) + subTickFraction) / hoursPerDay, wrapped into
+        /// [0, 1) (24:00 with a full tick fraction wraps to 0). subTickFraction is clamped 0..1 and NaN / negative
+        /// counts as 0. Returns 0 when cfg is null or hoursPerDay &lt;= 0. Never allocates.
+        /// </summary>
+        public static float ContinuousTimeOfDay01(long tick, float subTickFraction, BalanceConfig cfg)
+        {
+            if (cfg == null || cfg.hoursPerDay <= 0) return 0f;
+            float frac = subTickFraction;
+            if (!(frac > 0f)) frac = 0f; // also catches NaN
+            if (frac > 1f) frac = 1f;
+            double value = (HourOf(tick, cfg) + (double)frac) / cfg.hoursPerDay;
+            value = value - Math.Floor(value);
+            if (!(value > 0.0)) return 0f;
+            if (value >= 1.0) return 0f;
+            return (float)value;
+        }
+
+        /// <summary>
+        /// Lighting-rig early-out: true when the rig should re-apply at nextTimeOfDay01 because the normalized
+        /// time moved by at least TimeReapplyEpsilon (1e-4) from appliedTimeOfDay01. A NaN / infinite next value
+        /// never triggers a write. Never allocates.
+        /// </summary>
+        public static bool ShouldReapplyTime(float appliedTimeOfDay01, float nextTimeOfDay01)
+        {
+            if (float.IsNaN(nextTimeOfDay01) || float.IsInfinity(nextTimeOfDay01)) return false;
+            float applied = float.IsNaN(appliedTimeOfDay01) || float.IsInfinity(appliedTimeOfDay01) ? 0f : appliedTimeOfDay01;
+            double diff = nextTimeOfDay01 - (double)applied;
+            if (diff < 0.0) diff = -diff;
+            return diff >= TimeReapplyEpsilon - 1e-6; // float-boundary tolerance (float32 rounding at t~0.3); 5e-5 still early-outs
+        }
+
         /// <summary>
         /// Offline catch-up: real seconds elapsed since lastSimUtc -> whole ticks (floor), capped
         /// at offlineCatchUpCapTicks (72). Returns 0 when lastSimUtc is unset (&lt;= 0), when now is

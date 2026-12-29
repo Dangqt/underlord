@@ -15,11 +15,13 @@ namespace Underlord.UI
     ///   Stat("Respect", 10)          -> "Respect 10"
     ///   StatMissing("Heat")          -> "Heat —"
     ///   Prompt("E", "Use the still") -> "[E] Use the still"  (empty prompt -> "" = hidden)
-    ///   DayClock(31, cfg)            -> "Day 2 · 07:00"      (tick 0 = Day 1, 00:00)
+    ///   DayClock(31, cfg)            -> "Day 2 · 07:00"      (tick 0 = Day 1, 00:00; whole-hour overload, always :00 at ticksPerHour 1)
+    ///   DayClock(31, 0.5f, cfg)      -> "Day 2 · 07:30"      (tick + sub-hour fraction for the live clock)
     ///   PhaseLabel(31, cfg)          -> "Day" | "Night"      (GameClock.IsNight)
     ///   PhaseHint(tick, cfg)         -> "Day · shops open" / "Curfew · shops shut" / "Morning · shops open at 08:00"
     ///                                   / "Dusk · warehouse open" / "Locked · go to bed"  (ScheduleRules phase, hands-loop §1.2)
     ///   DayClockWithPhase(tick, cfg) -> "Day 2 · 14:00 — Day · shops open" (DayClock + " — " + PhaseHint)
+    ///   DayClockWithPhase(tick, 0.5f, cfg) -> "Day 2 · 14:30 — Day · shops open" (live minute)
     ///   Clip("long line", 64)        -> trimmed single line, clipped with "…" to at most 64 chars
     /// Labels, key hints and the dash live in the strings passed in; nothing about game balance
     /// (prices, caps, thresholds) is formatted or decided here.
@@ -135,6 +137,37 @@ namespace Underlord.UI
         }
 
         /// <summary>
+        /// Live day clock with a sub-hour fraction: "Day 3 · 14:37". tick gives the day + hour (GameClock.HourOf),
+        /// hourFraction (0..1 through the hour, e.g. WorldTicker.SubTickProgress01) gives the minute
+        /// floor(hourFraction * 60) clamped 0..59 (NaN / negative -> ":00"). The whole-hour overload
+        /// DayClock(tick, cfg) is unchanged (always ":00" at ticksPerHour 1).
+        /// </summary>
+        public static string DayClock(long tick, float hourFraction, BalanceConfig cfg)
+        {
+            if (cfg == null) throw new ArgumentNullException(nameof(cfg));
+            int day = GameClock.DayOf(tick, cfg);
+            int hour = GameClock.HourOf(tick, cfg);
+            int minute = MinuteOfHour(hourFraction);
+            return "Day " + day.ToString(CultureInfo.InvariantCulture)
+                + Separator + hour.ToString("00", CultureInfo.InvariantCulture)
+                + ":" + minute.ToString("00", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Minute within the hour (0..59) for a sub-hour fraction: floor(hourFraction * 60), clamped 0..59.
+        /// NaN, infinite or negative fractions yield 0; 0.5 -> 30; 0.9833 -> 58; 1.0 -> 59. Never allocates.
+        /// </summary>
+        public static int MinuteOfHour(float hourFraction)
+        {
+            if (float.IsNaN(hourFraction) || float.IsInfinity(hourFraction) || hourFraction <= 0f) return 0;
+            if (hourFraction >= 1f) return MinutesPerHour - 1;
+            int minute = (int)Math.Floor(hourFraction * MinutesPerHour);
+            if (minute < 0) return 0;
+            if (minute >= MinutesPerHour) return MinutesPerHour - 1;
+            return minute;
+        }
+
+        /// <summary>
         /// Schedule hint suffix for a tick (hands-loop.md §1.2, ScheduleRules.PhaseOf):
         /// Morning -> "Morning · shops open at 08:00" (shopsOpenHour from BalanceConfig),
         /// Day -> "Day · shops open", Dusk -> "Dusk · warehouse open",
@@ -160,6 +193,13 @@ namespace Underlord.UI
         {
             if (cfg == null) throw new ArgumentNullException(nameof(cfg));
             return DayClock(tick, cfg) + PhaseSeparator + PhaseHint(tick, cfg);
+        }
+
+        /// <summary>"Day 3 · 14:37 — Day · shops open" (live-minute DayClock + " — " + PhaseHint).</summary>
+        public static string DayClockWithPhase(long tick, float hourFraction, BalanceConfig cfg)
+        {
+            if (cfg == null) throw new ArgumentNullException(nameof(cfg));
+            return DayClock(tick, hourFraction, cfg) + PhaseSeparator + PhaseHint(tick, cfg);
         }
 
         /// <summary>24-hour clock text for an hour-of-day: 8 -> "08:00", 18 -> "18:00", 0 -> "00:00" (wraps mod 24).</summary>

@@ -858,6 +858,7 @@ namespace Underlord.UI
             Image timg = tabs.AddComponent<Image>();
             UiKit.Style(timg, UiKit.Round16(), PhoneColor, true);
             stripRoot = tabs;
+            UiKit.EnsureMask(tabs); // phone card clips tab/page text to the strip rect
             // ui_kit outline frame (ui_outline_16) inset 6 px, first child of the strip so it sits under the tabs.
             UiKit.MakeImage(tabs.transform, "PHONE_Tabs_Frame", UiKit.Outline16(), UiKit.Line,
                 Vector2.zero, new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -6f), false);
@@ -929,7 +930,7 @@ namespace Underlord.UI
             text.color = color;
             text.text = content ?? "";
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
             text.raycastTarget = false;
             if (insetLeft != 0f)
             {
@@ -1252,6 +1253,7 @@ namespace Underlord.UI
                 if (!buildRuntimeStripWhenMissing) return;
                 if (!_runtimeBuilt || stripRoot == null) BuildRuntimeStrip(null);
             }
+            if (stripRoot != null) UiKit.EnsureMask(stripRoot);
             BindButtons();
         }
 

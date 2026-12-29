@@ -539,6 +539,7 @@ namespace Underlord.UI
             Image card = _panel.gameObject.AddComponent<Image>();
             UiKit.Style(card, UiKit.Round16(), UiKit.PanelOpaque);
             _outline = UiKit.MakeStretchedImage(_panel, OutlineName, UiKit.Outline16(), UiKit.Amber);
+            UiKit.EnsureMask(_panel);
 
             _icon = UiKit.MakeSizedImage(_panel, IconName, null, UiKit.Amber, 0f, 1f, 0f, 1f, BodyLeft, -22f, 52f, 52f);
             IconSprites.Apply(_icon, "cash", UiKit.Amber, 52f);

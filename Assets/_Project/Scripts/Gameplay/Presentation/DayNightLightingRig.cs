@@ -45,8 +45,11 @@ namespace Underlord.Gameplay
     ///
     /// Calibration reference t = 0.30 (the Linear-tuned dusk look, VT-01 / VT-06 retune + lifted ambient floor): the
     /// curves / gradients / ceilings below reproduce that look at ApplyNormalizedTime(0.30f).
-    /// Clock: with followGameClock = true, Update() reads the game hour (GameClock.HourOf(State.tickIndex, Config)) and
-    /// re-applies only when the hour changed; TimeOfDay01 / ApplyNormalizedTime(t) / static ApplyAll(t) let a driver or
+    /// Clock: with followGameClock = true, Update() reads the scene WorldTicker's continuous time of day
+    /// (WorldTicker.ContinuousTimeOfDay01 = (hour + sub-tick fraction) / hoursPerDay, so the sun / sky / ambient move
+    /// smoothly through the 75 s in-game hour) and re-applies only when it moved by at least GameClock.TimeReapplyEpsilon
+    /// (1e-4). Without a ticker it falls back to whole-hour steps (GameClock.HourOf / hoursPerDay); while the ticker is
+    /// paused the current look is held. TimeOfDay01 / ApplyNormalizedTime(t) / static ApplyAll(t) let a driver or
     /// the render probe override at any time. Null-safe throughout.
     /// </summary>
     [DisallowMultipleComponent]
@@ -136,7 +139,7 @@ namespace Underlord.Gameplay
         [SerializeField] private Texture skyNightTexture;
 
         [Header("Clock")]
-        [Tooltip("Follow the game clock (GameClock.HourOf(State.tickIndex, Config) / hoursPerDay); only re-applies when the hour changes.")]
+        [Tooltip("Follow the game clock continuously: WorldTicker.ContinuousTimeOfDay01 (hour + sub-tick fraction) when a ticker is in the scene, else the whole-hour fallback GameClock.HourOf(tick) / hoursPerDay.")]
         [SerializeField] private bool followGameClock = true;
         [Tooltip("Initial normalized time, applied in OnEnable (0.30 = the dusk reference look).")]
         [SerializeField] private float timeOfDay01 = DefaultTimeOfDay01;
@@ -158,6 +161,8 @@ namespace Underlord.Gameplay
         private MaterialPropertyBlock _neonBlock;
         private bool _initialised;
         private int _lastHour = -1;
+        private WorldTicker _ticker;
+        private float _nextTickerLookup;
         // Runtime copy of skyBlendMaterial (never write the serialized asset; HideFlags.DontSave; destroyed in OnDestroy).
         private Material _skyBlendRuntime;
         private Material _skyBlendSource;
@@ -193,10 +198,40 @@ namespace Underlord.Gameplay
             if (gm == null || gm.State == null || gm.Config == null) return;
             int hoursPerDay = gm.Config.hoursPerDay;
             if (hoursPerDay <= 0) return;
-            int hour = GameClock.HourOf(gm.State.tickIndex, gm.Config);
-            if (hour == _lastHour) return; // only re-apply when the hour changed (cheap)
-            _lastHour = hour;
-            ApplyNormalizedTime(hour / (float)hoursPerDay);
+
+            WorldTicker ticker = ResolveTicker();
+            float next;
+            if (ticker != null)
+            {
+                // Continuous sub-hour time: the sun / sky / ambient slide smoothly through each 75 s in-game hour.
+                // While the ticker is held (minigame / dialogue / report / pause menu) SubTickProgress01 reads 0,
+                // so hold the current look instead of snapping back to the hour boundary.
+                if (ticker.IsPaused) return;
+                next = ticker.ContinuousTimeOfDay01;
+            }
+            else
+            {
+                // Fallback without a ticker (tests / scenes without WorldTicker): whole-hour steps.
+                int hour = GameClock.HourOf(gm.State.tickIndex, gm.Config);
+                if (hour == _lastHour) return;
+                _lastHour = hour;
+                next = hour / (float)hoursPerDay;
+            }
+
+            // Early-out: sub-epsilon change (or a held clock) writes no lights / ambient / skybox this frame.
+            if (!GameClock.ShouldReapplyTime(TimeOfDay01, next)) return;
+            ApplyNormalizedTime(next);
+        }
+
+        /// <summary>Cached scene WorldTicker (retried every ~2 s while missing).</summary>
+        private WorldTicker ResolveTicker()
+        {
+            if (_ticker != null) return _ticker;
+            float now = Time.unscaledTime;
+            if (now < _nextTickerLookup) return null;
+            _nextTickerLookup = now + 2f;
+            _ticker = FindAnyObjectByType<WorldTicker>(FindObjectsInactive.Include);
+            return _ticker;
         }
 
         /// <summary>Applies the whole rig at normalized time t (wrapped to 0..1). Curves are clamped 0..1 where they are

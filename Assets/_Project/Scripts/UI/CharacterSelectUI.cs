@@ -816,6 +816,7 @@ namespace Underlord.UI
             dimImage = UiKit.MakeStretchedImage(panel.transform, "CSEL_Dim", null, BackdropColor, true);
             frameImage = UiKit.MakeSizedImage(panel.transform, "CSEL_Frame", UiKit.Round16(), CardColor,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardWidth, CardHeight, true);
+            UiKit.EnsureMask(frameImage);
             Transform ft = frameImage.transform;
             frameOutline = UiKit.MakeSizedImage(ft, "CSEL_Frame_Outline", UiKit.Outline16(), FrameOutlineColor,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardWidth, CardHeight, false);
@@ -863,6 +864,7 @@ namespace Underlord.UI
                 Place(RectOf(col), 0f, 1f, 0f, 1f, CardPaddingX + c * ColumnPitch, -ColumnTop, ColumnWidth,
                     ColumnHeaderHeight + RowTop + MaxRowsPerColumn * RowPitch);
                 columns[c] = col;
+                UiKit.EnsureMask(col);
                 columnAccents[c] = UiKit.MakeSizedImage(col.transform, "CSEL_Col_" + nodeNames[c] + "_Accent", null, Amber,
                     0f, 1f, 0f, 1f, 0f, -3f, 4f, 26f, false);
                 columnHeaders[c] = CreateText(col.transform, "CSEL_Col_" + nodeNames[c] + "_Header", CharacterSelectFormat.FamilyUpper(familyId),
@@ -892,6 +894,7 @@ namespace Underlord.UI
                 0f, 1f, 0f, 1f, CardPaddingX, -DetailTop, DetailWidth, DetailHeight, false);
             detailPanel = strip.gameObject;
             Transform dt = strip.transform;
+            UiKit.EnsureMask(strip.gameObject); // detail card clips long name/bio text to its rect
 
             // live 3D portrait: 144 x 208 dark frame + RawImage (texture = the preview stage RenderTexture)
             Image pframe = UiKit.MakeSizedImage(dt, "CSEL_Detail_PortraitFrame", UiKit.Round8(), RowColor,
@@ -984,8 +987,8 @@ namespace Underlord.UI
             text.alignment = alignment;
             text.color = color;
             text.text = content ?? "";
-            text.horizontalOverflow = wrap ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
             text.raycastTarget = false;
             return text;
         }

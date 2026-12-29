@@ -386,6 +386,7 @@ namespace Underlord.UI
             Image card = _panel.gameObject.AddComponent<Image>();
             UiKit.Style(card, UiKit.Round16(), UiKit.PanelOpaque);
             _outline = UiKit.MakeStretchedImage(_panel, OutlineName, UiKit.Outline16(), UiKit.Red);
+            UiKit.EnsureMask(_panel);
 
             // header icon + kicker + title + place
             _icon = UiKit.MakeSizedImage(_panel, IconName, null, UiKit.Red, 0f, 1f, 0f, 1f, BodyLeft, -24f, 56f, 56f);

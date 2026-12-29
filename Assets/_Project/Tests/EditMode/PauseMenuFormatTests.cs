@@ -8,7 +8,7 @@ using Underlord.UI;
 
 namespace Underlord.Core.Tests
 {
-    /// <summary>Pure text tests for PauseMenuFormat (Esc pause menu: six rows, ids, location, feedback).</summary>
+    /// <summary>Pure text tests for PauseMenuFormat (Esc pause menu: seven rows, ids, location, feedback, controls legend + controls page).</summary>
     [TestFixture]
     public class PauseMenuFormatTests
     {
@@ -33,13 +33,15 @@ namespace Underlord.Core.Tests
         [Test]
         public void Rows_CountAndIndices()
         {
-            Assert.AreEqual(6, PauseMenuFormat.RowCount);
+            // Controls row added: RowCount 6 -> 7; rows 0..5 keep their old indices, Controls is 6.
+            Assert.AreEqual(7, PauseMenuFormat.RowCount);
             Assert.AreEqual(0, PauseMenuFormat.ResumeIndex);
             Assert.AreEqual(1, PauseMenuFormat.SaveIndex);
             Assert.AreEqual(2, PauseMenuFormat.LoadIndex);
             Assert.AreEqual(3, PauseMenuFormat.SettingsIndex);
             Assert.AreEqual(4, PauseMenuFormat.QuitToTitleIndex);
             Assert.AreEqual(5, PauseMenuFormat.QuitGameIndex);
+            Assert.AreEqual(6, PauseMenuFormat.ControlsIndex);
         }
 
         [Test]
@@ -57,6 +59,16 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(PauseMenuFormat.QuitToTitleLabel, PauseMenuFormat.RowLabel(4));
             Assert.AreEqual("Quit", PauseMenuFormat.RowLabel(5));
             Assert.AreEqual(PauseMenuFormat.QuitGameLabel, PauseMenuFormat.RowLabel(5));
+            // Row 6: Controls (after Quit); the first six labels are unchanged.
+            Assert.AreEqual("Controls", PauseMenuFormat.RowLabel(6));
+            Assert.AreEqual(PauseMenuFormat.ControlsLabel, PauseMenuFormat.RowLabel(6));
+            Assert.AreEqual("Resume", PauseMenuFormat.RowLabel(PauseMenuFormat.ResumeIndex));
+            Assert.AreEqual("Save Game", PauseMenuFormat.RowLabel(PauseMenuFormat.SaveIndex));
+            Assert.AreEqual("Load Game", PauseMenuFormat.RowLabel(PauseMenuFormat.LoadIndex));
+            Assert.AreEqual("Settings", PauseMenuFormat.RowLabel(PauseMenuFormat.SettingsIndex));
+            Assert.AreEqual("Return to Main Menu", PauseMenuFormat.RowLabel(PauseMenuFormat.QuitToTitleIndex));
+            Assert.AreEqual("Quit", PauseMenuFormat.RowLabel(PauseMenuFormat.QuitGameIndex));
+            Assert.AreEqual(7, PauseMenuFormat.RowCount);
         }
 
         [Test]
@@ -68,17 +80,20 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("pause_settings", PauseMenuFormat.RowId(3));
             Assert.AreEqual("pause_main_menu", PauseMenuFormat.RowId(4));
             Assert.AreEqual("pause_quit", PauseMenuFormat.RowId(5));
+            Assert.AreEqual("pause_controls", PauseMenuFormat.RowId(6));
+            Assert.AreEqual(PauseMenuFormat.ControlsRowId, PauseMenuFormat.RowId(PauseMenuFormat.ControlsIndex));
             Assert.AreEqual(PauseMenuFormat.LoadRowId, PauseMenuFormat.RowId(PauseMenuFormat.LoadIndex));
             Assert.AreEqual(PauseMenuFormat.SettingsRowId, PauseMenuFormat.RowId(PauseMenuFormat.SettingsIndex));
             Assert.AreEqual("", PauseMenuFormat.RowId(-1));
-            Assert.AreEqual("", PauseMenuFormat.RowId(6));
+            Assert.AreEqual("", PauseMenuFormat.RowId(7));
+            Assert.AreEqual("", PauseMenuFormat.RowId(99));
         }
 
         [Test]
         public void Rows_OutOfRangeIsEmpty()
         {
             Assert.AreEqual("", PauseMenuFormat.RowLabel(-1));
-            Assert.AreEqual("", PauseMenuFormat.RowLabel(6));
+            Assert.AreEqual("", PauseMenuFormat.RowLabel(6 + 1), "row 7 is out of range now that RowCount is 7");
             Assert.AreEqual("", PauseMenuFormat.RowLabel(99));
         }
 
@@ -157,6 +172,14 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(5, PauseMenuFormat.NextIndex(0, -1, 6));
             Assert.AreEqual(1, PauseMenuFormat.NextIndex(5, 2, 6));
             Assert.AreEqual(0, PauseMenuFormat.NextIndex(0, 0, 6));
+            // Wrap with the 7-row pause menu (Quit 5 -> Controls 6 -> Resume 0 and back).
+            Assert.AreEqual(6, PauseMenuFormat.NextIndex(5, 1, PauseMenuFormat.RowCount));
+            Assert.AreEqual(0, PauseMenuFormat.NextIndex(6, 1, PauseMenuFormat.RowCount));
+            Assert.AreEqual(6, PauseMenuFormat.NextIndex(0, -1, PauseMenuFormat.RowCount));
+            Assert.AreEqual(5, PauseMenuFormat.NextIndex(6, -1, PauseMenuFormat.RowCount));
+            Assert.AreEqual(6, PauseMenuFormat.NextIndex(0, 13, PauseMenuFormat.RowCount));
+            Assert.AreEqual(6, PauseMenuFormat.NextIndex(6, 7, PauseMenuFormat.RowCount));
+            Assert.AreEqual(0, PauseMenuFormat.NextIndex(6, 8, PauseMenuFormat.RowCount));
         }
 
         [Test]
@@ -165,7 +188,8 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Quit to desktop?", PauseMenuFormat.QuitGameConfirmTitle);
             Assert.AreEqual("Unsaved progress since your last save will be lost.", PauseMenuFormat.QuitGameConfirmMessage);
             Assert.AreEqual("Quit", PauseMenuFormat.QuitGameConfirmLabel);
-            Assert.AreEqual(6, PauseMenuFormat.RowCount, "rows unchanged by the T-56 confirm");
+            // Updated 6 -> 7 with the Controls row (the T-56 confirm copy itself is unchanged).
+            Assert.AreEqual(7, PauseMenuFormat.RowCount, "RowCount 7 after adding Controls");
         }
 
         [Test]
@@ -273,6 +297,177 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(49, PauseMenuFormat.LegendExtrasRow.Length, "longest row is 49 chars");
             Assert.AreEqual(57, PauseMenuFormat.LegendLineAt(4).Length, "longest combined line is 57 chars");
             Assert.AreEqual("[W/S] select · [Enter] confirm · [Esc] resume", PauseMenuFormat.Hint, "pause hint unchanged");
+        }
+
+        // ------------------------------------------------------------------ Controls page (row 6)
+
+        [Test]
+        public void ControlsRow_LabelIndexId_AndExistingRowsUnchanged()
+        {
+            Assert.AreEqual("Controls", PauseMenuFormat.ControlsLabel);
+            Assert.AreEqual(6, PauseMenuFormat.ControlsIndex);
+            Assert.AreEqual("pause_controls", PauseMenuFormat.ControlsRowId);
+            Assert.AreEqual(PauseMenuFormat.ControlsLabel, PauseMenuFormat.RowLabel(PauseMenuFormat.ControlsIndex));
+            Assert.AreEqual(PauseMenuFormat.ControlsRowId, PauseMenuFormat.RowId(PauseMenuFormat.ControlsIndex));
+            Assert.AreEqual(7, PauseMenuFormat.RowCount);
+
+            // Resume..Quit keep indices 0..5 and the original labels; Controls is the last row.
+            string[] expected = { "Resume", "Save Game", "Load Game", "Settings", "Return to Main Menu", "Quit", "Controls" };
+            string[] expectedIds = { "pause_resume", "pause_save", "pause_load", "pause_settings", "pause_main_menu", "pause_quit", "pause_controls" };
+            for (int i = 0; i < expected.Length; i++)
+            {
+                Assert.AreEqual(expected[i], PauseMenuFormat.RowLabel(i), "label " + i);
+                Assert.AreEqual(expectedIds[i], PauseMenuFormat.RowId(i), "id " + i);
+            }
+            // "Controls" fits the 520x52 pill on one line with room to spare.
+            Assert.LessOrEqual(PauseMenuFormat.ControlsLabel.Length, 12, "short single-line row label");
+        }
+
+        [Test]
+        public void ControlsPage_TitleAndBackCopy()
+        {
+            Assert.AreEqual("CONTROLS", PauseMenuFormat.ControlsPageTitle);
+            Assert.IsFalse(string.IsNullOrEmpty(PauseMenuFormat.ControlsPageTitle));
+            Assert.AreEqual("[Esc] / Back", PauseMenuFormat.ControlsPageBackLabel);
+            Assert.IsTrue(PauseMenuFormat.ControlsPageBackLabel.Contains("Esc"), "back label names the Esc key");
+            Assert.IsTrue(PauseMenuFormat.ControlsPageBackLabel.Contains("Back"), "back label says Back");
+            Assert.AreEqual("#FFD27A", PauseMenuFormat.ControlsPageHeaderColorHex, "header tint mirrors UiKit.AmberHex");
+        }
+
+        [Test]
+        public void ControlsPage_FiveGroupedSections_HeadersAndKeyRows()
+        {
+            Assert.AreEqual(5, PauseMenuFormat.ControlsPageSectionCount);
+            string[] headers =
+            {
+                "MOVEMENT", "INTERACTION", "INVENTORY & MIXING", "MAP & PHONE", "SYSTEM / PAUSE"
+            };
+            string[] constants =
+            {
+                PauseMenuFormat.ControlsPageMovementHeader, PauseMenuFormat.ControlsPageInteractionHeader,
+                PauseMenuFormat.ControlsPageInventoryHeader, PauseMenuFormat.ControlsPageMapHeader,
+                PauseMenuFormat.ControlsPageSystemHeader
+            };
+            for (int i = 0; i < headers.Length; i++)
+            {
+                Assert.AreEqual(headers[i], constants[i], "header const " + i);
+                Assert.AreEqual(headers[i], PauseMenuFormat.ControlsPageHeaderAt(i), "header " + i);
+                PauseMenuFormat.ControlsSection section = PauseMenuFormat.ControlsPageSectionAt(i);
+                Assert.AreEqual(headers[i], section.Header, "section header " + i);
+                Assert.IsNotNull(section.Rows, "section rows not null " + i);
+                Assert.Greater(section.Rows.Length, 0, "section " + headers[i] + " is not empty");
+                for (int r = 0; r < section.Rows.Length; r++)
+                {
+                    Assert.IsFalse(string.IsNullOrEmpty(section.Rows[r]), "row " + r + " of " + headers[i] + " not empty");
+                    Assert.IsTrue(section.Rows[r].Contains("["), "row " + r + " of " + headers[i] + " names a key");
+                    Assert.LessOrEqual(section.Rows[r].Length, PauseMenuFormat.ControlsPageMaxLineChars, "row fits line budget");
+                }
+                Assert.LessOrEqual(headers[i].Length, PauseMenuFormat.ControlsPageMaxHeaderChars, "header within budget");
+                Assert.AreEqual(PauseMenuFormat.ControlsPageRowsAt(i), section.Rows, "ControlsPageRowsAt == section rows");
+            }
+            // First section reuses the pause legend's Movement row verbatim.
+            Assert.AreEqual(PauseMenuFormat.LegendMovementRow, PauseMenuFormat.ControlsPageRowsAt(0)[0], "Movement row reused from the legend");
+        }
+
+        [Test]
+        public void ControlsPage_PlainBody_ContainsEveryHeaderAndRowInOrder()
+        {
+            string body = PauseMenuFormat.ControlsPageText();
+            Assert.IsFalse(string.IsNullOrEmpty(body), "controls page body not empty");
+            int last = -1;
+            for (int i = 0; i < PauseMenuFormat.ControlsPageSectionCount; i++)
+            {
+                string header = PauseMenuFormat.ControlsPageHeaderAt(i);
+                int at = body.IndexOf(header, System.StringComparison.Ordinal);
+                Assert.Greater(at, last, "header " + header + " present and in order");
+                last = at;
+                string[] rows = PauseMenuFormat.ControlsPageRowsAt(i);
+                for (int r = 0; r < rows.Length; r++)
+                {
+                    Assert.IsTrue(body.Contains(rows[r]), "body lists row: " + rows[r]);
+                }
+                string sectionText = PauseMenuFormat.ControlsPageSectionTextAt(i);
+                Assert.IsTrue(sectionText.StartsWith(header + "\n", System.StringComparison.Ordinal), "section text starts with its header line");
+                Assert.IsTrue(body.Contains(sectionText), "body contains section " + i);
+            }
+            // Sections separated by a blank line; 5 sections -> 4 blank separators, 5 headers + 12 key rows = 21 lines.
+            Assert.AreEqual(21, body.Split('\n').Length, "5 headers + 12 key rows + 4 blank lines");
+            Assert.AreEqual(4, CountOf(body, "\n\n"), "one blank line between sections");
+            Assert.AreEqual(body, PauseMenuFormat.ControlsPageText(), "stable + allocation-pure text");
+        }
+
+        [Test]
+        public void ControlsPage_RichText_WrapsOnlyHeaders()
+        {
+            string plain = PauseMenuFormat.ControlsPageText();
+            string rich = PauseMenuFormat.ControlsPageRichText();
+            Assert.IsFalse(string.IsNullOrEmpty(rich), "rich body not empty");
+            string open = "<color=" + PauseMenuFormat.ControlsPageHeaderColorHex + "><b>";
+            for (int i = 0; i < PauseMenuFormat.ControlsPageSectionCount; i++)
+            {
+                string header = PauseMenuFormat.ControlsPageHeaderAt(i);
+                Assert.IsTrue(rich.Contains(open + header + "</b></color>"), "header wrapped amber+bold: " + header);
+                string[] rows = PauseMenuFormat.ControlsPageRowsAt(i);
+                for (int r = 0; r < rows.Length; r++)
+                    Assert.IsTrue(rich.Contains(rows[r]), "rich body keeps row " + rows[r]);
+            }
+            // Stripping the tags gives the plain body back (headers stay uppercase words, not colour-only).
+            string stripped = rich.Replace(open, "").Replace("</b></color>", "");
+            Assert.AreEqual(plain, stripped, "rich text minus tags == plain body");
+            Assert.AreEqual(5, CountOf(rich, open), "exactly the five headers are tinted");
+        }
+
+        [Test]
+        public void ControlsPage_Keys_RealHotkeysCoverLegend()
+        {
+            string body = PauseMenuFormat.ControlsPageText();
+            string[] keys =
+            {
+                "[WASD] Move", "[Shift] Sprint", "[E] Interact", "[I] Bag", "[Tab] Phone", "[M] Map", "[R] War Room",
+                "[J] Charter", "[O] Contacts", "[K] Clipboard", "[V] Reading", "[Esc] Pause", "hold [X] pour", "tap [S] shake"
+            };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                Assert.IsTrue(body.Contains(keys[i]), "controls page lists " + keys[i]);
+                Assert.IsTrue(PauseMenuFormat.ControlsLegend.Contains(keys[i]), "legend still lists " + keys[i]);
+            }
+            Assert.IsTrue(body.Contains("[1-4] Dialogue choice"), "dialogue choice keys");
+            Assert.IsTrue(body.Contains("[1-7] jump"), "phone tab number jump");
+            Assert.IsTrue(body.Contains("[Enter] travel") && body.Contains("[C] city"), "map travel + city view");
+            Assert.IsTrue(body.Contains("[Esc] Back from this page"), "back row on the page");
+            Assert.IsFalse(body.Contains("hold [S]"), "shake is still a tap, not a hold");
+            Assert.AreEqual(64, PauseMenuFormat.ControlsPageMaxLineChars, "controls page line budget");
+        }
+
+        [Test]
+        public void ControlsPage_OutOfRange_IsEmpty_NeverThrows()
+        {
+            Assert.AreEqual("", PauseMenuFormat.ControlsPageHeaderAt(-1));
+            Assert.AreEqual("", PauseMenuFormat.ControlsPageHeaderAt(5));
+            Assert.AreEqual("", PauseMenuFormat.ControlsPageHeaderAt(99));
+            Assert.AreEqual("", PauseMenuFormat.ControlsPageSectionTextAt(-1));
+            Assert.AreEqual("", PauseMenuFormat.ControlsPageSectionTextAt(5));
+            Assert.IsNotNull(PauseMenuFormat.ControlsPageRowsAt(-1));
+            Assert.AreEqual(0, PauseMenuFormat.ControlsPageRowsAt(-1).Length);
+            Assert.AreEqual(0, PauseMenuFormat.ControlsPageRowsAt(5).Length);
+            PauseMenuFormat.ControlsSection bad = PauseMenuFormat.ControlsPageSectionAt(99);
+            Assert.AreEqual("", bad.Header);
+            Assert.IsNotNull(bad.Rows);
+            Assert.AreEqual(0, bad.Rows.Length);
+            PauseMenuFormat.ControlsSection empty = new PauseMenuFormat.ControlsSection(null, null);
+            Assert.AreEqual("", empty.Header);
+            Assert.IsNotNull(empty.Rows);
+        }
+
+        private static int CountOf(string text, string token)
+        {
+            int count = 0, at = 0;
+            while ((at = text.IndexOf(token, at, System.StringComparison.Ordinal)) >= 0)
+            {
+                count++;
+                at += token.Length;
+            }
+            return count;
         }
     }
 }

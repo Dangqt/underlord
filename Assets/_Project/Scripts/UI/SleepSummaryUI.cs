@@ -354,6 +354,7 @@ namespace Underlord.UI
             Image card = _panel.gameObject.AddComponent<Image>();
             UiKit.Style(card, UiKit.Round16(), UiKit.PanelOpaque);
             UiKit.MakeStretchedImage(_panel, OutlineName, UiKit.Outline16(), UiKit.Line);
+            UiKit.EnsureMask(_panel);
 
             _kicker = UiKit.MakeText(_panel, KickerName, SleepSummaryLayout.Kicker, 15, Token(SleepSummaryLayout.TintAmber, 1f), true,
                 TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, SleepSummaryLayout.BodyLeft, -18f, 420f, 20f);

@@ -27,6 +27,14 @@ namespace Underlord.UI
     ///     MAP_DetailPanel / MAP_Details right-hand panel, MAP_CityView page, MAP_Error, MAP_Hint).
     ///     Node widgets are grown lazily as cities are known (EnsureNodeCapacity).
     ///
+    /// Cartographic frame: compact 220x56 node cards placed by MapScreenFormat.LayoutNodes
+    /// (deterministic collision-free layout, current city anchored; corridor bars in MAP_Links
+    /// follow the laid-out centres and draw behind the cards), MAP_Nodes has a RectMask2D plus a
+    /// subtle tinted backdrop / grid / outline (MAP_MapBackground, MAP_GridV1..5, MAP_GridH1..3,
+    /// MAP_MapFrame), MAP_DetailPanel wraps + vertically truncates with a RectMask2D, and the
+    /// runtime frame adds pill buttons MAP_Btn_CityView ("[C] City View" / "[C] Map") and
+    /// MAP_Btn_Close ("[Esc] Close") beside the C / Esc keys.
+    ///
     /// Node state (text + colour, never colour-only): Current = amber marker ("You are here"),
     /// Unlocked/captured = cream ("Unlocked"), Locked = muted ("Locked — unlocks at level N").
     /// Selection is the leading "&gt; " on the label. Nodes show name · T&lt;unlockLevel&gt; ·
@@ -104,8 +112,10 @@ namespace Underlord.UI
         public const int CityViewRows = 18;
 
         private const float NodePadding = 72f;
-        private const float NodeWidth = 280f;
-        private const float NodeHeight = 64f;
+        private const float NodeWidth = 220f;
+        private const float NodeHeight = 56f;
+        private const int DetailLineMaxChars = MapScreenFormat.DetailLineMaxChars;
+        private const int DetailMaxChars = 640;
 
         [Header("Panel")]
         [Tooltip("MAP_Panel. Built at runtime when null and buildRuntimeWhenMissing is true.")]
@@ -154,6 +164,12 @@ namespace Underlord.UI
         private bool _travelSubscribed;
         private bool _buttonsBound;
         private GameObject _detailPanel;
+        private Button _cityViewButton;   // MAP_Btn_CityView ("[C] City View" / "[C] Map")
+        private Button _closeButton;      // MAP_Btn_Close ("[Esc] Close")
+        private Text _cityViewButtonLabel;
+        private Text _closeButtonLabel;
+        private UnityAction _cityViewButtonAction;
+        private UnityAction _closeButtonAction;
         private float _areaWidth;
         private float _areaHeight;
         private string _hintValue = "";
@@ -206,6 +222,12 @@ namespace Underlord.UI
 
         /// <summary>True when the runtime screen was built in code (serialized panelRoot was null).</summary>
         public bool UsesRuntimeMap { get { return _runtimeBuilt; } }
+
+        /// <summary>MAP_Btn_CityView button ("[C] City View"); null until the runtime extras are built.</summary>
+        public Button CityViewButton { get { return _cityViewButton; } }
+
+        /// <summary>MAP_Btn_Close button ("[Esc] Close"); null until the runtime extras are built.</summary>
+        public Button CloseButton { get { return _closeButton; } }
 
         // ------------------------------------------------------------------ lifecycle
 
@@ -714,6 +736,7 @@ namespace Underlord.UI
             int cityCount = cities != null ? cities.Count : 0;
             if (hasGame && cityCount > 0) EnsureNodeCapacity(cityCount);
             EnsureCityArrays(cityCount);
+            UpdateNavLabels();
 
             if (!hasGame || cityCount == 0)
             {
@@ -737,6 +760,9 @@ namespace Underlord.UI
 
             string currentId = gm.State.player.currentCityId ?? "";
             List<CorridorNode> corridor = new List<CorridorNode>();
+            List<int> corridorCityIndex = new List<int>();
+            List<MapScreenPoint> rawLayout = new List<MapScreenPoint>();
+            int currentAnchor = -1;
 
             for (int i = 0; i < cityCount; i++)
             {
@@ -769,9 +795,11 @@ namespace Underlord.UI
                     y = point.y,
                     neighbors = city.neighbors != null ? city.neighbors.ToArray() : new string[0]
                 });
+                corridorCityIndex.Add(i);
+                rawLayout.Add(point);
+                if (isCurrent) currentAnchor = rawLayout.Count - 1;
 
                 if (view.root != null) SetActiveSafe(view.root, !_cityView);
-                if (view.rect != null) view.rect.anchoredPosition = new Vector2(point.x, point.y);
 
                 if (view.nameText != null)
                 {
@@ -799,6 +827,20 @@ namespace Underlord.UI
             {
                 if (i < _cityIds.Length) { _cityIds[i] = null; _cityNames[i] = null; }
                 HideNode(i);
+            }
+
+            // De-overlapped layout (catalog order): apply the laid-out centres to both the node
+            // rects and the corridor endpoints so links always connect the drawn pills. The
+            // player's current city is the anchor and stays at its raw spot.
+            List<MapScreenPoint> laidOut = MapScreenFormat.LayoutNodes(rawLayout, NodeWidth, NodeHeight, areaW, areaH, NodePadding,
+                MapScreenFormat.NodeLayoutGap, currentAnchor);
+            for (int k = 0; k < corridor.Count && k < laidOut.Count; k++)
+            {
+                corridor[k].x = laidOut[k].x;
+                corridor[k].y = laidOut[k].y;
+                MapNodeView laidView = corridorCityIndex[k] >= 0 && corridorCityIndex[k] < nodes.Length ? nodes[corridorCityIndex[k]] : null;
+                if (laidView != null && laidView.rect != null)
+                    laidView.rect.anchoredPosition = new Vector2(laidOut[k].x, laidOut[k].y);
             }
 
             RenderLinks(corridor);
@@ -1118,12 +1160,25 @@ namespace Underlord.UI
                 _areaHeight = 660f;
             }
 
+            EnsureMapFrameAndMask();
+
             if (linksRoot == null)
             {
                 GameObject linksGo = UiKit.NewUiObject("MAP_Links", mapArea);
                 RectTransform lrt = UiKit.RectOf(linksGo);
                 UiKit.Stretch(lrt);
                 linksRoot = lrt;
+            }
+            // Route lines render BEHIND the node pills but IN FRONT of the cartographic
+            // background/grid/frame: MAP_Links sits immediately after the frame child under
+            // MAP_Nodes (runtime nodes are created after it and SetAsLastSibling, so they draw
+            // on top of the links).
+            if (linksRoot != null && mapArea != null && linksRoot.parent == mapArea)
+            {
+                Transform frameAnchor = mapArea.Find("MAP_MapFrame");
+                if (frameAnchor == null) frameAnchor = mapArea.Find("MAP_MapBackground");
+                if (frameAnchor != null && frameAnchor != linksRoot)
+                    linksRoot.SetSiblingIndex(frameAnchor.GetSiblingIndex() + 1);
             }
 
             if (detailText == null)
@@ -1134,6 +1189,16 @@ namespace Underlord.UI
                 detailText = UiKit.MakeText(detailPanel.transform, "MAP_Details", "", 20, UiKit.Cream, false, TextAnchor.UpperLeft,
                     0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, true);
                 UiKit.Stretch(UiKit.RectOf(detailText.gameObject), 22f, 22f, 22f, 22f);
+            }
+            if (detailText != null)
+            {
+                // Non-overflowing detail panel: wrap horizontally, truncate vertically, and clip
+                // to the panel rect with a RectMask2D (runtime panel or the prefab text's parent).
+                detailText.horizontalOverflow = HorizontalWrapMode.Wrap;
+                detailText.verticalOverflow = VerticalWrapMode.Truncate;
+                GameObject detailMaskHost = _detailPanel != null ? _detailPanel : detailText.transform.parent != null ? detailText.transform.parent.gameObject : null;
+                if (detailMaskHost != null && detailMaskHost.GetComponent<RectMask2D>() == null)
+                    detailMaskHost.AddComponent<RectMask2D>();
             }
 
             if (cityText == null)
@@ -1154,7 +1219,115 @@ namespace Underlord.UI
                     0f, 1f, 0f, 1f, 60f, -822f, 1804f, 28f);
             }
 
+            if (_cityViewButton == null)
+                _cityViewButton = CreateMapButton(panel, "MAP_Btn_CityView", MapScreenFormat.CityViewButtonLabel, 210f, 164f);
+            if (_closeButton == null)
+                _closeButton = CreateMapButton(panel, "MAP_Btn_Close", MapScreenFormat.CloseButtonLabel, 58f, 140f);
+
             if (nodes == null) nodes = new MapNodeView[0];
+        }
+
+        /// <summary>
+        /// Idempotent cartographic frame for MAP_Nodes: a tinted background (MAP_MapBackground),
+        /// a hairline outline (MAP_MapFrame) and a subtle grid of thin line Images (MAP_GridV1..5 /
+        /// MAP_GridH1..3), all created before MAP_Links/nodes so they sit behind them, plus a
+        /// RectMask2D on the map area so nodes and links never bleed outside it. No new textures.
+        /// </summary>
+        private void EnsureMapFrameAndMask()
+        {
+            if (mapArea == null) return;
+            if (mapArea.GetComponent<RectMask2D>() == null) mapArea.gameObject.AddComponent<RectMask2D>();
+            float w = _areaWidth > 0f ? _areaWidth : mapArea.rect.width;
+            float h = _areaHeight > 0f ? _areaHeight : mapArea.rect.height;
+            if (w <= 0f || h <= 0f) return;
+            if (mapArea.Find("MAP_MapBackground") == null)
+                UiKit.MakeStretchedImage(mapArea, "MAP_MapBackground", UiKit.Round16(), UiKit.PanelOpaque, false);
+            Color gridColor = new Color(UiKit.Line.r, UiKit.Line.g, UiKit.Line.b, 0.16f);
+            for (int i = 1; i <= 5; i++)
+            {
+                if (mapArea.Find("MAP_GridV" + i) != null) continue;
+                float x = -w * 0.5f + w * i / 6f;
+                UiKit.MakeSizedImage(mapArea, "MAP_GridV" + i, UiKit.Round8(), gridColor,
+                    0.5f, 0.5f, 0.5f, 0.5f, x, 0f, 1f, h, false);
+            }
+            for (int i = 1; i <= 3; i++)
+            {
+                if (mapArea.Find("MAP_GridH" + i) != null) continue;
+                float y = -h * 0.5f + h * i / 4f;
+                UiKit.MakeSizedImage(mapArea, "MAP_GridH" + i, UiKit.Round8(), gridColor,
+                    0.5f, 0.5f, 0.5f, 0.5f, 0f, y, w, 1f, false);
+            }
+            if (mapArea.Find("MAP_MapFrame") == null)
+                UiKit.MakeStretchedImage(mapArea, "MAP_MapFrame", UiKit.Outline16(), UiKit.Line, false);
+            // Chrome is built last by UiKit.NewUiObject; pull it to the front (in reverse order)
+            // so prefab-authored node pills always draw ABOVE the backdrop, grid and frame.
+            Transform frameT = mapArea.Find("MAP_MapFrame");
+            if (frameT != null) frameT.SetAsFirstSibling();
+            for (int i = 3; i >= 1; i--)
+            {
+                Transform hT = mapArea.Find("MAP_GridH" + i);
+                if (hT != null) hT.SetAsFirstSibling();
+            }
+            for (int i = 5; i >= 1; i--)
+            {
+                Transform vT = mapArea.Find("MAP_GridV" + i);
+                if (vT != null) vT.SetAsFirstSibling();
+            }
+            Transform bgT = mapArea.Find("MAP_MapBackground");
+            if (bgT != null) bgT.SetAsFirstSibling();
+        }
+
+        /// <summary>
+        /// One pill header button (UiKit.Pill, raycast target) with a centred label child. Buttons
+        /// live directly under the panel (above the map/city-view region) and are never deactivated
+        /// by Refresh, so they stay visible — and clickable — in the city view too.
+        /// </summary>
+        private Button CreateMapButton(Transform panel, string nodeName, string label, float rightInset, float width)
+        {
+            Image pill = UiKit.MakeSizedImage(panel, nodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -rightInset, -24f, width, 40f, true);
+            Button button = pill.gameObject.AddComponent<Button>();
+            button.targetGraphic = pill;
+            Text text = UiKit.MakeText(pill.transform, nodeName + "_Label", label, 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, false);
+            UiKit.Stretch(UiKit.RectOf(text.gameObject), 8f, 0f, 8f, 0f);
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+            if (nodeName == "MAP_Btn_CityView")
+            {
+                _cityViewButtonLabel = text;
+                _cityViewButtonAction = OnCityViewButtonClicked;
+                button.onClick.AddListener(_cityViewButtonAction);
+            }
+            else
+            {
+                _closeButtonLabel = text;
+                _closeButtonAction = OnCloseButtonClicked;
+                button.onClick.AddListener(_closeButtonAction);
+            }
+            pill.transform.SetAsLastSibling();
+            return button;
+        }
+
+        /// <summary>Keeps the two nav pill labels in step with the view: "[C] City View" on the map, "[C] Map" in city view.</summary>
+        private void UpdateNavLabels()
+        {
+            string cityLabel = _cityView ? MapScreenFormat.MapViewButtonLabel : MapScreenFormat.CityViewButtonLabel;
+            if (_cityViewButtonLabel != null && _cityViewButtonLabel.text != cityLabel) _cityViewButtonLabel.text = cityLabel;
+            string closeLabel = MapScreenFormat.CloseButtonLabel;
+            if (_closeButtonLabel != null && _closeButtonLabel.text != closeLabel) _closeButtonLabel.text = closeLabel;
+        }
+
+        private void OnCityViewButtonClicked()
+        {
+            if (!IsOpen) return;
+            // [C] semantics in both views: enters the city view from the map, returns from it.
+            if (_cityView) SetCityView(false);
+            else SetCityView(true);
+        }
+
+        private void OnCloseButtonClicked()
+        {
+            Close();
         }
 
         private void EnsureCityArrays(int count)
@@ -1197,6 +1370,8 @@ namespace Underlord.UI
             view.stateText = UiKit.MakeText(pill.transform, node + "_State", "", 12, UiKit.Muted, false, TextAnchor.MiddleLeft,
                 0f, 0f, 0f, 0f, 38f, 6f, NodeWidth - 50f, 20f);
             view.detailText = null;
+            // Node pills always draw after (on top of) MAP_Links.
+            pill.transform.SetAsLastSibling();
             return view;
         }
 
@@ -1279,7 +1454,11 @@ namespace Underlord.UI
 
         private void SetDetailText(string text)
         {
-            _detailValue = text ?? "";
+            // Length-budget guard (null-safe): each line capped through MapScreenFormat, whole
+            // body capped, so the detail panel can never overflow its masked rect.
+            string clean = MapScreenFormat.TruncateLines(text, DetailLineMaxChars);
+            if (clean.Length > DetailMaxChars) clean = MapScreenFormat.Truncate(clean, DetailMaxChars);
+            _detailValue = clean;
             if (detailText != null && detailText.text != _detailValue) detailText.text = _detailValue;
         }
 

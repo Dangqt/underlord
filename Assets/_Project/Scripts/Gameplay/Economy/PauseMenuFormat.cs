@@ -11,13 +11,14 @@ namespace Underlord.UI
     /// Scripts/Gameplay/Economy (namespace Underlord.UI, assembly UL.Gameplay) like the other
     /// runtime format helpers so UL.Tests.EditMode can reference it.
     ///
-    /// Rows (fixed order, 6):
+    /// Rows (fixed order, 7):
     ///   0 Resume               ("pause_resume")
     ///   1 Save Game            ("pause_save")
     ///   2 Load Game            ("pause_load")
     ///   3 Settings             ("pause_settings")
     ///   4 Return to Main Menu  ("pause_main_menu")
     ///   5 Quit                 ("pause_quit")
+    ///   6 Controls             ("pause_controls")  -- opens the dedicated Controls page
     /// Location line: "Day 3 · 14:00 · Ashford" (city omitted when empty).
     /// Save feedback: "Saved · Day 3, 14:00" / "Save failed — &lt;SaveSystem.LastError&gt;".
     /// Unwired-row feedback (muted): "No saves yet." (Load Game) / "Settings unavailable." (Settings).
@@ -25,6 +26,12 @@ namespace Underlord.UI
     /// bold section headers: MOVEMENT / INTERACT / MENUS / SCREENS / EXTRAS) beside PAUSE_Controls
     /// (muted key rows), five aligned lines each. Pure helpers: LegendRowAt / LegendLineAt /
     /// LegendSections / LegendHeaders / LegendEntries, with LegendRow structs and fit budgets.
+    /// Controls page (row 6 "Controls"): a dedicated grouped page on the same card - title
+    /// "CONTROLS", body grouped MOVEMENT / INTERACTION / INVENTORY &amp; MIXING / MAP &amp; PHONE /
+    /// SYSTEM / PAUSE (section header + key rows, every key a real code hotkey), and a
+    /// "[Esc] / Back" button returning to the pause menu. Pure helpers: ControlsPageSectionCount /
+    /// ControlsPageHeaderAt / ControlsPageRowsAt / ControlsPageSectionAt / ControlsPageSectionTextAt
+    /// / ControlsPageText() / ControlsPageRichText(), ControlsSection struct, ControlsPageMaxLineChars.
     /// </summary>
     public static class PauseMenuFormat
     {
@@ -142,6 +149,8 @@ namespace Underlord.UI
         public const string QuitToTitleLabel = "Return to Main Menu";
         /// <summary>Row 5 label ("Quit"; the constant keeps its original name).</summary>
         public const string QuitGameLabel = "Quit";
+        /// <summary>Row 6 label ("Controls"; opens the dedicated Controls page on the same card).</summary>
+        public const string ControlsLabel = "Controls";
 
         public const int ResumeIndex = 0;
         public const int SaveIndex = 1;
@@ -149,6 +158,7 @@ namespace Underlord.UI
         public const int SettingsIndex = 3;
         public const int QuitToTitleIndex = 4;
         public const int QuitGameIndex = 5;
+        public const int ControlsIndex = 6;
 
         public const string ResumeRowId = "pause_resume";
         public const string SaveRowId = "pause_save";
@@ -156,6 +166,136 @@ namespace Underlord.UI
         public const string SettingsRowId = "pause_settings";
         public const string MainMenuRowId = "pause_main_menu";
         public const string QuitRowId = "pause_quit";
+        public const string ControlsRowId = "pause_controls";
+
+        // ------------------------------------------------------------------ Controls page (row 6)
+        //
+        // Dedicated grouped keybind page shown on the same 760x760 card when row 6 "Controls" is
+        // confirmed. Five sections, each = header line + key rows, blank line between sections.
+        // Every key here exists in code: [WASD] Move + [Shift] Sprint (PlayerControls "Move" /
+        // "Sprint"); [E] Interact; dialogue [1-4] choice / [W/S] pick / [Enter] continue
+        // (DialogueUI); [I] Bag (InventoryHotkey, screen "DUFFEL BAG"); still hold [X] pour, tap
+        // [S] shake (Pour held / Shake press); [M] Map (WorldMapController.toggleKey); [Tab] Phone
+        // (PhoneController.toggleKey); phone tabs [A/D] or [Q/E], [1-7] jump (PhoneTabsUI); map
+        // [A/D] select / [Enter] travel / [C] city / [Esc] back (mirrors MapScreenFormat.MapHint);
+        // [Esc] Pause + [W/S] select + [Enter] confirm (PauseMenuUI); [R] War Room / [J] Charter /
+        // [O] Contacts / [K] Clipboard / [V] Reading (the five screen hotkeys); [Esc] Back from
+        // this page returns to the pause menu (never resumes). Layout fit: body 640x520 at 17 px
+        // (21 lines incl. blanks, roughly 420 px), longest key row <= 64 chars, headers <= 24 chars.
+        public const string ControlsPageTitle = "CONTROLS";
+        /// <summary>Label of the page's back pill ("[Esc] / Back"); Esc does the same.</summary>
+        public const string ControlsPageBackLabel = "[Esc] / Back";
+        /// <summary>Amber used for the section headers in ControlsPageRichText() (mirrors UiKit.AmberHex).</summary>
+        public const string ControlsPageHeaderColorHex = "#FFD27A";
+        public const int ControlsPageSectionCount = 5;
+        public const int ControlsPageMaxLineChars = 64;
+        public const int ControlsPageMaxHeaderChars = 24;
+
+        public const string ControlsPageMovementHeader = "MOVEMENT";
+        public const string ControlsPageInteractionHeader = "INTERACTION";
+        public const string ControlsPageInventoryHeader = "INVENTORY & MIXING";
+        public const string ControlsPageMapHeader = "MAP & PHONE";
+        public const string ControlsPageSystemHeader = "SYSTEM / PAUSE";
+
+        public const string ControlsPageInteractRow = "[E] Interact";
+        public const string ControlsPageDialogueRow = "[1-4] Dialogue choice · [W/S] pick · [Enter] continue";
+        public const string ControlsPageBagRow = "[I] Bag (Duffel Bag)";
+        public const string ControlsPageStillRow = "Still: hold [X] pour · tap [S] shake";
+        public const string ControlsPageMapPhoneRow = "[M] Map · [Tab] Phone";
+        public const string ControlsPagePhoneTabsRow = "[A/D] or [Q/E] phone tabs · [1-7] jump";
+        public const string ControlsPageMapNavRow = "[A/D] select · [Enter] travel · [C] city · [Esc] back";
+        public const string ControlsPagePauseRow = "[Esc] Pause · [W/S] select · [Enter] confirm";
+        public const string ControlsPageScreensRow = "[R] War Room · [J] Charter · [O] Contacts";
+        public const string ControlsPageToolsRow = "[K] Clipboard · [V] Reading";
+        public const string ControlsPageBackRow = "[Esc] Back from this page · or click Back";
+
+        private static readonly string[] ControlsPageHeaderTable =
+        {
+            ControlsPageMovementHeader, ControlsPageInteractionHeader, ControlsPageInventoryHeader,
+            ControlsPageMapHeader, ControlsPageSystemHeader
+        };
+        private static readonly string[][] ControlsPageRowTable =
+        {
+            new[] { LegendMovementRow },
+            new[] { ControlsPageInteractRow, ControlsPageDialogueRow },
+            new[] { ControlsPageBagRow, ControlsPageStillRow },
+            new[] { ControlsPageMapPhoneRow, ControlsPagePhoneTabsRow, ControlsPageMapNavRow },
+            new[] { ControlsPagePauseRow, ControlsPageScreensRow, ControlsPageToolsRow, ControlsPageBackRow }
+        };
+
+        /// <summary>One controls-page section: its header ("MOVEMENT") and its key rows ([WASD] Move · [Shift] Sprint).</summary>
+        public struct ControlsSection
+        {
+            public string Header;
+            public string[] Rows;
+
+            public ControlsSection(string header, string[] rows)
+            {
+                Header = header ?? "";
+                Rows = rows ?? new string[0];
+            }
+        }
+
+        /// <summary>Section at index 0..4 (Movement, Interaction, Inventory &amp; Mixing, Map &amp; Phone, System/Pause); empty out of range.</summary>
+        public static ControlsSection ControlsPageSectionAt(int index)
+        {
+            if (index < 0 || index >= ControlsPageSectionCount) return new ControlsSection("", new string[0]);
+            return new ControlsSection(ControlsPageHeaderTable[index], ControlsPageRowTable[index]);
+        }
+
+        /// <summary>Section header at index 0..4 ("MOVEMENT" .. "SYSTEM / PAUSE"); "" out of range.</summary>
+        public static string ControlsPageHeaderAt(int index)
+        {
+            if (index < 0 || index >= ControlsPageSectionCount) return "";
+            return ControlsPageHeaderTable[index];
+        }
+
+        /// <summary>Key rows of section index 0..4; an empty array out of range (never null).</summary>
+        public static string[] ControlsPageRowsAt(int index)
+        {
+            if (index < 0 || index >= ControlsPageSectionCount) return new string[0];
+            return ControlsPageRowTable[index];
+        }
+
+        /// <summary>One section as plain text: header line then its key rows, newline-joined; "" out of range.</summary>
+        public static string ControlsPageSectionTextAt(int index)
+        {
+            if (index < 0 || index >= ControlsPageSectionCount) return "";
+            string text = ControlsPageHeaderTable[index];
+            string[] rows = ControlsPageRowTable[index];
+            for (int r = 0; r < rows.Length; r++) text += "\n" + rows[r];
+            return text;
+        }
+
+        /// <summary>Full controls-page body as plain text: sections separated by a blank line.</summary>
+        public static string ControlsPageText()
+        {
+            string text = "";
+            for (int i = 0; i < ControlsPageSectionCount; i++)
+            {
+                if (i > 0) text += "\n\n";
+                text += ControlsPageSectionTextAt(i);
+            }
+            return text;
+        }
+
+        /// <summary>
+        /// Same body with each header wrapped in &lt;color=#FFD27A&gt;&lt;b&gt;...&lt;/b&gt;&lt;/color&gt; for the
+        /// uGUI Text (rich text on by default). Headers stay uppercase words, so state is never
+        /// encoded by colour alone.
+        /// </summary>
+        public static string ControlsPageRichText()
+        {
+            string text = "";
+            for (int i = 0; i < ControlsPageSectionCount; i++)
+            {
+                if (i > 0) text += "\n\n";
+                text += "<color=" + ControlsPageHeaderColorHex + "><b>" + ControlsPageHeaderTable[i] + "</b></color>";
+                string[] rows = ControlsPageRowTable[i];
+                for (int r = 0; r < rows.Length; r++) text += "\n" + rows[r];
+            }
+            return text;
+        }
 
         /// <summary>T-56: confirm popup copy before Quit Game (desktop quit).</summary>
         public const string QuitGameConfirmTitle = "Quit to desktop?";
@@ -166,20 +306,20 @@ namespace Underlord.UI
         /// <summary>Muted feedback for Settings when no SettingsHandler is wired.</summary>
         public const string SettingsUnavailableLine = "Settings unavailable.";
 
-        private static readonly string[] RowLabels = { ResumeLabel, SaveLabel, LoadLabel, SettingsLabel, QuitToTitleLabel, QuitGameLabel };
-        private static readonly string[] RowIds = { ResumeRowId, SaveRowId, LoadRowId, SettingsRowId, MainMenuRowId, QuitRowId };
+        private static readonly string[] RowLabels = { ResumeLabel, SaveLabel, LoadLabel, SettingsLabel, QuitToTitleLabel, QuitGameLabel, ControlsLabel };
+        private static readonly string[] RowIds = { ResumeRowId, SaveRowId, LoadRowId, SettingsRowId, MainMenuRowId, QuitRowId, ControlsRowId };
 
-        /// <summary>Number of pause rows, derived from the label table (6).</summary>
+        /// <summary>Number of pause rows, derived from the label table (7).</summary>
         public static int RowCount { get { return RowLabels.Length; } }
 
-        /// <summary>Row label for index 0..5 ("Resume", "Save Game", "Load Game", "Settings", "Return to Main Menu", "Quit"); "" out of range.</summary>
+        /// <summary>Row label for index 0..6 ("Resume", "Save Game", "Load Game", "Settings", "Return to Main Menu", "Quit", "Controls"); "" out of range.</summary>
         public static string RowLabel(int index)
         {
             if (index < 0 || index >= RowLabels.Length) return "";
             return RowLabels[index];
         }
 
-        /// <summary>Row id for index 0..5 ("pause_resume", "pause_save", "pause_load", "pause_settings", "pause_main_menu", "pause_quit"); "" out of range.</summary>
+        /// <summary>Row id for index 0..6 ("pause_resume", "pause_save", "pause_load", "pause_settings", "pause_main_menu", "pause_quit", "pause_controls"); "" out of range.</summary>
         public static string RowId(int index)
         {
             if (index < 0 || index >= RowIds.Length) return "";

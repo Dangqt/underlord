@@ -737,7 +737,7 @@ namespace Underlord.UI
                     }
                 }
             }
-            if (_emptyBottles != null) SetActiveSafe(_emptyBottles.gameObject, hasGame && _stackCount == 0);
+            if (_emptyBottles != null) SetActiveSafe(_emptyBottles.gameObject, hasGame && (_stackCount == 0 || _stackCount > InventoryFormat.SlotCount));
             if (_emptyMixIns != null) SetActiveSafe(_emptyMixIns.gameObject, hasGame && _ingredientStacks == 0);
             if (_mixInMore != null)
             {
@@ -755,7 +755,12 @@ namespace Underlord.UI
             if (_mixInsHeader != null) _mixInsHeader.text = InventoryFormat.MixInsHeader;
             if (_hint != null) _hint.text = InventoryFormat.Hint;
             if (_detailHint != null) _detailHint.text = InventoryFormat.DetailHint;
-            if (_emptyBottles != null) _emptyBottles.text = InventoryFormat.EmptyBottlesLine;
+            if (_emptyBottles != null)
+            {
+                _emptyBottles.text = _stackCount > InventoryFormat.SlotCount
+                    ? InventoryFormat.ExtraBottlesLine(_stackCount - InventoryFormat.SlotCount)
+                    : InventoryFormat.EmptyBottlesLine;
+            }
             if (_emptyMixIns != null) _emptyMixIns.text = InventoryFormat.EmptyMixInsLine;
             if (_capacity != null)
             {

@@ -57,6 +57,29 @@ namespace Underlord.UI
         /// <summary>Trait row when the city has no trait on record (empty trait name and line).</summary>
         public const string NoTraitLine = "No trait recorded.";
 
+        /// <summary>Detail-panel button label on the corridor map: opens the city view ([C]).</summary>
+        public const string CityViewButtonLabel = "[C] City View";
+        /// <summary>Detail-panel button label while the city view is showing: returns to the corridor map ([C]).</summary>
+        public const string MapViewButtonLabel = "[C] Map";
+        /// <summary>Detail-panel button label that closes the map ([Esc]).</summary>
+        public const string CloseButtonLabel = "[Esc] Close";
+
+        /// <summary>Compact corridor node card width in pixels (WorldMapController.NodeWidth matches).</summary>
+        public const float CompactNodeWidth = 220f;
+        /// <summary>Compact corridor node card height in pixels (WorldMapController.NodeHeight matches).</summary>
+        public const float CompactNodeHeight = 56f;
+        /// <summary>Minimum clear gap kept between two node cards by LayoutNodes (pixels).</summary>
+        public const float NodeLayoutGap = 8f;
+        /// <summary>Upper bound on pairwise relaxation passes in LayoutNodes (deterministic, bounded).</summary>
+        public const int NodeLayoutIterations = 256;
+        /// <summary>Ring-search step (pixels) of the LayoutNodes repair pass.</summary>
+        public const float NodeLayoutRepairStep = 4f;
+        /// <summary>Character budget per detail-panel line (WorldMapController.SetDetailText runs every line through TruncateLines with this).</summary>
+        public const int DetailLineMaxChars = 72;
+
+        private const float LayoutEps = 0.001f;
+        private const char EllipsisChar = '\u2026';
+
         private const string Sep = " · ";
 
         private static string Clean(string text)
@@ -321,6 +344,207 @@ namespace Underlord.UI
                 }
             }
             return segments;
+        }
+
+        // ------------------------------------------------------------------ node layout (collision-free)
+
+        /// <summary>
+        /// Deterministic, collision-free node layout for the corridor map. Engine-free pure
+        /// function: same input -> identical output, no randomness, no time.
+        ///
+        /// Input: raw centre-origin node points in catalog order (MapScreenFormat.NodePosition),
+        /// node card size nodeW x nodeH, map area size areaW x areaH, an inset `padding` on every
+        /// side, an optional clear `gap` between cards and an optional anchor index (the current
+        /// city, kept in place). Returns one point per input point (same count, same order):
+        ///   - every card fits inside the map area inset by `padding`: the centre is clamped to
+        ///     [-(areaW/2 - pad - nodeW/2) .. +(areaW/2 - pad - nodeW/2)] (same for y; when the
+        ///     card cannot fit, its centre is pinned to 0 on that axis);
+        ///   - no two cards overlap: |dx| >= nodeW + gap OR |dy| >= nodeH + gap for every pair
+        ///     (within LayoutEps = 0.001 px);
+        ///   - relative geography is preserved: pass 1 (Gauss-Seidel over pairs in catalog order)
+        ///     shifts each conflicting pair apart along its axis of minimum overlap, half each
+        ///     (the anchor never moves; its partner takes the full shift), re-clamping to the
+        ///     bounds, at most NodeLayoutIterations passes; pass 2 (repair, catalog order) moves
+        ///     any card still overlapping to the free slot nearest its clamped raw point by a
+        ///     deterministic ring search (NodeLayoutRepairStep px rings, 16 directions, tie-break
+        ///     by ring then angle then squared distance to the raw point);
+        ///   - the anchor (when anchorIndex is in range) stays exactly at its clamped raw point.
+        /// NaN / infinite raw coordinates count as 0; non-finite or negative nodeW / nodeH /
+        /// areaW / areaH / padding / gap sanitize to 0. Null raw -> empty list.
+        /// </summary>
+        public static List<MapScreenPoint> LayoutNodes(IList<MapScreenPoint> raw, float nodeW, float nodeH,
+            float areaW, float areaH, float padding, float gap = NodeLayoutGap, int anchorIndex = -1)
+        {
+            List<MapScreenPoint> result = new List<MapScreenPoint>();
+            if (raw == null) return result;
+            int n = raw.Count;
+            if (n == 0) return result;
+
+            float w = SanitizeSize(nodeW);
+            float h = SanitizeSize(nodeH);
+            float aw = SanitizeSize(areaW);
+            float ah = SanitizeSize(areaH);
+            float pad = float.IsNaN(padding) || float.IsInfinity(padding) || padding < 0f ? 0f : padding;
+            float g = float.IsNaN(gap) || float.IsInfinity(gap) || gap < 0f ? 0f : gap;
+            float boundX = aw * 0.5f - pad - w * 0.5f;
+            float boundY = ah * 0.5f - pad - h * 0.5f;
+            if (boundX < 0f) boundX = 0f;
+            if (boundY < 0f) boundY = 0f;
+            if (anchorIndex < 0 || anchorIndex >= n) anchorIndex = -1;
+
+            float[] x = new float[n];
+            float[] y = new float[n];
+            float[] rawX = new float[n];
+            float[] rawY = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                MapScreenPoint p = raw[i];
+                float px = float.IsNaN(p.x) || float.IsInfinity(p.x) ? 0f : p.x;
+                float py = float.IsNaN(p.y) || float.IsInfinity(p.y) ? 0f : p.y;
+                rawX[i] = Clamp(px, -boundX, boundX);
+                rawY[i] = Clamp(py, -boundY, boundY);
+                x[i] = rawX[i];
+                y[i] = rawY[i];
+            }
+
+            float needX = w + g;
+            float needY = h + g;
+
+            // Pass 1: bounded pairwise minimum-shift relaxation (catalog order, no randomness).
+            for (int iter = 0; iter < NodeLayoutIterations; iter++)
+            {
+                bool moved = false;
+                for (int i = 0; i < n; i++)
+                {
+                    for (int j = i + 1; j < n; j++)
+                    {
+                        float ox = needX - Math.Abs(x[j] - x[i]);
+                        float oy = needY - Math.Abs(y[j] - y[i]);
+                        if (ox <= LayoutEps || oy <= LayoutEps) continue;
+                        bool iFixed = i == anchorIndex;
+                        bool jFixed = j == anchorIndex;
+                        if (iFixed && jFixed) continue;
+                        float shareI = iFixed ? 0f : (jFixed ? 1f : 0.5f);
+                        float shareJ = jFixed ? 0f : (iFixed ? 1f : 0.5f);
+                        if (ox <= oy)
+                        {
+                            if (PushApart(x, i, j, ox, shareI, shareJ, boundX)) moved = true;
+                            else if (PushApart(y, i, j, oy, shareI, shareJ, boundY)) moved = true;
+                        }
+                        else
+                        {
+                            if (PushApart(y, i, j, oy, shareI, shareJ, boundY)) moved = true;
+                            else if (PushApart(x, i, j, ox, shareI, shareJ, boundX)) moved = true;
+                        }
+                    }
+                }
+                if (!moved) break;
+            }
+
+            // Pass 2: repair — a card still overlapping moves to the nearest free slot in bounds.
+            float maxRadius = 2f * (float)Math.Sqrt(boundX * boundX + boundY * boundY) + needX + needY;
+            for (int k = 0; k < n; k++)
+            {
+                if (k == anchorIndex) continue;
+                if (!Blocked(k, x[k], y[k], x, y, n, needX, needY)) continue;
+                float bx = rawX[k];
+                float by = rawY[k];
+                bool found = false;
+                float bestX = x[k];
+                float bestY = y[k];
+                for (float r = NodeLayoutRepairStep; r <= maxRadius + LayoutEps && !found; r += NodeLayoutRepairStep)
+                {
+                    float bestDist = float.MaxValue;
+                    for (int d = 0; d < 16; d++)
+                    {
+                        double angle = d * (Math.PI / 8.0);
+                        float cx = Clamp(bx + (float)Math.Cos(angle) * r, -boundX, boundX);
+                        float cy = Clamp(by + (float)Math.Sin(angle) * r, -boundY, boundY);
+                        if (Blocked(k, cx, cy, x, y, n, needX, needY)) continue;
+                        float ddx = cx - bx;
+                        float ddy = cy - by;
+                        float dist = ddx * ddx + ddy * ddy;
+                        if (!found || dist < bestDist - 1e-4f)
+                        {
+                            bestDist = dist;
+                            bestX = cx;
+                            bestY = cy;
+                            found = true;
+                        }
+                    }
+                }
+                if (found)
+                {
+                    x[k] = bestX;
+                    y[k] = bestY;
+                }
+            }
+
+            for (int i = 0; i < n; i++)
+            {
+                MapScreenPoint p;
+                p.x = x[i];
+                p.y = y[i];
+                result.Add(p);
+            }
+            return result;
+        }
+
+        /// <summary>True when the card at (cx, cy) overlaps any other card by more than LayoutEps.</summary>
+        private static bool Blocked(int k, float cx, float cy, float[] x, float[] y, int n, float needX, float needY)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                if (i == k) continue;
+                if (Math.Abs(x[i] - cx) < needX - LayoutEps && Math.Abs(y[i] - cy) < needY - LayoutEps) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Moves two cards apart along one axis by `amount` (split shareI / shareJ), clamped to +-bound.</summary>
+        private static bool PushApart(float[] axis, int i, int j, float amount, float shareI, float shareJ, float bound)
+        {
+            float delta = axis[j] - axis[i];
+            float sign = delta > 0f ? 1f : (delta < 0f ? -1f : 1f);
+            float oldI = axis[i];
+            float oldJ = axis[j];
+            axis[i] = Clamp(oldI - sign * amount * shareI, -bound, bound);
+            axis[j] = Clamp(oldJ + sign * amount * shareJ, -bound, bound);
+            return axis[i] != oldI || axis[j] != oldJ;
+        }
+
+        private static float Clamp(float value, float min, float max)
+        {
+            if (max <= min) return 0f;
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
+        }
+
+        // ------------------------------------------------------------------ truncation
+
+        /// <summary>
+        /// Shortens `text` to at most maxChars characters; the cut is marked with a trailing "…"
+        /// which counts toward the budget and whitespace before it is trimmed. Null / empty text
+        /// or maxChars &lt;= 0 returns ""; text already within budget is returned unchanged;
+        /// maxChars == 1 returns "…". Never throws.
+        /// </summary>
+        public static string Truncate(string text, int maxChars)
+        {
+            if (string.IsNullOrEmpty(text) || maxChars <= 0) return "";
+            if (text.Length <= maxChars) return text;
+            if (maxChars == 1) return EllipsisChar.ToString();
+            string head = text.Substring(0, maxChars - 1).TrimEnd();
+            return head + EllipsisChar;
+        }
+
+        /// <summary>Applies Truncate(line, maxCharsPerLine) to each "\n"-separated line of `text`; null / empty -> "".</summary>
+        public static string TruncateLines(string text, int maxCharsPerLine)
+        {
+            if (string.IsNullOrEmpty(text) || maxCharsPerLine <= 0) return "";
+            string[] lines = text.Split('\n');
+            for (int i = 0; i < lines.Length; i++) lines[i] = Truncate(lines[i], maxCharsPerLine);
+            return string.Join("\n", lines);
         }
 
         // ------------------------------------------------------------------ city view

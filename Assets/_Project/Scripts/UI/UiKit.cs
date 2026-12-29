@@ -280,13 +280,24 @@ namespace Underlord.UI
             return _font;
         }
 
+        /// <summary>Smallest font size BestFit may shrink a label to (never above the authored size).</summary>
+        public const int BestFitMinSize = 10;
+
         /// <summary>
         /// Creates a Text child with fixed placement (anchor, pivot, position, size), font size,
-        /// weight, alignment and colour. Wrap = true sets HorizontalWrapMode.Wrap; wrap = false
-        /// lets the text overflow horizontally. Never a raycast target.
+        /// weight, alignment and colour. The text never escapes its rect:
+        ///   verticalOverflow = VerticalWrapMode.Truncate always (legacy Text clips extra lines);
+        ///   horizontalOverflow = HorizontalWrapMode.Wrap always — legacy uGUI only has Wrap and
+        ///   Overflow for the horizontal axis (there is no HorizontalWrapMode.Truncate), so Wrap
+        ///   is the only value that keeps a label inside its own width; anything that still does
+        ///   not fit is clipped vertically by the Truncate above / by the parent RectMask2D.
+        /// The wrap flag is kept for signature compatibility (both values produce Wrap).
+        /// bestFit = true enables resizeTextForBestFit with min = BestFitMinSize (or fontSize when
+        /// smaller) and max = fontSize — for titles / headlines that must never clip.
+        /// Never a raycast target.
         /// </summary>
         public static Text MakeText(Transform parent, string name, string content, int fontSize, Color color, bool bold, TextAnchor alignment,
-            float ax, float ay, float px, float py, float x, float y, float w, float h, bool wrap = false)
+            float ax, float ay, float px, float py, float x, float y, float w, float h, bool wrap = false, bool bestFit = false)
         {
             GameObject go = NewUiObject(name, parent);
             Place(RectOf(go), ax, ay, px, py, x, y, w, h);
@@ -298,10 +309,59 @@ namespace Underlord.UI
             text.alignment = alignment;
             text.color = color;
             text.text = content ?? "";
-            text.horizontalOverflow = wrap ? HorizontalWrapMode.Wrap : HorizontalWrapMode.Overflow;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+            if (bestFit)
+            {
+                text.resizeTextForBestFit = true;
+                text.resizeTextMinSize = fontSize < BestFitMinSize ? fontSize : BestFitMinSize;
+                text.resizeTextMaxSize = fontSize;
+            }
+            else
+            {
+                text.resizeTextForBestFit = false;
+            }
             text.raycastTarget = false;
             return text;
+        }
+
+        /// <summary>
+        /// Idempotent, allocation-free overflow guard for any legacy uGUI Text (prefab or runtime):
+        /// vertical always Truncate; horizontal always Wrap (legacy uGUI has no horizontal truncate,
+        /// so an Overflow value becomes Wrap — the only mode that stays inside the width); raycast
+        /// target false. Never changes the font, rect, alignment or colour.
+        /// </summary>
+        public static void ClampText(Text text)
+        {
+            if (text == null) return;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+            text.raycastTarget = false;
+        }
+
+        /// <summary>
+        /// Idempotent RectMask2D guard: returns the existing RectMask2D on the GameObject or adds
+        /// one. Put it on a content container / card (never on a full-screen dimmer or root) so
+        /// children clip to the container rect.
+        /// </summary>
+        public static RectMask2D EnsureMask(GameObject go)
+        {
+            if (go == null) return null;
+            RectMask2D mask = go.GetComponent<RectMask2D>();
+            if (mask == null) mask = go.AddComponent<RectMask2D>();
+            return mask;
+        }
+
+        /// <summary>Component overload of EnsureMask (Image / Text / RectTransform / MonoBehaviour).</summary>
+        public static RectMask2D EnsureMask(Component target)
+        {
+            return target == null ? null : EnsureMask(target.gameObject);
+        }
+
+        /// <summary>Transform overload of EnsureMask.</summary>
+        public static RectMask2D EnsureMask(Transform target)
+        {
+            return target == null ? null : EnsureMask(target.gameObject);
         }
     }
 }

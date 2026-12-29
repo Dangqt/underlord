@@ -567,6 +567,7 @@ namespace Underlord.UI
 
             Image frame = UiKit.MakeSizedImage(panel.transform, "READING_Frame", UiKit.Round16(), UiKit.PanelOpaque,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardWidth, CardHeight, true);
+            UiKit.EnsureMask(frame);
             Transform ft = frame.transform;
             UiKit.MakeSizedImage(ft, "READING_Outline", UiKit.Outline16(), UiKit.Line,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardWidth, CardHeight, false);

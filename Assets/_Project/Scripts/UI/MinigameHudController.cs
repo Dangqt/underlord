@@ -427,11 +427,15 @@ namespace Underlord.UI
             t.fontSize = FlavourFontSize;
             t.fontStyle = FontStyle.Bold;
             t.alignment = TextAnchor.MiddleCenter;
-            t.horizontalOverflow = HorizontalWrapMode.Overflow;
-            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Truncate;
             t.raycastTarget = false;
             t.color = missStampColor;
             t.text = "";
+            // The flavour line is 760 x 32 on its own: clamp it (Truncate/Wrap) and mask its own
+            // rect with RectMask2D so a long miss line clips instead of bleeding across the HUD.
+            UiKit.ClampText(t);
+            UiKit.EnsureMask(go);
             _flavourText = t;
             return t;
         }

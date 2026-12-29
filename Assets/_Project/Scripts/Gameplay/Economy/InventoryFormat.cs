@@ -267,6 +267,25 @@ namespace Underlord.UI
             return MorePrefix + I(hidden < 0 ? 0 : hidden) + " more";
         }
 
+        /// <summary>
+        /// Carried bottle stacks that do not fit on the SlotCount (8) hotbar cards (0 when they
+        /// all fit). Slot-less configs (BalanceConfig.hotbarSlots &lt;= 0: playerBottleCap applies,
+        /// so more than 8 distinct stacks can be carried) would otherwise hide real carried
+        /// stacks — InventoryUI shows the overflow so no bought bottle is invisible.
+        /// </summary>
+        public static int HiddenBottles(int stackCount, int visibleSlots = SlotCount)
+        {
+            if (visibleSlots <= 0 || stackCount <= visibleSlots) return 0;
+            return stackCount - visibleSlots;
+        }
+
+        /// <summary>Overflow line under the bottle grid: "+N more bottles" ("+1 more bottle").</summary>
+        public static string ExtraBottlesLine(int hidden)
+        {
+            int n = hidden < 0 ? 0 : hidden;
+            return MorePrefix + I(n) + (n == 1 ? " more bottle" : " more bottles");
+        }
+
         /// <summary>Mix-ins hidden behind "+N more" when only `maxVisible` rows fit (0 when everything fits).</summary>
         public static int IngredientHidden(int count, int maxVisible)
         {

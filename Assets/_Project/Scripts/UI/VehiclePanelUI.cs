@@ -439,6 +439,7 @@ namespace Underlord.UI
             Image bg = UiKit.MakeSizedImage(transform, PanelNodeName, UiKit.Round16(), UiKit.Panel,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, PanelWidth, PanelHeight, true);
             _panel = bg.gameObject;
+            UiKit.EnsureMask(bg);
             UiKit.MakeImage(_panel.transform, FrameNodeName, UiKit.Outline16(), UiKit.Line,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, false);
 
