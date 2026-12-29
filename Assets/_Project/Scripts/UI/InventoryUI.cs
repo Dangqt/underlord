@@ -388,6 +388,14 @@ namespace Underlord.UI
             if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { HandleKey(KeyCode.S); return; }
             if (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow)) { HandleKey(KeyCode.A); return; }
             if (Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.RightArrow)) { HandleKey(KeyCode.D); return; }
+            if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) { SelectSlot(0); return; }
+            if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) { SelectSlot(1); return; }
+            if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) { SelectSlot(2); return; }
+            if (Input.GetKeyDown(KeyCode.Alpha4) || Input.GetKeyDown(KeyCode.Keypad4)) { SelectSlot(3); return; }
+            if (Input.GetKeyDown(KeyCode.Alpha5) || Input.GetKeyDown(KeyCode.Keypad5)) { SelectSlot(4); return; }
+            if (Input.GetKeyDown(KeyCode.Alpha6) || Input.GetKeyDown(KeyCode.Keypad6)) { SelectSlot(5); return; }
+            if (Input.GetKeyDown(KeyCode.Alpha7) || Input.GetKeyDown(KeyCode.Keypad7)) { SelectSlot(6); return; }
+            if (Input.GetKeyDown(KeyCode.Alpha8) || Input.GetKeyDown(KeyCode.Keypad8)) { SelectSlot(7); return; }
 #endif
         }
 
@@ -527,6 +535,14 @@ namespace Underlord.UI
                 case KeyCode.LeftArrow: MoveSelection(-1, 0); return true;
                 case KeyCode.D:
                 case KeyCode.RightArrow: MoveSelection(1, 0); return true;
+                case KeyCode.Alpha1: case KeyCode.Keypad1: SelectSlot(0); return true;
+                case KeyCode.Alpha2: case KeyCode.Keypad2: SelectSlot(1); return true;
+                case KeyCode.Alpha3: case KeyCode.Keypad3: SelectSlot(2); return true;
+                case KeyCode.Alpha4: case KeyCode.Keypad4: SelectSlot(3); return true;
+                case KeyCode.Alpha5: case KeyCode.Keypad5: SelectSlot(4); return true;
+                case KeyCode.Alpha6: case KeyCode.Keypad6: SelectSlot(5); return true;
+                case KeyCode.Alpha7: case KeyCode.Keypad7: SelectSlot(6); return true;
+                case KeyCode.Alpha8: case KeyCode.Keypad8: SelectSlot(7); return true;
                 default: return false;
             }
         }

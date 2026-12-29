@@ -17,7 +17,7 @@ namespace Underlord.Core.Tests
         [Test]
         public void Tabs_SevenTabsCopyAndIndexes()
         {
-            Assert.AreEqual(7, PhoneTabsFormat.TabCount);
+            Assert.AreEqual(8, PhoneTabsFormat.TabCount);
             Assert.AreEqual(0, PhoneTabsFormat.TabMessages);
             Assert.AreEqual(1, PhoneTabsFormat.TabProducts);
             Assert.AreEqual(2, PhoneTabsFormat.TabDeliveries);
@@ -25,7 +25,8 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(4, PhoneTabsFormat.TabDealers);
             Assert.AreEqual(5, PhoneTabsFormat.TabBank);
             Assert.AreEqual(6, PhoneTabsFormat.TabLedger);
-            Assert.AreEqual(7, PhoneTabsFormat.TabNames.Length);
+            Assert.AreEqual(7, PhoneTabsFormat.TabBusinesses);
+            Assert.AreEqual(8, PhoneTabsFormat.TabNames.Length);
             Assert.AreEqual("Messages", PhoneTabsFormat.TabNames[0]);
             Assert.AreEqual("Products", PhoneTabsFormat.TabNames[1]);
             Assert.AreEqual("Deliveries", PhoneTabsFormat.TabNames[2]);
@@ -33,12 +34,14 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Dealers", PhoneTabsFormat.TabNames[4]);
             Assert.AreEqual("Bank", PhoneTabsFormat.TabNames[5]);
             Assert.AreEqual("Ledger", PhoneTabsFormat.TabNames[6]);
+            Assert.AreEqual("Businesses", PhoneTabsFormat.TabNames[7]);
             Assert.AreEqual("Messages", PhoneTabsFormat.TabWord(0));
             Assert.AreEqual("Dealers", PhoneTabsFormat.TabWord(4));
             Assert.AreEqual("Bank", PhoneTabsFormat.TabWord(5));
             Assert.AreEqual("Ledger", PhoneTabsFormat.TabWord(6));
+            Assert.AreEqual("Businesses", PhoneTabsFormat.TabWord(7));
             Assert.AreEqual("", PhoneTabsFormat.TabWord(-1));
-            Assert.AreEqual("", PhoneTabsFormat.TabWord(7));
+            Assert.AreEqual("", PhoneTabsFormat.TabWord(8));
             Assert.AreEqual("> Messages", PhoneTabsFormat.TabLabel(0, true));
             Assert.AreEqual("Messages", PhoneTabsFormat.TabLabel(0, false));
             Assert.AreEqual("> Dealers", PhoneTabsFormat.TabLabel(4, true));
@@ -46,8 +49,9 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Bank", PhoneTabsFormat.TabLabel(5, false));
             Assert.AreEqual("> Ledger", PhoneTabsFormat.TabLabel(6, true));
             Assert.AreEqual("Ledger", PhoneTabsFormat.TabLabel(6, false));
+            Assert.AreEqual("> Businesses", PhoneTabsFormat.TabLabel(7, true));
             Assert.AreEqual("Products", PhoneTabsFormat.TabLabel(1, false));
-            Assert.AreEqual("", PhoneTabsFormat.TabLabel(7, true));
+            Assert.AreEqual("", PhoneTabsFormat.TabLabel(8, true));
         }
 
         [Test]
@@ -66,7 +70,7 @@ namespace Underlord.Core.Tests
         [Test]
         public void Tabs_PrefabNodeNames()
         {
-            Assert.AreEqual(7, PhoneTabsFormat.PageNodeNames.Length);
+            Assert.AreEqual(8, PhoneTabsFormat.PageNodeNames.Length);
             Assert.AreEqual("PHONE_Feed", PhoneTabsFormat.PageNodeName(0));
             Assert.AreEqual("PHONE_Page_Products", PhoneTabsFormat.PageNodeName(1));
             Assert.AreEqual("PHONE_Page_Deliveries", PhoneTabsFormat.PageNodeName(2));
@@ -74,15 +78,17 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("PHONE_Page_Dealers", PhoneTabsFormat.PageNodeName(4));
             Assert.AreEqual("PHONE_Page_Bank", PhoneTabsFormat.PageNodeName(5));
             Assert.AreEqual("PHONE_Page_Ledger", PhoneTabsFormat.PageNodeName(6));
+            Assert.AreEqual("PHONE_Page_Businesses", PhoneTabsFormat.PageNodeName(7));
             Assert.AreEqual("", PhoneTabsFormat.PageNodeName(-1));
             Assert.AreEqual("PHONE_Tab_1", PhoneTabsFormat.TabNodeName(0));
             Assert.AreEqual("PHONE_Tab_5", PhoneTabsFormat.TabNodeName(4));
             Assert.AreEqual("PHONE_Tab_6", PhoneTabsFormat.TabNodeName(5));
             Assert.AreEqual("PHONE_Tab_7", PhoneTabsFormat.TabNodeName(6));
+            Assert.AreEqual("PHONE_Tab_8", PhoneTabsFormat.TabNodeName(7));
             Assert.AreEqual("PHONE_Tab_6_Label", PhoneTabsFormat.TabLabelNodeName(5));
             Assert.AreEqual("PHONE_Tab_7_Label", PhoneTabsFormat.TabLabelNodeName(6));
             Assert.AreEqual("PHONE_Tab_3_Label", PhoneTabsFormat.TabLabelNodeName(2));
-            Assert.AreEqual("", PhoneTabsFormat.TabNodeName(7));
+            Assert.AreEqual("", PhoneTabsFormat.TabNodeName(8));
             Assert.AreEqual("", PhoneTabsFormat.TabLabelNodeName(-1));
         }
 
@@ -93,17 +99,18 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(4, PhoneTabsFormat.NextTab(3, 1));
             Assert.AreEqual(5, PhoneTabsFormat.NextTab(4, 1));
             Assert.AreEqual(6, PhoneTabsFormat.NextTab(5, 1));
-            Assert.AreEqual(0, PhoneTabsFormat.NextTab(6, 1));
-            Assert.AreEqual(6, PhoneTabsFormat.NextTab(0, -1));
+            Assert.AreEqual(7, PhoneTabsFormat.NextTab(6, 1));
+            Assert.AreEqual(0, PhoneTabsFormat.NextTab(7, 1));
+            Assert.AreEqual(7, PhoneTabsFormat.NextTab(0, -1));
             Assert.AreEqual(0, PhoneTabsFormat.NextTab(1, -1));
             Assert.AreEqual(2, PhoneTabsFormat.NextTab(0, 2));
-            Assert.AreEqual(5, PhoneTabsFormat.NextTab(0, -2));
+            Assert.AreEqual(6, PhoneTabsFormat.NextTab(0, -2));
             Assert.AreEqual(2, PhoneTabsFormat.NextTab(2, 0));
             Assert.AreEqual(0, PhoneTabsFormat.NextTab(99, 0));
-            Assert.AreEqual(1, PhoneTabsFormat.NextTab(-7, 1));
-            Assert.AreEqual(2, PhoneTabsFormat.NextTab(0, 9));
-            Assert.AreEqual(5, PhoneTabsFormat.NextTab(0, 12));
-            Assert.AreEqual(4, PhoneTabsFormat.NextTab(4, 7));
+            Assert.AreEqual(1, PhoneTabsFormat.NextTab(-8, 1));
+            Assert.AreEqual(1, PhoneTabsFormat.NextTab(0, 9));
+            Assert.AreEqual(4, PhoneTabsFormat.NextTab(0, 12));
+            Assert.AreEqual(4, PhoneTabsFormat.NextTab(4, 8));
         }
 
         [Test]
@@ -488,7 +495,7 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("", PhoneTabsFormat.TabWord(100));
             Assert.AreEqual("", PhoneTabsFormat.PageTitle(null == null ? -1 : 0));
             Assert.AreEqual("", PhoneTabsFormat.TabLabel(-3, true));
-            Assert.AreEqual("", PhoneTabsFormat.PageNodeName(7));
+            Assert.AreEqual("", PhoneTabsFormat.PageNodeName(8));
             Assert.AreEqual("", PhoneTabsFormat.TabNodeName(-1));
             Assert.AreEqual("", PhoneTabsFormat.TabLabelNodeName(100));
             Assert.AreEqual("", PhoneTabsFormat.ProductLine(null, 0, 0));

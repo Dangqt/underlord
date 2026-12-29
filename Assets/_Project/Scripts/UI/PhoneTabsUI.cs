@@ -96,6 +96,8 @@ namespace Underlord.UI
         [SerializeField] private Text bankFeedbackText;         // PHONE_Bank_Feedback (optional: green/red feedback; else feedback is appended to bankText)
         [SerializeField] private GameObject ledgerPageRoot;     // PHONE_Page_Ledger (Phase 2, PM T-36; read-only)
         [SerializeField] private Text ledgerText;
+        [SerializeField] private GameObject businessesPageRoot; // PHONE_Page_Businesses
+        [SerializeField] private Text businessesText;
 
         [Header("Behaviour")]
         [Tooltip("Build PHONE_Tabs + its pages in code when no serialized nodes are assigned.")]
@@ -127,6 +129,10 @@ namespace Underlord.UI
         private int _bankSelected;
         private string _bankValue = "";
         private string _ledgerValue = "";
+        private string _businessesValue = "";
+        private int _bizSelected;
+        private string _bizFeedback = "";
+        private readonly List<string> _bizSiteIds = new List<string>();
         private string _bankPageValue = "";
         private string _bankFeedbackValue = "";
         private bool _bankFeedbackError = false;
@@ -267,6 +273,18 @@ namespace Underlord.UI
                 if (Input.GetKeyDown(KeyCode.Alpha5) || Input.GetKeyDown(KeyCode.Keypad5)) { SetTab(4); return; }
                 if (Input.GetKeyDown(KeyCode.Alpha6) || Input.GetKeyDown(KeyCode.Keypad6)) { SetTab(5); return; }
                 if (Input.GetKeyDown(KeyCode.Alpha7) || Input.GetKeyDown(KeyCode.Keypad7)) { SetTab(6); return; }
+                if (Input.GetKeyDown(KeyCode.Alpha8) || Input.GetKeyDown(KeyCode.Keypad8)) { SetTab(7); return; }
+                if (_activeTab == PhoneTabsFormat.TabBusinesses)
+                {
+                    if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) { MoveBusinessSelection(-1); return; }
+                    if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) { MoveBusinessSelection(1); return; }
+                    if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space)) { ActOnSelectedBusiness(); return; }
+                    if (Input.GetKeyDown(KeyCode.U)) { UpgradeSelectedBusinessLab(); return; }
+                    if (Input.GetKeyDown(KeyCode.C)) { CollectAllCityBusinesses(); return; }
+                    if (Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.E)) { NextTab(1); return; }
+                    if (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.Q)) { NextTab(-1); return; }
+                    return;
+                }
                 if (_activeTab == PhoneTabsFormat.TabDeliveries)
                 {
                     // Deliveries page: W/S (or Up/Down) selects a row, Enter accepts an offer / completes a deal,
@@ -733,6 +751,7 @@ namespace Underlord.UI
             // Bank: with a dedicated feedback node the page body drops the feedback line and the
             // node shows it green (success) / red (error); without one the page text carries it.
             SetText(ledgerText, _ledgerValue);
+            SetText(businessesText, _businessesValue);
             SetText(bankText, bankFeedbackText != null ? _bankPageValue : _bankValue);
             if (bankFeedbackText != null)
             {
@@ -748,6 +767,7 @@ namespace Underlord.UI
             SetPageVisible(dealersPageRoot, dealersText, visible && _activeTab == PhoneTabsFormat.TabDealers);
             SetPageVisible(bankPageRoot, bankText, visible && _activeTab == PhoneTabsFormat.TabBank);
             SetPageVisible(ledgerPageRoot, ledgerText, visible && _activeTab == PhoneTabsFormat.TabLedger);
+            SetPageVisible(businessesPageRoot, businessesText, visible && _activeTab == PhoneTabsFormat.TabBusinesses);
             if (mapButton != null) mapButton.interactable = visible && _activeTab == PhoneTabsFormat.TabMap && ResolveMap() != null;
         }
 
@@ -853,8 +873,8 @@ namespace Underlord.UI
 
             GameObject tabs = NewUiObject("PHONE_Tabs", root);
             RectTransform trt = RectOf(tabs);
-            // 7 tabs x 44 px + hint + page well (190) + bank feedback line: 380 x 600.
-            Place(trt, 0.5f, 0.5f, 1f, 0.5f, -400f, 0f, 380f, 600f);
+            // 8 tabs x 42 px + hint + page well (210) + bank feedback line: 380 x 650.
+            Place(trt, 0.5f, 0.5f, 1f, 0.5f, -400f, 0f, 380f, 650f);
             Image timg = tabs.AddComponent<Image>();
             UiKit.Style(timg, UiKit.Round16(), PhoneColor, true);
             stripRoot = tabs;
@@ -870,7 +890,7 @@ namespace Underlord.UI
             {
                 GameObject go = NewUiObject(PhoneTabsFormat.TabNodeName(i), tabs.transform);
                 RectTransform rt = RectOf(go);
-                Place(rt, 0f, 1f, 0f, 1f, 10f, -10f - i * 44f, 360f, 40f);
+                Place(rt, 0f, 1f, 0f, 1f, 10f, -10f - i * 42f, 360f, 38f);
                 Image img = go.AddComponent<Image>();
                 UiKit.Style(img, UiKit.Pill(), RowColor, true);
                 tabImages[i] = img;
@@ -880,8 +900,8 @@ namespace Underlord.UI
                 tabLabels[i] = label;
             }
 
-            tabHintText = CreateText(tabs.transform, "PHONE_Tab_Hint", PhoneTabsFormat.NavHint, 17, HintColor, false, TextAnchor.UpperLeft, 0f);
-            Place(RectOf(tabHintText.gameObject), 0f, 1f, 0f, 1f, 10f, -315f, 360f, 40f);
+            tabHintText = CreateText(tabs.transform, "PHONE_Tab_Hint", PhoneTabsFormat.NavHint, 16, HintColor, false, TextAnchor.UpperLeft, 0f);
+            Place(RectOf(tabHintText.gameObject), 0f, 1f, 0f, 1f, 10f, -350f, 360f, 38f);
 
             productsText = CreatePage(tabs.transform, "PHONE_Page_Products");
             productsPageRoot = productsText.gameObject;
@@ -895,8 +915,10 @@ namespace Underlord.UI
             bankPageRoot = bankText.gameObject;
             ledgerText = CreatePage(tabs.transform, "PHONE_Page_Ledger");
             ledgerPageRoot = ledgerText.gameObject;
+            businessesText = CreatePage(tabs.transform, "PHONE_Page_Businesses");
+            businessesPageRoot = businessesText.gameObject;
             bankFeedbackText = CreateText(tabs.transform, "PHONE_Bank_Feedback", "", 17, Green, false, TextAnchor.UpperLeft, 10f);
-            Place(RectOf(bankFeedbackText.gameObject), 0f, 1f, 0f, 1f, 10f, -550f, 360f, 24f);
+            Place(RectOf(bankFeedbackText.gameObject), 0f, 1f, 0f, 1f, 10f, -606f, 360f, 24f);
             SetActiveSafe(bankFeedbackText.gameObject, false);
 
             _runtimeBuilt = true;
@@ -915,7 +937,7 @@ namespace Underlord.UI
         {
             Text text = CreateText(parent, name, "", 18, Cream, false, TextAnchor.UpperLeft, 10f);
             RectTransform rt = RectOf(text.gameObject);
-            Place(rt, 0f, 1f, 0f, 1f, 10f, -356f, 360f, 190f);
+            Place(rt, 0f, 1f, 0f, 1f, 10f, -390f, 360f, 210f);
             return text;
         }
 
@@ -1201,6 +1223,124 @@ namespace Underlord.UI
                 dayLines.Add(PhoneTabsFormat.LedgerNetLine(ledger.NetChange));
             }
             _ledgerValue = PhoneTabsFormat.LedgerText(cashLine, tributeLine, traitLine, day, dayLines);
+            ComputeBusinesses(gm, hasGame);
+        }
+
+        private void ComputeBusinesses(GameManager gm, bool hasGame)
+        {
+            _bizSiteIds.Clear();
+            if (!hasGame || gm == null || gm.State == null || gm.State.player == null || gm.Catalog == null)
+            {
+                _businessesValue = "No active run.";
+                return;
+            }
+            string cityId = gm.State.player.currentCityId ?? "";
+            CityState cs = gm.State.FindCity(cityId);
+            if (cs == null || cs.businesses == null || cs.businesses.Count == 0)
+            {
+                _businessesValue = "No businesses in this city.";
+                return;
+            }
+
+            int ownedCount = 0;
+            int totalPassiveHr = 0;
+            int totalReady = 0;
+            for (int i = 0; i < cs.businesses.Count; i++)
+            {
+                BusinessState b = cs.businesses[i];
+                if (b == null) continue;
+                _bizSiteIds.Add(b.siteId);
+                if (b.owner == OwnerIds.Player)
+                {
+                    ownedCount++;
+                    totalReady += b.stockpile;
+                    BusinessSiteData bsite = gm.Catalog.FindSite(b.siteId);
+                    if (bsite != null && bsite.incomePerTick > 0) totalPassiveHr += bsite.incomePerTick;
+                }
+            }
+            if (_bizSiteIds.Count == 0) { _businessesValue = "No businesses."; return; }
+            if (_bizSelected < 0) _bizSelected = 0;
+            if (_bizSelected >= _bizSiteIds.Count) _bizSelected = _bizSiteIds.Count - 1;
+
+            List<string> lines = new List<string>();
+            lines.Add("BIZ · " + gm.CityName(cityId) + " (" + ownedCount + "/" + _bizSiteIds.Count + ") · +$" + totalPassiveHr + "/hr · $" + totalReady + " ready");
+
+            int window = 5;
+            int start = Mathf.Max(0, Mathf.Min(_bizSelected - 2, _bizSiteIds.Count - window));
+            int end = Mathf.Min(_bizSiteIds.Count, start + window);
+            for (int i = start; i < end; i++)
+            {
+                BusinessState bs = cs.businesses[i];
+                if (bs == null) continue;
+                BusinessData def = gm.Catalog.FindBusinessByKind(bs.kind);
+                BusinessSiteData site = gm.Catalog.FindSite(bs.siteId);
+                string name = def != null && !string.IsNullOrEmpty(def.displayName) ? def.displayName : bs.kind;
+                int rate = site != null ? site.incomePerTick : 0;
+                string prefix = i == _bizSelected ? "> " : "  ";
+                if (bs.owner == OwnerIds.Player)
+                {
+                    string extra = bs.stockpile > 0 ? ("$" + bs.stockpile + " ready") : ("+$" + rate + "/hr");
+                    if (bs.labLevel > 0) extra += " · L" + bs.labLevel;
+                    lines.Add(prefix + name + " · YOURS · " + extra);
+                }
+                else
+                {
+                    int ask = def != null ? def.askPrice : 0;
+                    lines.Add(prefix + name + " · Buy $" + ask + " (+$" + rate + "/hr)");
+                }
+            }
+            if (!string.IsNullOrEmpty(_bizFeedback))
+                lines.Add(_bizFeedback);
+            else
+                lines.Add("[W/S] pick · [Enter] buy/collect · [C] all · [U] lab");
+            _businessesValue = string.Join("\n", lines.ToArray());
+        }
+
+        private void MoveBusinessSelection(int delta)
+        {
+            if (_bizSiteIds.Count <= 0) return;
+            _bizSelected = Wrap(_bizSelected + delta, _bizSiteIds.Count);
+            _bizFeedback = "";
+            Refresh();
+        }
+
+        private void ActOnSelectedBusiness()
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || _bizSelected < 0 || _bizSelected >= _bizSiteIds.Count) return;
+            string siteId = _bizSiteIds[_bizSelected];
+            BusinessState bs = gm.State.FindBusiness(siteId, out _);
+            if (bs == null) return;
+            if (bs.owner == OwnerIds.Player)
+            {
+                int paid = gm.CollectSite(siteId);
+                _bizFeedback = paid > 0 ? ("Collected $" + paid + " passive income!") : "Accruing hourly — check back soon.";
+            }
+            else
+            {
+                CoreResult res = gm.TryBuyBusiness(siteId);
+                _bizFeedback = res.success ? ("Bought " + bs.kind + "! Passive income active.") : (string.IsNullOrEmpty(res.error) ? "Purchase failed." : res.error);
+            }
+            Refresh();
+        }
+
+        private void CollectAllCityBusinesses()
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.State.player == null) return;
+            int paid = gm.CollectCity(gm.State.player.currentCityId ?? "");
+            _bizFeedback = paid > 0 ? ("Collected $" + paid + " from all owned sites!") : "No stockpile cash ready yet.";
+            Refresh();
+        }
+
+        private void UpgradeSelectedBusinessLab()
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || _bizSelected < 0 || _bizSelected >= _bizSiteIds.Count) return;
+            string siteId = _bizSiteIds[_bizSelected];
+            CoreResult res = gm.TryUpgradeLab(siteId);
+            _bizFeedback = res.success ? "Upgraded lab!" : (string.IsNullOrEmpty(res.error) ? "Cannot upgrade lab." : res.error);
+            Refresh();
         }
 
         private static string ProductNameOf(GameManager gm, string productId)

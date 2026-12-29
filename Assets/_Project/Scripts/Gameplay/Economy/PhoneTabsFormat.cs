@@ -26,7 +26,7 @@ namespace Underlord.UI
     /// </summary>
     public static class PhoneTabsFormat
     {
-        public const int TabCount = 7;
+        public const int TabCount = 8;
         public const int TabMessages = 0;
         public const int TabProducts = 1;
         public const int TabDeliveries = 2;
@@ -34,14 +34,15 @@ namespace Underlord.UI
         public const int TabDealers = 4;
         public const int TabBank = 5;
         public const int TabLedger = 6;
+        public const int TabBusinesses = 7;
 
         /// <summary>Tab words in strip order.</summary>
-        public static readonly string[] TabNames = { "Messages", "Products", "Deliveries", "Map", "Dealers", "Bank", "Ledger" };
+        public static readonly string[] TabNames = { "Messages", "Products", "Deliveries", "Map", "Dealers", "Bank", "Ledger", "Businesses" };
 
-        private static readonly string[] PageTitles = { "MESSAGES", "PRODUCTS", "DELIVERIES", "MAP", "DEALERS", "BANK", "LEDGER" };
+        private static readonly string[] PageTitles = { "MESSAGES", "PRODUCTS", "DELIVERIES", "MAP", "DEALERS", "BANK", "LEDGER", "BUSINESSES" };
 
-        /// <summary>Prefab node names of the seven page roots (index = tab index).</summary>
-        public static readonly string[] PageNodeNames = { "PHONE_Feed", "PHONE_Page_Products", "PHONE_Page_Deliveries", "PHONE_Page_Map", "PHONE_Page_Dealers", "PHONE_Page_Bank", "PHONE_Page_Ledger" };
+        /// <summary>Prefab node names of the eight page roots (index = tab index).</summary>
+        public static readonly string[] PageNodeNames = { "PHONE_Feed", "PHONE_Page_Products", "PHONE_Page_Deliveries", "PHONE_Page_Map", "PHONE_Page_Dealers", "PHONE_Page_Bank", "PHONE_Page_Ledger", "PHONE_Page_Businesses" };
 
         // ------------------------------------------------------------------ hints
 
@@ -56,6 +57,8 @@ namespace Underlord.UI
         public const string BankActionHint = "[W/S] row · [Enter] confirm";
         /// <summary>Extra hint on the Deliveries tab (W/S selects an offer/deal row, Enter accepts / completes it, D declines an offer).</summary>
         public const string DeliveriesActionHint = "[W/S] row · [Enter] confirm";
+        /// <summary>Extra hint on the Businesses tab (W/S pick site, Enter buy/collect, C collect all, U upgrade lab).</summary>
+        public const string BusinessesActionHint = "[W/S] pick · [Enter] act";
 
         // ------------------------------------------------------------------ placeholder copy (§2.2 / copy table)
 
@@ -150,6 +153,7 @@ namespace Underlord.UI
             if (tabIndex == TabMap) line += Sep + MapActionHint;
             if (tabIndex == TabDeliveries) line += Sep + DeliveriesActionHint;
             if (tabIndex == TabBank) line += Sep + BankActionHint;
+            if (tabIndex == TabBusinesses) line += Sep + BusinessesActionHint;
             if (crewAvailable) line += Sep + "[C] Crew";
             line += Sep + "[Tab] close";
             return line;

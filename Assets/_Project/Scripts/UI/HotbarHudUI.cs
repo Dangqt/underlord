@@ -289,6 +289,19 @@ namespace Underlord.UI
 
         private void Update()
         {
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (_visible && UIScreenStack.CurrentLayer == UILayer.WorldHud && !UIScreenStack.ClosedThisFrame)
+            {
+                if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) SetSelected(0);
+                else if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) SetSelected(1);
+                else if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) SetSelected(2);
+                else if (Input.GetKeyDown(KeyCode.Alpha4) || Input.GetKeyDown(KeyCode.Keypad4)) SetSelected(3);
+                else if (Input.GetKeyDown(KeyCode.Alpha5) || Input.GetKeyDown(KeyCode.Keypad5)) SetSelected(4);
+                else if (Input.GetKeyDown(KeyCode.Alpha6) || Input.GetKeyDown(KeyCode.Keypad6)) SetSelected(5);
+                else if (Input.GetKeyDown(KeyCode.Alpha7) || Input.GetKeyDown(KeyCode.Keypad7)) SetSelected(6);
+                else if (Input.GetKeyDown(KeyCode.Alpha8) || Input.GetKeyDown(KeyCode.Keypad8)) SetSelected(7);
+            }
+#endif
             UpdateBadge();
             _timer += Time.unscaledDeltaTime;
             if (_timer >= RefreshInterval) RefreshNow();
