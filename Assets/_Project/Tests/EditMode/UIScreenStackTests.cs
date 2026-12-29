@@ -203,6 +203,11 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(UILayer.System, UIScreenRules.LayerFor("ConfirmModalUI"), "ConfirmModalUI -> System");
             Assert.AreEqual("confirm", UIScreenRules.ScreenIdFor("ConfirmModalUI"), "ConfirmModalUI id confirm");
             Assert.AreEqual(UIInputMap.UI_System, UIScreenRules.InputMapForType("ConfirmModalUI"), "ConfirmModalUI map UI_System");
+            // Inventory screen ("DUFFEL BAG", [I]): Meta "inventory" (cursor free, UI_Modal, timeScale 0, hides the HUD)
+            Assert.AreEqual(UILayer.Meta, UIScreenRules.LayerFor("InventoryUI"), "InventoryUI -> Meta");
+            Assert.AreEqual("inventory", UIScreenRules.ScreenIdFor("InventoryUI"), "InventoryUI id inventory");
+            Assert.AreEqual(UIInputMap.UI_Modal, UIScreenRules.InputMapForType("InventoryUI"), "InventoryUI map UI_Modal");
+            Assert.IsTrue(UIScreenRules.IsKnownScreenType("InventoryUI"), "InventoryUI known");
         }
 
         [Test]

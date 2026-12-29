@@ -1515,6 +1515,9 @@ namespace Underlord.EditorTools
             Add<PhoneTabsUI>(hud, ctx);
             // Phase 1 UI (Theo): bottom 8-slot hotbar + prompt keycap badge, runtime-built under HUD_Canvas (zero serialized fields).
             Add<HotbarHudUI>(hud, ctx);
+            // Inventory ("Duffel Bag") screen + [I] hotkey (own-file MonoBehaviour, Meta "inventory" IScreen).
+            Add<InventoryUI>(hud, ctx);
+            Add<InventoryHotkey>(hud, ctx);
             // Rocco (user request): always-on HUD minimap (street plan + store markers + player dot), runtime-built under HUD_Canvas.
             Add<MinimapHudUI>(hud, ctx);
             // Esc pause menu (Rocco): self-building runtime panel; pauses via Time.timeScale = 0 and WorldTicker.pauseWhileOpen (IsVisible-aware).

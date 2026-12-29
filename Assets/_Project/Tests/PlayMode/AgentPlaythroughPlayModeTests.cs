@@ -375,7 +375,7 @@ namespace Underlord.Tests.PlayMode
             Expect(hotbar.IsVisible, step + ": HotbarHudUI is not visible after buying the base bottle");
             Expect(hotbar.CellHasIcon(0) && hotbar.CellIconId(0) == baseOffer.id, step + ": hotbar cell 0 icon '" + hotbar.CellIconId(0) + "' CellHasIcon=" + hotbar.CellHasIcon(0) + " (expected '" + baseOffer.id + "')");
             Expect(hotbar.Slots != null && hotbar.Slots.Count > 0 && !hotbar.Slots[0].Empty && hotbar.Slots[0].ProductId == baseOffer.id, step + ": hotbar slot 0 view-model should hold '" + baseOffer.id + "'");
-            Expect(vendor.InventoryText.Contains(baseOffer.name + " \u00D7"), step + ": vendor inventory panel should list \"" + baseOffer.name + " \u00D7…\", got \"" + OneLine(vendor.InventoryText) + "\"");
+            Expect(vendor.InventoryText.Contains(baseOffer.name + " \u00B7 Q100 \u00B7 Plain \u00B7 \u00D7"), step + ": vendor inventory panel should list the real stack row \"" + baseOffer.name + " · Q100 · Plain · ×N\", got \"" + OneLine(vendor.InventoryText) + "\"");
             Pass("buy " + baseOffer.id + " $" + baseOffer.cost + " (" + baseOffer.name + ") → clean $" + gm.State.player.cleanCash + ", dirty $" + gm.State.player.dirtyCash + ", bottles " + gm.BottleCount +
                 " · feedback \"" + vendor.Feedback + "\" · hotbar[0] icon '" + hotbar.CellIconId(0) + "' · vendor inventory \"" + OneLine(vendor.InventoryText) + "\"");
             buyBaseId = baseOffer.id;

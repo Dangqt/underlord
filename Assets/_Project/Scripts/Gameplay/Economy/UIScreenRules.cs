@@ -148,7 +148,7 @@ namespace Underlord.UI
         //     BustedUI ("busted"), StaffClipboardUI ("staff_clipboard"), TributePromptUI ("tribute"),
         //     ReadingUI ("reading", T-52 council — self-registers as IScreen; this case serves the
         //     built-in probe path), CharterBoardUI ("charter_board"), ContactsDossierUI ("contacts_dossier"),
-        //     CreditsUI ("credits", sort 30)
+        //     CreditsUI ("credits", sort 30), InventoryUI ("inventory", "DUFFEL BAG" [I] bag — sort 24)
         //   System (3, timeScale 0, UI_System):
         //     PauseMenuUI ("pause_menu"), SettingsUI ("settings"), SaveSlotsUI / SaveLoadUI ("save_load"),
         //     ConfirmModalUI / ConfirmDialogUI ("confirm")
@@ -189,6 +189,7 @@ namespace Underlord.UI
                 case "charterboardui": layer = UILayer.Meta; screenId = "charter_board"; return true;
                 case "contactsdossierui": layer = UILayer.Meta; screenId = "contacts_dossier"; return true;
                 case "creditsui": layer = UILayer.Meta; screenId = "credits"; return true;
+                case "inventoryui": layer = UILayer.Meta; screenId = "inventory"; return true;
                 // Layer 3 — System
                 case "pausemenuui": layer = UILayer.System; screenId = "pause_menu"; return true;
                 case "settingsui": layer = UILayer.System; screenId = "settings"; return true;

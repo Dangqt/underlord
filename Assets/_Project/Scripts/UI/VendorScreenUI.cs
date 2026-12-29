@@ -50,15 +50,21 @@ namespace Underlord.UI
     ///         ("Owned 3 / 20"), three bulk chips VENDOR_Bulk_0/1/2 ("+1" "+5" "+10", amber when
     ///         selected, each with _Label), VENDOR_Cost ("$5 × 5 = $25"), VENDOR_Summary
     ///         ("Bulk ×5 · $25 · clean $1,240"), VENDOR_Capacity (green / amber / red by
-    ///         VendorCapacity), VENDOR_Feedback (green success / red refusal, 2-line wrap, ≤ 48
-    ///         chars), VENDOR_Buy amber pill (+ VENDOR_Buy_Label).
+    ///         VendorCapacity; bottle offers in hotbar slot mode show the slot-aware line
+    ///         VendorScreenFormat.BottleCapacityLine: "Hotbar 3 / 8 slots — room for 100 more (5
+    ///         free slots)" / "Hotbar 8 / 8 slots — room for 2 in existing stacks" / "Hotbar 8 / 8
+    ///         slots — full" / "Only room for 2 of 5 — Hotbar 8 / 8 slots"), VENDOR_Feedback
+    ///         (green success / red refusal, 2-line wrap, ≤ 48 chars), VENDOR_Buy amber pill
+    ///         (+ VENDOR_Buy_Label).
     ///       VENDOR_Inventory (right column, x 868, y -468, 664 x 340, ui_round_8 panel):
-    ///         VENDOR_Inventory_Title "YOUR INVENTORY", VENDOR_Inventory_Count ("2 stacks · 15
-    ///         items"), 8 rows VENDOR_InvRow_1..8 (_Icon 26 x 26 / _Glyph fallback / _Name /
-    ///         _Count "×5"), VENDOR_Inventory_Empty ("Empty — nothing bought yet."). Bottles come
-    ///         from gm.State.player.bottles (product id → icon ui_icon_<productId>, stacks of the
-    ///         same product summed), ingredients from gm.State.player.ingredients (ingredientId).
-    ///         More than 8 stacks → last row "+N more" (VendorScreenFormat.InventoryText).
+    ///         VENDOR_Inventory_Title "YOUR INVENTORY", VENDOR_Inventory_Count ("3 stacks · 9
+    ///         items" — real carried stacks, never merged), 8 rows VENDOR_InvRow_1..8 (_Icon
+    ///         26 x 26 / _Glyph fallback / _Name / _Count "×5"), VENDOR_Inventory_Empty ("Empty —
+    ///         nothing bought yet."). One row per REAL stack: bottles from
+    ///         gm.State.player.bottles (each BottleStock → "Small-Batch Bourbon · Q120 · Energy
+    ///         Drink ×1", plain → "· Q100 · Plain"; icon ui_icon_<productId>), then ingredients
+    ///         from gm.State.player.ingredients ("Energy Drink" ×6). More than 8 stacks → last
+    ///         row "+N more" (VendorScreenFormat.InventoryText / InventoryRowText).
     ///       VENDOR_Hint (bottom-centre, 17 px, 14 px above the card bottom).
     ///
     /// Grid vs legacy row read-outs: VisibleRows = PageSize = 15 cells; FirstVisible = first
@@ -68,7 +74,8 @@ namespace Underlord.UI
     ///
     /// Interaction (no scroll/hover feedback loop): hover only paints the _Hover outline
     /// (VendorCellHover → SetHovered/ClearHovered; never changes _selected, never re-pages).
-    /// Clicking a cell selects exactly the offer shown in it (CellOfferIndex(slot)). Keys — see
+    /// Clicking a cell selects exactly the offer shown in it (CellOfferIndex(slot)); clicking the
+    /// ALREADY-SELECTED cell again buys it (BuySelected — same as Enter / the Buy pill). Keys — see
     /// HandleKey (legacy Input in Update, guarded IsVisible && UIScreenStack.IsTop(this) &&
     /// !ClosedThisFrame): W/A/S/D + arrows move in the 2D grid (VendorScreenFormat.GridMove:
     /// Left/Right are linear across the list and cross page edges, Up/Down wrap rows within the
@@ -78,9 +85,13 @@ namespace Underlord.UI
     /// pages (VendorWheelHandler). HoveredIndex = offer index under the pointer (-1 = none).
     ///
     /// Buy: checks the shop hours (GameManager.IsShopOpenNow), then buys as many units of the
-    /// selected offer as the selected bulk allows and the capacity (BottleCapacity for bottles,
-    /// ingredientCapPerKind for ingredients) and wallet (dirty + clean — Core's TrySpend is
-    /// dirty-first) permit: bought = min(bulk, room, wallet / unitCost). Counter-opened screens go
+    /// selected offer as the selected bulk allows and the real capacity and wallet (dirty +
+    /// clean — Core's TrySpend is dirty-first) permit: bought = min(bulk, room, wallet /
+    /// unitCost). room for a bottle offer in hotbar slot mode = BottleCapacityOf: free space in
+    /// existing same-key stacks (product, no ingredients, the offer's snapped quality, loose
+    /// tier) + free hotbar slots x itemStackLimit, clamped by BottleCapacity - carried (the same
+    /// rule Core.TryAddToHotbar / BottleStocks.AdditionalSlotsNeeded enforces); legacy slot-less
+    /// mode and ingredients use RoomFor(owned, cap). Counter-opened screens go
     /// through ShopCounterInteractable.BuyOffer(gm, offerIndex, count) (real Core TrySpend +
     /// AddBottle / AddIngredient per unit); generic offers use the same Core calls here. Never
     /// writes Core state directly. Feedback: "Bought 5 × Soda — $25." (green), partial "Bought 3
@@ -648,12 +659,21 @@ namespace Underlord.UI
             RepaintCellOutlines();
         }
 
-        /// <summary>Click on cell slot 0..PageSize-1: selects exactly the offer shown in that cell (same offer = no-op).</summary>
+        /// <summary>
+        /// Click on cell slot 0..PageSize-1: the first click selects exactly the offer shown in
+        /// that cell; clicking the ALREADY-SELECTED cell again buys it (BuySelected — same as
+        /// Enter or the Buy pill). Empty cells are ignored.
+        /// </summary>
         public void ClickCell(int slot)
         {
             if (!IsVisible) return;
             int index = CellOfferIndex(slot);
-            if (index < 0 || index == _selected) return;
+            if (index < 0) return;
+            if (index == _selected)
+            {
+                BuySelected();
+                return;
+            }
             Select(index);
         }
 
@@ -680,7 +700,7 @@ namespace Underlord.UI
         // ------------------------------------------------------------------ buy
 
         /// <summary>
-        /// Enter / Buy: buys up to the selected bulk amount of the selected offer through Core
+        /// Enter / Buy (or clicking the already-selected cell again): buys up to the selected bulk amount of the selected offer through Core
         /// (capacity + wallet permitting). Returns true when at least one unit was bought. On a
         /// full buy the feedback is green "Bought N × Name — $Total."; a partial buy reports
         /// "Bought X of N — hotbar full." / "cap reached." / "not enough cash."; refusals are red
@@ -706,13 +726,16 @@ namespace Underlord.UI
             int owned = bottle ? gm.BottleCount : gm.GetIngredientCount(offer.id);
             int cap = bottle ? gm.BottleCapacity : gm.IngredientCapacityPerKind;
             int wallet = gm.State.player.cleanCash + gm.State.player.dirtyCash;
-            int room = VendorScreenFormat.RoomFor(owned, cap);
+            // Bottles in hotbar slot mode: room = same-key stack space + free slots x itemStackLimit
+            // (clamped by BottleCapacity) — the same rule Core.TryAddToHotbar enforces.
+            bool slotMode = bottle && gm.Config.hotbarSlots > 0;
+            int room = slotMode ? BottleCapacityOf(gm, offer).room : VendorScreenFormat.RoomFor(owned, cap);
             int affordable = VendorScreenFormat.AffordableUnits(offer.unitCost, wallet);
             int attempt = Math.Min(bulk, Math.Min(room, affordable));
             int needTotal = offer.unitCost > 0 ? offer.unitCost * Math.Max(1, bulk) : 0;
             if (attempt <= 0)
             {
-                if (cap > 0 && room <= 0) return Fail(bottle ? VendorScreenFormat.HotbarFullLine : VendorScreenFormat.IngredientCapLine);
+                if (room <= 0 && (slotMode || cap > 0)) return Fail(bottle ? VendorScreenFormat.HotbarFullLine : VendorScreenFormat.IngredientCapLine);
                 return Fail(VendorScreenFormat.NotEnoughCashLine(needTotal, wallet));
             }
 
@@ -731,7 +754,7 @@ namespace Underlord.UI
             if (bought <= 0)
             {
                 string message = VendorScreenFormat.PurchaseFailedLine;
-                if (error.IndexOf("capacity", StringComparison.OrdinalIgnoreCase) >= 0) message = VendorScreenFormat.HotbarFullLine;
+                if (error.IndexOf("capacity", StringComparison.OrdinalIgnoreCase) >= 0 || error.IndexOf("slot", StringComparison.OrdinalIgnoreCase) >= 0) message = VendorScreenFormat.HotbarFullLine;
                 else if (error.IndexOf("cap reached", StringComparison.OrdinalIgnoreCase) >= 0) message = VendorScreenFormat.IngredientCapLine;
                 else if (error.IndexOf("cash", StringComparison.OrdinalIgnoreCase) >= 0 || error.IndexOf("insufficient", StringComparison.OrdinalIgnoreCase) >= 0)
                     message = VendorScreenFormat.NotEnoughCashLine(offer.unitCost, wallet);
@@ -749,7 +772,8 @@ namespace Underlord.UI
             }
             else
             {
-                SetFeedback(VendorScreenFormat.BoughtLine(bought, offer.name, paid), false);
+                string where = bottle ? VendorScreenFormat.WhereHotbar : VendorScreenFormat.WhereMixIns;
+                SetFeedback(VendorScreenFormat.BoughtLineWithWhere(bought, offer.name, paid, where), false);
             }
             Refresh();
             return true;
@@ -918,8 +942,17 @@ namespace Underlord.UI
                 if (_summaryText != null) _summaryText.text = hasGame ? VendorScreenFormat.SummaryLine(view.bulkCount, view.totalCost, clean, dirty) : "";
                 if (_capacityText != null)
                 {
-                    _capacityText.text = VendorScreenFormat.CapacityLine(VendorScreenFormat.CapacityLabel(offer), owned, cap, view.bulkCount);
-                    _capacityText.color = CapacityColor(VendorScreenFormat.CapacityStatus(owned, cap, view.bulkCount));
+                    if (hasGame && bottle && gm.Config.hotbarSlots > 0)
+                    {
+                        BottleCapacityInfo binfo = BottleCapacityOf(gm, offer);
+                        _capacityText.text = VendorScreenFormat.BottleCapacityLine(binfo.slotsUsed, binfo.slots, binfo.room, binfo.freeSlots, view.bulkCount);
+                        _capacityText.color = CapacityColor(VendorScreenFormat.CapacityStatusForRoom(binfo.room, view.bulkCount));
+                    }
+                    else
+                    {
+                        _capacityText.text = VendorScreenFormat.CapacityLine(VendorScreenFormat.CapacityLabel(offer), owned, cap, view.bulkCount);
+                        _capacityText.color = CapacityColor(VendorScreenFormat.CapacityStatus(owned, cap, view.bulkCount));
+                    }
                 }
                 if (_walletText != null) _walletText.text = hasGame ? VendorScreenFormat.WalletLine(clean, dirty) : VendorScreenFormat.NoRunLine;
             }
@@ -984,12 +1017,13 @@ namespace Underlord.UI
             List<BottleStock> bottles = gm.State.player.bottles;
             if (bottles != null)
             {
+                // One row per REAL carried stack: product · Q### · recipe (energy drink ×1) · ×N.
                 for (int i = 0; i < bottles.Count; i++)
                 {
                     BottleStock b = bottles[i];
                     if (b == null || b.count <= 0) continue;
                     string id = b.productId ?? "";
-                    raw.Add(VendorScreenFormat.MakeInventoryEntry(id, ProductName(gm, id), b.count, false));
+                    raw.Add(VendorScreenFormat.MakeStackEntry(id, ProductName(gm, id), b.count, false, b.qualityPercent, BottleRecipeDetail(gm, b)));
                 }
             }
             List<IngredientStock> ingredients = gm.State.player.ingredients;
@@ -1000,11 +1034,90 @@ namespace Underlord.UI
                     IngredientStock s = ingredients[i];
                     if (s == null || s.count <= 0) continue;
                     string id = s.ingredientId ?? "";
-                    raw.Add(VendorScreenFormat.MakeInventoryEntry(id, IngredientName(gm, id), s.count, true));
+                    raw.Add(VendorScreenFormat.MakeStackEntry(id, IngredientName(gm, id), s.count, true, 0, ""));
                 }
             }
-            List<InventoryEntry> merged = VendorScreenFormat.NormalizeInventory(raw);
-            for (int i = 0; i < merged.Count; i++) outList.Add(merged[i]);
+            List<InventoryEntry> rows = VendorScreenFormat.NormalizeInventory(raw);
+            for (int i = 0; i < rows.Count; i++) outList.Add(rows[i]);
+        }
+
+        /// <summary>Recipe summary of one bottle stack: "Energy Drink ×1 · Hot Sauce ×1" or "Plain".</summary>
+        private string BottleRecipeDetail(GameManager gm, BottleStock b)
+        {
+            if (b == null || b.ingredientIds == null || b.ingredientIds.Count == 0) return VendorScreenFormat.PlainLabel;
+            List<string> parts = new List<string>();
+            for (int i = 0; i < b.ingredientIds.Count; i++)
+            {
+                string id = b.ingredientIds[i] ?? "";
+                string name = IngredientName(gm, id);
+                if (name.Length == 0) name = id.Length > 0 ? id : "Mix-in";
+                parts.Add(name + " ×1");
+            }
+            return parts.Count == 0 ? VendorScreenFormat.PlainLabel : string.Join(" · ", parts.ToArray());
+        }
+
+        private struct BottleCapacityInfo
+        {
+            public int slotsUsed;
+            public int slots;
+            public int perSlot;
+            public int freeSlots;
+            public int freeExisting;
+            public int room;
+            public int carried;
+            public int capacity;
+        }
+
+        /// <summary>
+        /// Real hotbar room for one bottle offer (slot mode): same-key stacks of the offer's
+        /// product + snapped quality (+ loose tier, no ingredients = what AddBottle / BuyOffer adds)
+        /// count their free space up to itemStackLimit, free hotbar slots count itemStackLimit
+        /// each, clamped by BottleCapacity - carried. Mirrors Core TryAddToHotbar /
+        /// BottleStocks.AdditionalSlotsNeeded so the capacity line never promises a buy that fails
+        /// with "hotbar slots full".
+        /// </summary>
+        private BottleCapacityInfo BottleCapacityOf(GameManager gm, VendorItemOffer offer)
+        {
+            BottleCapacityInfo info = new BottleCapacityInfo();
+            if (gm == null || gm.State == null || gm.State.player == null || gm.Config == null) return info;
+            int slots = gm.Config.hotbarSlots;
+            int perSlot = gm.Config.itemStackLimit > 0 ? gm.Config.itemStackLimit : ItemStacks.DefaultStackLimit;
+            float quality = offer.quality <= 0f ? 1.0f : offer.quality;
+            ProductData product = gm.Catalog != null ? gm.Catalog.FindProduct(offer.id) : null;
+            int qp;
+            if (product == null || !MixCalculator.TryQualityPercent(quality, product, gm.Config, out qp))
+                qp = BottleStock.QualityPercentOf(quality);
+            List<BottleStock> bottles = gm.State.player.bottles;
+            int used = 0, freeExisting = 0, carried = 0;
+            if (bottles != null)
+            {
+                for (int i = 0; i < bottles.Count; i++)
+                {
+                    BottleStock b = bottles[i];
+                    if (b == null || b.count <= 0) continue;
+                    used++;
+                    carried += b.count;
+                    if (!string.Equals(b.productId, offer.id, StringComparison.Ordinal)) continue;
+                    if (b.qualityPercent != qp) continue;
+                    if (b.ingredientIds != null && b.ingredientIds.Count > 0) continue;
+                    if (PackageRules.BottleTier(b) != PackageTiers.Loose) continue;
+                    int space = perSlot - b.count;
+                    if (space > 0) freeExisting += space;
+                }
+            }
+            int freeSlots = slots - used;
+            if (freeSlots < 0) freeSlots = 0;
+            int capRoom = gm.BottleCapacity - carried;
+            if (capRoom < 0) capRoom = 0;
+            info.slotsUsed = used;
+            info.slots = slots;
+            info.perSlot = perSlot;
+            info.freeSlots = freeSlots;
+            info.freeExisting = freeExisting;
+            info.carried = carried;
+            info.capacity = gm.BottleCapacity;
+            info.room = VendorScreenFormat.SlotRoom(freeSlots, perSlot, freeExisting, capRoom);
+            return info;
         }
 
         private string ProductName(GameManager gm, string id)
@@ -1060,7 +1173,7 @@ namespace Underlord.UI
                     InventoryEntry e = _inventory[i];
                     SetActiveSafe(row.root, true);
                     PaintInventoryIcon(row, e.iconId, VendorScreenFormat.GlyphFor(string.IsNullOrEmpty(e.name) ? e.id : e.name));
-                    if (row.name != null) row.name.text = VendorScreenFormat.Truncate(e.name, 34);
+                    if (row.name != null) row.name.text = VendorScreenFormat.Truncate(VendorScreenFormat.InventoryRowText(e), 50);
                     if (row.count != null) row.count.text = "×" + e.count.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 }
                 else if (overflow && i == shownEntries)

@@ -179,13 +179,16 @@ namespace Underlord.Core.Tests
         public void ControlsLegend_Copy_Keys_AndFit()
         {
             // Two short muted lines under the feedback band (PAUSE_Controls, 17 px, 640 px box).
-            Assert.AreEqual("[E] Interact · [Tab] Phone · [M] Map · [R] War Room · [J] Charter · [O] Contacts", PauseMenuFormat.ControlsLine1);
-            Assert.AreEqual("[K] Clipboard · [V] Reading · [Esc] Pause · Still: hold [X] pour, tap [S] shake", PauseMenuFormat.ControlsLine2);
+            // [I] Bag = the Inventory screen ("DUFFEL BAG", InventoryHotkey.toggleKey); the redundant
+            // "[Esc] Pause" token was dropped to keep the legend at two lines <= 80 chars (Esc is
+            // on the pause Hint line: "[W/S] select · [Enter] confirm · [Esc] resume").
+            Assert.AreEqual("[E] Interact · [I] Bag · [Tab] Phone · [M] Map · [R] War Room · [J] Charter", PauseMenuFormat.ControlsLine1);
+            Assert.AreEqual("[O] Contacts · [K] Clipboard · [V] Reading · Still: hold [X] pour, tap [S] shake", PauseMenuFormat.ControlsLine2);
             Assert.AreEqual(PauseMenuFormat.ControlsLine1 + "\n" + PauseMenuFormat.ControlsLine2, PauseMenuFormat.ControlsLegend);
             Assert.AreEqual(2, PauseMenuFormat.ControlsLegend.Split('\n').Length, "exactly two legend lines");
             // Every listed key is a real world hotkey in code; Pour is a hold, Shake is a tap (never "hold [S]").
-            string[] keys = { "[E] Interact", "[Tab] Phone", "[M] Map", "[R] War Room", "[J] Charter", "[O] Contacts",
-                              "[K] Clipboard", "[V] Reading", "[Esc] Pause", "hold [X] pour", "tap [S] shake" };
+            string[] keys = { "[E] Interact", "[I] Bag", "[Tab] Phone", "[M] Map", "[R] War Room", "[J] Charter", "[O] Contacts",
+                              "[K] Clipboard", "[V] Reading", "hold [X] pour", "tap [S] shake" };
             for (int i = 0; i < keys.Length; i++)
             {
                 Assert.IsTrue(PauseMenuFormat.ControlsLegend.Contains(keys[i]), "legend lists " + keys[i]);

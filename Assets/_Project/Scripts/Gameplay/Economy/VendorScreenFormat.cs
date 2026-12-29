@@ -6,9 +6,13 @@ using System.Text;
 namespace Underlord.UI
 {
     /// <summary>
-    /// One line of the vendor screen's live inventory read-out (the player's carried bottles and
-    /// ingredients). Pure view data: id = product id (bottles) or ingredient id (mix-ins) and is
-    /// also the icon id (Resources/UI/Icons/ui_icon_&lt;id&gt;.png); count = carried units.
+    /// One row of the vendor screen's live inventory read-out (YOUR INVENTORY): one REAL carried
+    /// stack (a BottleStock — product + quality + recipe — or an IngredientStock), never merged
+    /// across stacks. Pure view data: id = product id (bottles) or ingredient id (mix-ins) and is
+    /// also the icon id (Resources/UI/Icons/ui_icon_&lt;id&gt;.png); count = carried units in the
+    /// stack; tag = quality badge ("Q120"; "" for ingredients / legacy entries); detail = bottle
+    /// recipe summary ("Energy Drink ×1 · Hot Sauce ×1" or "Plain"; "" when unknown); qualityPercent
+    /// = the stack's quality percent (0 for ingredients / legacy entries).
     /// </summary>
     public struct InventoryEntry
     {
@@ -17,6 +21,9 @@ namespace Underlord.UI
         public string name;
         public int count;
         public bool isIngredient;
+        public string tag;
+        public string detail;
+        public int qualityPercent;
     }
 
     /// <summary>Visual state of the vendor capacity line (Ok green / Tight amber / Full red).</summary>
@@ -101,12 +108,18 @@ namespace Underlord.UI
 
         // ------------------------------------------------------------------ copy
 
-        /// <summary>Footer hint for the vendor screen keys.</summary>
-        public const string Hint = "[WASD] pick · [Q/Tab] page · [Z/X] bulk · [Enter] buy · [Esc/E] close";
+        /// <summary>Footer hint for the vendor screen keys (second click on the selected cell also buys).</summary>
+        public const string Hint = "[WASD] pick · [Q/Tab] page · [Z/X] bulk · [Enter/Click] buy · [Esc/E] close";
         /// <summary>Inventory panel header.</summary>
         public const string InventoryTitle = "YOUR INVENTORY";
         /// <summary>Inventory panel line when the player carries nothing.</summary>
         public const string InventoryEmptyLine = "Empty — nothing bought yet.";
+        /// <summary>Bottle recipe summary for a plain bottle (no ingredients) in a YOUR INVENTORY row.</summary>
+        public const string PlainLabel = "Plain";
+        /// <summary>Full-buy feedback suffix: bottle went to the hotbar.</summary>
+        public const string WhereHotbar = "added to Hotbar";
+        /// <summary>Full-buy feedback suffix: ingredient went to the mix-ins.</summary>
+        public const string WhereMixIns = "added to Mix-ins";
         /// <summary>Buy action label.</summary>
         public const string BuyAction = "[Enter] Buy";
         /// <summary>Buy button caption.</summary>
@@ -263,6 +276,55 @@ namespace Underlord.UI
             if (!offer.isIngredient) return "Hotbar";
             string name = Clean(offer.name);
             return name.Length > 0 ? name : "Stock";
+        }
+
+        // ------------------------------------------------------------------ hotbar slot capacity (slot mode)
+
+        /// <summary>
+        /// Real room left for a bottle offer in hotbar slot mode (Core: hotbarSlots x itemStackLimit,
+        /// same-key stacks merge up to itemStackLimit pack units, a different key opens a new slot):
+        ///   freeInExisting = pack units that fit into existing stacks of the same key (product, no
+        ///     ingredients, the offer's quality, loose tier) up to perSlot each;
+        ///   freeSlots x perSlot = pack units that fit in free hotbar slots;
+        /// clamped by capRoom = max(0, BottleCapacity - carried bottles). All args clamp at 0.
+        /// </summary>
+        public static int SlotRoom(int freeSlots, int perSlot, int freeInExisting, int capRoom)
+        {
+            if (perSlot <= 0) return 0;
+            long room = (freeInExisting < 0 ? 0L : freeInExisting) + (long)(freeSlots < 0 ? 0 : freeSlots) * perSlot;
+            long cap = capRoom < 0 ? 0L : capRoom;
+            if (room > cap) room = cap;
+            return room > int.MaxValue ? int.MaxValue : (int)room;
+        }
+
+        /// <summary>Capacity state for real room left: Full when room &lt;= 0, Tight when room &lt; bulk, else Ok.</summary>
+        public static VendorCapacity CapacityStatusForRoom(int room, int bulkCount)
+        {
+            if (room <= 0) return VendorCapacity.Full;
+            return room < bulkCount ? VendorCapacity.Tight : VendorCapacity.Ok;
+        }
+
+        /// <summary>
+        /// Slot-aware bottle capacity line (slot mode):
+        ///   "Hotbar 8 / 8 slots — full"                                   (no room at all)
+        ///   "Only room for 2 of 5 — Hotbar 8 / 8 slots"                   (room &lt; bulk)
+        ///   "Hotbar 8 / 8 slots — room for 2 in existing stacks"          (no free slot, same-key stack has room)
+        ///   "Hotbar 3 / 8 slots — room for 100 more (5 free slots)"       (free slots)
+        /// slotsUsed / slots display the slot count, room the real pack units left (SlotRoom),
+        /// freeSlots the unused hotbar slots.
+        /// </summary>
+        public static string BottleCapacityLine(int slotsUsed, int slots, int room, int freeSlots, int bulkCount)
+        {
+            int used = slotsUsed < 0 ? 0 : slotsUsed;
+            int total = slots < 0 ? 0 : slots;
+            int left = room < 0 ? 0 : room;
+            int bulk = bulkCount < 1 ? 1 : bulkCount;
+            int free = freeSlots < 0 ? 0 : freeSlots;
+            string head = "Hotbar " + I(used) + " / " + I(total) + " slots";
+            if (left <= 0) return head + " — full";
+            if (left < bulk) return "Only room for " + I(left) + " of " + I(bulk) + " — " + head;
+            if (free <= 0) return head + " — room for " + I(left) + " in existing stacks";
+            return head + " — room for " + I(left) + " more (" + I(free) + " free " + (free == 1 ? "slot" : "slots") + ")";
         }
 
         // ------------------------------------------------------------------ cost / summary lines
@@ -554,7 +616,7 @@ namespace Underlord.UI
 
         // ------------------------------------------------------------------ inventory panel copy
 
-        /// <summary>Builds an inventory entry (iconId = item id itself; name falls back to the id; count clamped ≥ 0).</summary>
+        /// <summary>Builds a legacy inventory entry with no quality / recipe (iconId = item id; name falls back to the id; count clamped ≥ 0).</summary>
         public static InventoryEntry MakeInventoryEntry(string id, string name, int count, bool isIngredient)
         {
             InventoryEntry e = new InventoryEntry();
@@ -564,12 +626,33 @@ namespace Underlord.UI
             e.count = count < 0 ? 0 : count;
             e.isIngredient = isIngredient;
             e.iconId = IconIdFor(e.id);
+            e.tag = "";
+            e.detail = "";
+            e.qualityPercent = 0;
             return e;
         }
 
         /// <summary>
-        /// Merges inventory entries with the same (isIngredient, id) by summing counts (first-seen
-        /// order kept), drops count ≤ 0 lines and fills a missing name from the id. Null-safe.
+        /// Builds one REAL carried-stack inventory entry (bottles: qualityPercent + recipe detail;
+        /// ingredients: pass qualityPercent 0 / detail ""). tag = "Q&lt;qualityPercent&gt;" for a
+        /// bottle stack, "" for ingredients; detail trimmed ("Energy Drink ×1 · Hot Sauce ×1" or "Plain").
+        /// </summary>
+        public static InventoryEntry MakeStackEntry(string id, string name, int count, bool isIngredient, int qualityPercent, string detail)
+        {
+            InventoryEntry e = MakeInventoryEntry(id, name, count, isIngredient);
+            int qp = isIngredient || qualityPercent < 0 ? 0 : qualityPercent;
+            e.qualityPercent = qp;
+            e.tag = qp > 0 ? "Q" + I(qp) : "";
+            e.detail = Clean(detail);
+            return e;
+        }
+
+        /// <summary>
+        /// Normalises the inventory rows the panel shows: drops count ≤ 0 entries and fills a
+        /// missing name from the id — and keeps ONE ROW PER CARRIED STACK (no merging: a plain Q100
+        /// bottle stack and a mixed Q120 stack of the same product are two rows, as they are two
+        /// real hotbar stacks in Core). Missing tags are derived from qualityPercent; first-seen
+        /// order kept. Null-safe.
         /// </summary>
         public static List<InventoryEntry> NormalizeInventory(IList<InventoryEntry> entries)
         {
@@ -582,34 +665,45 @@ namespace Underlord.UI
                 string id = Clean(e.id);
                 string name = Clean(e.name);
                 if (name.Length == 0) name = id;
-                int found = -1;
-                for (int j = 0; j < result.Count; j++)
-                {
-                    InventoryEntry r = result[j];
-                    if (r.isIngredient == e.isIngredient && string.Equals(r.id, id, StringComparison.Ordinal)) { found = j; break; }
-                }
-                if (found >= 0)
-                {
-                    InventoryEntry r = result[found];
-                    long sum = (long)r.count + e.count;
-                    r.count = sum > int.MaxValue ? int.MaxValue : (int)sum;
-                    result[found] = r;
-                }
-                else
-                {
-                    result.Add(MakeInventoryEntry(id, name, e.count, e.isIngredient));
-                }
+                string tag = Clean(e.tag);
+                int qp = e.isIngredient ? 0 : (e.qualityPercent < 0 ? 0 : e.qualityPercent);
+                if (tag.Length == 0 && qp > 0) tag = "Q" + I(qp);
+                InventoryEntry r = MakeInventoryEntry(id, name, e.count, e.isIngredient);
+                r.tag = tag;
+                r.detail = Clean(e.detail);
+                r.qualityPercent = qp;
+                result.Add(r);
             }
             return result;
         }
 
-        /// <summary>One inventory line: "Hot Sauce ×10".</summary>
-        public static string InventoryLine(InventoryEntry entry)
+        /// <summary>
+        /// Row text of a carried stack (what VENDOR_InvRow_n_Name shows):
+        ///   bottle with quality/recipe: "Small-Batch Bourbon · Q120 · Energy Drink ×1" (detail
+        ///     "Plain" when empty);
+        ///   ingredient / legacy entry without tag &amp; detail: just the name ("Hot Sauce").
+        /// </summary>
+        public static string InventoryRowText(InventoryEntry entry)
         {
             string name = Clean(entry.name);
             if (name.Length == 0) name = Clean(entry.id);
             if (name.Length == 0) name = "Item";
-            return name + " ×" + I(Math.Max(0, entry.count));
+            if (entry.isIngredient) return name;
+            string tag = Clean(entry.tag);
+            string detail = Clean(entry.detail);
+            if (tag.Length == 0 && detail.Length == 0) return name;
+            if (tag.Length == 0 && entry.qualityPercent > 0) tag = "Q" + I(entry.qualityPercent);
+            string recipe = detail.Length > 0 ? detail : PlainLabel;
+            return tag.Length > 0 ? name + Sep + tag + Sep + recipe : name + Sep + recipe;
+        }
+
+        /// <summary>One inventory line: "Hot Sauce ×10" (ingredient / legacy) or "Small-Batch Bourbon · Q120 · Energy Drink ×1 · ×2" (stack with quality/recipe).</summary>
+        public static string InventoryLine(InventoryEntry entry)
+        {
+            string row = InventoryRowText(entry);
+            bool stack = !entry.isIngredient && (Clean(entry.tag).Length > 0 || Clean(entry.detail).Length > 0 || entry.qualityPercent > 0);
+            int count = Math.Max(0, entry.count);
+            return stack ? row + Sep + "×" + I(count) : row + " ×" + I(count);
         }
 
         /// <summary>Inventory header count: "2 stacks · 15 items" ("1 stack · 5 items"; "0 stacks · 0 items").</summary>
@@ -670,6 +764,21 @@ namespace Underlord.UI
             string n = Clean(name);
             string line = "Bought " + I(bought) + " × " + (n.Length > 0 ? n : "item") + " — " + Money(Math.Max(0, paid)) + ".";
             return Truncate(line, MaxFeedbackLength);
+        }
+
+        /// <summary>
+        /// Full-buy line with where the goods went: "Bought 1 × Soda — $3. · added to Hotbar" —
+        /// only when the composed line still fits MaxFeedbackLength (48); otherwise the plain
+        /// BoughtLine (the inventory panel on screen already shows the new row).
+        /// </summary>
+        public static string BoughtLineWithWhere(int bought, string name, int paid, string where)
+        {
+            string plain = BoughtLine(bought, name, paid);
+            string w = Clean(where);
+            if (w.Length == 0) return plain;
+            if (!plain.EndsWith(".", StringComparison.Ordinal)) return plain;
+            string composed = plain + Sep + w;
+            return composed.Length <= MaxFeedbackLength ? composed : plain;
         }
 
         /// <summary>"Bought 3 of 5 — hotbar full." (reasons: ReasonHotbarFull / ReasonCap / ReasonCash / ReasonStopped).</summary>

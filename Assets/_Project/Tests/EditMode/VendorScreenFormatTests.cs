@@ -285,8 +285,11 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("…", VendorScreenFormat.Truncate("abcdef", 1));
             Assert.AreEqual("", VendorScreenFormat.Truncate("abcdef", 0));
             Assert.AreEqual("", VendorScreenFormat.Truncate(null, 5));
-            Assert.AreEqual("[WASD] pick · [Q/Tab] page · [Z/X] bulk · [Enter] buy · [Esc/E] close", VendorScreenFormat.Hint);
-            Assert.IsTrue(VendorScreenFormat.Hint.Length <= 74, "hint fits one line: " + VendorScreenFormat.Hint.Length);
+            Assert.AreEqual("[WASD] pick · [Q/Tab] page · [Z/X] bulk · [Enter/Click] buy · [Esc/E] close", VendorScreenFormat.Hint);
+            Assert.IsTrue(VendorScreenFormat.Hint.Length <= 78, "hint fits one line: " + VendorScreenFormat.Hint.Length);
+            Assert.AreEqual("Plain", VendorScreenFormat.PlainLabel);
+            Assert.AreEqual("added to Hotbar", VendorScreenFormat.WhereHotbar);
+            Assert.AreEqual("added to Mix-ins", VendorScreenFormat.WhereMixIns);
             Assert.AreEqual("[Enter] Buy", VendorScreenFormat.BuyAction);
             Assert.AreEqual("Buy", VendorScreenFormat.BuyButtonLabel);
             Assert.AreEqual(15, VendorScreenFormat.VisibleRows);
@@ -495,6 +498,13 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("bourbon ×2", VendorScreenFormat.InventoryLine(VendorScreenFormat.MakeInventoryEntry("bourbon", "", 2, false)), "nameless line uses the id");
             Assert.AreEqual("Item ×0", VendorScreenFormat.InventoryLine(default(InventoryEntry)), "empty entry line");
 
+            // Legacy entries have no quality/recipe: MakeInventoryEntry leaves tag/detail empty.
+            Assert.AreEqual("", b.tag);
+            Assert.AreEqual("", b.detail);
+            Assert.AreEqual(0, b.qualityPercent);
+
+            // One row per REAL carried stack: NormalizeInventory no longer merges same-id entries
+            // (two bourbon entries are two carried stacks in Core when quality/recipe differ).
             List<InventoryEntry> raw = new List<InventoryEntry>
             {
                 VendorScreenFormat.MakeInventoryEntry("bourbon", "Small-Batch Bourbon", 2, false),
@@ -502,15 +512,91 @@ namespace Underlord.Core.Tests
                 VendorScreenFormat.MakeInventoryEntry("bourbon", "Small-Batch Bourbon", 3, false),
                 VendorScreenFormat.MakeInventoryEntry("rye", "Rye", 0, false)
             };
-            List<InventoryEntry> merged = VendorScreenFormat.NormalizeInventory(raw);
-            Assert.AreEqual(2, merged.Count, "duplicates merged, zero-count dropped");
-            Assert.AreEqual("bourbon", merged[0].id, "first-seen order kept");
-            Assert.AreEqual(5, merged[0].count, "same-product bottle stacks summed");
-            Assert.AreEqual(3, merged[1].count);
+            List<InventoryEntry> rows = VendorScreenFormat.NormalizeInventory(raw);
+            Assert.AreEqual(3, rows.Count, "every positive-count stack kept, zero-count dropped (no merging)");
+            Assert.AreEqual("bourbon", rows[0].id, "first-seen order kept");
+            Assert.AreEqual(2, rows[0].count, "first stack keeps its own count (not summed)");
+            Assert.AreEqual(3, rows[1].count);
+            Assert.AreEqual(3, rows[2].count, "second bourbon stack stays its own row");
             Assert.AreEqual(0, VendorScreenFormat.NormalizeInventory(null).Count, "null-safe");
-            Assert.AreEqual("2 stacks · 8 items", VendorScreenFormat.InventoryCountLine(raw));
+            Assert.AreEqual("3 stacks · 8 items", VendorScreenFormat.InventoryCountLine(raw));
             Assert.AreEqual("1 stack · 5 items", VendorScreenFormat.InventoryCountLine(new List<InventoryEntry> { VendorScreenFormat.MakeInventoryEntry("bourbon", "Small-Batch Bourbon", 5, false) }));
             Assert.AreEqual("0 stacks · 0 items", VendorScreenFormat.InventoryCountLine(new List<InventoryEntry>()));
+
+            // Real stacks: plain Q100 + mixed Q120 of the same product are two rows with quality/recipe.
+            InventoryEntry mixed = VendorScreenFormat.MakeStackEntry("bourbon", "Small-Batch Bourbon", 2, false, 120, "Energy Drink ×1");
+            Assert.AreEqual("Q120", mixed.tag, "bottle stack tag = Q<qualityPercent>");
+            Assert.AreEqual(120, mixed.qualityPercent);
+            Assert.AreEqual("Energy Drink ×1", mixed.detail);
+            Assert.AreEqual("Small-Batch Bourbon · Q120 · Energy Drink ×1", VendorScreenFormat.InventoryRowText(mixed));
+            Assert.AreEqual("Small-Batch Bourbon · Q120 · Energy Drink ×1 · ×2", VendorScreenFormat.InventoryLine(mixed));
+            InventoryEntry plain = VendorScreenFormat.MakeStackEntry("bourbon", "Small-Batch Bourbon", 4, false, 100, "Plain");
+            Assert.AreEqual("Q100", plain.tag);
+            Assert.AreEqual("Small-Batch Bourbon · Q100 · Plain", VendorScreenFormat.InventoryRowText(plain));
+            Assert.AreEqual("Small-Batch Bourbon · Q100 · Plain · ×4", VendorScreenFormat.InventoryLine(plain));
+            InventoryEntry noDetail = VendorScreenFormat.MakeStackEntry("rye", "Rye", 1, false, 80, "");
+            Assert.AreEqual("Rye · Q80 · Plain", VendorScreenFormat.InventoryRowText(noDetail), "empty recipe detail reads Plain");
+            InventoryEntry ing = VendorScreenFormat.MakeStackEntry("energy_drink", "Energy Drink", 6, true, 0, "");
+            Assert.AreEqual("", ing.tag, "ingredients carry no quality tag");
+            Assert.AreEqual("Energy Drink", VendorScreenFormat.InventoryRowText(ing));
+            Assert.AreEqual("Energy Drink ×6", VendorScreenFormat.InventoryLine(ing));
+            List<InventoryEntry> stacks = new List<InventoryEntry> { mixed, plain, ing };
+            Assert.AreEqual("3 stacks · 12 items", VendorScreenFormat.InventoryCountLine(stacks), "3 real stacks (2 bourbon stacks + 1 mix-in), 2 + 4 + 6 units");
+            List<InventoryEntry> normalized = VendorScreenFormat.NormalizeInventory(stacks);
+            Assert.AreEqual(3, normalized.Count, "the two bourbon stacks are NOT merged");
+            Assert.AreEqual("Q120", normalized[0].tag);
+            Assert.AreEqual("Q100", normalized[1].tag);
+            Assert.AreEqual("Energy Drink ×6", VendorScreenFormat.InventoryLine(normalized[2]));
+            Assert.AreEqual("Small-Batch Bourbon · Q120 · Energy Drink ×1 · ×2\nSmall-Batch Bourbon · Q100 · Plain · ×4\nEnergy Drink ×6", VendorScreenFormat.InventoryText(stacks, 8));
+            // missing tag is derived from qualityPercent on normalize
+            InventoryEntry untagged = VendorScreenFormat.MakeInventoryEntry("rye", "Rye", 1, false);
+            untagged.qualityPercent = 120;
+            Assert.AreEqual("Q120", VendorScreenFormat.NormalizeInventory(new List<InventoryEntry> { untagged })[0].tag);
+        }
+
+        [Test]
+        public void SlotRoom_AndBottleCapacityLine()
+        {
+            // SlotRoom: free same-key stack space + free slots x perSlot, clamped by capRoom.
+            Assert.AreEqual(0, VendorScreenFormat.SlotRoom(0, 20, 0, 160), "8/8 slots full, no same-key room");
+            Assert.AreEqual(5, VendorScreenFormat.SlotRoom(0, 20, 5, 160), "full slots, 5 units fit in an existing stack");
+            Assert.AreEqual(100, VendorScreenFormat.SlotRoom(5, 20, 0, 160), "5 free slots x 20");
+            Assert.AreEqual(105, VendorScreenFormat.SlotRoom(5, 20, 5, 160), "5 free slots + 5 in existing");
+            Assert.AreEqual(12, VendorScreenFormat.SlotRoom(5, 20, 5, 12), "clamped by BottleCapacity room");
+            Assert.AreEqual(0, VendorScreenFormat.SlotRoom(-3, 20, -1, -4), "negative inputs clamp to 0");
+            Assert.AreEqual(0, VendorScreenFormat.SlotRoom(5, 0, 5, 160), "perSlot 0 -> no room");
+            Assert.AreEqual(3, VendorScreenFormat.SlotRoom(2, 1, 1, 500), "perSlot 1");
+
+            Assert.AreEqual(VendorCapacity.Full, VendorScreenFormat.CapacityStatusForRoom(0, 1));
+            Assert.AreEqual(VendorCapacity.Full, VendorScreenFormat.CapacityStatusForRoom(-2, 1));
+            Assert.AreEqual(VendorCapacity.Tight, VendorScreenFormat.CapacityStatusForRoom(2, 5));
+            Assert.AreEqual(VendorCapacity.Ok, VendorScreenFormat.CapacityStatusForRoom(5, 5));
+            Assert.AreEqual(VendorCapacity.Ok, VendorScreenFormat.CapacityStatusForRoom(156, 10));
+
+            Assert.AreEqual("Hotbar 2 / 8 slots — room for 120 more (6 free slots)", VendorScreenFormat.BottleCapacityLine(2, 8, 120, 6, 1));
+            Assert.AreEqual("Hotbar 3 / 8 slots — room for 100 more (5 free slots)", VendorScreenFormat.BottleCapacityLine(3, 8, 100, 5, 5));
+            Assert.AreEqual("Hotbar 8 / 8 slots — full", VendorScreenFormat.BottleCapacityLine(8, 8, 0, 0, 1), "all 8 slots full, nothing fits");
+            Assert.AreEqual("Hotbar 8 / 8 slots — room for 2 in existing stacks", VendorScreenFormat.BottleCapacityLine(8, 8, 2, 0, 1), "full slots but same-key stack has space");
+            Assert.AreEqual("Only room for 2 of 5 — Hotbar 8 / 8 slots", VendorScreenFormat.BottleCapacityLine(8, 8, 2, 0, 5), "tight: room < bulk keeps the slot count");
+            Assert.AreEqual("Only room for 1 of 10 — Hotbar 7 / 8 slots", VendorScreenFormat.BottleCapacityLine(7, 8, 1, 1, 10), "tight with 1 free slot (perSlot 1)");
+            Assert.IsTrue(VendorScreenFormat.BottleCapacityLine(8, 8, 2, 0, 1).Length <= 56, "bottle capacity line fits the 624 px line");
+            Assert.IsTrue(VendorScreenFormat.BottleCapacityLine(3, 8, 100, 5, 5).Length <= 56, "bottle capacity line fits the 624 px line (free slots)");
+            // ingredient path still uses the legacy CapacityLine wording
+            Assert.AreEqual("Only room for 7 of 10", VendorScreenFormat.CapacityLine("Soda", 13, 20, 10));
+        }
+
+        [Test]
+        public void BoughtLineWithWhere_OnlyWhenItFits48()
+        {
+            Assert.AreEqual("Bought 1 × Soda — $3. · added to Hotbar", VendorScreenFormat.BoughtLineWithWhere(1, "Soda", 3, VendorScreenFormat.WhereHotbar));
+            Assert.AreEqual("Bought 1 × Energy Drink — $3. · added to Mix-ins", VendorScreenFormat.BoughtLineWithWhere(1, "Energy Drink", 3, VendorScreenFormat.WhereMixIns));
+            Assert.AreEqual(48, VendorScreenFormat.BoughtLineWithWhere(1, "Energy Drink", 3, VendorScreenFormat.WhereMixIns).Length);
+            // too long -> plain BoughtLine (the panel already shows the new row)
+            Assert.AreEqual("Bought 1 × Small-Batch Bourbon — $10.", VendorScreenFormat.BoughtLineWithWhere(1, "Small-Batch Bourbon", 10, VendorScreenFormat.WhereHotbar));
+            Assert.AreEqual("Bought 1 × Small-Batch Bourbon — $10.", VendorScreenFormat.BoughtLineWithWhere(1, "Small-Batch Bourbon", 10, ""));
+            Assert.AreEqual("Bought 2 × Rye — $14.", VendorScreenFormat.BoughtLineWithWhere(2, "Rye", 14, null));
+            Assert.IsTrue(VendorScreenFormat.BoughtLineWithWhere(1, "Energy Drink", 3, VendorScreenFormat.WhereMixIns).Length <= VendorScreenFormat.MaxFeedbackLength);
+            Assert.IsTrue(VendorScreenFormat.BoughtLineWithWhere(10, "Extremely Long Imported Tonic Water Name", 1234567, VendorScreenFormat.WhereHotbar).Length <= VendorScreenFormat.MaxFeedbackLength);
         }
 
         [Test]

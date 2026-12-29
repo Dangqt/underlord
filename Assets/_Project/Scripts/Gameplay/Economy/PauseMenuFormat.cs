@@ -34,12 +34,14 @@ namespace Underlord.UI
         // (PhoneController.toggleKey); M map (WorldMapController.toggleKey); R War Room
         // (WarRoomUI.toggleKey); J Charter Board (CharterBoardHotkey.openKey); O Contacts & Web
         // (ContactsDossierHotkey.openKey); K Property & Handler Clipboard (StaffClipboardHotkey.openKey);
-        // V The Reading (ReadingHotkey.toggleKey); Esc pause (this menu); at the still hold X pour
-        // (MixStationInput "Pour" held) / tap S shake (MixStationInput "Shake" press: begin, then lock).
-        // Each line is <= 80 chars (measured 590.5 px / 564.0 px in Arial 17 regular, inside the
-        // 640 px PAUSE_Controls box on the 760 px PAUSE_Frame).
-        public const string ControlsLine1 = "[E] Interact · [Tab] Phone · [M] Map · [R] War Room · [J] Charter · [O] Contacts";
-        public const string ControlsLine2 = "[K] Clipboard · [V] Reading · [Esc] Pause · Still: hold [X] pour, tap [S] shake";
+        // V The Reading (ReadingHotkey.toggleKey); I Inventory ("DUFFEL BAG", InventoryHotkey.toggleKey);
+        // at the still hold X pour (MixStationInput "Pour" held) / tap S shake (MixStationInput
+        // "Shake" press: begin, then lock). Esc pause/resume is on the pause Hint line above and
+        // PAUSE_Controls stays two lines: [I] Bag (the screen title is "DUFFEL BAG") and dropping
+        // the redundant "[Esc] Pause" token made room for it. Each line is <= 80 chars (75 / 79;
+        // Arial 17 regular inside the 640 px PAUSE_Controls box on the 760 px PAUSE_Frame).
+        public const string ControlsLine1 = "[E] Interact · [I] Bag · [Tab] Phone · [M] Map · [R] War Room · [J] Charter";
+        public const string ControlsLine2 = "[O] Contacts · [K] Clipboard · [V] Reading · Still: hold [X] pour, tap [S] shake";
         /// <summary>Both legend lines joined by a newline (what PAUSE_Controls renders).</summary>
         public const string ControlsLegend = ControlsLine1 + "\n" + ControlsLine2;
         /// <summary>Max chars per legend line (fit budget for the 640 px box at 17 px).</summary>

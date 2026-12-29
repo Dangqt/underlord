@@ -36,8 +36,8 @@ namespace Underlord.HandsVerifier
             // PauseMenuFormatTests.ControlsLegend_Copy_Keys_AndFit). Here: source guards that the runtime
             // pause panel actually renders the legend, inside the widened card, with no overlap.
             string format = ReadSource("Gameplay/Economy/PauseMenuFormat.cs");
-            Check.True(format.IndexOf("public const string ControlsLine1 = \"[E] Interact · [Tab] Phone · [M] Map · [R] War Room · [J] Charter · [O] Contacts\";", StringComparison.Ordinal) >= 0, "ControlsLine1 copy");
-            Check.True(format.IndexOf("public const string ControlsLine2 = \"[K] Clipboard · [V] Reading · [Esc] Pause · Still: hold [X] pour, tap [S] shake\";", StringComparison.Ordinal) >= 0, "ControlsLine2 copy");
+            Check.True(format.IndexOf("public const string ControlsLine1 = \"[E] Interact · [I] Bag · [Tab] Phone · [M] Map · [R] War Room · [J] Charter\";", StringComparison.Ordinal) >= 0, "ControlsLine1 copy (incl. [I] Bag inventory)");
+            Check.True(format.IndexOf("public const string ControlsLine2 = \"[O] Contacts · [K] Clipboard · [V] Reading · Still: hold [X] pour, tap [S] shake\";", StringComparison.Ordinal) >= 0, "ControlsLine2 copy");
             Check.True(format.IndexOf("public const string ControlsLegend = ControlsLine1 + \"\\n\" + ControlsLine2;", StringComparison.Ordinal) >= 0, "ControlsLegend joins both lines");
             Check.True(format.IndexOf("public const string Hint = \"[W/S] select · [Enter] confirm · [Esc] resume\";", StringComparison.Ordinal) >= 0, "Pause hint copy unchanged");
 
