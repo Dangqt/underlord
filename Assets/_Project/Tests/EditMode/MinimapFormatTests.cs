@@ -712,6 +712,608 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("X", b.Label, "block label stored");
             Assert.AreEqual("", new MinimapBlock().Label, "default label empty");
         }
+
+        // ------------------------------------------------------------------ Wave 4: heading arrow + landmark readability
+
+        [Test]
+        public void HeadingSmoothing_WrapShortestArcAndSnap()
+        {
+            // wrap to [0, 360)
+            Assert.AreEqual(0f, MinimapFormat.WrapDegrees(0f), 0.0001f);
+            Assert.AreEqual(0f, MinimapFormat.WrapDegrees(360f), 0.0001f, "360 wraps to 0");
+            Assert.AreEqual(270f, MinimapFormat.WrapDegrees(-90f), 0.0001f, "negative wraps");
+            Assert.AreEqual(90f, MinimapFormat.WrapDegrees(450f), 0.0001f, "> 360 wraps");
+            Assert.AreEqual(0f, MinimapFormat.WrapDegrees(720f), 0.0001f);
+            Assert.AreEqual(0f, MinimapFormat.WrapDegrees(float.NaN), 0.0001f, "NaN -> 0");
+            Assert.AreEqual(0f, MinimapFormat.WrapDegrees(float.PositiveInfinity), 0.0001f, "inf -> 0");
+
+            // shortest signed turn
+            Assert.AreEqual(90f, MinimapFormat.DeltaAngleDegrees(0f, 90f), 0.0001f);
+            Assert.AreEqual(-90f, MinimapFormat.DeltaAngleDegrees(90f, 0f), 0.0001f);
+            Assert.AreEqual(20f, MinimapFormat.DeltaAngleDegrees(350f, 10f), 0.0001f, "shortest arc across north");
+            Assert.AreEqual(-20f, MinimapFormat.DeltaAngleDegrees(10f, 350f), 0.0001f, "shortest arc backwards");
+            Assert.AreEqual(180f, MinimapFormat.DeltaAngleDegrees(0f, 180f), 0.0001f, "exact opposite -> +180");
+            Assert.AreEqual(0f, MinimapFormat.DeltaAngleDegrees(0f, 0f), 0.0001f);
+            Assert.AreEqual(0f, MinimapFormat.DeltaAngleDegrees(float.NaN, 90f), 0.0001f, "NaN guard");
+            Assert.AreEqual(0f, MinimapFormat.DeltaAngleDegrees(90f, float.PositiveInfinity), 0.0001f, "inf guard");
+
+            // tunables
+            Assert.AreEqual(12f, MinimapFormat.HeadingSmoothingHz, 0.0001f, "heading damping 12 Hz");
+            Assert.AreEqual(0.05f, MinimapFormat.HeadingSnapEpsilonDegrees, 0.0001f, "snap epsilon 0.05 deg");
+            Assert.AreEqual(12f, MinimapHudUI_HeadingSmoothingHz(), 0.0001f, "HUD uses the same 12 Hz constant");
+
+            // 0 / 90 / 180 / 270 yaw -> screen rotation; snap returns them at once
+            float[] yaws = { 0f, 90f, 180f, 270f };
+            float[] heads = { 180f, 270f, 0f, 90f };
+            for (int i = 0; i < yaws.Length; i++)
+            {
+                float target = MinimapFormat.HeadingDegrees(yaws[i]);
+                Assert.AreEqual(heads[i], target, 0.001f, "yaw " + yaws[i] + " heading");
+                Assert.AreEqual(heads[i], MinimapFormat.SmoothHeading(0f, target, 0.016f, 12f, true), 0.001f, "snap -> target for heading " + target);
+                Assert.AreEqual(heads[i], MinimapFormat.SmoothHeading(float.NaN, target, 0.016f, 12f), 0.001f, "NaN current -> target");
+                Assert.AreEqual(heads[i], MinimapFormat.SmoothHeading(0f, target, 0.016f, 0f), 0.001f, "rate 0 -> target");
+                Assert.AreEqual(heads[i], MinimapFormat.SmoothHeading(0f, target, 0.016f, float.NaN), 0.001f, "NaN rate -> target");
+            }
+
+            // one damped step at 60 fps, 12 Hz: t = 1 - exp(-0.2) = 0.181269
+            float t = 1f - (float)Math.Exp(-12f / 60f);
+            Assert.AreEqual(90f * t, MinimapFormat.SmoothHeading(0f, 90f, 1f / 60f), 0.001f, "0 -> 90 one 60 fps step");
+            Assert.AreEqual(MinimapFormat.WrapDegrees(-90f * t), MinimapFormat.SmoothHeading(0f, 270f, 1f / 60f), 0.001f, "0 -> 270 shortest arc is -90 (through 343.x)");
+            // shortest arc over the wrap: 350 -> 10 goes forward through 360, 10 -> 350 goes back through 0
+            float fwd = MinimapFormat.SmoothHeading(350f, 10f, 1f / 60f);
+            Assert.AreEqual(350f + 20f * t, fwd, 0.001f, "350 -> 10 shortest arc forward");
+            float back = MinimapFormat.SmoothHeading(10f, 350f, 1f / 60f);
+            Assert.AreEqual(10f - 20f * t, back, 0.001f, "10 -> 350 shortest arc backwards");
+            // opposite: +180 turn is clockwise -> 0 -> 180 moves up from 0
+            Assert.AreEqual(180f * t, MinimapFormat.SmoothHeading(0f, 180f, 1f / 60f), 0.001f, "opposite turn clockwise");
+            // 270 -> 0 = shortest -90 (not +270)
+            float turn = MinimapFormat.SmoothHeading(270f, 0f, 1f / 60f);
+            Assert.AreEqual(270f + 90f * t, turn, 0.001f, "270 -> 0 takes the +90 short way (through 286.x)");
+
+            // convergence: monotonic, exact rest (snap epsilon), never leaves [0, 360), frame-rate independent target
+            float cur = 0f, prevErr = 90f;
+            int frames = 0;
+            while (cur != 90f && frames < 600)
+            {
+                cur = MinimapFormat.SmoothHeading(cur, 90f, 1f / 60f);
+                Assert.IsTrue(cur >= 0f && cur < 360f, "stays wrapped");
+                Assert.IsTrue(cur <= 90f + 0.0001f, "never overshoots");
+                float err = 90f - cur;
+                Assert.IsTrue(err <= prevErr + 0.0001f, "monotonic approach");
+                prevErr = err;
+                frames++;
+            }
+            Assert.AreEqual(90f, cur, 0f, "settles exactly on target");
+            Assert.IsTrue(frames >= 30 && frames <= 80, "12 Hz settles in ~0.63 s at 60 fps (38 frames), was " + frames);
+            float dt10 = MinimapFormat.SmoothHeading(0f, 90f, 0.1f);
+            Assert.AreEqual(90f * (1f - (float)Math.Exp(-1.2f)), dt10, 0.001f, "same curve at 10 fps step");
+            Assert.AreEqual(90f, MinimapFormat.SmoothHeading(0f, 90f, 1000f), 0.001f, "huge dt -> target");
+            Assert.AreEqual(90f, MinimapFormat.SmoothHeading(89.99f, 90f, 1f / 60f), 0.001f, "within epsilon snaps");
+
+            // guards
+            Assert.AreEqual(45f, MinimapFormat.SmoothHeading(45f, 60f, 0f), 0.0001f, "dt 0 -> no movement");
+            Assert.AreEqual(45f, MinimapFormat.SmoothHeading(45f, 60f, -1f), 0.0001f, "negative dt -> no movement");
+            Assert.AreEqual(45f, MinimapFormat.SmoothHeading(45f, 60f, float.NaN), 0.0001f, "NaN dt -> no movement");
+            Assert.AreEqual(45f, MinimapFormat.SmoothHeading(45f, float.NaN, 0.016f), 0.0001f, "NaN target -> current");
+            Assert.AreEqual(45f, MinimapFormat.SmoothHeading(405f, 45f, 0.016f), 0.0001f, "current wrapped, already at target");
+            // reduced-motion snap is the same call with snap = true: every cardinal immediately
+            Assert.AreEqual(0f, MinimapFormat.SmoothHeading(359f, 0f, 0.016f, 12f, true), 0.001f, "reduced motion snaps");
+        }
+
+        [Test]
+        public void LandmarkPriority_TiersHaloPipAndColours()
+        {
+            // tiers / constants
+            Assert.AreEqual(3, MinimapFormat.LandmarkPriorityHero, "hero 3");
+            Assert.AreEqual(2, MinimapFormat.LandmarkPriorityStore, "store 2");
+            Assert.AreEqual(1, MinimapFormat.LandmarkPriorityGeneric, "generic 1");
+            Assert.AreEqual(3, MinimapFormat.LandmarkPriority("motel_hq"), "HQ hero");
+            Assert.AreEqual(3, MinimapFormat.LandmarkPriority("bar"), "bar hero");
+            Assert.AreEqual(3, MinimapFormat.LandmarkPriority(" BAR "), "trimmed + case-insensitive");
+            string[] storeKinds = { "diner", "store", "motel", "carwash", "grow", "shop", "garage", "cards", "club", "racket" };
+            for (int i = 0; i < storeKinds.Length; i++)
+                Assert.AreEqual(2, MinimapFormat.LandmarkPriority(storeKinds[i]), storeKinds[i] + " is a store tier");
+            Assert.AreEqual(1, MinimapFormat.LandmarkPriority("pumpjack"), "unknown kind generic");
+            Assert.AreEqual(1, MinimapFormat.LandmarkPriority(""));
+            Assert.AreEqual(1, MinimapFormat.LandmarkPriority((string)null));
+
+            // landmark overload: unknown kind + IsStore promoted; null generic
+            Assert.AreEqual(3, MinimapFormat.LandmarkPriority(new MinimapLandmark("x", "HQ", "HQ", "motel_hq", "home", 1f, 1f, false)), "HQ not a store but hero");
+            Assert.AreEqual(2, MinimapFormat.LandmarkPriority(new MinimapLandmark("x", "New", "New", "unknown_kind", "crate", 1f, 1f, true)), "unknown store promoted");
+            Assert.AreEqual(1, MinimapFormat.LandmarkPriority(new MinimapLandmark("x", "Odd", "Odd", "unknown_kind", "crate", 1f, 1f, false)), "unknown non-store generic");
+            Assert.AreEqual(1, MinimapFormat.LandmarkPriority((MinimapLandmark)null), "null landmark generic");
+
+            // the two real layouts: 2 hero landmarks each (Motel HQ + the bar), every other place a store tier
+            foreach (MinimapLayout l in BothLayouts())
+            {
+                int hero = 0, store = 0, generic = 0;
+                for (int i = 0; i < l.Landmarks.Count; i++)
+                {
+                    MinimapLandmark m = l.Landmarks[i];
+                    int p = MinimapFormat.LandmarkPriority(m);
+                    if (p == 3) hero++; else if (p == 2) store++; else generic++;
+                    Assert.AreEqual(m.IsStore || m.Kind == "motel_hq", p >= 2, m.Id + " key sites are store tier or better");
+                }
+                Assert.AreEqual(2, hero, l.CityId + " 2 hero landmarks (Motel HQ + bar)");
+                Assert.AreEqual(7, store, l.CityId + " 7 store-tier sites");
+                Assert.AreEqual(0, generic, l.CityId + " no generic markers");
+                Assert.AreEqual(3, MinimapFormat.LandmarkPriority(l.Find(l.CityId == "ashford" ? "ashford_motel_hq" : "cityb_hq")), l.CityId + " HQ hero");
+                Assert.AreEqual(3, MinimapFormat.LandmarkPriority(l.Find(l.CityId == "ashford" ? "ashford_spur" : "cityb_bar")), l.CityId + " bar hero");
+                Assert.AreEqual(2, MinimapFormat.LandmarkPriority(l.Find(l.CityId == "ashford" ? "ashford_diner" : "cityb_store")), l.CityId + " store tier");
+            }
+
+            // halo / ring / pip style ordering
+            Assert.AreEqual(36f, MinimapFormat.MarkerHaloSize(3), 0.001f, "hero halo 36");
+            Assert.AreEqual(32f, MinimapFormat.MarkerHaloSize(2), 0.001f, "store halo 32");
+            Assert.AreEqual(0f, MinimapFormat.MarkerHaloSize(1), 0.001f, "generic no halo");
+            Assert.AreEqual(0.46f, MinimapFormat.MarkerHaloAlpha(3), 0.001f, "hero halo alpha 0.46");
+            Assert.AreEqual(0.30f, MinimapFormat.MarkerHaloAlpha(2), 0.001f, "store halo alpha 0.30");
+            Assert.AreEqual(0f, MinimapFormat.MarkerHaloAlpha(1), 0.001f);
+            Assert.IsTrue(MinimapFormat.MarkerHaloHeroSize > MinimapFormat.MarkerHaloStoreSize, "hero halo bigger than store halo");
+            Assert.IsTrue(MinimapFormat.MarkerHaloStoreSize > MinimapFormat.MarkerSize, "store halo extends past the 26 px chip");
+            Assert.IsTrue(MinimapFormat.MarkerHaloStoreSize <= MinimapFormat.MarkerHaloHeroSize, "halo bounds");
+            Assert.IsTrue(MinimapFormat.MarkerHaloHeroAlpha > MinimapFormat.MarkerHaloStoreAlpha && MinimapFormat.MarkerHaloHeroAlpha < 0.6f, "hero halo brighter but still subtle");
+            Assert.AreEqual(0.95f, MinimapFormat.MarkerRingAlpha(3), 0.001f);
+            Assert.AreEqual(0.95f, MinimapFormat.MarkerRingAlpha(2), 0.001f, "stores keep the 0.95 ring");
+            Assert.AreEqual(0.72f, MinimapFormat.MarkerRingAlpha(1), 0.001f, "generic ring 0.72");
+            Assert.IsTrue(MinimapFormat.MarkerHasPip(3), "hero gets the diamond pip");
+            Assert.IsFalse(MinimapFormat.MarkerHasPip(2), "stores have no pip");
+            Assert.IsFalse(MinimapFormat.MarkerHasPip(1));
+
+            // pip geometry: 8 px bright diamond on a 12 px dark diamond at (+8, +8), rotated 45 deg
+            Assert.AreEqual(8f, MinimapFormat.MarkerHeroPipSize, 0.001f);
+            Assert.AreEqual(12f, MinimapFormat.MarkerHeroPipBackSize, 0.001f);
+            Assert.AreEqual(8f, MinimapFormat.MarkerHeroPipOffset, 0.001f);
+            Assert.AreEqual(45f, MinimapFormat.MarkerPipRotation, 0.001f);
+            Assert.IsTrue(MinimapFormat.MarkerHeroPipBackSize < MinimapFormat.MarkerSize, "pip fits inside the 26 px chip");
+            Assert.IsTrue(MinimapFormat.MarkerHeroPipSize < MinimapFormat.MarkerHeroPipBackSize, "dark backing larger than the bright pip");
+            // badge corner centre (8, 8) + half diagonal of the rotated 12 px square stays inside the 36 px halo? (radius 18)
+            float corner = (float)Math.Sqrt(8.0 * 8.0 + 8.0 * 8.0) + MinimapFormat.MarkerHeroPipBackSize * 0.5f;   // 11.314 + 6 = 17.314 < 18
+            Assert.IsTrue(corner < MinimapFormat.MarkerHaloHeroSize * 0.5f, "pip stays inside the hero halo radius, was " + corner);
+
+            // colours: #FFF3D0 pip on #14110F backing (bright, high contrast) / cream label on #14110F plate
+            Assert.AreEqual("#FFF3D0", MinimapFormat.ColorHeroPip);
+            Assert.AreEqual("#14110F", MinimapFormat.ColorHeroPipBack);
+            Assert.AreEqual("#F5F1E6", MinimapFormat.ColorHeroLabel);
+            Assert.AreEqual("#14110F", MinimapFormat.ColorHeroLabelBack);
+            Assert.AreEqual(0.82f, MinimapFormat.HeroLabelBackAlpha, 0.001f);
+            Assert.IsTrue(Luminance(MinimapFormat.ColorHeroPip) > 0.9f, "pip bright");
+            Assert.IsTrue(Luminance(MinimapFormat.ColorHeroPipBack) < 0.08f, "pip backing dark");
+            Assert.IsTrue(Luminance(MinimapFormat.ColorHeroPip) - Luminance(MinimapFormat.ColorHeroPipBack) > 0.85f, "pip contrast");
+            Assert.IsTrue(Luminance(MinimapFormat.ColorHeroLabel) - Luminance(MinimapFormat.ColorHeroLabelBack) > 0.85f, "label plate contrast");
+            Assert.AreEqual(9, MinimapFormat.HeroLabelFontSize, "hero label 9 Bold");
+        }
+
+        [Test]
+        public void LandmarkLabelAlpha_ClearanceRampAndGuards()
+        {
+            // constants
+            Assert.AreEqual(13f, MinimapFormat.HeroLabelHeight, 0.001f, "label plate 13 px high");
+            Assert.AreEqual(20f, MinimapFormat.HeroLabelGap, 0.001f, "label gap 20 px from the chip centre");
+            Assert.AreEqual(3f, MinimapFormat.HeroLabelEdgePad, 0.001f);
+            Assert.AreEqual(2f, MinimapFormat.HeroLabelMinClearance, 0.001f);
+            Assert.AreEqual(6f, MinimapFormat.HeroLabelFadeWidth, 0.001f);
+            Assert.AreEqual(0.55f, MinimapFormat.HeroLabelMinAlpha, 0.001f);
+            Assert.AreEqual(12, MinimapFormat.HeroLabelMaxChars);
+            Assert.IsTrue(MinimapFormat.HeroLabelGap > MinimapFormat.MarkerHaloHeroSize * 0.5f, "label clears the hero halo");
+            Assert.IsTrue(MinimapFormat.HeroLabelHeight <= 14f, "tiny label plate");
+
+            // alpha(clearance): 0 below 2 px, smoothstep ramp 0.55 -> 1 over 2..8 px, flat 1 above
+            Assert.AreEqual(0f, MinimapFormat.LandmarkLabelAlpha(1.99f), 0.0001f, "below min clearance -> 0");
+            Assert.AreEqual(0f, MinimapFormat.LandmarkLabelAlpha(0f), 0.0001f, "touching -> 0");
+            Assert.AreEqual(0f, MinimapFormat.LandmarkLabelAlpha(-5f), 0.0001f, "overlap -> 0");
+            Assert.AreEqual(0f, MinimapFormat.LandmarkLabelAlpha(float.NaN), 0.0001f, "NaN -> 0");
+            Assert.AreEqual(0f, MinimapFormat.LandmarkLabelAlpha(float.PositiveInfinity), 0.0001f, "inf -> 0");
+            Assert.AreEqual(0f, MinimapFormat.LandmarkLabelAlpha(float.NegativeInfinity), 0.0001f, "-inf -> 0");
+            Assert.AreEqual(0.55f, MinimapFormat.LandmarkLabelAlpha(2f), 0.0001f, "alpha at min clearance 0.55");
+            Assert.AreEqual(0.55f + 0.45f * 0.5f, MinimapFormat.LandmarkLabelAlpha(5f), 0.0005f, "midpoint (t=0.5 smoothstep) 0.775");
+            Assert.AreEqual(1f, MinimapFormat.LandmarkLabelAlpha(8f), 0.0001f, "full alpha at 8 px");
+            Assert.AreEqual(1f, MinimapFormat.LandmarkLabelAlpha(100f), 0.0001f, "flat 1 above");
+            float prev = -1f;
+            for (float c = 1.5f; c <= 9f; c += 0.25f)
+            {
+                float a = MinimapFormat.LandmarkLabelAlpha(c);
+                Assert.IsTrue(a >= 0f && a <= 1f, "alpha in [0,1] at " + c);
+                Assert.IsTrue(a >= prev - 0.0001f, "alpha monotonic at " + c);
+                prev = a;
+            }
+            // label clip + width helpers
+            Assert.AreEqual("Motel HQ", MinimapFormat.ClipHeroLabel("  Motel HQ "), "trimmed");
+            Assert.AreEqual("Blue Lantern", MinimapFormat.ClipHeroLabel("Blue Lantern"), "11 chars kept whole");
+            Assert.AreEqual("Sixteen cha\u2026", MinimapFormat.ClipHeroLabel("Sixteen chars long"), "clipped at 12 with ellipsis");
+            Assert.AreEqual(MinimapFormat.HeroLabelMaxChars, MinimapFormat.ClipHeroLabel("A very long hero landmark name").Length);
+            Assert.AreEqual("", MinimapFormat.ClipHeroLabel(null));
+            Assert.AreEqual(8 * MinimapFormat.HeroLabelCharWidth + 2f * MinimapFormat.HeroLabelPadX, MinimapFormat.HeroLabelWidth("Motel HQ"), 0.001f, "Motel HQ plate width 51.2");
+            Assert.AreEqual(2f * MinimapFormat.HeroLabelPadX, MinimapFormat.HeroLabelWidth(""), 0.001f);
+            Assert.AreEqual(2f * MinimapFormat.HeroLabelPadX, MinimapFormat.HeroLabelWidth(null), 0.001f);
+        }
+
+        [Test]
+        public void HeroLabels_PlacedWhereRoomAllows()
+        {
+            foreach (MinimapLayout l in BothLayouts())
+            {
+                List<MinimapPoint> pts = MinimapFormat.PlaceMarkers(l, MapW, MapH);
+                List<MinimapHeroLabel> labels = MinimapFormat.HeroLabels(l, pts, MapW, MapH);
+                List<MinimapHeroLabel> viaConvenience = MinimapFormat.HeroLabels(l, MapW, MapH);
+                Assert.AreEqual(labels.Count, viaConvenience.Count, l.CityId + " both overloads agree");
+                int heroCount = 0;
+                for (int i = 0; i < l.Landmarks.Count; i++) if (MinimapFormat.MarkerHasPip(MinimapFormat.LandmarkPriority(l.Landmarks[i]))) heroCount++;
+                Assert.IsTrue(labels.Count >= 1 && labels.Count <= heroCount, l.CityId + " 1.." + heroCount + " hero labels, was " + labels.Count);
+                int lastIndex = -1;
+                for (int k = 0; k < labels.Count; k++)
+                {
+                    MinimapHeroLabel hl = labels[k];
+                    Assert.IsNotNull(hl);
+                    Assert.AreEqual(MinimapFormat.ClipHeroLabel(l.Find(hl.Id).Label), hl.Text, hl.Id + " text = landmark short label");
+                    Assert.AreEqual(hl.Text.Length * MinimapFormat.HeroLabelCharWidth + 2f * MinimapFormat.HeroLabelPadX, hl.W, 0.001f, hl.Id + " plate width");
+                    Assert.AreEqual(MinimapFormat.HeroLabelHeight, hl.H, 0.001f, hl.Id + " plate height");
+                    Assert.IsTrue(hl.Alpha >= MinimapFormat.HeroLabelMinAlpha - 0.0001f && hl.Alpha <= 1f, hl.Id + " alpha in [0.55, 1]");
+                    float x0 = hl.X - hl.W * 0.5f, x1 = hl.X + hl.W * 0.5f, y0 = hl.Y - hl.H * 0.5f, y1 = hl.Y + hl.H * 0.5f;
+                    Assert.IsTrue(x0 >= MinimapFormat.HeroLabelEdgePad - 0.01f && x1 <= MapW - MinimapFormat.HeroLabelEdgePad + 0.01f, hl.Id + " inside map X (edge pad)");
+                    Assert.IsTrue(y0 >= MinimapFormat.HeroLabelEdgePad - 0.01f && y1 <= MapH - MinimapFormat.HeroLabelEdgePad + 0.01f, hl.Id + " inside map Y (edge pad)");
+                    int own = -1;
+                    for (int i = 0; i < l.Landmarks.Count; i++) if (l.Landmarks[i].Id == hl.Id) own = i;
+                    Assert.IsTrue(own > lastIndex, hl.Id + " labels follow layout order");
+                    lastIndex = own;
+                    // clear of every OTHER marker chip/halo
+                    for (int i = 0; i < l.Landmarks.Count; i++)
+                    {
+                        if (i == own) continue;
+                        float halo = MinimapFormat.MarkerHaloSize(MinimapFormat.LandmarkPriority(l.Landmarks[i]));
+                        float radius = (halo > 0f ? halo : MinimapFormat.MarkerSize) * 0.5f;
+                        float d = RectToPoint(x0, y0, x1, y1, pts[i]) - radius;
+                        Assert.IsTrue(d >= MinimapFormat.HeroLabelMinClearance - 0.02f, hl.Id + " clear of " + l.Landmarks[i].Id + " (" + d.ToString("0.00") + " px)");
+                    }
+                    // clear of earlier labels
+                    for (int j = 0; j < k; j++)
+                    {
+                        MinimapHeroLabel o = labels[j];
+                        float d = RectToRect(x0, y0, x1, y1, o.X - o.W * 0.5f, o.Y - o.H * 0.5f, o.X + o.W * 0.5f, o.Y + o.H * 0.5f);
+                        Assert.IsTrue(d >= MinimapFormat.HeroLabelMinClearance - 0.02f, hl.Id + " clear of label " + o.Id);
+                    }
+                    // alpha agrees with the clearance it was placed at (>= min alpha, full only when roomy)
+                    Assert.IsTrue(hl.Alpha >= MinimapFormat.LandmarkLabelAlpha(MinimapFormat.HeroLabelMinClearance) - 0.0001f, hl.Id + " alpha floor");
+                }
+                // deterministic
+                List<MinimapHeroLabel> again = MinimapFormat.HeroLabels(l, pts, MapW, MapH);
+                Assert.AreEqual(labels.Count, again.Count, "deterministic count");
+                for (int k = 0; k < labels.Count; k++)
+                {
+                    Assert.AreEqual(labels[k].Id, again[k].Id);
+                    Assert.AreEqual(labels[k].X, again[k].X, 0.0001f);
+                    Assert.AreEqual(labels[k].Y, again[k].Y, 0.0001f);
+                    Assert.AreEqual(labels[k].Alpha, again[k].Alpha, 0.0001f);
+                }
+            }
+
+            // real placements: Ashford labels Motel HQ (left of the chip) + Rusty Spur (below the chip);
+            // Red Mesa labels Motel HQ only — Blue Lantern is hemmed in by Card Room / Protection / Club / Vape / Chop Shop.
+            MinimapLayout a = Minimaps.Ashford;
+            List<MinimapPoint> apts = MinimapFormat.PlaceMarkers(a, MapW, MapH);
+            List<MinimapHeroLabel> al = MinimapFormat.HeroLabels(a, apts, MapW, MapH);
+            Assert.AreEqual(2, al.Count, "Ashford 2 hero labels");
+            Assert.AreEqual("ashford_motel_hq", al[0].Id, "Ashford label 1 = Motel HQ");
+            Assert.AreEqual("Motel HQ", al[0].Text);
+            int hq = a.Landmarks.FindIndex(m => m.Id == "ashford_motel_hq");
+            Assert.AreEqual(apts[hq].X - MinimapFormat.HeroLabelGap - al[0].W * 0.5f, al[0].X, 0.02f, "Motel HQ label sits left of the chip (most room)");
+            Assert.AreEqual(apts[hq].Y, al[0].Y, 0.02f, "Motel HQ label on the chip row");
+            Assert.AreEqual(1f, al[0].Alpha, 0.001f, "Motel HQ label full alpha (roomy)");
+            Assert.AreEqual("ashford_spur", al[1].Id, "Ashford label 2 = Rusty Spur");
+            Assert.AreEqual("Rusty Spur", al[1].Text);
+            int spur = a.Landmarks.FindIndex(m => m.Id == "ashford_spur");
+            Assert.AreEqual(apts[spur].X, al[1].X, 0.02f, "Rusty Spur label centred under the chip");
+            Assert.AreEqual(apts[spur].Y + MinimapFormat.HeroLabelGap + al[1].H * 0.5f, al[1].Y, 0.02f, "Rusty Spur label below the chip");
+            Assert.AreEqual(1f, al[1].Alpha, 0.001f);
+            Assert.IsNull(al.Find(h => h.Id == "ashford_diner"), "stores get no hero label");
+
+            MinimapLayout b = Minimaps.CityB;
+            List<MinimapPoint> bpts = MinimapFormat.PlaceMarkers(b, MapW, MapH);
+            List<MinimapHeroLabel> bl = MinimapFormat.HeroLabels(b, bpts, MapW, MapH);
+            Assert.AreEqual(1, bl.Count, "Red Mesa 1 hero label (Motel HQ; Blue Lantern has no room)");
+            Assert.AreEqual("cityb_hq", bl[0].Id);
+            Assert.AreEqual("Motel HQ", bl[0].Text);
+            int bhq = b.Landmarks.FindIndex(m => m.Id == "cityb_hq");
+            Assert.AreEqual(bpts[bhq].X - MinimapFormat.HeroLabelGap - bl[0].W * 0.5f, bl[0].X, 0.02f, "City_B Motel HQ label left of the chip");
+            Assert.AreEqual(bpts[bhq].Y, bl[0].Y, 0.02f);
+            Assert.IsNull(bl.Find(h => h.Id == "cityb_bar"), "Blue Lantern dropped when crowded");
+
+            // synthetic: tiny map -> hero fits nowhere -> dropped (no alpha-0 ghosts)
+            MinimapLayout tiny = new MinimapLayout { WorldMinX = 0f, WorldMaxX = 10f, WorldMinZ = 0f, WorldMaxZ = 10f };
+            tiny.Landmarks.Add(new MinimapLandmark("hq", "Motel HQ", "Motel HQ", "motel_hq", "home", 5f, 5f, false, MinimapFormat.CatMotel));
+            List<MinimapHeroLabel> none = MinimapFormat.HeroLabels(tiny, 60f, 40f);
+            Assert.AreEqual(0, none.Count, "tiny map: label dropped");
+
+            // synthetic: long label clipped to 12 chars, honoured on a roomy map
+            MinimapLayout synth = new MinimapLayout { WorldMinX = 0f, WorldMaxX = 120f, WorldMinZ = 0f, WorldMaxZ = 60f };
+            synth.Landmarks.Add(new MinimapLandmark("long", "The Very Long Venue Name", "The Very Long Venue Name", "bar", "bourbon", 60f, 30f, true, MinimapFormat.CatBar));
+            List<MinimapHeroLabel> sl = MinimapFormat.HeroLabels(synth, MapW, MapH);
+            Assert.AreEqual(1, sl.Count, "single hero on an open map gets a label");
+            Assert.AreEqual(MinimapFormat.HeroLabelMaxChars, sl[0].Text.Length, "clipped to 12 chars");
+            Assert.IsTrue(sl[0].Text.EndsWith("\u2026"), "clipped with an ellipsis");
+            Assert.AreEqual(sl[0].Text.Length * MinimapFormat.HeroLabelCharWidth + 2f * MinimapFormat.HeroLabelPadX, sl[0].W, 0.001f);
+            Assert.AreEqual(1f, sl[0].Alpha, 0.001f, "open map -> full alpha");
+            Assert.IsTrue(Math.Abs(sl[0].X - MapW * 0.5f) <= 0.02f || Math.Abs(sl[0].Y - MapH * 0.5f) <= 0.02f, "label hugs its chip (one axis on the chip centre)");
+
+            // synthetic: crowded hero (surrounded by 4 stores close by) hits a tight clearance -> lower alpha or dropped, never overlaps
+            MinimapLayout crowded = new MinimapLayout { WorldMinX = 0f, WorldMaxX = 120f, WorldMinZ = 0f, WorldMaxZ = 60f };
+            crowded.Landmarks.Add(new MinimapLandmark("hq", "Motel HQ", "Motel HQ", "motel_hq", "home", 60f, 30f, false, MinimapFormat.CatMotel));
+            crowded.Landmarks.Add(new MinimapLandmark("s1", "Store A", "Store A", "store", "crate", 60f + 11f, 30f, true, MinimapFormat.CatRetail));
+            crowded.Landmarks.Add(new MinimapLandmark("s2", "Store B", "Store B", "store", "crate", 60f - 11f, 30f, true, MinimapFormat.CatRetail));
+            crowded.Landmarks.Add(new MinimapLandmark("s3", "Store C", "Store C", "store", "crate", 60f, 30f + 11f, true, MinimapFormat.CatRetail));
+            crowded.Landmarks.Add(new MinimapLandmark("s4", "Store D", "Store D", "store", "crate", 60f, 30f - 11f, true, MinimapFormat.CatRetail));
+            List<MinimapPoint> cpts = MinimapFormat.PlaceMarkers(crowded, MapW, MapH);
+            List<MinimapHeroLabel> cl = MinimapFormat.HeroLabels(crowded, cpts, MapW, MapH);
+            for (int k = 0; k < cl.Count; k++)
+            {
+                MinimapHeroLabel hl = cl[k];
+                Assert.IsTrue(hl.Alpha >= MinimapFormat.HeroLabelMinAlpha - 0.0001f && hl.Alpha <= 1f, "crowded label alpha in range");
+                float x0 = hl.X - hl.W * 0.5f, x1 = hl.X + hl.W * 0.5f, y0 = hl.Y - hl.H * 0.5f, y1 = hl.Y + hl.H * 0.5f;
+                for (int i = 1; i < crowded.Landmarks.Count; i++)
+                    Assert.IsTrue(RectToPoint(x0, y0, x1, y1, cpts[i]) - 16f >= MinimapFormat.HeroLabelMinClearance - 0.02f, "crowded label clear of store " + i);
+            }
+
+            // null / empty guards
+            Assert.AreEqual(0, MinimapFormat.HeroLabels(null, MapW, MapH).Count);
+            Assert.AreEqual(0, MinimapFormat.HeroLabels(null, null, MapW, MapH).Count);
+            Assert.AreEqual(0, MinimapFormat.HeroLabels(new MinimapLayout(), MapW, MapH).Count);
+            // placed == null falls back to raw projections
+            Assert.AreEqual(1, MinimapFormat.HeroLabels(synth, null, MapW, MapH).Count, "null placed list falls back to projection");
+            // placed shorter than landmarks does not throw
+            List<MinimapPoint> partial = new List<MinimapPoint> { new MinimapPoint(176f, 95f) };
+            Assert.AreEqual(1, MinimapFormat.HeroLabels(synth, partial, MapW, MapH).Count, "short placed list tolerated");
+        }
+
+        private static float RectToPoint(float x0, float y0, float x1, float y1, MinimapPoint p)
+        {
+            float dx = p.X < x0 ? x0 - p.X : (p.X > x1 ? p.X - x1 : 0f);
+            float dy = p.Y < y0 ? y0 - p.Y : (p.Y > y1 ? p.Y - y1 : 0f);
+            return (float)Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        private static float RectToRect(float ax0, float ay0, float ax1, float ay1, float bx0, float by0, float bx1, float by1)
+        {
+            float dx = bx1 < ax0 ? ax0 - bx1 : (bx0 > ax1 ? bx0 - ax1 : 0f);
+            float dy = by1 < ay0 ? ay0 - by1 : (by0 > ay1 ? by0 - ay1 : 0f);
+            return (float)Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        private static float MinimapHudUI_HeadingSmoothingHz()
+        {
+            // read the HUD constant as text (MinimapHudUI is not part of the pure engine-free compile)
+            string path = FindProjectFile("Assets/_Project/Scripts/UI/MinimapHudUI.cs");
+            Assert.IsNotNull(path, "MinimapHudUI.cs on disk");
+            string code = File.ReadAllText(path);
+            Assert.IsTrue(code.Contains("public const float HeadingSmoothingHz = MinimapFormat.HeadingSmoothingHz;"), "MinimapHudUI.HeadingSmoothingHz = MinimapFormat.HeadingSmoothingHz");
+            return MinimapFormat.HeadingSmoothingHz;
+        }
+
+        private static string FindProjectFile(string relative)
+        {
+            List<string> starts = new List<string> { Directory.GetCurrentDirectory(), AppContext.BaseDirectory };
+            for (int s = 0; s < starts.Count; s++)
+            {
+                DirectoryInfo dir = null;
+                try { dir = new DirectoryInfo(starts[s]); } catch (Exception) { dir = null; }
+                for (int up = 0; up < 10 && dir != null; up++, dir = dir.Parent)
+                {
+                    string a = Path.Combine(dir.FullName, relative);
+                    if (File.Exists(a)) return a;
+                    string b = Path.Combine(dir.FullName, "game", relative);
+                    if (File.Exists(b)) return b;
+                }
+            }
+            return null;
+        }
+
+        private static string MethodBody(string code, string signature, string nextSignature)
+        {
+            int a = code.IndexOf(signature, StringComparison.Ordinal);
+            Assert.IsTrue(a >= 0, "source contains " + signature);
+            int b = code.IndexOf(nextSignature, a + signature.Length, StringComparison.Ordinal);
+            Assert.IsTrue(b > a, "source contains " + nextSignature + " after " + signature);
+            return code.Substring(a, b - a);
+        }
+
+        [Test]
+        public void SourceGuards_MinimapHudUI_ArrowHaloAndGeometry()
+        {
+            string path = FindProjectFile("Assets/_Project/Scripts/UI/MinimapHudUI.cs");
+            Assert.IsNotNull(path, "MinimapHudUI.cs found from the test working directory");
+            string code = File.ReadAllText(path);
+
+            // geometry untouched: 368 x 314 panel, 352 x 190 map at (8, -46), legend strip 56 high, 2 rows
+            Assert.IsTrue(code.Contains("public const float PanelWidth = 368f;"), "PanelWidth 368");
+            Assert.IsTrue(code.Contains("public const float PanelHeight = 314f;"), "PanelHeight 314");
+            Assert.IsTrue(code.Contains("public const float MapWidth = 352f;"), "MapWidth 352");
+            Assert.IsTrue(code.Contains("public const float MapHeight = 190f;"), "MapHeight 190");
+            Assert.IsTrue(code.Contains("public const float MapX = 8f;"), "MapX 8");
+            Assert.IsTrue(code.Contains("public const float MapTopY = 46f;"), "MapTopY 46");
+            Assert.IsTrue(code.Contains("public const float LegendTopY = 244f;"), "LegendTopY 244");
+            Assert.IsTrue(code.Contains("public const float LegendHeight = 56f;"), "LegendHeight 56");
+            Assert.IsTrue(code.Contains("public const int LegendRows = MinimapFormat.LegendRowsDefault;"), "LegendRows default");
+            Assert.IsTrue(code.Contains("public const float PanelTopY = -252f;"), "PanelTopY -252");
+            Assert.IsTrue(code.Contains("public const float MarginRight = 24f;"), "MarginRight 24");
+            Assert.IsTrue(code.Contains("public const float MarkerSize = MinimapFormat.MarkerSize;"), "MarkerSize 26 from MinimapFormat");
+            Assert.IsTrue(code.Contains("public const int CompassFontSize = 10;"), "compass font 10");
+            Assert.IsTrue(code.Contains("public const string CompassLabel = \"N\";"), "compass label N");
+
+            // existing node names untouched (no Find() regressions)
+            string[] keep =
+            {
+                "RootName = \"HUD_Minimap\"", "PanelName = \"HUD_Minimap_Panel\"", "OutlineName = \"HUD_Minimap_Outline\"",
+                "AccentName = \"HUD_Minimap_Accent\"", "TitleName = \"HUD_Minimap_Title\"", "CountName = \"HUD_Minimap_Count\"",
+                "MapName = \"HUD_Minimap_Map\"", "MapOutlineName = \"HUD_Minimap_Map_Outline\"",
+                "BlockPrefix = \"HUD_Minimap_Block_\"", "EdgeSuffix = \"_Edge\"", "RoadDashPrefix = \"HUD_Minimap_RoadDash_\"",
+                "RoadLabelPrefix = \"HUD_Minimap_RoadLabel_\"", "MarkerPrefix = \"HUD_Minimap_Marker_\"", "RingSuffix = \"_Ring\"",
+                "BackSuffix = \"_Back\"", "IconSuffix = \"_Icon\"", "GlyphSuffix = \"_Glyph\"", "PlayerName = \"HUD_Minimap_Player\"",
+                "PlayerHaloName = \"HUD_Minimap_Player_Halo\"", "PlayerGlowName = \"HUD_Minimap_Player_Glow\"",
+                "PlayerDotName = \"HUD_Minimap_Player_Dot\"", "PlayerTickName = \"HUD_Minimap_Player_Tick\"",
+                "CompassName = \"HUD_Minimap_Compass\"", "LegendName = \"HUD_Minimap_Legend\"",
+                "LegendChipPrefix = \"HUD_Minimap_Legend_Chip_\"", "LabelSuffix = \"_Label\"",
+                "LegendMoreName = \"HUD_Minimap_Legend_More\"", "OwnCanvasName = \"HUD_Minimap_Canvas\""
+            };
+            for (int i = 0; i < keep.Length; i++) Assert.IsTrue(code.Contains(keep[i]), "node constant kept: " + keep[i]);
+            // new node names
+            Assert.IsTrue(code.Contains("PlayerArrowName = \"HUD_Minimap_Player_Arrow\""), "arrow node name");
+            Assert.IsTrue(code.Contains("HeroLabelPrefix = \"HUD_Minimap_HeroLabel_\""), "hero label prefix");
+            Assert.IsTrue(code.Contains("HaloSuffix = \"_Halo\""), "halo suffix");
+            Assert.IsTrue(code.Contains("PipSuffix = \"_Pip\""), "pip suffix");
+            Assert.IsTrue(code.Contains("PipBackSuffix = \"_PipBack\""), "pip back suffix");
+
+            // heading arrow: cached 16 px triangle sprite built once, static, never per frame
+            Assert.IsTrue(code.Contains("public const float PlayerArrowWidth = 11f;"), "arrow width 11");
+            Assert.IsTrue(code.Contains("public const float PlayerArrowLength = 13f;"), "arrow length 13");
+            Assert.IsTrue(code.Contains("public const int ArrowTextureSize = 16;"), "arrow texture 16 x 16");
+            Assert.IsTrue(code.Contains("private static Sprite ArrowSprite()"), "ArrowSprite builder");
+            Assert.IsTrue(code.Contains("if (_arrowSprite != null) return _arrowSprite;"), "arrow sprite cached");
+            Assert.IsTrue(CountOf(code, "new Texture2D(") == 1, "exactly one Texture2D allocation (the cached arrow triangle)");
+            Assert.IsTrue(code.Contains("new Texture2D(n, n, TextureFormat.RGBA32, false)"), "16 x 16 RGBA32 arrow texture");
+            Assert.IsTrue(code.Contains("tex.SetPixels32(pixels);"), "triangle pixels written once");
+            Assert.IsTrue(code.Contains("tex.Apply(false, true);"), "texture uploaded once, not kept readable");
+            Assert.IsTrue(code.Contains("Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), n, 0, SpriteMeshType.FullRect)"), "sprite from the cached texture");
+            Assert.IsTrue(code.Contains("Sprite arrowSprite = ArrowSprite();"), "BuildPlayerMarker resolves the cached sprite");
+            Assert.IsTrue(code.Contains("PlayerArrowWidth, PlayerArrowLength, false)"), "arrow Image raycastTarget false");
+            Assert.IsTrue(CountOf(code, "ArrowSprite()") >= 2, "ArrowSprite built outside the per-frame path");
+            Assert.IsTrue(code.Contains("_arrowSprite = sprite;"), "static sprite cached");
+
+            // heading follows the pure helper, snaps under reduced motion (CameraBob off) and on first frame
+            Assert.IsTrue(code.Contains("float target = MinimapFormat.HeadingDegrees(yaw);"), "target from pure HeadingDegrees");
+            Assert.IsTrue(code.Contains("bool snap = !_headingInitialized || !AccessibilityState.CameraBob;"), "snap on first frame / reduced motion");
+            Assert.IsTrue(code.Contains("MinimapFormat.SmoothHeading(_playerHeading, target, Time.unscaledDeltaTime, HeadingSmoothingHz, snap)"), "12 Hz damped follow via SmoothHeading");
+            Assert.IsTrue(code.Contains("if (_playerArrow != null && _playerArrow.rectTransform != null) _playerArrow.rectTransform.localRotation = rot;"), "arrow rotates with the tick");
+            Assert.IsTrue(code.Contains("if (_playerTick != null && _playerTick.rectTransform != null) _playerTick.rectTransform.localRotation = rot;"), "tick rotates");
+            Assert.IsTrue(code.Contains("Math.Abs(_playerHeadingApplied - heading) > 0.0005f"), "rotation writes are change-guarded (steady state 0 writes)");
+
+            // UpdatePlayerMarker + LateUpdate bodies: no allocations, no new, no string formatting
+            string update = MethodBody(code, "private void UpdatePlayerMarker()", "private MarkerNodes FindMarker(");
+            Assert.AreEqual(CountOf(update, "new "), CountOf(update, "new Vector2("), "UpdatePlayerMarker only constructs the Vector2 struct (no heap allocations)");
+            Assert.IsFalse(update.Contains("ToString("), "no string building in UpdatePlayerMarker");
+            Assert.IsFalse(update.Contains("Texture2D"), "no texture work per frame");
+            Assert.IsFalse(update.Contains("ArrowSprite("), "arrow sprite never rebuilt per frame");
+            Assert.IsTrue(CountOf(update, "localRotation = rot;") == 2, "exactly the tick + arrow rotations per update");
+            string late = MethodBody(code, "private void LateUpdate()", "// ------------------------------------------------------------------ public API");
+            Assert.IsFalse(late.Contains("new "), "no allocations in LateUpdate");
+            Assert.IsFalse(late.Contains("FindObjectOfType"), "no FindObjectOfType anywhere");
+            Assert.IsFalse(code.Contains("FindObjectOfType"), "no FindObjectOfType in MinimapHudUI");
+
+            // landmark polish wired from the pure layer
+            Assert.IsTrue(code.Contains("int priority = MinimapFormat.LandmarkPriority(lm);"), "marker tier from MinimapFormat");
+            Assert.IsTrue(code.Contains("MinimapFormat.MarkerRingAlpha(priority)"), "ring alpha by tier");
+            Assert.IsTrue(code.Contains("float haloSize = MinimapFormat.MarkerHaloSize(priority);"), "halo size by tier");
+            Assert.IsTrue(code.Contains("WithAlpha(tint, MinimapFormat.MarkerHaloAlpha(priority))"), "halo colour = category tint at tier alpha");
+            Assert.IsTrue(code.Contains("node + HaloSuffix, UiKit.Disc()"), "halo is a ui_disc behind the ring");
+            Assert.IsTrue(code.Contains("if (MinimapFormat.MarkerHasPip(priority))"), "hero pip gate");
+            Assert.IsTrue(code.Contains("HexColor(MinimapFormat.ColorHeroPip, 1f)"), "pip colour token");
+            Assert.IsTrue(code.Contains("HexColor(MinimapFormat.ColorHeroPipBack, 0.95f)"), "pip backing token");
+            Assert.IsTrue(code.Contains("Quaternion.Euler(0f, 0f, MarkerPipRotation)"), "pip rotated 45 deg");
+            Assert.IsTrue(code.Contains("List<MinimapPoint> pts = MinimapFormat.PlaceMarkers(layout, MapWidth, MapHeight, MinimapFormat.MapPad, MinimapFormat.MarkerMinSeparation);"), "marker points computed once per build");
+            Assert.IsTrue(code.Contains("BuildHeroLabels(layout, pts);"), "hero labels built after markers");
+            Assert.IsTrue(code.Contains("MinimapFormat.HeroLabels(layout, pts, MapWidth, MapHeight, MinimapFormat.MapPad)"), "hero labels from pure HeroLabels");
+            Assert.IsTrue(code.Contains("HexColor(MinimapFormat.ColorHeroLabelBack, MinimapFormat.HeroLabelBackAlpha)"), "hero label plate token");
+            Assert.IsTrue(code.Contains("HexColor(MinimapFormat.ColorHeroLabel, hl.Alpha)"), "hero label text token + alpha");
+            // halo first (behind ring), pip last (on top): child creation order inside BuildMarkers
+            string markers = MethodBody(code, "private void BuildMarkers(MinimapLayout layout, List<MinimapPoint> pts)", "private void BuildHeroLabels(");
+            int iHalo = markers.IndexOf("node + HaloSuffix", StringComparison.Ordinal);
+            int iRing = markers.IndexOf("node + RingSuffix", StringComparison.Ordinal);
+            int iPip = markers.IndexOf("node + PipSuffix", StringComparison.Ordinal);
+            Assert.IsTrue(iHalo > 0 && iRing > iHalo && iPip > iRing, "halo created before ring, pip after ring (paint order)");
+            Assert.IsFalse(markers.Contains("raycastTarget = true"), "marker images never raycast targets");
+            Assert.IsFalse(markers.Contains(", true)"), "marker images pass raycastTarget false");
+            // compass is static, non-rotating (north-up map)
+            string compass = MethodBody(code, "private void BuildCompass()", "private void BuildMarkers(");
+            Assert.IsFalse(compass.Contains("localRotation"), "compass N never rotates (north-up map)");
+            Assert.IsFalse(compass.Contains("Euler"), "compass N never rotates");
+            Assert.IsTrue(compass.Contains("CompassLabel"), "compass draws the N label");
+        }
+
+        [Test]
+        public void SourceGuards_MinimapHudUI_ArrowRelease()
+        {
+            string path = FindProjectFile("Assets/_Project/Scripts/UI/MinimapHudUI.cs");
+            Assert.IsNotNull(path, "MinimapHudUI.cs found from the test working directory");
+            string code = File.ReadAllText(path);
+
+            // ownership: exactly one static sprite + one static texture (the cached arrow), plus a live-instance count
+            Assert.AreEqual(1, CountOf(code, "private static Sprite _arrowSprite;"), "static _arrowSprite field");
+            Assert.AreEqual(1, CountOf(code, "private static Texture2D _arrowTexture;"), "static _arrowTexture field");
+            Assert.AreEqual(1, CountOf(code, "private static int _activeInstances;"), "static _activeInstances counter");
+            Assert.IsTrue(code.Contains("private bool _countedActive;"), "per-instance counted flag (balanced even if Awake never ran)");
+            Assert.IsTrue(code.Contains("public static int ActiveInstanceCount { get { return _activeInstances; } }"), "ActiveInstanceCount read-out");
+            Assert.IsTrue(code.Contains("public static bool ArrowSpriteCached { get { return _arrowSprite != null; } }"), "ArrowSpriteCached read-out");
+            Assert.IsTrue(code.Contains("public static void ReleaseStaticResources()"), "public ReleaseStaticResources()");
+            Assert.IsTrue(code.Contains("private static void DestroyStaticObject(UnityEngine.Object obj)"), "DestroyStaticObject helper");
+            // only the arrow pair is cached; nothing else static per-domain in this file
+            Assert.AreEqual(1, CountOf(code, "private static Texture2D _"), "one static Texture2D field in MinimapHudUI");
+            Assert.AreEqual(1, CountOf(code, "private static Sprite _"), "one static Sprite field in MinimapHudUI");
+            Assert.AreEqual(1, CountOf(code, "private static Texture"), "only one static Texture field (the arrow texture) in MinimapHudUI");
+            Assert.AreEqual(2, CountOf(code, "private static Sprite"), "only the _arrowSprite field + ArrowSprite() builder are static Sprite in MinimapHudUI");
+            // every assignment to the statics is either the single cache fill or the null in Release
+            Assert.AreEqual(2, CountOf(code, "_arrowSprite = "), "_arrowSprite assigned only in ArrowSprite + nulled in Release");
+            Assert.AreEqual(2, CountOf(code, "_arrowTexture = "), "_arrowTexture assigned only in ArrowSprite + nulled in Release");
+
+            // Awake increments the live-instance count before building (so the first ArrowSprite() sees an owner)
+            string awake = MethodBody(code, "private void Awake()", "private void OnEnable()");
+            int iFlag = awake.IndexOf("_countedActive = true;", StringComparison.Ordinal);
+            int iInc = awake.IndexOf("_activeInstances++;", StringComparison.Ordinal);
+            int iBuild = awake.IndexOf("EnsureBuilt();", StringComparison.Ordinal);
+            Assert.IsTrue(iFlag >= 0 && iInc > iFlag && iBuild > iInc, "Awake counts the instance before EnsureBuilt()");
+            // OnEnable/OnDisable never touch the count or the cache (disable/enable keeps the shared sprite)
+            string onEnable = MethodBody(code, "private void OnEnable()", "private void OnDisable()");
+            string onDisable = MethodBody(code, "private void OnDisable()", "private void OnDestroy()");
+            Assert.IsFalse(onEnable.Contains("_activeInstances") && onEnable.Contains("++"), "OnEnable does not double-count");
+            Assert.IsFalse(onDisable.Contains("ReleaseStaticResources"), "OnDisable does not release the cache");
+            Assert.IsFalse(onDisable.Contains("_activeInstances"), "OnDisable does not touch the count");
+
+            // OnDestroy decrements once (guarded by _countedActive) and releases only when the last instance is gone
+            string onDestroy = MethodBody(code, "private void OnDestroy()", "private void LateUpdate()");
+            Assert.IsTrue(onDestroy.Contains("if (_countedActive)"), "OnDestroy guards the decrement with _countedActive");
+            Assert.IsTrue(onDestroy.Contains("_countedActive = false;"), "OnDestroy clears the counted flag (double OnDestroy safe)");
+            Assert.IsTrue(onDestroy.Contains("if (_activeInstances > 0) _activeInstances--;"), "OnDestroy never drives the count negative");
+            int iRelease = onDestroy.IndexOf("if (_activeInstances == 0) ReleaseStaticResources();", StringComparison.Ordinal);
+            int iDec = onDestroy.IndexOf("_activeInstances--;", StringComparison.Ordinal);
+            Assert.IsTrue(iDec >= 0 && iRelease > iDec, "release happens after the decrement, only at 0 live instances");
+            Assert.AreEqual(1, CountOf(onDestroy, "ReleaseStaticResources();"), "one release call in OnDestroy");
+
+            // Release: take local refs, null the statics FIRST (idempotent / no double destroy), then destroy sprite + texture
+            string release = MethodBody(code, "public static void ReleaseStaticResources()", "private static void DestroyStaticObject(");
+            Assert.IsTrue(release.Contains("Sprite sprite = _arrowSprite;"), "local sprite ref captured");
+            Assert.IsTrue(release.Contains("Texture2D texture = _arrowTexture;"), "local texture ref captured");
+            int iNullSprite = release.IndexOf("_arrowSprite = null;", StringComparison.Ordinal);
+            int iNullTex = release.IndexOf("_arrowTexture = null;", StringComparison.Ordinal);
+            int iKillSprite = release.IndexOf("if (sprite != null) DestroyStaticObject(sprite);", StringComparison.Ordinal);
+            int iKillTex = release.IndexOf("if (texture != null) DestroyStaticObject(texture);", StringComparison.Ordinal);
+            Assert.IsTrue(iNullSprite >= 0 && iNullTex >= 0, "static refs nulled in Release");
+            Assert.IsTrue(iKillSprite > iNullSprite && iKillSprite > iNullTex, "sprite ref nulled before Destroy (second call is a no-op)");
+            Assert.IsTrue(iKillTex > iNullTex && iKillTex > iNullSprite, "texture ref nulled before Destroy");
+            Assert.AreEqual(1, CountOf(release, "DestroyStaticObject(sprite)"), "sprite destroyed once in Release");
+            Assert.AreEqual(1, CountOf(release, "DestroyStaticObject(texture)"), "texture destroyed once in Release");
+            // DestroyStaticObject: null guard + play / edit mode split
+            string destroyer = MethodBody(code, "private static void DestroyStaticObject(UnityEngine.Object obj)", "/// <summary>Programmatic setup");
+            Assert.IsTrue(destroyer.Contains("if (obj == null) return;"), "null guard");
+            Assert.IsTrue(destroyer.Contains("if (Application.isPlaying) UnityEngine.Object.Destroy(obj);"), "play mode Destroy");
+            Assert.IsTrue(destroyer.Contains("else UnityEngine.Object.DestroyImmediate(obj);"), "edit mode DestroyImmediate");
+
+            // ArrowSprite owns the texture: stored on success, destroyed again on Sprite.Create failure / exception
+            string arrow = MethodBody(code, "private static Sprite ArrowSprite()", "private void BuildLegend(");
+            Assert.IsTrue(arrow.Contains("Texture2D tex = null;") && arrow.Contains("Sprite sprite = null;"), "locals declared outside try for cleanup");
+            int iStoreTex = arrow.IndexOf("_arrowTexture = tex;", StringComparison.Ordinal);
+            int iStoreSprite = arrow.IndexOf("_arrowSprite = sprite;", StringComparison.Ordinal);
+            Assert.IsTrue(iStoreTex > 0 && iStoreSprite > iStoreTex, "texture + sprite cached together after successful creation");
+            Assert.IsTrue(arrow.Contains("if (sprite == null)\n                {\n                    DestroyStaticObject(tex);\n                    return null;\n                }"), "failed Sprite.Create destroys the new texture");
+            Assert.IsTrue(arrow.Contains("if (sprite != null) DestroyStaticObject(sprite);"), "catch cleans up a half-built sprite");
+            Assert.IsTrue(arrow.Contains("if (tex != null) DestroyStaticObject(tex);"), "catch cleans up a half-built texture");
+            int iCreate = arrow.IndexOf("Sprite.Create(tex", StringComparison.Ordinal);
+            int iStoreTex2 = arrow.IndexOf("_arrowTexture = tex;", StringComparison.Ordinal);
+            Assert.IsTrue(iCreate > 0 && iStoreTex2 > iCreate, "texture only cached after Sprite.Create succeeds");
+        }
+
+        private static int CountOf(string text, string needle)
+        {
+            int n = 0, i = 0;
+            while ((i = text.IndexOf(needle, i, StringComparison.Ordinal)) >= 0) { n++; i += needle.Length; }
+            return n;
+        }
     }
 }
 #endif

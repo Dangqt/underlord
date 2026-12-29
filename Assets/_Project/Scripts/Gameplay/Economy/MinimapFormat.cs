@@ -180,6 +180,18 @@ namespace Underlord.UI
         public float Width;
     }
 
+    /// <summary>One hero-landmark label (Motel HQ / bars): short name placed on the map where room allows.</summary>
+    public sealed class MinimapHeroLabel
+    {
+        public string Id = "";
+        public string Text = "";
+        /// <summary>Centre of the label plate on the map (px, origin top-left, Y down).</summary>
+        public float X, Y;
+        public float W, H;
+        /// <summary>Plate / text alpha from MinimapFormat.LandmarkLabelAlpha (HeroLabelMinAlpha..1).</summary>
+        public float Alpha;
+    }
+
     /// <summary>Legend strip plan under the map (see MinimapFormat.LegendChips).</summary>
     public sealed class MinimapLegendPlan
     {
@@ -378,7 +390,9 @@ namespace Underlord.UI
     ///   building #8A6F52  warm brick/wood footprints (2 px #44342A edge behind)
     ///   road labels "MAIN ST" / "LANE A" / "LANE B" in ink #1B1713 9 Bold along the road when they fit
     ///   markers  bar #FFD27A amber · food #FF9E6B coral · retail #F5F1E6 cream · motel #8FC8F5 sky
-    ///   player   amber dot #FFD27A with soft amber glow, dark halo, heading tick
+    ///   player   amber dot #FFD27A with soft amber glow, dark halo, heading tick + cached triangle arrow
+    ///   tiers    hero (Motel HQ, bars) halo 36 px a0.46 + diamond pip #FFF3D0 / #14110F + hero label;
+    ///            store (business sites) halo 32 px a0.30; generic no halo (ring 0.72 vs 0.95)
     /// </summary>
     public static class MinimapFormat
     {
@@ -644,6 +658,331 @@ namespace Underlord.UI
         {
             double rad = yawDeg * Math.PI / 180.0;
             return new MinimapPoint((float)Math.Sin(rad), (float)Math.Cos(rad));
+        }
+
+        // ------------------------------------------------------------------ heading arrow smoothing (Wave 4)
+
+        /// <summary>Damped follow rate (Hz) of the player heading arrow: ~18 % of the remaining angle per 60 fps
+        /// frame (1 - exp(-12 / 60)), 95 % settled in ~0.25 s. Reduced motion (CameraBob off) snaps instead.</summary>
+        public const float HeadingSmoothingHz = 12f;
+        /// <summary>Remaining shortest-arc turns at or below this (degrees) snap to the target so the damped
+        /// follow comes to rest exactly (no endless sub-degree rotation writes).</summary>
+        public const float HeadingSnapEpsilonDegrees = 0.05f;
+
+        private static bool IsFinite(float v)
+        {
+            return !float.IsNaN(v) && !float.IsInfinity(v);
+        }
+
+        /// <summary>Wraps an angle (degrees) to [0, 360); NaN / infinity -> 0.</summary>
+        public static float WrapDegrees(float deg)
+        {
+            if (!IsFinite(deg)) return 0f;
+            float d = deg % 360f;
+            if (d < 0f) d += 360f;
+            if (d >= 360f) d = 0f;
+            return d;
+        }
+
+        /// <summary>
+        /// Shortest signed turn (degrees, -180..180] from <paramref name="fromDeg"/> to <paramref name="toDeg"/>:
+        /// positive = increasing Z rotation (clockwise on screen), negative = counter-clockwise. An exact
+        /// opposite returns +180. Non-finite inputs -> 0.
+        /// </summary>
+        public static float DeltaAngleDegrees(float fromDeg, float toDeg)
+        {
+            if (!IsFinite(fromDeg) || !IsFinite(toDeg)) return 0f;
+            float d = WrapDegrees(toDeg - fromDeg);
+            if (d > 180f) d -= 360f;
+            return d;
+        }
+
+        /// <summary>
+        /// One damped step of the heading arrow (default 12 Hz): moves <paramref name="currentDeg"/> toward
+        /// <paramref name="targetDeg"/> along the shortest arc by 1 - exp(-rateHz * dt), wrapped to [0, 360).
+        /// <paramref name="snap"/> = true (reduced motion / CameraBob off, first frame after show or layout
+        /// rebuild), rateHz &lt;= 0 or non-finite rateHz -> the target at once. A remaining turn
+        /// &lt;= HeadingSnapEpsilonDegrees (0.05 deg) also snaps so the arrow reaches rest exactly.
+        /// Guards: non-finite target -> current (wrapped); non-finite current -> target; dt &lt;= 0 or
+        /// non-finite dt -> current (no movement).
+        /// </summary>
+        public static float SmoothHeading(float currentDeg, float targetDeg, float deltaTime, float rateHz = HeadingSmoothingHz, bool snap = false)
+        {
+            float cur = IsFinite(currentDeg) ? WrapDegrees(currentDeg) : 0f;
+            if (!IsFinite(targetDeg)) return cur;
+            float target = WrapDegrees(targetDeg);
+            if (snap || !IsFinite(currentDeg) || !IsFinite(rateHz) || rateHz <= 0f) return target;
+            if (!IsFinite(deltaTime) || deltaTime <= 0f) return cur;
+            float delta = DeltaAngleDegrees(cur, target);
+            if (Math.Abs(delta) <= HeadingSnapEpsilonDegrees) return target;
+            float t = 1f - (float)Math.Exp(-rateHz * deltaTime);
+            if (t <= 0f) return cur;
+            if (t >= 1f) return target;
+            float next = WrapDegrees(cur + delta * t);
+            if (Math.Abs(DeltaAngleDegrees(next, target)) <= HeadingSnapEpsilonDegrees) return target;
+            return next;
+        }
+
+        // ------------------------------------------------------------------ landmark priority / readability (Wave 4)
+
+        /// <summary>Readability tier: hero landmarks (Motel HQ + bars) — halo 36 px, ring 0.95, diamond pip, label candidate.</summary>
+        public const int LandmarkPriorityHero = 3;
+        /// <summary>Readability tier: business sites / venues — halo 32 px, ring 0.95.</summary>
+        public const int LandmarkPriorityStore = 2;
+        /// <summary>Readability tier: anything else — no halo, ring 0.72.</summary>
+        public const int LandmarkPriorityGeneric = 1;
+
+        public const float MarkerRingAlphaHero = 0.95f;
+        public const float MarkerRingAlphaStore = 0.95f;
+        public const float MarkerRingAlphaGeneric = 0.72f;
+
+        /// <summary>Soft halo disc behind a marker chip (0 = none). Store 32 px, hero 36 px; the 26 px chip stays unchanged.</summary>
+        public const float MarkerHaloStoreSize = 32f;
+        public const float MarkerHaloHeroSize = 36f;
+        public const float MarkerHaloStoreAlpha = 0.30f;
+        public const float MarkerHaloHeroAlpha = 0.46f;
+
+        /// <summary>Hero pip: small diamond (square rotated MarkerPipRotation) badge centred on the chip's top-right corner.</summary>
+        public const float MarkerHeroPipSize = 8f;
+        public const float MarkerHeroPipBackSize = 12f;
+        public const float MarkerHeroPipOffset = 8f;
+        public const float MarkerPipRotation = 45f;
+        public const string ColorHeroPip = "#FFF3D0";
+        public const string ColorHeroPipBack = "#14110F";
+
+        // hero label plate (tiny short name on the map where room allows)
+        public const int HeroLabelFontSize = 9;
+        /// <summary>Estimated glyph advance (px) of the built-in legacy font at HeroLabelFontSize 9 Bold (same order as RoadLabelCharWidth 5.6).</summary>
+        public const float HeroLabelCharWidth = 5.4f;
+        public const float HeroLabelHeight = 13f;
+        public const float HeroLabelPadX = 4f;
+        /// <summary>Distance (px) from the marker centre to the label plate's near edge: clears the 36 px hero halo (radius 18) by 2 px.</summary>
+        public const float HeroLabelGap = 20f;
+        /// <summary>Labels stay this far inside the map body (px).</summary>
+        public const float HeroLabelEdgePad = 3f;
+        /// <summary>Minimum clearance (px) from other markers' chips/halos, placed labels and the map edge for a label to be placed.</summary>
+        public const float HeroLabelMinClearance = 2f;
+        /// <summary>Clearance band (px) over which the label alpha ramps from HeroLabelMinAlpha to 1.</summary>
+        public const float HeroLabelFadeWidth = 6f;
+        public const float HeroLabelMinAlpha = 0.55f;
+        public const int HeroLabelMaxChars = 12;
+        public const string ColorHeroLabel = "#F5F1E6";
+        public const string ColorHeroLabelBack = "#14110F";
+        public const float HeroLabelBackAlpha = 0.82f;
+
+        private static readonly string[] StoreKinds =
+        {
+            "diner", "store", "motel", "carwash", "grow", "shop", "garage", "cards", "club", "racket"
+        };
+
+        /// <summary>
+        /// Readability tier from a landmark kind (trimmed, case-insensitive): hero 3 = "motel_hq" (home base) and
+        /// "bar" (the anchor venues Rusty Spur / Blue Lantern); store 2 = "diner" "store" "motel" "carwash" "grow"
+        /// "shop" "garage" "cards" "club" "racket"; generic 1 = anything else, null or "".
+        /// </summary>
+        public static int LandmarkPriority(string kind)
+        {
+            string k = (kind ?? "").Trim().ToLowerInvariant();
+            if (k == "motel_hq" || k == "bar") return LandmarkPriorityHero;
+            for (int i = 0; i < StoreKinds.Length; i++) if (StoreKinds[i] == k) return LandmarkPriorityStore;
+            return LandmarkPriorityGeneric;
+        }
+
+        /// <summary>
+        /// Readability tier of a landmark: LandmarkPriority(kind); an unknown-kind landmark that is still a store
+        /// (IsStore) is promoted to store so every business site gets the halo. Null -> generic.
+        /// </summary>
+        public static int LandmarkPriority(MinimapLandmark lm)
+        {
+            if (lm == null) return LandmarkPriorityGeneric;
+            int p = LandmarkPriority(lm.Kind);
+            if (p == LandmarkPriorityGeneric && lm.IsStore) return LandmarkPriorityStore;
+            return p;
+        }
+
+        public static float MarkerRingAlpha(int priority)
+        {
+            if (priority >= LandmarkPriorityHero) return MarkerRingAlphaHero;
+            if (priority >= LandmarkPriorityStore) return MarkerRingAlphaStore;
+            return MarkerRingAlphaGeneric;
+        }
+
+        /// <summary>Halo disc diameter (px) behind the chip: 0 generic / 32 store / 36 hero.</summary>
+        public static float MarkerHaloSize(int priority)
+        {
+            if (priority >= LandmarkPriorityHero) return MarkerHaloHeroSize;
+            if (priority >= LandmarkPriorityStore) return MarkerHaloStoreSize;
+            return 0f;
+        }
+
+        public static float MarkerHaloAlpha(int priority)
+        {
+            if (priority >= LandmarkPriorityHero) return MarkerHaloHeroAlpha;
+            if (priority >= LandmarkPriorityStore) return MarkerHaloStoreAlpha;
+            return 0f;
+        }
+
+        /// <summary>True for hero landmarks: diamond pip + short label candidate.</summary>
+        public static bool MarkerHasPip(int priority)
+        {
+            return priority >= LandmarkPriorityHero;
+        }
+
+        /// <summary>
+        /// Alpha of a hero-landmark label for the clearance (px) of its best candidate placement from other
+        /// markers' chips/halos, placed labels and the map edge: 0 below HeroLabelMinClearance (2); smoothstep
+        /// ramp from HeroLabelMinAlpha (0.55) at 2 px to 1 at HeroLabelMinClearance + HeroLabelFadeWidth (8 px);
+        /// flat 1 above. NaN / infinity -> 0.
+        /// </summary>
+        public static float LandmarkLabelAlpha(float clearancePx)
+        {
+            if (!IsFinite(clearancePx)) return 0f;
+            if (clearancePx < HeroLabelMinClearance) return 0f;
+            if (clearancePx >= HeroLabelMinClearance + HeroLabelFadeWidth) return 1f;
+            float t = (clearancePx - HeroLabelMinClearance) / HeroLabelFadeWidth;
+            t = t * t * (3f - 2f * t);
+            return HeroLabelMinAlpha + (1f - HeroLabelMinAlpha) * t;
+        }
+
+        /// <summary>Clips a hero label to HeroLabelMaxChars (12) with an ellipsis when longer; trimmed.</summary>
+        public static string ClipHeroLabel(string label)
+        {
+            string s = (label ?? "").Trim();
+            if (s.Length <= HeroLabelMaxChars) return s;
+            return s.Substring(0, HeroLabelMaxChars - 1).TrimEnd() + "\u2026";
+        }
+
+        /// <summary>Estimated hero label plate width (px): chars * HeroLabelCharWidth + 2 * HeroLabelPadX.</summary>
+        public static float HeroLabelWidth(string text)
+        {
+            int n = string.IsNullOrEmpty(text) ? 0 : text.Length;
+            return n * HeroLabelCharWidth + 2f * HeroLabelPadX;
+        }
+
+        /// <summary>Convenience overload: places the markers itself (PlaceMarkers) before laying out the hero labels.</summary>
+        public static List<MinimapHeroLabel> HeroLabels(MinimapLayout layout, float mapW, float mapH, float padPx = MapPad)
+        {
+            List<MinimapPoint> placed = layout != null ? PlaceMarkers(layout, mapW, mapH, padPx, MarkerMinSeparation) : null;
+            return HeroLabels(layout, placed, mapW, mapH, padPx);
+        }
+
+        /// <summary>
+        /// Short labels for the hero landmarks (priority >= Hero) of <paramref name="layout"/> (Motel HQ and the
+        /// bars in both cities) placed around their chips where room allows. <paramref name="placed"/> is the
+        /// de-overlapped marker point list (MinimapFormat.PlaceMarkers, layout order). For each hero, four
+        /// candidate plates are scored — below, above, right, left of the chip at HeroLabelGap from the centre —
+        /// by their smallest clearance to the map edge (HeroLabelEdgePad), to every other marker's chip/halo
+        /// (MarkerHaloSize(priority) or MarkerSize, radius = half) and to already placed labels. The best
+        /// candidate is kept only when its clearance is >= HeroLabelMinClearance, with
+        /// Alpha = LandmarkLabelAlpha(clearance); heroes that fit nowhere are dropped (no alpha-0 ghosts).
+        /// Labels come back in layout order; X/Y are the plate centre in map px (origin top-left, Y down).
+        /// </summary>
+        public static List<MinimapHeroLabel> HeroLabels(MinimapLayout layout, IList<MinimapPoint> placed, float mapW, float mapH, float padPx = MapPad)
+        {
+            List<MinimapHeroLabel> labels = new List<MinimapHeroLabel>();
+            if (layout == null || layout.Landmarks.Count == 0) return labels;
+            int n = layout.Landmarks.Count;
+            MinimapPoint[] pts = new MinimapPoint[n];
+            float[] radii = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                MinimapLandmark lm = layout.Landmarks[i];
+                MinimapPoint p = placed != null && i < placed.Count
+                    ? placed[i]
+                    : (lm != null ? layout.Project(lm.WorldX, lm.WorldZ, mapW, mapH, padPx) : new MinimapPoint(mapW * 0.5f, mapH * 0.5f));
+                pts[i] = p;
+                float halo = MarkerHaloSize(LandmarkPriority(lm));
+                radii[i] = (halo > 0f ? halo : MarkerSize) * 0.5f;
+            }
+            float[] ox0 = new float[n], oy0 = new float[n], ox1 = new float[n], oy1 = new float[n];
+            int occupied = 0;
+            for (int i = 0; i < n; i++)
+            {
+                MinimapLandmark lm = layout.Landmarks[i];
+                if (lm == null || !MarkerHasPip(LandmarkPriority(lm))) continue;
+                string text = ClipHeroLabel(lm.Label);
+                if (text.Length == 0) continue;
+                float w = HeroLabelWidth(text);
+                float h = HeroLabelHeight;
+                float cx = pts[i].X, cy = pts[i].Y;
+                float gap = HeroLabelGap;
+                float bestClear = float.NegativeInfinity;
+                float bx0 = 0f, by0 = 0f, bx1 = 0f, by1 = 0f;
+                for (int c = 0; c < 4; c++)
+                {
+                    float lx0, ly0, lx1, ly1;
+                    if (c == 0) { lx0 = cx - w * 0.5f; lx1 = cx + w * 0.5f; ly0 = cy + gap; ly1 = ly0 + h; }
+                    else if (c == 1) { lx0 = cx - w * 0.5f; lx1 = cx + w * 0.5f; ly1 = cy - gap; ly0 = ly1 - h; }
+                    else if (c == 2) { ly0 = cy - h * 0.5f; ly1 = cy + h * 0.5f; lx0 = cx + gap; lx1 = lx0 + w; }
+                    else { ly0 = cy - h * 0.5f; ly1 = cy + h * 0.5f; lx1 = cx - gap; lx0 = lx1 - w; }
+                    float clear = RectEdgeClearance(lx0, ly0, lx1, ly1, mapW, mapH, HeroLabelEdgePad);
+                    for (int j = 0; j < n && clear > bestClear; j++)
+                    {
+                        if (j == i) continue;
+                        float d = RectDiscClearance(lx0, ly0, lx1, ly1, pts[j], radii[j]);
+                        if (d < clear) clear = d;
+                    }
+                    for (int k = 0; k < occupied && clear > bestClear; k++)
+                    {
+                        float d = RectRectClearance(lx0, ly0, lx1, ly1, ox0[k], oy0[k], ox1[k], oy1[k]);
+                        if (d < clear) clear = d;
+                    }
+                    if (clear > bestClear)
+                    {
+                        bestClear = clear;
+                        bx0 = lx0; by0 = ly0; bx1 = lx1; by1 = ly1;
+                    }
+                }
+                if (bestClear < HeroLabelMinClearance) continue;
+                float alpha = LandmarkLabelAlpha(bestClear);
+                if (alpha <= 0f) continue;
+                labels.Add(new MinimapHeroLabel
+                {
+                    Id = lm.Id,
+                    Text = text,
+                    X = (bx0 + bx1) * 0.5f,
+                    Y = (by0 + by1) * 0.5f,
+                    W = bx1 - bx0,
+                    H = by1 - by0,
+                    Alpha = alpha
+                });
+                if (occupied < n)
+                {
+                    ox0[occupied] = bx0; oy0[occupied] = by0; ox1[occupied] = bx1; oy1[occupied] = by1;
+                    occupied++;
+                }
+            }
+            return labels;
+        }
+
+        private static float RectEdgeClearance(float x0, float y0, float x1, float y1, float mapW, float mapH, float edgePad)
+        {
+            float a = x0 - edgePad;
+            float b = (mapW - edgePad) - x1;
+            float c = y0 - edgePad;
+            float d = (mapH - edgePad) - y1;
+            float m = a < b ? a : b;
+            if (c < m) m = c;
+            if (d < m) m = d;
+            return m;
+        }
+
+        private static float RectDiscClearance(float x0, float y0, float x1, float y1, MinimapPoint p, float radius)
+        {
+            float dx = 0f;
+            if (p.X < x0) dx = x0 - p.X; else if (p.X > x1) dx = p.X - x1;
+            float dy = 0f;
+            if (p.Y < y0) dy = y0 - p.Y; else if (p.Y > y1) dy = p.Y - y1;
+            return (float)Math.Sqrt(dx * dx + dy * dy) - radius;
+        }
+
+        private static float RectRectClearance(float ax0, float ay0, float ax1, float ay1, float bx0, float by0, float bx1, float by1)
+        {
+            float dx = 0f;
+            if (bx1 < ax0) dx = ax0 - bx1; else if (bx0 > ax1) dx = bx0 - ax1;
+            float dy = 0f;
+            if (by1 < ay0) dy = ay0 - by1; else if (by0 > ay1) dy = by0 - ay1;
+            return (float)Math.Sqrt(dx * dx + dy * dy);
         }
 
         /// <summary>Euclidean distance between two map points (px).</summary>

@@ -26,6 +26,8 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/HandsPromptFormat.cs" />
     <!-- VFX spawner static helper (Presentation/VfxSpawner.cs): Play/Attach/Has/Stop/ClearCache contract + TributeDirector hook. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Presentation/VfxSpawner.cs" />
+    <!-- AAA Wave 4 ambient pumpjack: pure rock-axis / name / nod rules (BCL only; source guard pins primitive Z vs hero X). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Presentation/AmbientPumpjackRules.cs" />
     <!-- AAA Wave 3 ambient town: pure rules + runtime atmosphere (UnityEngine stubbed; DayNightLightingRig stubbed). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/AmbientTownRules.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Presentation/AmbientTownAtmosphere.cs" />

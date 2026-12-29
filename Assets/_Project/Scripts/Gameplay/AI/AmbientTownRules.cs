@@ -27,6 +27,21 @@ namespace Underlord.Gameplay
     ///     spot, ClusterFacingPoint the venue door they face, ClusterDwellSeconds the 8..20 s
     ///     dwell, ClusterTalkInterval the staggered 3..5 s talk-gesture cadence while 2+
     ///     clustered peers stand within ClusterPeerRange (2.5 m).
+    ///   * Pedestrian cadence (AAA Wave 4) - PedestrianDensity / PedestrianCadence map the
+    ///     normalized time of day to a bounded crowd multiplier on one smooth, cyclic keyframe
+    ///     curve (C1 at every keyframe and across midnight): busy day / dusk reference
+    ///     1.8..2.2x over phase 0.28..0.55, moderate afternoon (~1.15x at 0.64), quiet evening
+    ///     and late night 0.22..0.35x over 0.70..0.95, neutral 1.0x for NaN / Infinity.
+    ///     IdleSpawnInterval scales the spawner's base idle interval by the inverse density
+    ///     (base / density, bounded to [base/2.2, base/0.2]); MaxIdleClustersFor adds one
+    ///     extra cluster (PeakClusterBonus, at most PeakClusterBonusMax) while density is at
+    ///     or above PeakClusterDensityThreshold (1.75 -> peak day/dusk window ~0.25..0.58).
+    ///   * Customer reaction beat - IsWildEffect / ShouldReactOnEffect decide when a freshly
+    ///     applied wild effect (big_head / neon_glow / hoppy) plays the body's "react" flinch
+    ///     once per Apply (ReactGestureKind).
+    ///   * Cop strobe emphasis - StrobeScaleFor(wanted) returns 1.0 on patrol / holding a stop
+    ///     and 1.35 while the player is wanted (InvestigationProbe.IsWanted), so CopBrain only
+    ///     re-attaches VFX_PoliceStrobe on a scale transition.
     /// </summary>
     public static class AmbientTownRules
     {
@@ -361,6 +376,135 @@ namespace Underlord.Gameplay
             double dx = (double)ax - bx;
             double dz = (double)az - bz;
             return (float)Math.Sqrt(dx * dx + dz * dz);
+        }
+
+        // ------------------------------------------------------------------ pedestrian cadence (time of day)
+
+        /// <summary>Time-of-day phase used when neither a lighting rig nor a game clock is available (0.30 = morning / day reference).</summary>
+        public const float PedestrianPhaseFallback = 0.30f;
+        /// <summary>Neutral density: interval == base idle interval, cluster cap == maxIdleClusters (also the NaN / Infinity answer).</summary>
+        public const float PedestrianReferenceDensity = 1f;
+        /// <summary>Lowest density the curve can reach (deep night); kept above 0 so the interval stays finite.</summary>
+        public const float PedestrianMinDensity = 0.20f;
+        /// <summary>Highest density the curve can reach (peak day / dusk); bounded.</summary>
+        public const float PedestrianMaxDensity = 2.20f;
+        /// <summary>Density at or above which one extra idle cluster is allowed on top of maxIdleClusters.</summary>
+        public const float PeakClusterDensityThreshold = 1.75f;
+        /// <summary>Extra idle clusters allowed at peak density (cap = maxIdleClusters + PeakClusterBonus).</summary>
+        public const int PeakClusterBonus = 1;
+        /// <summary>Hard upper bound on the peak bonus (never more than one extra cluster).</summary>
+        public const int PeakClusterBonusMax = 1;
+
+        // Cyclic keyframes (phase01, density). Smoothstep between neighbours -> zero slope at every
+        // keyframe, so the curve is C1 across midnight (the 1.00 keyframe repeats the 0.00 one).
+        //   0.00 midnight 0.80 | 0.10 early morning 0.45 | 0.28 day/dusk 2.00 | 0.42 peak 2.10 |
+        //   0.55 end of the busy stretch 1.90 | 0.64 afternoon 1.15 | 0.70 evening 0.35 |
+        //   0.80 night 0.25 | 0.88 deep night 0.22 | 0.95 0.32 | 1.00 == 0.00 0.80.
+        private static readonly float[] CadencePhase = { 0.00f, 0.10f, 0.28f, 0.42f, 0.55f, 0.64f, 0.70f, 0.80f, 0.88f, 0.95f, 1.00f };
+        private static readonly float[] CadenceDensity = { 0.80f, 0.45f, 2.00f, 2.10f, 1.90f, 1.15f, 0.35f, 0.25f, 0.22f, 0.32f, 0.80f };
+
+        /// <summary>
+        /// Pedestrian / crowd density multiplier for a normalized time of day, bounded to
+        /// [PedestrianMinDensity, PedestrianMaxDensity] (0.20..2.20). Smooth cyclic keyframe
+        /// curve: busy 1.9..2.1x over phase 0.28..0.55 (day / dusk reference), moderate
+        /// afternoon (~1.15x at 0.64), quiet 0.22..0.35x over 0.70..0.95 (evening / late
+        /// night), wrapping continuously through midnight. Deterministic, no allocations.
+        /// NaN / Infinity -> PedestrianReferenceDensity (1.0).
+        /// </summary>
+        public static float PedestrianDensity(float phase01)
+        {
+            if (float.IsNaN(phase01) || float.IsInfinity(phase01)) return PedestrianReferenceDensity;
+            float p = Wrap01(phase01);
+            int last = CadencePhase.Length - 1;
+            for (int i = 0; i < last; i++)
+            {
+                float a = CadencePhase[i];
+                float b = CadencePhase[i + 1];
+                if (p < a || p > b) continue;
+                float span = b - a;
+                float t = span > 0f ? (p - a) / span : 0f;
+                float d = CadenceDensity[i] + (CadenceDensity[i + 1] - CadenceDensity[i]) * Smooth01(t);
+                return ClampDensity(d);
+            }
+            return ClampDensity(CadenceDensity[0]);
+        }
+
+        /// <summary>Alias of <see cref="PedestrianDensity"/>: the crowd cadence multiplier at a time of day.</summary>
+        public static float PedestrianCadence(float phase01)
+        {
+            return PedestrianDensity(phase01);
+        }
+
+        /// <summary>
+        /// Effective ambient idle-cluster spawn interval (seconds): baseInterval / PedestrianDensity
+        /// (shorter at busy day / dusk, longer late at night), bounded by the density clamp to
+        /// [base / PedestrianMaxDensity, base / PedestrianMinDensity] = [base/2.2, 5 * base].
+        /// baseInterval &lt;= 0, NaN or Infinity -> 0 (cadence disabled, caller's guard).
+        /// </summary>
+        public static float IdleSpawnInterval(float phase01, float baseInterval)
+        {
+            if (float.IsNaN(baseInterval) || float.IsInfinity(baseInterval) || baseInterval <= 0f) return 0f;
+            float density = PedestrianDensity(phase01);
+            if (density < PedestrianMinDensity) density = PedestrianMinDensity;
+            return baseInterval / density;
+        }
+
+        /// <summary>
+        /// Idle-cluster cap for a time of day: baseMax, plus PeakClusterBonus (1) while
+        /// PedestrianDensity(phase01) >= PeakClusterDensityThreshold (1.75) - the peak day / dusk
+        /// window. Never more than baseMax + PeakClusterBonusMax; baseMax &lt;= 0 -> 0
+        /// (disabled); NaN / Infinity -> baseMax.
+        /// </summary>
+        public static int MaxIdleClustersFor(float phase01, int baseMax = 2)
+        {
+            if (baseMax <= 0) return 0;
+            if (float.IsNaN(phase01) || float.IsInfinity(phase01)) return baseMax;
+            int bonus = PedestrianDensity(phase01) >= PeakClusterDensityThreshold ? PeakClusterBonus : 0;
+            if (bonus > PeakClusterBonusMax) bonus = PeakClusterBonusMax;
+            if (bonus < 0) bonus = 0;
+            return baseMax + bonus;
+        }
+
+        private static float ClampDensity(float d)
+        {
+            if (float.IsNaN(d) || d < PedestrianMinDensity) return PedestrianMinDensity;
+            if (d > PedestrianMaxDensity) return PedestrianMaxDensity;
+            return d;
+        }
+
+        // ------------------------------------------------------------------ customer reaction beat
+
+        /// <summary>Gesture kind played once when a wild effect lands (CharacterWalkAnimator "react": 0.5 s flinch).</summary>
+        public const string ReactGestureKind = "react";
+
+        /// <summary>True for the three wild starting-effect ids: big_head, neon_glow, hoppy (trimmed, case-insensitive).</summary>
+        public static bool IsWildEffect(string effectId)
+        {
+            if (string.IsNullOrEmpty(effectId)) return false;
+            string id = effectId.Trim();
+            if (id.Length == 0) return false;
+            return string.Equals(id, "big_head", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, "neon_glow", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, "hoppy", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>True when a freshly applied effect should play the body's "react" gesture: a wild effect, once per Apply.</summary>
+        public static bool ShouldReactOnEffect(string effectId, bool alreadyReacted)
+        {
+            return !alreadyReacted && IsWildEffect(effectId);
+        }
+
+        // ------------------------------------------------------------------ cop strobe emphasis
+
+        /// <summary>Strobe scale while patrolling / holding a stop with no warrant out (baseline).</summary>
+        public const float CopStrobePatrolScale = 1f;
+        /// <summary>Strobe scale while the player is wanted / under investigation (emphasised).</summary>
+        public const float CopStrobeWantedScale = 1.35f;
+
+        /// <summary>Strobe attach scale: CopStrobeWantedScale (1.35) when wanted, else CopStrobePatrolScale (1.0).</summary>
+        public static float StrobeScaleFor(bool wanted)
+        {
+            return wanted ? CopStrobeWantedScale : CopStrobePatrolScale;
         }
     }
 }

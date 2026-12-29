@@ -86,8 +86,10 @@ namespace Underlord.WarRoomVerifier
             RunFixture(typeof(Underlord.Core.Tests.MinimapFormatTests));
             // Inventory screen ("DUFFEL BAG") copy / rows / detail / slot grid (InventoryFormat)
             RunFixture(typeof(Underlord.Core.Tests.InventoryFormatTests));
-            // Camera feel (sprint FOV factor, decaying-sine impulses, interact pulse) + SkyboxBlend weights
+            // Camera feel (sprint FOV factor, decaying-sine impulses, interact pulse, landing dip) + SkyboxBlend weights
             RunFixture(typeof(Underlord.Core.Tests.CameraFeelTests));
+            // Wave 4: crosshair / reticle interaction pulse maths (CrosshairFormat) + ambient pumpjack nod rules (AmbientPumpjackRules)
+            RunFixture(typeof(Underlord.Core.Tests.AmbientMotionTests));
             // Weather mood (wetness / drizzle / flicker / neon pulse) + MixHandheldSway maths
             RunFixture(typeof(Underlord.Core.Tests.WeatherMoodTests));
             // Away digest personality + pending-crisis decision copy (AwayDigestFormat)
@@ -96,6 +98,8 @@ namespace Underlord.WarRoomVerifier
             RunFixture(typeof(Underlord.Core.Tests.UiTransitionFormatTests));
             // AAA HUD counter micro-polish: rolling number, flash fade, heat pulse envelope (HudCounterFormat / HeatPulseFormat)
             RunFixture(typeof(Underlord.Core.Tests.HudCounterTests));
+            // AAA Wave 4 HUD polish: screen-edge law vignette + toast slide-in easing (ScreenEdgePulseFormat / ToastSlideFormat)
+            RunFixture(typeof(Underlord.Core.Tests.HudPolishTests));
             // 4) real Core-backed L8-L10 flow (nemesis, sit-down, shells, case file, storylets, endings, finale)
             Run("Syndicate flow", SyndicateFlow);
             // 5) real Core-backed character select flow (20 playable characters: NewGame(characterId), start city, rivals, boons)

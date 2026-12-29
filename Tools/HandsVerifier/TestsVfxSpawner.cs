@@ -665,6 +665,25 @@ namespace Underlord.HandsVerifier
             Check.Equal(2, CountOccurrences(fx, "VfxSpawner.Play("), "effects: two one-shot call sites (BigHead, Hoppy)");
             Check.Equal(1, CountOccurrences(fx, "VfxSpawner.Attach("), "effects: one attach call site (NeonGlow)");
 
+            // CustomerEffects reaction beat (AAA Wave 4): one "react" gesture per fresh Apply for the three wild ids
+            Check.True(fx.Contains("PlayEffectFx(data);\n                PlayReactBeat(data);"), "effects: reaction beat runs once right after the VFX hook inside the durationSec > 0 gate");
+            int reactGate = fx.IndexOf("if (data.durationSec > 0f)", StringComparison.Ordinal);
+            int reactCall = fx.IndexOf("PlayReactBeat(data);", StringComparison.Ordinal);
+            int reactStart = fx.IndexOf("_running = StartCoroutine(RunEffect(data.durationSec));", StringComparison.Ordinal);
+            Check.True(reactGate >= 0 && reactCall > reactGate && reactCall < reactStart, "effects: reaction beat gated by durationSec > 0 before the coroutine starts");
+            Check.Equal(2, CountOccurrences(fx, "PlayReactBeat("), "effects: PlayReactBeat declared once + called once from Apply");
+            string reactBody = MethodBody(fx, "private void PlayReactBeat(EffectData data)");
+            Check.True(reactBody.Contains("AmbientTownRules.ShouldReactOnEffect(data != null ? data.id : null, _reactedThisApply)"), "effects: react gated by the once-per-Apply pure rule");
+            Check.True(reactBody.Contains("_reactedThisApply = true;"), "effects: react latched after the first gesture");
+            Check.True(reactBody.Contains("if (body == null) return;"), "effects: null body is skipped");
+            Check.True(reactBody.Contains("body.PlayGesture(AmbientTownRules.ReactGestureKind);"), "effects: plays the ruled 'react' gesture once");
+            Check.False(fx.Contains("public const string ReactGestureKind"), "effects: gesture kind comes from AmbientTownRules (no duplicate literal)");
+            string resolveBody = MethodBody(fx, "private ProceduralCharacter ResolveBody()");
+            Check.True(resolveBody.Contains("if (_body != null) return _body;") && resolveBody.Contains("GetComponentInParent<ProceduralCharacter>()"), "effects: body cached, looked up in parent once");
+            Check.True(fx.Contains("_body = character;") && fx.Contains("_bodyLookedUp = true;"), "effects: Bind caches the ProceduralCharacter");
+            Check.True(MethodBody(fx, "public void RestoreNow()").Contains("_reactedThisApply = false;"), "effects: once-per-Apply latch reset in RestoreNow");
+            Check.False(fx.Contains("private void Update()"), "effects: reaction beat adds no per-frame Update hook");
+
             // GrowStationInteractable: VFX_GrowDust attached while Caring, stopped when idle/off
             string grow = ReadSource("Gameplay/Grow/GrowStationInteractable.cs");
             Check.True(grow.Contains("VfxSpawner.Attach(\"VFX_GrowDust\", transform, growDustOffset, 1f, 0f)"), "grow: VFX_GrowDust attached at the tray offset");
@@ -678,9 +697,10 @@ namespace Underlord.HandsVerifier
 
             // CopBrain: VFX_PoliceStrobe while stopping / wanted only (street dust moved to CityRuntimeBinder)
             string cop = ReadSource("Gameplay/AI/CopBrain.cs");
-            Check.True(cop.Contains("VfxSpawner.Attach(\"VFX_PoliceStrobe\", transform, strobeOffset, 1f, 0f)"), "cop: VFX_PoliceStrobe attached near the cop");
+            Check.True(cop.Contains("VfxSpawner.Attach(\"VFX_PoliceStrobe\", transform, strobeOffset, scale, 0f)"), "cop: VFX_PoliceStrobe attached near the cop at the ruled scale");
             Check.True(cop.Contains("strobeOffset = new Vector3(0f, 1.9f, 0f)"), "cop: strobe offset (0, 1.9, 0)");
-            Check.True(cop.Contains("State == NpcState.Work || InvestigationProbe.IsWanted()"), "cop: strobe while in Work (stop) or while wanted");
+            Check.True(cop.Contains("bool wanted = InvestigationProbe.IsWanted();"), "cop: wanted read from InvestigationProbe only");
+            Check.True(cop.Contains("bool want = State != NpcState.Leave && (State == NpcState.Work || wanted);"), "cop: strobe while in Work (stop) or while wanted");
             Check.False(cop.Contains("GameManager"), "cop: CopBrain never touches GameManager (pure-brain guard)");
             string probe = ReadSource("Gameplay/AI/InvestigationProbe.cs");
             Check.True(probe.Contains("CheckpointFlow.IsWantedState(gm.State.player.investigationState)"), "probe: wanted state read from Core's investigationState");

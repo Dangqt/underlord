@@ -44,6 +44,32 @@ namespace Underlord.UI
     /// ticks pulse frames on Time.unscaledDeltaTime alongside the existing 0.25 s refresh. No node
     /// names, anchors or rects change (only colour + localScale on HUD_LawChip_Text / _Icon).
     ///
+    /// AAA Wave 4 — screen-edge law vignette (ScreenEdgePulseFormat): a second runtime-built node,
+    /// HUD_EdgePulse, is a full-stretch Image with a lazily generated 64x64 radial alpha texture
+    /// (transparent centre out to 55 % radius, smoothstep to full at the screen edge; one static
+    /// Texture2D + Sprite shared by every instance, the Image is tinted white). It is a DIRECT child
+    /// of the same parent as HUD_LawChip (HUD_Canvas when attached as wired) and FIRST sibling, so
+    /// it draws beneath the HUD widgets and above the world; its name starts with "HUD_" so
+    /// HudTitleGate fades it (CanvasGroup alpha 0) whenever a full screen / title / character select
+    /// is up, without any gate reference here. The Image is raycastTarget = false and the root
+    /// carries a CanvasGroup (alpha 1, interactable / blocksRaycasts off) that this script never
+    /// changes — the gate records and restores those exact values. Tier 1 investigating paints a
+    /// thin steady cool blue (0.05..0.08 by heat); wanted / wanted_dead_or_alive breathe crimson at
+    /// 1.0 Hz, under_arrest breathes cool blue at 1.2 Hz (both inside 0.10..0.16); a tier escalation
+    /// into wanted or above (or a fresh under_arrest) restarts a 0.5 s flush from 0.35 alpha that
+    /// decays into the breathing body; clear = 0 and the root is set inactive. Ticks once in the
+    /// existing Update (unscaled dt, same tick as TickHeatPulse), skips everything and hides the
+    /// root while Time.timeScale &lt;= 0, snaps to the steady faint alpha (no breathing, no flush)
+    /// under reduced motion (AccessibilityState.CameraBob == false), and writes the Image colour /
+    /// active state only when alpha or tint moved by more than 0.002 (no per-frame allocations,
+    /// no work once settled). Node names, anchors and rects of every other node are untouched.
+    /// Shared gradient lifetime: the static Texture2D + Sprite carry HideFlags.HideAndDontSave and
+    /// are reference-counted (_edgeUsers, one count per live LawStatusHudUI that acquired them);
+    /// OnDestroy releases this instance's count and only when the LAST live instance dies destroys
+    /// both (Destroy while playing, DestroyImmediate otherwise) and nulls the static refs, so a
+    /// second live instance (or a scene reload) is never left holding destroyed assets — the next
+    /// instance rebuilds them lazily.
+    ///
     /// UNITY-UNVERIFIED (no Editor here): real rendered layout/slicing, play-mode behaviour, and
     /// EventSystem/legacy input are validated only by the real-DLL csc compile (UL.UI) + the pure
     /// LawStatusFormat tests + the offline harness with the real Core.
@@ -58,6 +84,12 @@ namespace Underlord.UI
         public const string IconNodeName = "HUD_LawChip_Icon";
         public const string TextNodeName = "HUD_LawChip_Text";
         public const string OwnCanvasName = "HUD_LawChip_Canvas";
+        public const string EdgeRootName = "HUD_EdgePulse";
+        public const string EdgeTextureName = "HUD_EdgePulse_Gradient";
+        public const string EdgeSpriteName = "HUD_EdgePulse_Sprite";
+        public const int EdgeTextureSize = 64;
+        public const float EdgeInnerRadius = 0.55f;
+        public const float EdgeAlphaEpsilon = 0.002f;
 
         public const float ChipWidth = 420f;
         public const float ChipHeight = 40f;
@@ -77,6 +109,8 @@ namespace Underlord.UI
         private Image _icon;
         private Text _label;
         private Transform _parentOverride;
+        private GameObject _edgeRoot;
+        private Image _edgeImage;
 
         // ------------------------------------------------------------------ state
 
@@ -94,6 +128,19 @@ namespace Underlord.UI
         private int _lastPulseTier;
         private bool _pulseActive;
         private float _pulseElapsed;
+        private bool _edgeApplied;
+        private int _edgeTier;
+        private float _edgeHeat01;
+        private float _edgeClock;
+        private float _edgeFlushElapsed = ScreenEdgePulseFormat.FlushSeconds;
+        private float _edgeAppliedR;
+        private float _edgeAppliedG;
+        private float _edgeAppliedB;
+        private float _edgeAppliedA;
+        private bool _edgeAcquired;
+        private static Texture2D _edgeTexture;
+        private static Sprite _edgeSprite;
+        private static int _edgeUsers;
 
         // ------------------------------------------------------------------ read-outs
 
@@ -123,6 +170,18 @@ namespace Underlord.UI
 
         /// <summary>True while the 0.6 s heat / wanted escalation pulse is playing (label + icon colour/scale).</summary>
         public bool PulseActive { get { return _pulseActive; } }
+
+        /// <summary>True while the HUD_EdgePulse vignette root is shown (non-zero edge alpha).</summary>
+        public bool EdgePulseActive { get { return _edgeApplied; } }
+
+        /// <summary>Edge alpha last written to HUD_EdgePulse (0 when hidden).</summary>
+        public float EdgeAlpha { get { return _edgeApplied ? _edgeAppliedA : 0f; } }
+
+        /// <summary>Law tier the vignette is currently driven by (0 clear .. 4 under_arrest).</summary>
+        public int EdgeTier { get { return _edgeTier; } }
+
+        /// <summary>HUD_EdgePulse root (null before the first refresh).</summary>
+        public GameObject EdgeRoot { get { return _edgeRoot; } }
 
         // ------------------------------------------------------------------ lifecycle
 
@@ -157,6 +216,44 @@ namespace Underlord.UI
                 if (Application.isPlaying) Destroy(_root);
                 _root = null;
             }
+            if (_edgeRoot != null)
+            {
+                if (Application.isPlaying) Destroy(_edgeRoot);
+                _edgeRoot = null;
+            }
+            _edgeImage = null;
+            ReleaseEdgeAssets();
+        }
+
+        /// <summary>
+        /// Releases this instance's claim on the shared edge gradient. The static Sprite + Texture2D
+        /// (HideFlags.HideAndDontSave) are destroyed and their refs nulled only when the last live
+        /// instance goes away; a second live HUD keeps them. Idempotent; safe outside play mode.
+        /// </summary>
+        private void ReleaseEdgeAssets()
+        {
+            if (!_edgeAcquired) return;
+            _edgeAcquired = false;
+            _edgeUsers--;
+            if (_edgeUsers > 0) return;
+            _edgeUsers = 0;
+            if (_edgeSprite != null)
+            {
+                DestroyShared(_edgeSprite);
+                _edgeSprite = null;
+            }
+            if (_edgeTexture != null)
+            {
+                DestroyShared(_edgeTexture);
+                _edgeTexture = null;
+            }
+        }
+
+        private static void DestroyShared(UnityEngine.Object asset)
+        {
+            if (asset == null) return;
+            if (Application.isPlaying) Destroy(asset);
+            else DestroyImmediate(asset);
         }
 
         private void Update()
@@ -164,6 +261,7 @@ namespace Underlord.UI
             _timer += Time.unscaledDeltaTime;
             if (_timer >= RefreshInterval) RefreshNow();
             TickHeatPulse();
+            TickEdgePulse();
         }
 
         // ------------------------------------------------------------------ public API
@@ -199,6 +297,7 @@ namespace Underlord.UI
             long jailedUntil = gm.JailUntilTick;
             string effective = LawStatusFormat.EffectiveState(state, jailedUntil, tick);
             int tier = HeatPulseFormat.StateTier(effective);
+            SetEdgeState(tier, heat);
             bool visible = LawStatusFormat.Visible(state, heat, jailedUntil, tick);
             if (!visible)
             {
@@ -217,6 +316,10 @@ namespace Underlord.UI
             else if (_hasPulseBaseline && (heat < _lastPulseHeat || tier < _lastPulseTier))
             {
                 CancelHeatPulse();
+            }
+            if (_hasPulseBaseline && Time.timeScale > 0f && ScreenEdgePulseFormat.ShouldFlush(_lastPulseTier, tier))
+            {
+                _edgeFlushElapsed = 0f;
             }
             RecordPulseBaseline(heat, tier);
             string text = LawStatusFormat.ChipText(state, heat, wantedUntil, jailedUntil, tick, gm.Config);
@@ -293,6 +396,84 @@ namespace Underlord.UI
             _label = UiKit.MakeText(pill.transform, TextNodeName, "", 18, UiKit.Amber, true, TextAnchor.MiddleLeft,
                 0f, 0.5f, 0f, 0.5f, TextOffsetX, 0f, ChipWidth - TextOffsetX - 12f, 28f);
             SetActiveSafe(_root, false);
+
+            EnsureEdgeBuilt(parent);
+        }
+
+        /// <summary>
+        /// Lazily builds the single HUD_EdgePulse Image (+ CanvasGroup) under the same parent as the
+        /// chip. Called once from EnsureBuilt; the gradient Texture2D + Sprite are static and shared.
+        /// </summary>
+        private void EnsureEdgeBuilt(Transform parent)
+        {
+            if (_edgeRoot != null || parent == null) return;
+            Sprite sprite = AcquireEdgeSprite();
+            if (sprite == null) return;
+            if (!_edgeAcquired)
+            {
+                _edgeAcquired = true;
+                _edgeUsers++;
+            }
+            Image edge = UiKit.MakeStretchedImage(parent, EdgeRootName, sprite, new Color(0f, 0f, 0f, 0f), false);
+            if (edge == null) return;
+            edge.raycastTarget = false;
+            _edgeRoot = edge.gameObject;
+            _edgeImage = edge;
+            CanvasGroup group = _edgeRoot.GetComponent<CanvasGroup>();
+            if (group == null) group = _edgeRoot.AddComponent<CanvasGroup>();
+            if (group != null)
+            {
+                group.alpha = 1f;
+                group.interactable = false;
+                group.blocksRaycasts = false;
+            }
+            // First sibling: draws beneath the HUD widgets, above the world; HudTitleGate still fades
+            // every HUD_* direct child of the canvas regardless of sibling order.
+            _edgeRoot.transform.SetAsFirstSibling();
+            SetActiveSafe(_edgeRoot, false);
+        }
+
+        // ------------------------------------------------------------------ edge gradient (built once, static)
+
+        private static Sprite AcquireEdgeSprite()
+        {
+            if (_edgeSprite != null) return _edgeSprite;
+            if (_edgeTexture == null) _edgeTexture = BuildEdgeTexture();
+            if (_edgeTexture == null) return null;
+            _edgeSprite = Sprite.Create(_edgeTexture, new Rect(0f, 0f, EdgeTextureSize, EdgeTextureSize), new Vector2(0.5f, 0.5f), 100f);
+            _edgeSprite.name = EdgeSpriteName;
+            _edgeSprite.hideFlags = HideFlags.HideAndDontSave;
+            return _edgeSprite;
+        }
+
+        /// <summary>
+        /// 64x64 RGBA radial vignette: alpha 0 inside EdgeInnerRadius (0.55) of the half-diagonal,
+        /// smoothstep to 255 at the inscribed edge (corners clamp at 255); RGB white so the Image
+        /// colour tints it. Built once and shared.
+        /// </summary>
+        private static Texture2D BuildEdgeTexture()
+        {
+            Texture2D tex = new Texture2D(EdgeTextureSize, EdgeTextureSize, TextureFormat.RGBA32, false);
+            tex.name = EdgeTextureName;
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color32[] pixels = new Color32[EdgeTextureSize * EdgeTextureSize];
+            for (int y = 0; y < EdgeTextureSize; y++)
+            {
+                float v = ((y + 0.5f) / EdgeTextureSize) * 2f - 1f;
+                for (int x = 0; x < EdgeTextureSize; x++)
+                {
+                    float u = ((x + 0.5f) / EdgeTextureSize) * 2f - 1f;
+                    float d = Mathf.Sqrt(u * u + v * v);
+                    float t = Mathf.Clamp01((d - EdgeInnerRadius) / (1f - EdgeInnerRadius));
+                    float a = t * t * (3f - 2f * t);
+                    pixels[y * EdgeTextureSize + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(false, false);
+            return tex;
         }
 
         // ------------------------------------------------------------------ apply
@@ -341,6 +522,91 @@ namespace Underlord.UI
             _hasPulseBaseline = false;
             _lastPulseHeat = 0;
             _lastPulseTier = 0;
+            ResetEdgeState();
+        }
+
+        // ------------------------------------------------------------------ screen-edge law vignette
+
+        private void SetEdgeState(int tier, int heat)
+        {
+            if (tier != _edgeTier)
+            {
+                _edgeTier = tier;
+                _edgeClock = 0f;
+            }
+            _edgeHeat01 = HeatPulseFormat.Clamp01(heat / (float)LawStatusFormat.MaxHeat);
+        }
+
+        private void ResetEdgeState()
+        {
+            _edgeTier = 0;
+            _edgeHeat01 = 0f;
+            _edgeClock = 0f;
+            _edgeFlushElapsed = ScreenEdgePulseFormat.FlushSeconds;
+            HideEdge();
+        }
+
+        private void HideEdge()
+        {
+            if (!_edgeApplied) return;
+            _edgeApplied = false;
+            _edgeAppliedA = 0f;
+            _edgeAppliedR = 0f;
+            _edgeAppliedG = 0f;
+            _edgeAppliedB = 0f;
+            SetActiveSafe(_edgeRoot, false);
+        }
+
+        /// <summary>
+        /// One cheap per-frame tick for HUD_EdgePulse. Hidden (and no work) while timeScale &lt;= 0 or
+        /// tier is clear; reduced motion holds the steady faint alpha (no clock / flush advance);
+        /// otherwise advances the unscaled breathing clock and the flush clock, evaluates
+        /// ScreenEdgePulseFormat and writes the Image colour / active state only on change (&gt; 0.002).
+        /// </summary>
+        private void TickEdgePulse()
+        {
+            if (_edgeImage == null) return;
+            if (Time.timeScale <= 0f || _edgeTier <= 0)
+            {
+                HideEdge();
+                return;
+            }
+            bool reduced = UiTransitionFormat.ReducedMotion(AccessibilityState.CameraBob);
+            EdgePulse pulse = ScreenEdgePulseFormat.Evaluate(_edgeTier, _edgeClock, _edgeHeat01, _edgeFlushElapsed, reduced);
+            ApplyEdge(pulse);
+            if (!reduced)
+            {
+                float dt = Time.unscaledDeltaTime;
+                if (!float.IsNaN(dt) && dt > 0f)
+                {
+                    _edgeClock += dt;
+                    if (_edgeFlushElapsed < ScreenEdgePulseFormat.FlushSeconds) _edgeFlushElapsed += dt;
+                }
+            }
+        }
+
+        private void ApplyEdge(EdgePulse pulse)
+        {
+            if (pulse.A <= 0f)
+            {
+                HideEdge();
+                return;
+            }
+            if (_edgeApplied
+                && Mathf.Abs(pulse.A - _edgeAppliedA) <= EdgeAlphaEpsilon
+                && Mathf.Abs(pulse.R - _edgeAppliedR) <= EdgeAlphaEpsilon
+                && Mathf.Abs(pulse.G - _edgeAppliedG) <= EdgeAlphaEpsilon
+                && Mathf.Abs(pulse.B - _edgeAppliedB) <= EdgeAlphaEpsilon)
+            {
+                return;
+            }
+            _edgeApplied = true;
+            _edgeAppliedR = pulse.R;
+            _edgeAppliedG = pulse.G;
+            _edgeAppliedB = pulse.B;
+            _edgeAppliedA = pulse.A;
+            _edgeImage.color = new Color(pulse.R, pulse.G, pulse.B, pulse.A);
+            SetActiveSafe(_edgeRoot, true);
         }
 
         private void StartHeatPulse()

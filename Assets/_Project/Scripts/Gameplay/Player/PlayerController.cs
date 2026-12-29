@@ -32,6 +32,13 @@ namespace Underlord.Gameplay
     ///     so a knock still plays while a modal screen holds Time.timeScale at 0 (Busted screen).
     ///     CameraBob accessibility OFF skips impulses as well as bob (Add* returns without queuing,
     ///     active impulses are cleared and the offset is 0 — impulses are camera motion).
+    ///   Landing dip (Wave 4): UpdateLandingDip detects the airborne -> grounded edge. After at
+    ///     least CameraFeel.LandingMinAirborneSeconds (0.12 s) airborne with a downward speed of at
+    ///     least CameraFeel.LandingMinSpeed (2.5 m/s), CameraFeel.LandingDip(speed) gives 0.02..0.065 m
+    ///     (scaled 2.5 -> 9 m/s) and a NEGATIVE vertical pulse over LandingDipDuration (0.22 s) is
+    ///     queued through the same impulse slots / clamp / unscaled clock / CameraBob gate — the
+    ///     camera dips down and returns. Movement (planar acceleration, gravity, grounded stick) is
+    ///     unchanged; the detector only reads IsGrounded and _verticalVelocity.
     ///
     /// This component holds view state only (yaw/pitch, planar and vertical velocity, bob phase,
     /// cursor lock). It touches no gameplay state and never references GameManager. plan.html
@@ -157,6 +164,10 @@ namespace Underlord.Gameplay
         private readonly CameraImpulse[] _impulses = new CameraImpulse[CameraFeel.MaxImpulses];
         private int _impulseCursor;
         private Vector3 _impulseOffset;
+        private bool _wasGrounded;
+        private float _airborneSeconds;
+        private int _landingDipCount;
+        private float _lastLandingDipAmplitude;
 
         /// <summary>True while the cursor is locked and look/move input is being read.</summary>
         public bool CursorLocked { get { return _cursorLocked; } }
@@ -211,6 +222,15 @@ namespace Underlord.Gameplay
 
         /// <summary>Camera-local impulse offset applied on top of base + head bob this frame, in metres (x lateral, y vertical, z forward; each clamped to +/- CameraFeel.MaxImpulseOffsetMeters).</summary>
         public Vector3 ImpulseOffset { get { return _impulseOffset; } }
+
+        /// <summary>Seconds the player has been airborne since the last grounded frame (landing-dip hysteresis timer).</summary>
+        public float AirborneSeconds { get { return _airborneSeconds; } }
+
+        /// <summary>Number of landing dips queued since the component was enabled (read-out).</summary>
+        public int LandingDipCount { get { return _landingDipCount; } }
+
+        /// <summary>Magnitude (metres) of the last landing dip queued (0 none yet / reset on disable); the camera dips -this on Vertical.</summary>
+        public float LastLandingDipAmplitude { get { return _lastLandingDipAmplitude; } }
 
         /// <summary>
         /// Queues a vertical decaying-sine camera knock: amplitudeMeters * sin(2*pi*frequencyHz*age) *
@@ -302,6 +322,8 @@ namespace Underlord.Gameplay
             _bobPhase = 0f;
             _bobAmplitude = 0f;
             IsSprinting = false;
+            _wasGrounded = true;
+            _airborneSeconds = 0f;
             GameSettingsState.Changed += OnSettingsChanged;
             AccessibilityState.Changed += OnAccessibilityChanged;
             CacheCameraBase();
@@ -318,6 +340,9 @@ namespace Underlord.Gameplay
             _unlockedByEscape = false;
             _planarVelocity = Vector3.zero;
             IsSprinting = false;
+            _wasGrounded = true;
+            _airborneSeconds = 0f;
+            _lastLandingDipAmplitude = 0f;
             RestoreCameraBase();
             ApplyCursor(false);
         }
@@ -558,6 +583,7 @@ namespace Underlord.Gameplay
                 IsGrounded = false;
             }
 
+            UpdateLandingDip(dt);
             UpdateCameraPolish(dt);
         }
 
@@ -565,6 +591,45 @@ namespace Underlord.Gameplay
         {
             if (grounded && _verticalVelocity < 0f) _verticalVelocity = groundedStickVelocity;
             else _verticalVelocity += gravity * dt;
+        }
+
+        /// <summary>
+        /// Landing-dip edge detector (view state only; no movement change). Tracks how long the
+        /// player has been airborne and, on the grounded frame after an airborne stretch of at
+        /// least CameraFeel.LandingMinAirborneSeconds (0.12 s) with a downward speed of at least
+        /// CameraFeel.LandingMinSpeed (2.5 m/s), queues a NEGATIVE vertical half-sine pulse
+        /// (CameraFeel.LandingDip(-speed) metres, CameraFeel.LandingDipDuration 0.22 s,
+        /// CameraImpulseAxis.Vertical): the camera dips down and returns. Hysteresis: walking down
+        /// slopes / stairs never double-fires (grounded, or airborne for only a frame or two).
+        /// _verticalVelocity still holds the fall speed on this frame because the ground snap in
+        /// UpdateVerticalVelocity only runs once the controller was ALREADY grounded before the
+        /// move. CameraBob off (and invalid amplitudes) are dropped inside AddImpulse.
+        /// </summary>
+        private void UpdateLandingDip(float dt)
+        {
+            if (IsGrounded)
+            {
+                if (!_wasGrounded)
+                {
+                    float verticalSpeed = _verticalVelocity;
+                    if (CameraFeel.ShouldLandDip(_airborneSeconds, verticalSpeed))
+                    {
+                        float amplitude = CameraFeel.LandingDip(verticalSpeed);
+                        if (amplitude > 0f && AddImpulse(-amplitude, 0f, CameraFeel.LandingDipDuration, CameraImpulseAxis.Vertical, CameraImpulseShape.Pulse))
+                        {
+                            _landingDipCount++;
+                            _lastLandingDipAmplitude = amplitude;
+                        }
+                    }
+                }
+                _airborneSeconds = 0f;
+                _wasGrounded = true;
+            }
+            else
+            {
+                _wasGrounded = false;
+                if (dt > 0f) _airborneSeconds += dt;
+            }
         }
 
         private void CacheCameraBase()

@@ -36,6 +36,12 @@ namespace Underlord.Gameplay
     /// smoothstep night -> dusk -> day -> dusk -> night) into that material and makes it RenderSettings.skybox.
     /// While any of the four fields is null NOTHING skybox-related happens: RenderSettings.skybox (the current
     /// Sky_Ashford_Dusk material) is left completely untouched, so existing scenes behave exactly as before.
+    /// EDITOR HYGIENE: the serialized skyBlendMaterial asset (Sky_Heartland_Blend.mat) is NEVER written. The first
+    /// ready ApplySkybox lazily creates a runtime copy `_skyBlendRuntime = new Material(skyBlendMaterial)` named
+    /// "<asset> (Runtime)" with HideFlags.DontSave; all SetTexture / SetFloat calls and the RenderSettings.skybox
+    /// assignment go to that copy (reused across frames and enable/disable, recreated if destroyed or if the
+    /// serialized source material changes, destroyed in OnDestroy — which also clears RenderSettings.skybox if it
+    /// still points at the copy). So PlayMode no longer dirties/saves the .mat asset with _BlendDusk / _BlendNight.
     ///
     /// Calibration reference t = 0.30 (the Linear-tuned dusk look, VT-01 / VT-06 retune + lifted ambient floor): the
     /// curves / gradients / ceilings below reproduce that look at ApplyNormalizedTime(0.30f).
@@ -152,6 +158,9 @@ namespace Underlord.Gameplay
         private MaterialPropertyBlock _neonBlock;
         private bool _initialised;
         private int _lastHour = -1;
+        // Runtime copy of skyBlendMaterial (never write the serialized asset; HideFlags.DontSave; destroyed in OnDestroy).
+        private Material _skyBlendRuntime;
+        private Material _skyBlendSource;
 
         // =====================================================================================================
         //  LIFECYCLE
@@ -256,8 +265,9 @@ namespace Underlord.Gameplay
         /// <summary>
         /// Optional day / dusk / night skybox blend. No-op unless skyBlendMaterial and all three sky
         /// textures are assigned (SkyboxBlendReady): the current RenderSettings.skybox (Sky_Ashford_Dusk)
-        /// is then left completely untouched. When ready: pushes the three textures and
-        /// _BlendDusk / _BlendNight = SkyboxBlend.Weights(t) into skyBlendMaterial and assigns it as
+        /// is then left completely untouched. When ready: ensures the runtime copy of skyBlendMaterial
+        /// (the serialized asset is never written — see EnsureSkyBlendRuntime), pushes the three textures
+        /// and _BlendDusk / _BlendNight = SkyboxBlend.Weights(t) into that copy and assigns it as
         /// RenderSettings.skybox. Read-outs SkyBlendDay / SkyBlendDusk / SkyBlendNight hold the weights.
         /// </summary>
         private void ApplySkybox(float t)
@@ -268,12 +278,52 @@ namespace Underlord.Gameplay
             SkyBlendDay = wDay;
             SkyBlendDusk = wDusk;
             SkyBlendNight = wNight;
-            skyBlendMaterial.SetTexture(SkyDayTexId, skyDayTexture);
-            skyBlendMaterial.SetTexture(SkyDuskTexId, skyDuskTexture);
-            skyBlendMaterial.SetTexture(SkyNightTexId, skyNightTexture);
-            skyBlendMaterial.SetFloat(BlendDuskId, wDusk);
-            skyBlendMaterial.SetFloat(BlendNightId, wNight);
-            if (!ReferenceEquals(RenderSettings.skybox, skyBlendMaterial)) RenderSettings.skybox = skyBlendMaterial;
+            Material runtime = EnsureSkyBlendRuntime();
+            if (runtime == null) return;
+            runtime.SetTexture(SkyDayTexId, skyDayTexture);
+            runtime.SetTexture(SkyDuskTexId, skyDuskTexture);
+            runtime.SetTexture(SkyNightTexId, skyNightTexture);
+            runtime.SetFloat(BlendDuskId, wDusk);
+            runtime.SetFloat(BlendNightId, wNight);
+            if (!ReferenceEquals(RenderSettings.skybox, runtime)) RenderSettings.skybox = runtime;
+        }
+
+        /// <summary>Runtime copy of skyBlendMaterial currently driving RenderSettings.skybox (null until the first ready ApplySkybox / after OnDestroy).</summary>
+        public Material SkyBlendRuntimeMaterial { get { return _skyBlendRuntime; } }
+
+        /// <summary>
+        /// Lazily creates (and reuses) a runtime COPY of the serialized skyBlendMaterial so PlayMode never
+        /// dirties the material asset: `new Material(skyBlendMaterial)`, name "<asset> (Runtime)",
+        /// HideFlags.DontSave. Reused across frames and enable/disable; recreated if Unity destroyed it or
+        /// if skyBlendMaterial was swapped. Null when the source is null (default-off path).
+        /// </summary>
+        private Material EnsureSkyBlendRuntime()
+        {
+            if (skyBlendMaterial == null) return null;
+            if (_skyBlendRuntime != null && ReferenceEquals(_skyBlendSource, skyBlendMaterial)) return _skyBlendRuntime;
+            DestroySkyBlendRuntime();
+            _skyBlendSource = skyBlendMaterial;
+            _skyBlendRuntime = new Material(skyBlendMaterial);
+            _skyBlendRuntime.name = skyBlendMaterial.name + " (Runtime)";
+            _skyBlendRuntime.hideFlags = HideFlags.DontSave;
+            return _skyBlendRuntime;
+        }
+
+        /// <summary>Destroys the runtime skybox copy (never the serialized asset) and clears RenderSettings.skybox if it still points at it.</summary>
+        private void DestroySkyBlendRuntime()
+        {
+            if (_skyBlendRuntime != null)
+            {
+                if (ReferenceEquals(RenderSettings.skybox, _skyBlendRuntime)) RenderSettings.skybox = null;
+                Destroy(_skyBlendRuntime);
+            }
+            _skyBlendRuntime = null;
+            _skyBlendSource = null;
+        }
+
+        private void OnDestroy()
+        {
+            DestroySkyBlendRuntime();
         }
 
         /// <summary>Applies normalized time t to every rig in the loaded scenes (probes / tests / drivers).</summary>

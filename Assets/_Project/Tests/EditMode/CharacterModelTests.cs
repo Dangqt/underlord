@@ -12,7 +12,8 @@ namespace Underlord.Core.Tests
     /// and the ProceduralCharacter model path. These run against the REAL imported FBX assets, so they are
     /// the Unity-side verification of: Resources paths, the "&lt;Key&gt;" root + "Head" child hierarchy,
     /// the neck-pivot origin of Head, orientation (upright, feet at y=0), uniform scaling to
-    /// recipe.Height, the material names produced by CharacterImportBuilder (M_&lt;Key&gt;_&lt;role&gt;),
+    /// recipe.Height, the material names produced by CharacterImportBuilder (M_&lt;Key&gt;_&lt;role&gt;; CustomerA /
+    /// CustomerB may share role materials named M_CharShared_&lt;role&gt; under Art/Materials/Characters/Shared/),
     /// the MaterialPropertyBlock palette paint (8 palette roles only), the split limb children
     /// (LegL/LegR on Darlene; LegL/LegR/ArmL/ArmR on CustomerA/CustomerB/Cop/Botanist; none on
     /// Player/Randy/Shopkeeper), the CharacterWalkAnimator hook (T-077) and Rosa the Botanist
@@ -36,6 +37,15 @@ namespace Underlord.Core.Tests
         private const string ModelsFolder = "Characters/";
 
         private static readonly string[] PresetKeys = { "Player", "Darlene", "Randy", "Shopkeeper", "Cop", "CustomerA", "CustomerB", "Botanist" };
+
+        // Wave 4: CustomerA / CustomerB share role materials under Art/Materials/Characters/Shared/
+        // (M_CharShared_<role>.mat) — see docs/team/customer-mat-proof-review.md. Every other model key keeps
+        // its strict per-model M_<Key>_<role>.mat names. The role tokens bound by each customer are fixed:
+        private static readonly string[] CustomerAPaletteRoles = { "skin", "hair", "top", "topAccent", "apron", "bottom", "shoes", "accessory" };
+        private static readonly string[] CustomerAFixedRoles = { "cuff", "eye", "hatMesh", "mouth", "sclera", "sole", "stubble", "woodDark" };
+        private static readonly string[] CustomerBPaletteRoles = { "skin", "hair", "top", "topAccent", "bottom", "shoes" };
+        private static readonly string[] CustomerBFixedRoles = { "cuff", "eye", "mouth", "sclera", "sole", "woodDark" };
+        private const string SharedCustomerMaterialPrefix = "M_CharShared_";
 
         private readonly List<GameObject> _spawned = new List<GameObject>();
 
@@ -106,6 +116,23 @@ namespace Underlord.Core.Tests
                 Assert.IsNotNull(prefab, key + ": model not loaded");
                 Renderer[] renderers = CharacterModelLibrary.CollectRenderers(prefab);
                 Assert.GreaterOrEqual(renderers.Length, 2, key + ": body + head renderers");
+
+                // Wave 4 shared-role proof: CustomerA / CustomerB may bind M_CharShared_<role> materials
+                // (one material per role under Art/Materials/Characters/Shared/); every other key keeps the
+                // strict per-model M_<Key>_<role> names.
+                bool allowsShared = key == "CustomerA" || key == "CustomerB";
+                string prefix = "M_" + key + "_";
+                string[] paletteRoles = key == "CustomerA" ? CustomerAPaletteRoles : CustomerBPaletteRoles;
+                string[] fixedRoles = key == "CustomerA" ? CustomerAFixedRoles : CustomerBFixedRoles;
+                HashSet<string> expectedRoles = null;
+                if (allowsShared)
+                {
+                    expectedRoles = new HashSet<string>(System.StringComparer.Ordinal);
+                    for (int p = 0; p < paletteRoles.Length; p++) expectedRoles.Add(paletteRoles[p]);
+                    for (int f = 0; f < fixedRoles.Length; f++) expectedRoles.Add(fixedRoles[f]);
+                }
+                HashSet<string> seenRoles = new HashSet<string>(System.StringComparer.Ordinal);
+                HashSet<string> seenPaletteRoles = new HashSet<string>(System.StringComparer.Ordinal);
                 int paletteSlots = 0;
                 for (int r = 0; r < renderers.Length; r++)
                 {
@@ -115,16 +142,52 @@ namespace Underlord.Core.Tests
                     {
                         Material m = mats[s];
                         Assert.IsNotNull(m, key + ": renderer " + r + " slot " + s + " is null");
-                        string prefix = "M_" + key + "_";
-                        Assert.IsTrue(m.name.StartsWith(prefix, System.StringComparison.Ordinal),
-                            "material '" + m.name + "' should be named '" + prefix + "<role>' (CharacterImportBuilder remap; raw inline FBX materials mean the builder has not run)");
+                        bool ownName = m.name.StartsWith(prefix, System.StringComparison.Ordinal);
+                        bool sharedName = allowsShared && m.name.StartsWith(SharedCustomerMaterialPrefix, System.StringComparison.Ordinal);
+                        Assert.IsTrue(ownName || sharedName,
+                            "material '" + m.name + "' should be named '" + prefix + "<role>'"
+                            + (allowsShared ? " or '" + SharedCustomerMaterialPrefix + "<role>' (shared CustomerA/CustomerB role material)" : "")
+                            + " (CharacterImportBuilder remap; raw inline FBX materials mean the builder has not run)");
                         string role = CharacterModelLibrary.RoleOf(m);
                         Assert.IsFalse(string.IsNullOrEmpty(role), key + ": material '" + m.name + "' has no role after the last '_'");
+                        Assert.IsFalse(role.IndexOf('_') >= 0, key + ": role token '" + role + "' of material '" + m.name + "' must not contain '_'");
+                        if (sharedName)
+                        {
+                            Assert.AreEqual(role, m.name.Substring(SharedCustomerMaterialPrefix.Length), key + ": shared material '" + m.name + "' must be M_CharShared_<role>");
+                            Assert.IsTrue(CharacterModelLibrary.IsPaletteRole(role) || expectedRoles.Contains(role),
+                                key + ": shared material '" + m.name + "' resolves to unknown role '" + role + "'");
+                        }
+                        if (expectedRoles != null)
+                        {
+                            Assert.IsTrue(expectedRoles.Contains(role),
+                                key + ": role '" + role + "' of material '" + m.name + "' is not one of the " + expectedRoles.Count + " roles bound by " + key);
+                            bool paletteRole = CharacterModelLibrary.IsPaletteRole(role);
+                            Assert.AreEqual(paletteRole, System.Array.IndexOf(paletteRoles, role) >= 0,
+                                key + ": role '" + role + "' (" + m.name + ") palette classification must match the authored role table");
+                            seenRoles.Add(role);
+                            if (paletteRole) seenPaletteRoles.Add(role);
+                        }
                         if (CharacterModelLibrary.IsPaletteRole(role)) paletteSlots++;
                     }
                 }
                 Assert.GreaterOrEqual(paletteSlots, 4, key + ": expected several palette-role material slots on the imported model");
+                if (expectedRoles != null)
+                {
+                    // Shared role materials must not change which roles are bound:
+                    // CustomerA = 8 palette + 8 fixed = 16 roles; CustomerB = 6 palette + 6 fixed = 12 roles.
+                    Assert.AreEqual(JoinSorted(expectedRoles), JoinSorted(seenRoles),
+                        key + ": role tokens bound by the imported model (shared M_CharShared_<role> or per-model M_" + key + "_<role> must resolve to the same roles)");
+                    Assert.AreEqual(paletteRoles.Length, seenPaletteRoles.Count, key + ": distinct palette roles bound");
+                }
             }
+        }
+
+        private static string JoinSorted(HashSet<string> roles)
+        {
+            string[] arr = new string[roles.Count];
+            roles.CopyTo(arr);
+            System.Array.Sort(arr, System.StringComparer.Ordinal);
+            return string.Join(",", arr);
         }
 
         // ---------------------------------------------------------------------------------------------

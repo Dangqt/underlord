@@ -32,6 +32,10 @@ namespace Underlord.HandsVerifier
             l.Add(T("AmbientTown_Binder_LateNewGame_AfterBudget_EventPath_StillAttaches_NoDuplicates", AmbientTown_Binder_LateNewGame_AfterBudget_EventPath_StillAttaches_NoDuplicates));
             l.Add(T("AmbientTown_SourceGuards_CustomerClustering_Hook", AmbientTown_SourceGuards_CustomerClustering_Hook));
             l.Add(T("AmbientTownRules_Source_Pure_BCL", AmbientTownRules_Source_Pure_BCL));
+            l.Add(T("AmbientTown_PedestrianCadence_Curve_Bands_Wrap_NaN", AmbientTown_PedestrianCadence_Curve_Bands_Wrap_NaN));
+            l.Add(T("AmbientTown_Wave4_Rules_StrobeAndReact", AmbientTown_Wave4_Rules_StrobeAndReact));
+            l.Add(T("AmbientTown_SourceGuards_PedestrianCadence_Spawner", AmbientTown_SourceGuards_PedestrianCadence_Spawner));
+            l.Add(T("AmbientTown_SourceGuards_CopStrobe_Emphasis", AmbientTown_SourceGuards_CopStrobe_Emphasis));
             return l;
         }
 
@@ -1026,7 +1030,7 @@ namespace Underlord.HandsVerifier
             int saleGuard = spawner.IndexOf("if (salePoint == null || spawnPoints == null", StringComparison.Ordinal);
             Check.True(idleCall > 0 && saleGuard > idleCall, "idle clusters tick before the sale-source guard");
             Check.True(spawner.Contains("public CustomerBrain SpawnIdleClusterOne()"), "SpawnIdleClusterOne API");
-            Check.True(spawner.Contains("if (!idleClustersEnabled || maxIdleClusters <= 0 || _idleActive.Count >= maxIdleClusters) return null;"), "idle cap guard");
+            Check.True(spawner.Contains("if (!idleClustersEnabled || maxIdleClusters <= 0) return null;") && spawner.Contains("if (_idleActive.Count >= IdleClusterCapFor(ResolveIdlePhase())) return null;"), "idle cap guard (dynamic time-of-day cap)");
             Check.True(spawner.Contains("AmbientTownRules.ClusterHash(salt)") && spawner.Contains("AmbientTownRules.ClusterVenueFor(hash)") && spawner.Contains("AmbientTownRules.ClusterSlotFor(hash, venue)"), "cluster hash rules");
             Check.True(spawner.Contains("AmbientTownRules.ClusterSpot(venue, slot, anchorX, anchorZ, out spotX, out spotZ)"), "cluster spot from AmbientTownRules");
             Check.True(spawner.Contains("AmbientTownRules.ClusterFacingPoint(venue, anchorX, anchorZ, out faceX, out faceZ)"), "venue facing point from AmbientTownRules");
@@ -1056,6 +1060,225 @@ namespace Underlord.HandsVerifier
             Check.False(code.Contains("MonoBehaviour"), "not a MonoBehaviour");
             string[] forbidden = { "WorldState", "CityState", "System.Random", "new Random", "Random.", "DateTime", "Guid", "PlayerPrefs", "UnityEngine", "Console.", "Stopwatch" };
             for (int i = 0; i < forbidden.Length; i++) Check.False(code.Contains(forbidden[i]), "AmbientTownRules has no '" + forbidden[i] + "'");
+        }
+        // ------------------------------------------------------------------ 13. pedestrian cadence (AAA Wave 4)
+
+        private static void AmbientTown_PedestrianCadence_Curve_Bands_Wrap_NaN()
+        {
+            // documented constants
+            Check.Equal(0.30f, AmbientTownRules.PedestrianPhaseFallback, "fallback phase 0.30");
+            Check.Equal(1f, AmbientTownRules.PedestrianReferenceDensity, "reference density 1.0");
+            Check.Equal(0.20f, AmbientTownRules.PedestrianMinDensity, "min density 0.20");
+            Check.Equal(2.20f, AmbientTownRules.PedestrianMaxDensity, "max density 2.20");
+            Check.Equal(1.75f, AmbientTownRules.PeakClusterDensityThreshold, "peak cluster threshold 1.75");
+            Check.Equal(1, AmbientTownRules.PeakClusterBonus, "peak bonus 1 cluster");
+            Check.Equal(1, AmbientTownRules.PeakClusterBonusMax, "peak bonus bounded to 1");
+
+            // busy day / dusk reference band 0.28..0.55: 1.8..2.2x density
+            for (int k = 0; k <= 54; k++)
+            {
+                float p = 0.28f + (0.55f - 0.28f) * k / 54f;
+                float d = AmbientTownRules.PedestrianDensity(p);
+                Check.True(d >= 1.79f && d <= 2.21f, "busy band 0.28..0.55 density in 1.8..2.2: p=" + p + " d=" + d);
+                Check.Near(d, AmbientTownRules.PedestrianCadence(p), 1e-6f, "PedestrianCadence aliases PedestrianDensity");
+            }
+            Check.Near(2.00f, AmbientTownRules.PedestrianDensity(0.28f), 1e-4f, "density keyframe 0.28 = 2.00");
+            Check.Near(2.10f, AmbientTownRules.PedestrianDensity(0.42f), 1e-4f, "peak density 0.42 = 2.10");
+            Check.Near(1.90f, AmbientTownRules.PedestrianDensity(0.55f), 1e-4f, "density keyframe 0.55 = 1.90");
+            Check.True(AmbientTownRules.PedestrianDensity(0.30f) > 1.95f, "phase 0.30 (fallback) is in the busy window");
+
+            // moderate afternoon around 0.64 (~1.15x), evening / late night 0.70..0.95: 0.2..0.35x
+            Check.Near(1.15f, AmbientTownRules.PedestrianDensity(0.64f), 1e-4f, "afternoon 0.64 = 1.15");
+            Check.True(AmbientTownRules.PedestrianDensity(0.60f) < AmbientTownRules.PedestrianDensity(0.55f), "afternoon is quieter than the busy evening reference");
+            for (int k = 0; k <= 50; k++)
+            {
+                float p = 0.70f + (0.95f - 0.70f) * k / 50f;
+                float d = AmbientTownRules.PedestrianDensity(p);
+                Check.True(d >= 0.199f && d <= 0.351f, "quiet band 0.70..0.95 density in 0.2..0.35: p=" + p + " d=" + d);
+            }
+            Check.Near(0.35f, AmbientTownRules.PedestrianDensity(0.70f), 1e-4f, "evening 0.70 = 0.35");
+            Check.Near(0.25f, AmbientTownRules.PedestrianDensity(0.80f), 1e-4f, "night 0.80 = 0.25");
+            Check.Near(0.22f, AmbientTownRules.PedestrianDensity(0.88f), 1e-4f, "deep night 0.88 = 0.22");
+            Check.Near(0.80f, AmbientTownRules.PedestrianDensity(0.00f), 1e-4f, "midnight 0.00 = 0.80");
+
+            // periodic + deterministic + bounded over the whole day
+            for (int k = 0; k < 720; k++)
+            {
+                float p = k / 720f;
+                float d = AmbientTownRules.PedestrianDensity(p);
+                Check.True(d >= AmbientTownRules.PedestrianMinDensity - 1e-5f && d <= AmbientTownRules.PedestrianMaxDensity + 1e-5f, "density bounded at p=" + p);
+                Check.Near(d, AmbientTownRules.PedestrianDensity(p + 1f), 1e-4f, "period 1 (p+1) at " + p);
+                Check.Near(d, AmbientTownRules.PedestrianDensity(p - 2f), 1e-4f, "period 1 (p-2) at " + p);
+                Check.Equal(d, AmbientTownRules.PedestrianDensity(p), "deterministic at " + p);
+                Check.Near(d, AmbientTownRules.PedestrianDensity(AmbientTownRules.Wrap01(p)), 1e-6f, "raw phase == wrapped phase");
+            }
+
+            // smooth wrapping at midnight and zero-slope keyframes (C1)
+            Check.True(Math.Abs(AmbientTownRules.PedestrianDensity(0.9995f) - AmbientTownRules.PedestrianDensity(0.0005f)) < 0.01f, "continuous across midnight (0.9995 vs 0.0005)");
+            Check.True(Math.Abs(AmbientTownRules.PedestrianDensity(1f - 1e-4f) - AmbientTownRules.PedestrianDensity(1e-4f)) < 0.01f, "continuous across 1.0/0.0");
+            float[] keys = { 0.10f, 0.28f, 0.42f, 0.55f, 0.64f, 0.70f, 0.80f, 0.88f, 0.95f };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                float before = AmbientTownRules.PedestrianDensity(keys[i] - 0.0005f);
+                float after = AmbientTownRules.PedestrianDensity(keys[i] + 0.0005f);
+                Check.True(Math.Abs(after - before) < 0.01f, "no jump at keyframe " + keys[i]);
+                // slope near the keyframe is ~0 on both sides (smoothstep -> C1)
+                const float h = 0.0002f;
+                float anchor = AmbientTownRules.PedestrianDensity(keys[i]);
+                float leftSlope = (anchor - AmbientTownRules.PedestrianDensity(keys[i] - h)) / h;
+                float rightSlope = (AmbientTownRules.PedestrianDensity(keys[i] + h) - anchor) / h;
+                Check.True(Math.Abs(leftSlope) < 0.4f && Math.Abs(rightSlope) < 0.4f, "zero slope at keyframe " + keys[i] + " (left " + leftSlope + ", right " + rightSlope + ")");
+            }
+
+            // NaN / Infinity -> neutral reference density
+            Check.Equal(1f, AmbientTownRules.PedestrianDensity(float.NaN), "NaN -> reference 1.0");
+            Check.Equal(1f, AmbientTownRules.PedestrianDensity(float.PositiveInfinity), "+Inf -> 1.0");
+            Check.Equal(1f, AmbientTownRules.PedestrianDensity(float.NegativeInfinity), "-Inf -> 1.0");
+            Check.Equal(1f, AmbientTownRules.PedestrianCadence(float.NaN), "NaN -> 1.0 (cadence alias)");
+
+            // IdleSpawnInterval: base / density, bounded, disabled for a bad base
+            float baseInterval = 14f;
+            Check.Near(baseInterval / 2.10f, AmbientTownRules.IdleSpawnInterval(0.42f, baseInterval), 1e-3f, "14 s base at peak 2.10 -> ~6.67 s");
+            Check.Near(baseInterval / 0.22f, AmbientTownRules.IdleSpawnInterval(0.88f, baseInterval), 1e-2f, "14 s base deep night 0.22 -> ~63.6 s");
+            Check.Near(baseInterval, AmbientTownRules.IdleSpawnInterval(float.NaN, baseInterval), 1e-4f, "NaN phase -> neutral base interval");
+            Check.True(AmbientTownRules.IdleSpawnInterval(0.42f, baseInterval) < AmbientTownRules.IdleSpawnInterval(0.64f, baseInterval), "busy interval shorter than afternoon");
+            Check.True(AmbientTownRules.IdleSpawnInterval(0.64f, baseInterval) < AmbientTownRules.IdleSpawnInterval(0.88f, baseInterval), "afternoon interval shorter than late night");
+            for (int k = 0; k < 200; k++)
+            {
+                float p = k / 200f;
+                float iv = AmbientTownRules.IdleSpawnInterval(p, baseInterval);
+                Check.True(iv >= baseInterval / AmbientTownRules.PedestrianMaxDensity - 1e-4f && iv <= baseInterval / AmbientTownRules.PedestrianMinDensity + 1e-3f, "interval bounded at p=" + p + ": " + iv);
+                Check.Near(baseInterval / AmbientTownRules.PedestrianDensity(p), iv, 1e-3f, "interval == base / density at p=" + p);
+            }
+            Check.Equal(0f, AmbientTownRules.IdleSpawnInterval(0.30f, 0f), "base 0 -> 0 (disabled)");
+            Check.Equal(0f, AmbientTownRules.IdleSpawnInterval(0.30f, -5f), "negative base -> 0");
+            Check.Equal(0f, AmbientTownRules.IdleSpawnInterval(0.30f, float.NaN), "NaN base -> 0");
+            Check.Equal(0f, AmbientTownRules.IdleSpawnInterval(0.30f, float.PositiveInfinity), "Inf base -> 0");
+
+            // MaxIdleClustersFor: base cap (+1 at peak density), bounded
+            Check.Equal(2, AmbientTownRules.MaxIdleClustersFor(0.10f, 2), "early morning: base 2");
+            Check.Equal(2, AmbientTownRules.MaxIdleClustersFor(0.64f, 2), "afternoon: base 2");
+            Check.Equal(2, AmbientTownRules.MaxIdleClustersFor(0.85f, 2), "night: base 2");
+            Check.Equal(3, AmbientTownRules.MaxIdleClustersFor(0.30f, 2), "phase 0.30: 2 + 1");
+            Check.Equal(3, AmbientTownRules.MaxIdleClustersFor(0.42f, 2), "peak dusk 0.42: 2 + 1 = 3");
+            Check.Equal(3, AmbientTownRules.MaxIdleClustersFor(0.55f, 2), "end of busy stretch 0.55: 3");
+            Check.Equal(3, AmbientTownRules.MaxIdleClustersFor(0.42f), "default baseMax 2 -> 3 at peak");
+            Check.Equal(2, AmbientTownRules.MaxIdleClustersFor(0.85f), "default baseMax 2 -> 2 at night");
+            Check.Equal(0, AmbientTownRules.MaxIdleClustersFor(0.42f, 0), "base 0 (disabled) -> 0, never a bonus");
+            Check.Equal(0, AmbientTownRules.MaxIdleClustersFor(0.42f, -3), "negative base -> 0");
+            Check.Equal(6, AmbientTownRules.MaxIdleClustersFor(0.42f, 5), "base 5 peak -> 6");
+            Check.Equal(5, AmbientTownRules.MaxIdleClustersFor(0.42f + 0f, 5) - 1, "bonus is never more than 1");
+            Check.Equal(4, AmbientTownRules.MaxIdleClustersFor(float.NaN, 4), "NaN phase -> base");
+            Check.Equal(4, AmbientTownRules.MaxIdleClustersFor(float.PositiveInfinity, 4), "Inf phase -> base");
+            for (int k = 0; k < 200; k++)
+            {
+                float p = k / 200f;
+                int cap = AmbientTownRules.MaxIdleClustersFor(p, 2);
+                Check.True(cap == 2 || cap == 2 + AmbientTownRules.PeakClusterBonusMax, "cap is 2 or 3 at p=" + p + ": " + cap);
+            }
+        }
+
+        private static void AmbientTown_Wave4_Rules_StrobeAndReact()
+        {
+            // cop strobe emphasis scale
+            Check.Equal(1f, AmbientTownRules.CopStrobePatrolScale, "patrol strobe scale 1.0");
+            Check.Equal(1.35f, AmbientTownRules.CopStrobeWantedScale, "wanted strobe scale 1.35");
+            Check.Equal(1f, AmbientTownRules.StrobeScaleFor(false), "not wanted -> baseline 1.0");
+            Check.Equal(1.35f, AmbientTownRules.StrobeScaleFor(true), "wanted -> emphasised 1.35");
+            Check.True(AmbientTownRules.StrobeScaleFor(true) > AmbientTownRules.StrobeScaleFor(false), "wanted is strictly more emphatic");
+            Check.True(AmbientTownRules.StrobeScaleFor(true) <= 2f, "emphasis bounded");
+            Check.Equal(AmbientTownRules.CopStrobePatrolScale, AmbientTownRules.StrobeScaleFor(false), "false maps to the patrol constant");
+
+            // customer reaction beat rules
+            Check.Equal("react", AmbientTownRules.ReactGestureKind, "gesture kind 'react'");
+            Check.True(string.Equals(NpcPresenceRules.ReactGestureKind, AmbientTownRules.ReactGestureKind, StringComparison.Ordinal), "matches the existing react gesture kind");
+            string[] wild = { "big_head", "neon_glow", "hoppy", "BIG_HEAD", " Neon_Glow ", "Hoppy " };
+            for (int i = 0; i < wild.Length; i++)
+            {
+                Check.True(AmbientTownRules.IsWildEffect(wild[i]), "wild effect: '" + wild[i] + "'");
+                Check.True(AmbientTownRules.ShouldReactOnEffect(wild[i], false), "fresh apply reacts: '" + wild[i] + "'");
+                Check.False(AmbientTownRules.ShouldReactOnEffect(wild[i], true), "already reacted does not repeat: '" + wild[i] + "'");
+            }
+            string[] calm = { null, "", "   ", "explosive", "anti_gravity", "shrinking", "bighead", "neon-glow", "hopp" };
+            for (int i = 0; i < calm.Length; i++)
+            {
+                Check.False(AmbientTownRules.IsWildEffect(calm[i]), "not a wild effect: '" + (calm[i] ?? "<null>") + "'");
+                Check.False(AmbientTownRules.ShouldReactOnEffect(calm[i], false), "no react for: '" + (calm[i] ?? "<null>") + "'");
+            }
+        }
+
+        private static void AmbientTown_SourceGuards_PedestrianCadence_Spawner()
+        {
+            string spawner = ReadSource("Gameplay/AI/CustomerSpawner.cs");
+            Check.True(spawner.Contains("private bool idleCadenceCurve = true;"), "idle cadence curve toggle defaults on");
+            Check.True(spawner.Contains("private const float IdlePhaseRigRetrySeconds = 1f;"), "rig lookup retry cadence 1 s");
+            Check.True(spawner.Contains("private DayNightLightingRig _idlePhaseRig;") && spawner.Contains("private float _nextIdlePhaseLookup;"), "cached rig + throttled lookup stamps");
+            Check.True(spawner.Contains("public int EffectiveMaxIdleClusters") && spawner.Contains("public float EffectiveIdleSpawnInterval") && spawner.Contains("public float IdlePhase"), "cadence read-outs");
+            Check.True(spawner.Contains("public bool IdleCadenceCurve"), "toggle read-out");
+
+            string tickIdle = MethodBody(spawner, "private void TickIdleClusters(float deltaTime)");
+            Check.True(tickIdle.Contains("float phase = ResolveIdlePhase();") && tickIdle.Contains("int cap = IdleClusterCapFor(phase);") && tickIdle.Contains("float interval = IdleIntervalFor(phase);"), "TickIdleClusters resolves phase -> dynamic cap + interval");
+            Check.True(tickIdle.Contains("if (cap <= 0 || _idleActive.Count >= cap)"), "idle accumulator resets at the dynamic cap");
+            Check.True(tickIdle.Contains("if (_idleAccumulator < interval) return;"), "idle accumulator compares against the scaled interval");
+            Check.False(tickIdle.Contains("_active."), "idle tick never touches the sale list");
+            Check.False(tickIdle.Contains("salePoint"), "idle tick never touches the SalePoint");
+
+            string spawnIdle = MethodBody(spawner, "public CustomerBrain SpawnIdleClusterOne()");
+            Check.True(spawnIdle.Contains("if (!idleClustersEnabled || maxIdleClusters <= 0) return null;"), "disabled / zero cap still refused");
+            Check.True(spawnIdle.Contains("if (_idleActive.Count >= IdleClusterCapFor(ResolveIdlePhase())) return null;"), "SpawnIdleClusterOne guard uses the dynamic cap");
+            Check.False(spawnIdle.Contains("_active."), "idle spawn never touches the sale list");
+            Check.False(spawnIdle.Contains("salePoint"), "idle spawn never registers at the SalePoint");
+            Check.False(spawnIdle.Contains("maxConcurrent"), "idle spawn never reads maxConcurrent");
+
+            string capBody = MethodBody(spawner, "private int IdleClusterCapFor(float phase)");
+            Check.True(capBody.Contains("if (maxIdleClusters <= 0) return 0;") && capBody.Contains("if (!idleCadenceCurve) return maxIdleClusters;") && capBody.Contains("return AmbientTownRules.MaxIdleClustersFor(phase, maxIdleClusters);"), "cap = AmbientTownRules.MaxIdleClustersFor (curve off: constant)");
+            string intervalBody = MethodBody(spawner, "private float IdleIntervalFor(float phase)");
+            Check.True(intervalBody.Contains("if (idleSpawnIntervalSec <= 0f) return 0f;") && intervalBody.Contains("if (!idleCadenceCurve) return idleSpawnIntervalSec;") && intervalBody.Contains("return AmbientTownRules.IdleSpawnInterval(phase, idleSpawnIntervalSec);"), "interval = AmbientTownRules.IdleSpawnInterval (curve off: constant)");
+            string phaseBody = MethodBody(spawner, "private float ResolveIdlePhase()");
+            Check.True(phaseBody.Contains("if (_idlePhaseRig == null && Time.time >= _nextIdlePhaseLookup)"), "rig lookup is throttled");
+            Check.True(phaseBody.Contains("_nextIdlePhaseLookup = Time.time + IdlePhaseRigRetrySeconds;"), "next lookup stamp");
+            Check.True(phaseBody.Contains("UnityEngine.Object.FindAnyObjectByType<DayNightLightingRig>(FindObjectsInactive.Include)"), "finds the lighting rig once (inactive included)");
+            Check.True(phaseBody.Contains("return AmbientTownRules.Wrap01(_idlePhaseRig.TimeOfDay01);"), "rig TimeOfDay01 is the phase");
+            Check.True(phaseBody.Contains("GameClock.HourOf(gm.State.tickIndex, gm.Config)") && phaseBody.Contains("gm.Config.hoursPerDay"), "fallback: game clock hour / hoursPerDay");
+            Check.True(phaseBody.Contains("return AmbientTownRules.PedestrianPhaseFallback;"), "final fallback 0.30");
+            float finds = CountOccurrencesIn(phaseBody, "FindAnyObjectByType");
+            Check.Equal(1f, finds, "one rig lookup site in the phase resolver");
+
+            // sale path / pools untouched
+            Check.Equal(1, CountOccurrencesIn(spawner, "_active.Add(customer);"), "sale list only gets SpawnOne customers");
+            Check.Equal(1, CountOccurrencesIn(spawner, "salePoint.RegisterCustomer(customer)"), "only SpawnOne registers at the SalePoint");
+            string tick = MethodBody(spawner, "public void Tick(float deltaTime)");
+            Check.False(tick.Contains("IdleSpawnInterval"), "sale cadence does not use the pedestrian curve");
+            Check.True(tick.Contains("SpawnCadence.Advance(_accumulator, deltaTime, night, dayIntervalSec, nightIntervalSec, out spawn)"), "sale cadence unchanged");
+            Check.True(spawner.Contains("private bool idleClustersEnabled = true;") && spawner.Contains("private int maxIdleClusters = 2;") && spawner.Contains("private float idleSpawnIntervalSec = 14f;"), "base idle tunables kept (enabled, 2, 14 s)");
+        }
+
+        private static void AmbientTown_SourceGuards_CopStrobe_Emphasis()
+        {
+            string cop = ReadSource("Gameplay/AI/CopBrain.cs");
+            string code = string.Join("\n", Array.FindAll(cop.Split('\n'), line => !line.TrimStart().StartsWith("//")));
+
+            Check.True(cop.Contains("private float _strobeScale;"), "remembers the attached strobe scale");
+            string update = MethodBody(cop, "private void UpdateStrobe()");
+            Check.True(update.Contains("bool wanted = InvestigationProbe.IsWanted();"), "wanted flag from InvestigationProbe");
+            Check.True(update.Contains("bool want = State != NpcState.Leave && (State == NpcState.Work || wanted);"), "strobe on Work or wanted, never on Leave");
+            Check.True(update.Contains("float scale = AmbientTownRules.StrobeScaleFor(wanted);"), "scale from the pure rule");
+            Check.True(update.Contains("if (_strobe == null)\n            {\n                AttachStrobe(scale);\n            }\n            else if (scale != _strobeScale)\n            {\n                StopStrobe();\n                AttachStrobe(scale);\n            }"), "attach only when missing or when the wanted scale flips");
+            Check.False(update.Contains("VfxSpawner.Attach("), "no inline attach in UpdateStrobe");
+            Check.Equal(2, CountOccurrencesIn(update, "AttachStrobe(scale);"), "attach helper called from the missing and the flip branch only");
+            string attach = MethodBody(cop, "private void AttachStrobe(float scale)");
+            Check.True(attach.Contains("_strobeScale = scale;") && attach.Contains("_strobe = VfxSpawner.Attach(\"VFX_PoliceStrobe\", transform, strobeOffset, scale, 0f);"), "single attach helper uses the ruled scale");
+            Check.True(MethodBody(cop, "private void StopStrobe()").Contains("_strobeScale = 0f;"), "stop resets the remembered scale");
+            Check.Equal(1, CountOccurrencesIn(cop, "VfxSpawner.Attach("), "single strobe attach call site overall");
+            Check.Equal(1, CountOccurrencesIn(cop, "InvestigationProbe.IsWanted()"), "wanted read once per UpdateStrobe");
+            Check.True(MethodBody(cop, "protected override void OnStateEnter(NpcState state)").Contains("UpdateStrobe();"), "strobe refreshed on state enter");
+            string poll = MethodBody(cop, "private void TickPresentationFx()");
+            Check.True(poll.Contains("if (now >= _nextStrobePoll)") && poll.Contains("UpdateStrobe();"), "strobe refreshed on the 0.5 s poll only");
+            Check.False(code.Contains("private void Update()"), "no per-frame Update in CopBrain");
+            Check.False(code.Contains("GameManager"), "CopBrain never touches GameManager (pure-brain guard)");
+            Check.False(code.Contains("Headlight"), "no headlight object exists on a cop (strobe is the whole emphasis)");
+            Check.False(code.Contains("new GameObject") || code.Contains("AddComponent") || code.Contains("Physics."), "no new scene objects / colliders added");
+            Check.False(cop.Contains("VfxSpawner.Play("), "no additional one-shot VFX added");
         }
     }
 }

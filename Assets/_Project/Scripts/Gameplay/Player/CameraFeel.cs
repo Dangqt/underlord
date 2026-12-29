@@ -66,6 +66,11 @@ namespace Underlord.Gameplay
     /// PlayerController sums every active impulse per axis, clamps each axis to
     /// +/- MaxImpulseOffsetMeters, and adds the result on top of the camera base position + head bob.
     /// When AccessibilityState.CameraBob is off, player impulses are skipped (they are camera motion).
+    ///
+    /// Landing dip (Wave 4): ShouldLandDip(airborneSeconds, verticalSpeed) is the landing edge rule
+    /// (airborne &gt;= LandingMinAirborneSeconds 0.12 s and downward speed &gt;= LandingMinSpeed 2.5 m/s);
+    /// LandingDip(verticalSpeed) maps the touchdown speed to 0.02..0.065 m (2.5 -> 9 m/s, clamped).
+    /// PlayerController queues it NEGATED on Vertical as a Pulse over LandingDipDuration (0.22 s).
     /// </summary>
     public static class CameraFeel
     {
@@ -82,6 +87,20 @@ namespace Underlord.Gameplay
         /// <summary>Interact dip: 2.5 cm forward half-sine pulse.</summary>
         public const float InteractPulseAmplitude = 0.025f;
         public const float InteractPulseDuration = 0.12f;
+
+        // Landing dip (falling onto the ground -> short downward half-sine pulse on Vertical).
+        /// <summary>Downward landing speed (m/s, magnitude) below which a landing is silent.</summary>
+        public const float LandingMinSpeed = 2.5f;
+        /// <summary>Downward landing speed (m/s, magnitude) at which the dip reaches its maximum.</summary>
+        public const float LandingFullSpeed = 9f;
+        /// <summary>Smallest landing dip amplitude (metres) — a landing just past LandingMinSpeed.</summary>
+        public const float LandingDipMinAmplitude = 0.02f;
+        /// <summary>Largest landing dip amplitude (metres) — a fall of LandingFullSpeed or harder.</summary>
+        public const float LandingDipMaxAmplitude = 0.065f;
+        /// <summary>Landing dip duration (seconds), one half-sine pulse (down and back).</summary>
+        public const float LandingDipDuration = 0.22f;
+        /// <summary>Minimum time airborne (seconds) before a grounded frame counts as a landing (hysteresis: no dip on slopes / stairs / single-frame ground flickers).</summary>
+        public const float LandingMinAirborneSeconds = 0.12f;
 
         /// <summary>
         /// Decaying sine offset (metres): amplitude * sin(2*pi*f*age) * (1 - age/duration)^2.
@@ -134,6 +153,41 @@ namespace Underlord.Gameplay
             if (float.IsNaN(frequencyHz) || float.IsInfinity(frequencyHz) || frequencyHz < 0f) return false;
             if (float.IsNaN(durationSec) || float.IsInfinity(durationSec) || durationSec <= 0f) return false;
             return true;
+        }
+
+        /// <summary>
+        /// Landing dip amplitude in metres from the player's vertical velocity at touch-down
+        /// (verticalSpeed is PlayerController's vertical velocity: negative while descending).
+        /// 0 when the downward speed (-verticalSpeed) is below LandingMinSpeed, then linear from
+        /// LandingDipMinAmplitude (0.02 m) at LandingMinSpeed (2.5 m/s) to LandingDipMaxAmplitude
+        /// (0.065 m) at LandingFullSpeed (9 m/s) and clamped there. NaN -> 0; an upward / zero
+        /// velocity -> 0. The result is a positive magnitude: PlayerController queues it NEGATED on
+        /// CameraImpulseAxis.Vertical (camera-local -Y = down) as a CameraImpulseShape.Pulse over
+        /// LandingDipDuration (0.22 s), so the view dips down and returns to base.
+        /// </summary>
+        public static float LandingDip(float verticalSpeed)
+        {
+            if (float.IsNaN(verticalSpeed)) return 0f;
+            float downward = -verticalSpeed;
+            if (downward < LandingMinSpeed) return 0f;
+            if (downward >= LandingFullSpeed) return LandingDipMaxAmplitude;
+            float t = (downward - LandingMinSpeed) / (LandingFullSpeed - LandingMinSpeed);
+            return LandingDipMinAmplitude + (LandingDipMaxAmplitude - LandingDipMinAmplitude) * t;
+        }
+
+        /// <summary>
+        /// Landing edge rule (hysteresis + threshold): true only when the player was airborne for at
+        /// least LandingMinAirborneSeconds (0.12 s) and touched down with a downward speed
+        /// (-verticalSpeed) of at least LandingMinSpeed (2.5 m/s). Non-finite inputs -> false.
+        /// Walking down slopes / stairs keeps the CharacterController grounded (or airborne only a
+        /// frame or two), so it never double-fires a dip.
+        /// </summary>
+        public static bool ShouldLandDip(float airborneSeconds, float verticalSpeed)
+        {
+            if (float.IsNaN(airborneSeconds) || float.IsNaN(verticalSpeed)) return false;
+            if (float.IsInfinity(airborneSeconds) || float.IsInfinity(verticalSpeed)) return false;
+            if (airborneSeconds < LandingMinAirborneSeconds) return false;
+            return -verticalSpeed >= LandingMinSpeed;
         }
 
         /// <summary>

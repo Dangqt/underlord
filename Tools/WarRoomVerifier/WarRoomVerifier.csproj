@@ -52,6 +52,9 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/MinimapFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/InventoryFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Player/CameraFeel.cs" />
+    <!-- Wave 4: pure crosshair / reticle interaction pulse maths + pure ambient pumpjack nod rules (BCL only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/CrosshairFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Presentation/AmbientPumpjackRules.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Presentation/SkyboxBlend.cs" />
     <!-- Pure weather/mood rules (wetness, drizzle, flicker, neon pulse) + handheld sway maths (BCL only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Presentation/WeatherMood.cs" />
@@ -65,6 +68,9 @@
     <!-- AAA HUD counter micro-polish: rolling number + flash + heat pulse envelopes (namespace Underlord.UI, UL.Gameplay assembly; BCL only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/HudCounterFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/HeatPulseFormat.cs" />
+    <!-- AAA Wave 4 HUD polish: screen-edge law vignette + toast slide-in easing (namespace Underlord.UI, UL.Gameplay assembly; BCL only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/ScreenEdgePulseFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/ToastSlideFormat.cs" />
     <!-- The EditMode format fixture (same source Unity's Test Runner runs). -->
     <Compile Include="../../Assets/_Project/Tests/EditMode/WarRoomFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/SyndicateFormatTests.cs" />
@@ -82,10 +88,12 @@
     <Compile Include="../../Assets/_Project/Tests/EditMode/MinimapFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/InventoryFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/CameraFeelTests.cs" />
+    <Compile Include="../../Assets/_Project/Tests/EditMode/AmbientMotionTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/WeatherMoodTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/AwayDigestFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/UiTransitionFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/HudCounterTests.cs" />
+    <Compile Include="../../Assets/_Project/Tests/EditMode/HudPolishTests.cs" />
   </ItemGroup>
 
 </Project>

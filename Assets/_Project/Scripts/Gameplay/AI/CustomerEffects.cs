@@ -52,6 +52,15 @@ namespace Underlord.Gameplay
     ///                  stopped in RestoreNow
     ///   "hoppy"     -> one-shot VFX_Effect_Hoppy at the feet (hopTransform.position, or root)
     /// The ids are the Core EffectData ids seeded by CoreDataSeeder (big_head / neon_glow / hoppy).
+    /// Reaction beat (AAA Wave 4): the same three wild effects (AmbientTownRules.IsWildEffect /
+    /// ShouldReactOnEffect) also make the affected body flinch ONCE per fresh Apply through
+    /// ProceduralCharacter.PlayGesture("react") (AmbientTownRules.ReactGestureKind, 0.5 s
+    /// startle) - called right after PlayEffectFx inside the durationSec &gt; 0 gate, so never
+    /// per frame and never during RestoreNow. The body is the ProceduralCharacter handed to
+    /// Bind (cached), or for prefab customers with no Bind the one on this GameObject / parent
+    /// (GetComponentInParent, looked up once); null-safe (a customer with no body simply
+    /// skips the gesture). The VFX hooks above and the MPB-free shared material / visual restore
+    /// logic are unchanged.
     ///
     /// When a Wave B visual matches, it owns hopTransform's position / rotation / scale for the
     /// duration: a hopHeight on the same EffectData is ignored (the legacy Hoppy hop stays for
@@ -149,6 +158,12 @@ namespace Underlord.Gameplay
         // RestoreNow / OnDisable stop it with the effect.
         private GameObject _glowFx;
 
+        // Reaction beat: the body that plays the "react" flinch (cached from Bind or looked up
+        // once via GetComponentInParent) and the once-per-Apply latch reset in RestoreNow.
+        private ProceduralCharacter _body;
+        private bool _bodyLookedUp;
+        private bool _reactedThisApply;
+
         /// <summary>True while an applied effect is waiting out its duration.</summary>
         public bool IsActive { get { return _active; } }
 
@@ -191,6 +206,8 @@ namespace Underlord.Gameplay
             hopTransform = character.transform;
             Renderer[] renderers = character.Renderers;
             glowRenderers = renderers ?? new Renderer[0];
+            _body = character;
+            _bodyLookedUp = true;
         }
 
         /// <summary>
@@ -265,6 +282,7 @@ namespace Underlord.Gameplay
             if (data.durationSec > 0f)
             {
                 PlayEffectFx(data);
+                PlayReactBeat(data);
                 _running = StartCoroutine(RunEffect(data.durationSec));
             }
             else
@@ -324,6 +342,7 @@ namespace Underlord.Gameplay
             _hasHopBase = false;
             _hopHeight = 0f;
             _visual = EffectVisual.None;
+            _reactedThisApply = false;
 
             _active = false;
             CurrentEffect = null;
@@ -371,6 +390,34 @@ namespace Underlord.Gameplay
             GameObject fx = _glowFx;
             _glowFx = null;
             VfxSpawner.Stop(fx);
+        }
+
+        // ------------------------------------------------------------------ reaction beat
+
+        /// <summary>
+        /// One "react" flinch per fresh Apply when a wild effect lands (AmbientTownRules.
+        /// ShouldReactOnEffect gate, latched by _reactedThisApply). Called only from Apply's
+        /// durationSec &gt; 0 block - never per frame.
+        /// </summary>
+        private void PlayReactBeat(EffectData data)
+        {
+            if (!AmbientTownRules.ShouldReactOnEffect(data != null ? data.id : null, _reactedThisApply)) return;
+            _reactedThisApply = true;
+            ProceduralCharacter body = ResolveBody();
+            if (body == null) return;
+            body.PlayGesture(AmbientTownRules.ReactGestureKind);
+        }
+
+        /// <summary>The body that gestures: the ProceduralCharacter bound in Bind, else the one on this GameObject / a parent (looked up once).</summary>
+        private ProceduralCharacter ResolveBody()
+        {
+            if (_body != null) return _body;
+            if (!_bodyLookedUp)
+            {
+                _bodyLookedUp = true;
+                _body = GetComponentInParent<ProceduralCharacter>();
+            }
+            return _body;
         }
 
         // ------------------------------------------------------------------ Wave B motion

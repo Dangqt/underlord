@@ -314,6 +314,63 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Night", SkyboxBlend.DominantPhase(0.82f));
             Assert.AreEqual("Night", SkyboxBlend.DominantPhase(0.95f));
         }
+
+        // ------------------------------------------------------------------ landing dip (Wave 4)
+
+        [Test]
+        public void LandingDip_Constants_AreInSpecRange()
+        {
+            Assert.AreEqual(2.5f, CameraFeel.LandingMinSpeed, 0f);
+            Assert.AreEqual(9f, CameraFeel.LandingFullSpeed, 0f);
+            Assert.AreEqual(0.02f, CameraFeel.LandingDipMinAmplitude, 0f);
+            Assert.AreEqual(0.065f, CameraFeel.LandingDipMaxAmplitude, 0f);
+            Assert.AreEqual(0.22f, CameraFeel.LandingDipDuration, 0f);
+            Assert.AreEqual(0.12f, CameraFeel.LandingMinAirborneSeconds, 0f);
+            Assert.IsTrue(CameraFeel.LandingDipMinAmplitude >= 0.02f && CameraFeel.LandingDipMaxAmplitude <= 0.065f, "dip clamp 0.02..0.065 m");
+            Assert.IsTrue(CameraFeel.LandingDipDuration >= 0.18f && CameraFeel.LandingDipDuration <= 0.26f, "duration ~0.22 s");
+            Assert.IsTrue(CameraFeel.LandingDipMaxAmplitude < CameraFeel.MaxImpulseOffsetMeters, "single dip well inside the impulse clamp");
+        }
+
+        [Test]
+        public void LandingDip_AmplitudeScalesWithImpactSpeed()
+        {
+            Assert.AreEqual(0f, CameraFeel.LandingDip(0f), 0f, "no speed -> 0");
+            Assert.AreEqual(0f, CameraFeel.LandingDip(-1f), 0f, "below threshold -> 0");
+            Assert.AreEqual(0f, CameraFeel.LandingDip(-2.49f), 0f, "just below 2.5 m/s -> 0");
+            Assert.AreEqual(0f, CameraFeel.LandingDip(5f), 0f, "upward velocity -> 0");
+            Assert.AreEqual(0.02f, CameraFeel.LandingDip(-CameraFeel.LandingMinSpeed), 1e-6f, "2.5 m/s -> 0.02 m floor");
+            Assert.AreEqual(0.0425f, CameraFeel.LandingDip(-5.75f), 1e-5f, "midpoint 5.75 m/s -> 0.0425 m");
+            Assert.AreEqual(0.065f, CameraFeel.LandingDip(-CameraFeel.LandingFullSpeed), 1e-6f, "9 m/s -> 0.065 m ceiling");
+            Assert.AreEqual(0.065f, CameraFeel.LandingDip(-25f), 1e-6f, "hard fall clamps at 0.065 m");
+            float prev = 0f;
+            for (int i = 0; i <= 40; i++)
+            {
+                float speed = 2.5f + i * 0.25f;
+                float amp = CameraFeel.LandingDip(-speed);
+                Assert.IsTrue(amp >= prev - 1e-6f, "monotonic at " + speed);
+                Assert.IsTrue(amp >= CameraFeel.LandingDipMinAmplitude - 1e-6f && amp <= CameraFeel.LandingDipMaxAmplitude + 1e-6f, "clamped at " + speed);
+                prev = amp;
+            }
+            Assert.AreEqual(0f, CameraFeel.LandingDip(float.NaN), 0f, "NaN speed -> 0");
+            Assert.AreEqual(CameraFeel.LandingDipMaxAmplitude, CameraFeel.LandingDip(float.NegativeInfinity), 0f, "-inf clamps to max");
+        }
+
+        [Test]
+        public void ShouldLandDip_ThresholdAndHysteresis()
+        {
+            Assert.IsFalse(CameraFeel.ShouldLandDip(0f, -8f), "0 s airborne -> no dip");
+            Assert.IsFalse(CameraFeel.ShouldLandDip(0.05f, -8f), "one frame airborne -> no dip");
+            Assert.IsFalse(CameraFeel.ShouldLandDip(0.119f, -8f), "just under 0.12 s -> no dip (slope flicker)");
+            Assert.IsTrue(CameraFeel.ShouldLandDip(0.12f, -8f), "0.12 s airborne at 8 m/s -> dip");
+            Assert.IsTrue(CameraFeel.ShouldLandDip(0.5f, -2.5f), "threshold speed counts");
+            Assert.IsFalse(CameraFeel.ShouldLandDip(0.5f, -2.49f), "below threshold speed -> no dip");
+            Assert.IsFalse(CameraFeel.ShouldLandDip(0.5f, -2f), "grounded stick velocity (-2) is below the threshold");
+            Assert.IsFalse(CameraFeel.ShouldLandDip(1f, 3f), "moving up -> no dip");
+            Assert.IsFalse(CameraFeel.ShouldLandDip(float.NaN, -8f), "NaN time -> false");
+            Assert.IsFalse(CameraFeel.ShouldLandDip(0.3f, float.NaN), "NaN speed -> false");
+            Assert.IsFalse(CameraFeel.ShouldLandDip(float.PositiveInfinity, -8f), "infinite airborne time -> false");
+            Assert.IsFalse(CameraFeel.ShouldLandDip(0.3f, float.NegativeInfinity), "infinite speed -> false");
+        }
     }
 }
 #endif

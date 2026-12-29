@@ -60,6 +60,18 @@ namespace Underlord.Gameplay
     /// "talk" gesture while a peer stands beside them, then Leave through exitPoint back into
     /// the idle pool (LeaveCompleted -> HandleIdleCustomerLeft). SpawnOne() / Tick's sale path
     /// are unchanged.
+    ///
+    /// Time-of-day cadence (AAA Wave 4, idleClustersEnabled + idleCadenceCurve): the idle spawn
+    /// interval is scaled by AmbientTownRules.IdleSpawnInterval(phase, idleSpawnIntervalSec) =
+    /// base / PedestrianDensity(phase) (shorter in the busy day / dusk window, ~5x longer late at
+    /// night) and the idle cap can grow to AmbientTownRules.MaxIdleClustersFor(phase,
+    /// maxIdleClusters) = maxIdleClusters + 1 at peak density (the base 2 becomes 3). The phase
+    /// comes from the scene's DayNightLightingRig.TimeOfDay01 (cached lookup retried at most once
+    /// per IdlePhaseRigRetrySeconds), else GameClock.HourOf / hoursPerDay, else 0.30. The sale
+    /// cadence, maxConcurrent / _active / ActiveCustomers and SalePoint registration are
+    /// untouched; idle customers stay in the separate _idlePool / _idleActive and the dynamic cap
+    /// always bounds _idleActive (when the cap drops again outside the peak window existing idles
+    /// simply finish their dwell and leave).
     /// </summary>
     public sealed class CustomerSpawner : MonoBehaviour
     {
@@ -67,6 +79,8 @@ namespace Underlord.Gameplay
         public const int CustomerSeedStride = 7919;
         /// <summary>Salt offset added to idle-cluster body seeds so idle regulars never duplicate the sale-queue regulars' recipes.</summary>
         public const int IdleBodySaltOffset = 500;
+        /// <summary>Seconds between lighting-rig lookups for the idle-cadence phase while no rig has been found yet.</summary>
+        private const float IdlePhaseRigRetrySeconds = 1f;
 
         [Header("Bodies (T-022)")]
         [Tooltip("True (default): newly created customers are procedurally generated characters (CharacterAssembler.SpawnCustomer, seeded by the spawn sequence) with a nameplate; customerPrefabs is ignored. False: instantiate customerPrefabs (hand-made prefabs carrying CustomerBrain + NavMeshAgent).")]
@@ -97,8 +111,10 @@ namespace Underlord.Gameplay
         [SerializeField] private bool idleClustersEnabled = true;
         [Tooltip("Maximum ambient idle-cluster customers alive at once (0 disables).")]
         [SerializeField] private int maxIdleClusters = 2;
-        [Tooltip("Real seconds between ambient idle-cluster spawns.")]
+        [Tooltip("Real seconds between ambient idle-cluster spawns at neutral density (the base interval; scaled by AmbientTownRules.IdleSpawnInterval with the time of day).")]
         [SerializeField] private float idleSpawnIntervalSec = 14f;
+        [Tooltip("True (default): scale the idle spawn interval and cap with the time of day (AmbientTownRules.PedestrianDensity / MaxIdleClustersFor - busier day/dusk, quieter late night). False: constant idleSpawnIntervalSec / maxIdleClusters.")]
+        [SerializeField] private bool idleCadenceCurve = true;
 
         private readonly Queue<CustomerBrain> _pool = new Queue<CustomerBrain>();
         private readonly List<CustomerBrain> _active = new List<CustomerBrain>();
@@ -115,6 +131,8 @@ namespace Underlord.Gameplay
         private int _spawnSequence;
         private int _idleSpawnSequence;
         private int _proceduralCreated;
+        private DayNightLightingRig _idlePhaseRig;
+        private float _nextIdlePhaseLookup;
 
         /// <summary>Customers spawned and not yet returned to the pool.</summary>
         public int ActiveCount { get { return _active.Count; } }
@@ -177,6 +195,22 @@ namespace Underlord.Gameplay
 
         /// <summary>Idle-cluster customers alive (read-only view).</summary>
         public IReadOnlyList<CustomerBrain> IdleCustomers { get { return _idleActive; } }
+
+        /// <summary>True: the idle interval / cap follow the time-of-day curve (AmbientTownRules).</summary>
+        public bool IdleCadenceCurve
+        {
+            get { return idleCadenceCurve; }
+            set { idleCadenceCurve = value; }
+        }
+
+        /// <summary>Current idle-cluster cap for the resolved time of day (maxIdleClusters, or +1 at peak density).</summary>
+        public int EffectiveMaxIdleClusters { get { return IdleClusterCapFor(ResolveIdlePhase()); } }
+
+        /// <summary>Current idle-cluster spawn interval (seconds) for the resolved time of day.</summary>
+        public float EffectiveIdleSpawnInterval { get { return IdleIntervalFor(ResolveIdlePhase()); } }
+
+        /// <summary>Current normalized time-of-day phase used by the idle cadence (rig -> game clock -> 0.30).</summary>
+        public float IdlePhase { get { return ResolveIdlePhase(); } }
 
         /// <summary>Deterministic recipe seed for the customer created by spawn-sequence number <paramref name="spawnSequence"/> (0, 1, 2, ...).</summary>
         public static int CustomerSeedFor(int spawnSequence)
@@ -382,29 +416,34 @@ namespace Underlord.Gameplay
         {
             if (!idleClustersEnabled || maxIdleClusters <= 0 || !HasBodySource()) return;
             if (spawnPoints == null || spawnPoints.Length == 0) return;
-            if (_idleActive.Count >= maxIdleClusters)
+            float phase = ResolveIdlePhase();
+            int cap = IdleClusterCapFor(phase);
+            if (cap <= 0 || _idleActive.Count >= cap)
             {
                 _idleAccumulator = 0f;
                 return;
             }
-            if (idleSpawnIntervalSec <= 0f) return;
+            float interval = IdleIntervalFor(phase);
+            if (interval <= 0f) return;
             float dt = deltaTime > 0f ? deltaTime : 0f;
             _idleAccumulator += dt;
-            if (_idleAccumulator < idleSpawnIntervalSec) return;
+            if (_idleAccumulator < interval) return;
             _idleAccumulator = 0f;
             SpawnIdleClusterOne();
         }
 
         /// <summary>
-        /// Spawns one ambient idle-cluster customer immediately (ignores the idle interval; cap
-        /// idleClustersEnabled / maxIdleClusters still apply): picks venue + slot from
-        /// AmbientTownRules (hash of the idle sequence), starts it at spawnPoints[0], assigns
-        /// the cluster spot and peer/venue facing, and tracks it in the separate idle pool.
-        /// Returns null when disabled, at the cap, no venue anchors in the scene, or no body.
+        /// Spawns one ambient idle-cluster customer immediately (ignores the idle interval; the
+        /// dynamic IdleClusterCapFor(phase) - maxIdleClusters, or +1 at peak density - and
+        /// idleClustersEnabled still apply): picks venue + slot from AmbientTownRules (hash of the
+        /// idle sequence), starts it at spawnPoints[0], assigns the cluster spot and peer/venue
+        /// facing, and tracks it in the separate idle pool. Returns null when disabled, at the
+        /// cap, no venue anchors in the scene, or no body.
         /// </summary>
         public CustomerBrain SpawnIdleClusterOne()
         {
-            if (!idleClustersEnabled || maxIdleClusters <= 0 || _idleActive.Count >= maxIdleClusters) return null;
+            if (!idleClustersEnabled || maxIdleClusters <= 0) return null;
+            if (_idleActive.Count >= IdleClusterCapFor(ResolveIdlePhase())) return null;
             if (!HasBodySource() || spawnPoints == null || spawnPoints.Length == 0) return null;
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.State == null || gm.Config == null) return null;
@@ -461,6 +500,52 @@ namespace Underlord.Gameplay
             _idleActive.Remove(customer);
             customer.ReturnToPool();
             _idlePool.Enqueue(customer);
+        }
+
+        /// <summary>Idle-cluster cap for a resolved phase: maxIdleClusters, or +1 at peak density (idleCadenceCurve off: constant).</summary>
+        private int IdleClusterCapFor(float phase)
+        {
+            if (maxIdleClusters <= 0) return 0;
+            if (!idleCadenceCurve) return maxIdleClusters;
+            return AmbientTownRules.MaxIdleClustersFor(phase, maxIdleClusters);
+        }
+
+        /// <summary>Idle-cluster interval for a resolved phase: base interval scaled by AmbientTownRules.IdleSpawnInterval (curve off: constant).</summary>
+        private float IdleIntervalFor(float phase)
+        {
+            if (idleSpawnIntervalSec <= 0f) return 0f;
+            if (!idleCadenceCurve) return idleSpawnIntervalSec;
+            return AmbientTownRules.IdleSpawnInterval(phase, idleSpawnIntervalSec);
+        }
+
+        /// <summary>
+        /// Current normalized time of day for the idle cadence: the scene lighting rig's
+        /// TimeOfDay01 (cached, lookup retried every IdlePhaseRigRetrySeconds while missing),
+        /// else GameClock.HourOf / hoursPerDay, else AmbientTownRules.PedestrianPhaseFallback
+        /// (0.30). Cheap: one field read (or one throttled lookup) per call.
+        /// </summary>
+        private float ResolveIdlePhase()
+        {
+            if (_idlePhaseRig == null && Time.time >= _nextIdlePhaseLookup)
+            {
+                _nextIdlePhaseLookup = Time.time + IdlePhaseRigRetrySeconds;
+                try
+                {
+                    _idlePhaseRig = UnityEngine.Object.FindAnyObjectByType<DayNightLightingRig>(FindObjectsInactive.Include);
+                }
+                catch (System.Exception)
+                {
+                    _idlePhaseRig = null;
+                }
+            }
+            if (_idlePhaseRig != null) return AmbientTownRules.Wrap01(_idlePhaseRig.TimeOfDay01);
+            GameManager gm = GameManager.Instance;
+            if (gm != null && gm.State != null && gm.Config != null && gm.Config.hoursPerDay > 0)
+            {
+                int hour = GameClock.HourOf(gm.State.tickIndex, gm.Config);
+                return AmbientTownRules.Wrap01(hour / (float)gm.Config.hoursPerDay);
+            }
+            return AmbientTownRules.PedestrianPhaseFallback;
         }
 
         /// <summary>

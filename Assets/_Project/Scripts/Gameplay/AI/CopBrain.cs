@@ -27,9 +27,15 @@ namespace Underlord.Gameplay
     ///   VFX_PoliceStrobe - attached once to this cop at strobeOffset (0, 1.9, 0) while the cop
     ///            holds a stop (Work) OR while the player is wanted (wanted /
     ///            wanted_dead_or_alive in Core's investigationState = "patrol with a warrant
-    ///            out"); stopped when neither holds or on Leave. Re-checked on every state
-    ///            change and polled at strobePollSec (0.5 s) while patrolling - never per frame
-    ///            work beyond the poll check. The emitter dies with the cop (child of transform).
+    ///            out"); stopped when neither holds or on Leave. Scale comes from
+    ///            AmbientTownRules.StrobeScaleFor(wanted): 1.0 on normal patrol / hold, 1.35
+    ///            while wanted (emphasis; VfxSpawner has no runtime scale setter, so the emitter
+    ///            is re-attached only when that scale flips, never per frame). Re-checked on
+    ///            every state change and polled at strobePollSec (0.5 s) while patrolling -
+    ///            never per frame work beyond the poll check. The emitter dies with the cop
+    ///            (child of transform). Cops have no vehicle / headlight object (procedural cops
+    ///            are a wrapper root + Character_Cop_<Name> child), so the strobe is the whole
+    ///            wanted / incident light emphasis; no new scene objects or lights are created.
     /// (The ambient street-lamp dust dressing moved out of this brain into
     /// CityRuntimeBinder.EnsureAmbientTown - one attach per lamp head when the gameplay scene
     /// becomes active, independent of how many cops are pooled or spawned.)
@@ -68,8 +74,9 @@ namespace Underlord.Gameplay
         private bool _leaveReached;
         private bool _leaveUnreachable;
 
-        // VFX state: strobe instance (child of this transform).
+        // VFX state: strobe instance (child of this transform) and the scale it was attached at.
         private GameObject _strobe;
+        private float _strobeScale;
         private float _nextStrobePoll;
 
         /// <summary>Raised once when a Leaving cop reaches its exit (or cannot walk) and should be pooled.</summary>
@@ -303,25 +310,41 @@ namespace Underlord.Gameplay
         /// <summary>
         /// Keeps VFX_PoliceStrobe in step with "arrest / patrol-with-wanted": attached once while
         /// holding a stop (Work) or while the player is wanted, stopped otherwise (and on Leave).
+        /// The attach scale is AmbientTownRules.StrobeScaleFor(wanted) (1.0 patrol, 1.35 wanted);
+        /// when that scale flips (warrant issued / cleared) the emitter is stopped and re-attached
+        /// once at the new scale - called only from OnStateEnter and the 0.5 s poll, never per
+        /// frame.
         /// </summary>
         private void UpdateStrobe()
         {
-            bool want = State != NpcState.Leave && (State == NpcState.Work || InvestigationProbe.IsWanted());
-            if (want)
-            {
-                if (_strobe == null)
-                {
-                    _strobe = VfxSpawner.Attach("VFX_PoliceStrobe", transform, strobeOffset, 1f, 0f);
-                }
-            }
-            else
+            bool wanted = InvestigationProbe.IsWanted();
+            bool want = State != NpcState.Leave && (State == NpcState.Work || wanted);
+            if (!want)
             {
                 StopStrobe();
+                return;
             }
+            float scale = AmbientTownRules.StrobeScaleFor(wanted);
+            if (_strobe == null)
+            {
+                AttachStrobe(scale);
+            }
+            else if (scale != _strobeScale)
+            {
+                StopStrobe();
+                AttachStrobe(scale);
+            }
+        }
+
+        private void AttachStrobe(float scale)
+        {
+            _strobeScale = scale;
+            _strobe = VfxSpawner.Attach("VFX_PoliceStrobe", transform, strobeOffset, scale, 0f);
         }
 
         private void StopStrobe()
         {
+            _strobeScale = 0f;
             if (_strobe == null)
             {
                 _strobe = null;

@@ -43,16 +43,24 @@ namespace Underlord.UI
     ///       HUD_Minimap_RoadLabel_n   "MAIN ST" / "LANE A" / "LANE B" 9 Bold ink #1B1713 along the road
     ///                                 when MinimapFormat.RoadLabelFits says it fits
     ///       HUD_Minimap_Marker_<id>   26 × 26 chip at the landmark's de-overlapped map point:
+    ///         _Halo                 ui_disc halo behind the chip (0 generic, 32 store α0.30, 36 hero α0.46) in the
+    ///                               category colour — business sites and hero landmarks pop over the map
     ///         _Ring                 ui_disc 26 in the category colour (bar amber #FFD27A, food coral
-    ///                               #FF9E6B, retail cream #F5F1E6, motel sky #8FC8F5; α 0.72 non-store)
+    ///                               #FF9E6B, retail cream #F5F1E6, motel sky #8FC8F5; α 0.95 store/hero, 0.72 generic)
     ///         _Back                 ui_disc 20 #1C1815
     ///         _Icon                 IconSprites.Get(landmark.IconId) 15 × 15 in the category colour
     ///         _Glyph                first letter (12 Bold, category colour) when the sprite is missing
+    ///         _PipBack / _Pip       hero only (Motel HQ, bars): 12 / 8 px diamonds (square rotated 45°) #14110F /
+    ///                               #FFF3D0 on the chip's top-right (+8, +8)
+    ///       HUD_Minimap_HeroLabel_<id>   hero only, where room allows (MinimapFormat.HeroLabels): 13 px plate 20 px
+    ///                               off the chip — _Back #14110F α0.82 + _Label 9 Bold cream #F5F1E6 (alpha
+    ///                               0.55..1 by clearance; dropped when it fits nowhere)
     ///       HUD_Minimap_Player        20 × 20 root at the clamped player point:
     ///         _Halo                 ui_disc 24 #14110F α0.85
     ///         _Glow                 ui_disc 20 amber #FFD27A α0.30 (soft halo so the dot pops over blocks)
-    ///         _Tick                 3 × 13 amber plain rect, pivot bottom-centre, rotated by
-    ///                               MinimapFormat.HeadingDegrees(Player.eulerAngles.y)
+    ///         _Tick                 3 × 13 amber plain rect, pivot bottom-centre (needle, unchanged)
+    ///         _Arrow                11 × 13 amber triangle wedge from a cached 16 × 16 white Texture2D built once,
+    ///                               pivot bottom-centre, same rotation as the tick
     ///         _Dot                  ui_disc 11 amber
     ///       HUD_Minimap_Map_Outline   ui_outline_16 #3A322C α0.9 frame painted above the map content
     ///       HUD_Minimap_Compass       "N" 10 Bold muted at the map's top-left corner (north-up tick)
@@ -63,6 +71,19 @@ namespace Underlord.UI
     ///         _Icon / _Glyph / _Label
     ///       HUD_Minimap_Legend_More        "+N" (12 Bold muted, right-aligned, 26 px) for places that
     ///                                      did not fit (Ashford 6 chips + "+3", Red Mesa 7 chips + "+2")
+    ///
+    /// Heading (Wave 4): _Tick and _Arrow both rotate to MinimapFormat.SmoothHeading(previous,
+    /// HeadingDegrees(Player.eulerAngles.y), Time.unscaledDeltaTime, 12 Hz, snap) — a damped shortest-arc
+    /// follow at 12 Hz, snapped on the first frame after show / rebuild and whenever AccessibilityState.CameraBob
+    /// is false (reduced motion), snapping the last 0.05° so the arrow comes to rest exactly and the steady
+    /// state writes no rotation. The arrow sprite comes from a static 16 × 16 RGBA32 coverage triangle texture
+    /// created once per domain (ArrowSprite), raycastTarget false; the arrow is a child of HUD_Minimap_Player
+    /// and is never recreated per frame. Lifetime: Awake increments the static live-instance count, OnDestroy
+    /// decrements it and, when the last MinimapHudUI is gone, ReleaseStaticResources() destroys the cached
+    /// Sprite + its Texture2D and nulls the static refs (idempotent; another live instance keeps the shared
+    /// cache alive; a new HUD after release rebuilds it cleanly). Marker halos / hero pips / hero labels are built once per layout in
+    /// BuildContent (MinimapFormat.LandmarkPriority / MarkerHaloSize / MarkerHasPip / HeroLabels); the legend,
+    /// panel (368 × 314), map (352 × 190) and every existing node name are unchanged.
     ///
     /// Data source: GameManager.Instance.State.player.currentCityId + the active scene name, resolved by
     /// MinimapFormat.Resolve(cityId, sceneName): City_Ashford -> Ashford, City_B -> Red Mesa, any other
@@ -125,6 +146,14 @@ namespace Underlord.UI
         public const float PlayerDotSize = 11f;
         public const float PlayerTickWidth = 3f;
         public const float PlayerTickLength = 13f;
+        public const float PlayerArrowWidth = 11f;
+        public const float PlayerArrowLength = 13f;
+        /// <summary>Damped heading follow rate (Hz) — MinimapFormat.HeadingSmoothingHz (12).</summary>
+        public const float HeadingSmoothingHz = MinimapFormat.HeadingSmoothingHz;
+        /// <summary>Side of the cached white triangle texture used by the heading arrow (px).</summary>
+        public const int ArrowTextureSize = 16;
+        public const string ArrowTextureName = "HUD_Minimap_Arrow";
+        public const float MarkerPipRotation = MinimapFormat.MarkerPipRotation;
         public const float PlayerGlowAlpha = 0.30f;
         public const float PanelAlpha = 0.93f;
         public const float MapAlpha = 0.95f;
@@ -154,11 +183,16 @@ namespace Underlord.UI
         public const string BackSuffix = "_Back";
         public const string IconSuffix = "_Icon";
         public const string GlyphSuffix = "_Glyph";
+        public const string HaloSuffix = "_Halo";
+        public const string PipBackSuffix = "_PipBack";
+        public const string PipSuffix = "_Pip";
+        public const string HeroLabelPrefix = "HUD_Minimap_HeroLabel_";
         public const string PlayerName = "HUD_Minimap_Player";
         public const string PlayerHaloName = "HUD_Minimap_Player_Halo";
         public const string PlayerGlowName = "HUD_Minimap_Player_Glow";
         public const string PlayerDotName = "HUD_Minimap_Player_Dot";
         public const string PlayerTickName = "HUD_Minimap_Player_Tick";
+        public const string PlayerArrowName = "HUD_Minimap_Player_Arrow";
         public const string CompassName = "HUD_Minimap_Compass";
         public const string LegendName = "HUD_Minimap_Legend";
         public const string LegendChipPrefix = "HUD_Minimap_Legend_Chip_"; // + 1..N
@@ -172,10 +206,14 @@ namespace Underlord.UI
         {
             public MinimapLandmark Landmark;
             public RectTransform Root;
+            public Image Halo;
             public Image Ring;
             public Image Back;
             public Image Icon;
             public Text Glyph;
+            public Image PipBack;
+            public Image Pip;
+            public int Priority;
             public string IconId = "";
             public string Category = "";
             public Color Tint = Color.white;
@@ -207,13 +245,21 @@ namespace Underlord.UI
         private readonly List<Text> _roadLabels = new List<Text>();
         private readonly List<MarkerNodes> _markers = new List<MarkerNodes>();
         private readonly List<LegendNodes> _legendChips = new List<LegendNodes>();
+        private readonly List<RectTransform> _heroLabelRoots = new List<RectTransform>();
+        private readonly List<Text> _heroLabelLabels = new List<Text>();
+        private readonly List<float> _heroLabelAlphas = new List<float>();
         private RectTransform _playerRoot;
         private Image _playerHalo;
         private Image _playerGlow;
         private Image _playerDot;
         private Image _playerTick;
+        private Image _playerArrow;
         private Image _mapOutline;
         private Text _compass;
+        private static Sprite _arrowSprite;
+        private static Texture2D _arrowTexture;
+        private static int _activeInstances;
+        private bool _countedActive;
 
         // state (view only — never gameplay state)
         private Transform _parentOverride;
@@ -229,6 +275,9 @@ namespace Underlord.UI
         private bool _playerShown;
         private bool _playerVisible;
         private float _playerWorldX, _playerWorldZ, _playerYaw, _playerHeading;
+        private float _targetHeading;
+        private float _playerHeadingApplied = float.NaN;
+        private bool _headingInitialized;
         private Vector2 _playerWorldPos;
         private MinimapPoint _playerPoint;
         private string _titleText = "";
@@ -269,8 +318,61 @@ namespace Underlord.UI
         /// <summary>Player dot position on the map in px (origin top-left of HUD_Minimap_Map, Y down); (0,0) when no player.</summary>
         public MinimapPoint PlayerMapPoint { get { return _playerPoint; } }
         public float PlayerYaw { get { return _playerYaw; } }
-        /// <summary>Z rotation currently applied to the heading tick ((yaw + 180) mod 360, see MinimapFormat.HeadingDegrees).</summary>
+        /// <summary>Z rotation currently applied to the heading tick + arrow (smoothed follow of MinimapFormat.HeadingDegrees(Player yaw); snapped when CameraBob is off).</summary>
         public float HeadingDegrees { get { return _playerHeading; } }
+        /// <summary>Un-smoothed target rotation MinimapFormat.HeadingDegrees(Player yaw) for this frame.</summary>
+        public float TargetHeadingDegrees { get { return _targetHeading; } }
+        /// <summary>Number of hero-landmark labels placed on the map (0..hero count; dropped when they fit nowhere).</summary>
+        public int HeroLabelCount { get { return _heroLabelRoots.Count; } }
+        /// <summary>Text of hero label index; "" out of range.</summary>
+        public string HeroLabelText(int index)
+        {
+            if (index < 0 || index >= _heroLabelLabels.Count) return "";
+            Text t = _heroLabelLabels[index];
+            return t != null ? t.text : "";
+        }
+        /// <summary>Rect of hero label index (HUD_Minimap_HeroLabel_&lt;id&gt;); null out of range.</summary>
+        public RectTransform HeroLabelRect(int index)
+        {
+            if (index < 0 || index >= _heroLabelRoots.Count) return null;
+            return _heroLabelRoots[index];
+        }
+        /// <summary>Alpha applied to hero label index (0.55..1); 0 out of range.</summary>
+        public float HeroLabelAlpha(int index)
+        {
+            if (index < 0 || index >= _heroLabelAlphas.Count) return 0f;
+            return _heroLabelAlphas[index];
+        }
+        /// <summary>Text node of hero label index; null out of range.</summary>
+        public Text HeroLabelNode(int index)
+        {
+            if (index < 0 || index >= _heroLabelLabels.Count) return null;
+            return _heroLabelLabels[index];
+        }
+        /// <summary>Readability tier of a marker chip (3 hero, 2 store, 1 generic); 0 for unknown ids.</summary>
+        public int MarkerPriority(string id)
+        {
+            MarkerNodes m = FindMarker(id);
+            return m != null ? m.Priority : 0;
+        }
+        /// <summary>Halo Image of a marker chip (null for generic markers / unknown ids).</summary>
+        public Image MarkerHalo(string id)
+        {
+            MarkerNodes m = FindMarker(id);
+            return m != null ? m.Halo : null;
+        }
+        /// <summary>Hero diamond pip Image of a marker chip (null for non-hero markers / unknown ids).</summary>
+        public Image MarkerPip(string id)
+        {
+            MarkerNodes m = FindMarker(id);
+            return m != null ? m.Pip : null;
+        }
+        /// <summary>Hero diamond pip backing Image of a marker chip (null for non-hero markers / unknown ids).</summary>
+        public Image MarkerPipBack(string id)
+        {
+            MarkerNodes m = FindMarker(id);
+            return m != null ? m.PipBack : null;
+        }
         /// <summary>HUD scale last applied to Root.localScale (AccessibilityState.HudScale, 0.8..1.2; default 1).</summary>
         public float HudScale { get { return _hudScale; } }
 
@@ -361,6 +463,8 @@ namespace Underlord.UI
         public Text CountNode { get { return _count; } }
         /// <summary>The active player marker tick Image (HUD_Minimap_Player_Tick; null while hidden).</summary>
         public Image PlayerTick { get { return _playerTick; } }
+        /// <summary>The active heading arrow Image (HUD_Minimap_Player_Arrow, cached triangle sprite; null while hidden or if the sprite could not be created).</summary>
+        public Image PlayerArrow { get { return _playerArrow; } }
         /// <summary>The active player marker dot Image (HUD_Minimap_Player_Dot; null while hidden).</summary>
         public Image PlayerDot { get { return _playerDot; } }
         /// <summary>The active player marker soft glow Image (HUD_Minimap_Player_Glow; null while hidden).</summary>
@@ -407,6 +511,8 @@ namespace Underlord.UI
 
         private void Awake()
         {
+            _countedActive = true;
+            _activeInstances++;
             EnsureBuilt();
             ApplyHudScale();
             RefreshNow();
@@ -436,6 +542,14 @@ namespace Underlord.UI
                 else DestroyImmediate(_root.gameObject);
                 _root = null;
             }
+            if (_countedActive)
+            {
+                _countedActive = false;
+                if (_activeInstances > 0) _activeInstances--;
+            }
+            // Last live HUD gone (scene unload / domain reset): free the cached arrow sprite + texture so the
+            // next MinimapHudUI rebuilds them cleanly. Another live instance keeps the shared cache alive.
+            if (_activeInstances == 0) ReleaseStaticResources();
         }
 
         private void LateUpdate()
@@ -458,6 +572,36 @@ namespace Underlord.UI
             if (existing == null) existing = canvas.GetComponentInChildren<MinimapHudUI>(true);
             if (existing != null) return existing;
             return canvas.gameObject.AddComponent<MinimapHudUI>();
+        }
+
+        /// <summary>Number of live MinimapHudUI instances (Awake ++, OnDestroy --). The cached arrow sprite + texture are released when this reaches 0.</summary>
+        public static int ActiveInstanceCount { get { return _activeInstances; } }
+
+        /// <summary>True while the shared heading-arrow Sprite is cached (released with the last live MinimapHudUI via ReleaseStaticResources).</summary>
+        public static bool ArrowSpriteCached { get { return _arrowSprite != null; } }
+
+        /// <summary>
+        /// Destroys the cached heading-arrow Sprite and its 16 × 16 Texture2D and nulls the static refs so a
+        /// scene reload / domain reset rebuilds them cleanly on the next ArrowSprite(). Called from OnDestroy
+        /// once the last live MinimapHudUI is gone (Awake increments _activeInstances, OnDestroy decrements);
+        /// while another instance is alive the shared sprite stays. Idempotent: the refs are nulled before the
+        /// Destroy calls, so a second call (or a second destroy in the same frame) destroys nothing twice.
+        /// </summary>
+        public static void ReleaseStaticResources()
+        {
+            Sprite sprite = _arrowSprite;
+            Texture2D texture = _arrowTexture;
+            _arrowSprite = null;
+            _arrowTexture = null;
+            if (sprite != null) DestroyStaticObject(sprite);
+            if (texture != null) DestroyStaticObject(texture);
+        }
+
+        private static void DestroyStaticObject(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
         }
 
         /// <summary>Programmatic setup (scene wiring / tests): parent for the built panel (null = this transform). Call before the first refresh.</summary>
@@ -593,11 +737,17 @@ namespace Underlord.UI
             _titleText = "";
             _countText = "";
             _legendOverflow = 0;
+            _heroLabelRoots.Clear();
+            _heroLabelLabels.Clear();
+            _heroLabelAlphas.Clear();
             _playerVisible = false;
             _playerShown = false;
             _playerPoint = new MinimapPoint(0f, 0f);
             _playerWorldPos = Vector2.zero;
             _playerHeading = 0f;
+            _targetHeading = 0f;
+            _headingInitialized = false;
+            _playerHeadingApplied = float.NaN;
             if (_title != null && _title.text.Length > 0) _title.text = "";
             if (_count != null && _count.text.Length > 0) _count.text = "";
         }
@@ -610,13 +760,19 @@ namespace Underlord.UI
             _dashImages.Clear();
             _roadLabels.Clear();
             _markers.Clear();
+            _heroLabelRoots.Clear();
+            _heroLabelLabels.Clear();
+            _heroLabelAlphas.Clear();
             _playerRoot = null;
             _playerHalo = null;
             _playerGlow = null;
             _playerDot = null;
             _playerTick = null;
+            _playerArrow = null;
             _mapOutline = null;
             _compass = null;
+            _playerHeadingApplied = float.NaN;
+            _headingInitialized = false;
         }
 
         private void ClearLegendChildren()
@@ -710,7 +866,9 @@ namespace Underlord.UI
             BuildBlocks(layout);
             BuildRoadDashes(layout);
             BuildRoadLabels(layout);
-            BuildMarkers(layout);
+            List<MinimapPoint> pts = MinimapFormat.PlaceMarkers(layout, MapWidth, MapHeight, MinimapFormat.MapPad, MinimapFormat.MarkerMinSeparation);
+            BuildMarkers(layout, pts);
+            BuildHeroLabels(layout, pts);
             BuildPlayerMarker();
             _mapOutline = UiKit.MakeStretchedImage(_map.transform, MapOutlineName, UiKit.Outline16(), WithAlpha(UiKit.Line, OutlineAlpha));
             BuildCompass();
@@ -816,9 +974,8 @@ namespace Underlord.UI
                 TextAnchor.MiddleCenter, 0f, 1f, 0f, 1f, 4f, -3f, 16f, 14f);
         }
 
-        private void BuildMarkers(MinimapLayout layout)
+        private void BuildMarkers(MinimapLayout layout, List<MinimapPoint> pts)
         {
-            List<MinimapPoint> pts = MinimapFormat.PlaceMarkers(layout, MapWidth, MapHeight, MinimapFormat.MapPad, MinimapFormat.MarkerMinSeparation);
             for (int i = 0; i < layout.Landmarks.Count; i++)
             {
                 MinimapLandmark lm = layout.Landmarks[i];
@@ -827,11 +984,19 @@ namespace Underlord.UI
                 string node = MarkerPrefix + lm.Id;
                 string category = string.IsNullOrEmpty(lm.Category) ? MinimapFormat.CategoryFor(lm.Kind) : lm.Category;
                 Color tint = HexColor(MinimapFormat.CategoryColor(category), 1f);
-                float ringAlpha = lm.IsStore ? 0.95f : 0.72f;
+                int priority = MinimapFormat.LandmarkPriority(lm);
+                float ringAlpha = MinimapFormat.MarkerRingAlpha(priority);
 
                 RectTransform root = UiKit.RectOf(UiKit.NewUiObject(node, _map.transform));
                 UiKit.Place(root, 0f, 1f, 0.5f, 0.5f, mp.X, -mp.Y, MarkerSize, MarkerSize);
 
+                Image halo = null;
+                float haloSize = MinimapFormat.MarkerHaloSize(priority);
+                if (haloSize > 0f)
+                {
+                    halo = UiKit.MakeSizedImage(root, node + HaloSuffix, UiKit.Disc(), WithAlpha(tint, MinimapFormat.MarkerHaloAlpha(priority)),
+                        0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, haloSize, haloSize, false);
+                }
                 Image ring = UiKit.MakeSizedImage(root, node + RingSuffix, UiKit.Disc(), WithAlpha(tint, ringAlpha),
                     0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, MarkerRingSize, MarkerRingSize, false);
                 Image back = UiKit.MakeSizedImage(root, node + BackSuffix, UiKit.Disc(), HexColor(MinimapFormat.ColorChipBack, 1f),
@@ -841,6 +1006,20 @@ namespace Underlord.UI
                 Text glyph = UiKit.MakeText(root, node + GlyphSuffix, MinimapFormat.FallbackGlyph(lm.Label), MarkerGlyphFontSize,
                     tint, true, TextAnchor.MiddleCenter, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, MarkerSize, MarkerSize);
                 glyph.gameObject.SetActive(false);
+
+                Image pipBack = null, pip = null;
+                if (MinimapFormat.MarkerHasPip(priority))
+                {
+                    float off = MinimapFormat.MarkerHeroPipOffset;
+                    float pb = MinimapFormat.MarkerHeroPipBackSize;
+                    float ps = MinimapFormat.MarkerHeroPipSize;
+                    pipBack = UiKit.MakeSizedImage(root, node + PipBackSuffix, null, HexColor(MinimapFormat.ColorHeroPipBack, 0.95f),
+                        0.5f, 0.5f, 0.5f, 0.5f, off, off, pb, pb, false);
+                    if (pipBack.rectTransform != null) pipBack.rectTransform.localRotation = Quaternion.Euler(0f, 0f, MarkerPipRotation);
+                    pip = UiKit.MakeSizedImage(root, node + PipSuffix, null, HexColor(MinimapFormat.ColorHeroPip, 1f),
+                        0.5f, 0.5f, 0.5f, 0.5f, off, off, ps, ps, false);
+                    if (pip.rectTransform != null) pip.rectTransform.localRotation = Quaternion.Euler(0f, 0f, MarkerPipRotation);
+                }
 
                 string iconId = "";
                 Sprite sprite = string.IsNullOrEmpty(lm.IconId) ? null : IconSprites.Get(lm.IconId);
@@ -865,16 +1044,39 @@ namespace Underlord.UI
                 {
                     Landmark = lm,
                     Root = root,
+                    Halo = halo,
                     Ring = ring,
                     Back = back,
                     Icon = icon,
                     Glyph = glyph,
+                    PipBack = pipBack,
+                    Pip = pip,
+                    Priority = priority,
                     IconId = iconId,
                     Category = category,
                     Tint = tint,
                     Point = mp
                 };
                 _markers.Add(m);
+            }
+        }
+
+        private void BuildHeroLabels(MinimapLayout layout, List<MinimapPoint> pts)
+        {
+            List<MinimapHeroLabel> labels = MinimapFormat.HeroLabels(layout, pts, MapWidth, MapHeight, MinimapFormat.MapPad);
+            for (int i = 0; i < labels.Count; i++)
+            {
+                MinimapHeroLabel hl = labels[i];
+                string node = HeroLabelPrefix + hl.Id;
+                RectTransform root = UiKit.RectOf(UiKit.NewUiObject(node, _map.transform));
+                UiKit.Place(root, 0f, 1f, 0.5f, 0.5f, hl.X, -hl.Y, hl.W, hl.H);
+                UiKit.MakeStretchedImage(root, node + BackSuffix, null, HexColor(MinimapFormat.ColorHeroLabelBack, MinimapFormat.HeroLabelBackAlpha));
+                Text label = UiKit.MakeText(root, node + LabelSuffix, hl.Text, MinimapFormat.HeroLabelFontSize,
+                    HexColor(MinimapFormat.ColorHeroLabel, hl.Alpha), true, TextAnchor.MiddleCenter,
+                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, hl.W, hl.H);
+                _heroLabelRoots.Add(root);
+                _heroLabelLabels.Add(label);
+                _heroLabelAlphas.Add(hl.Alpha);
             }
         }
 
@@ -888,11 +1090,74 @@ namespace Underlord.UI
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, PlayerGlowSize, PlayerGlowSize, false);
             _playerTick = UiKit.MakeSizedImage(_playerRoot, PlayerTickName, null, UiKit.Amber,
                 0.5f, 0.5f, 0.5f, 0f, 0f, 0f, PlayerTickWidth, PlayerTickLength, false);
+            Sprite arrowSprite = ArrowSprite();
+            _playerArrow = arrowSprite != null
+                ? UiKit.MakeSizedImage(_playerRoot, PlayerArrowName, arrowSprite, UiKit.Amber,
+                    0.5f, 0.5f, 0.5f, 0f, 0f, 0f, PlayerArrowWidth, PlayerArrowLength, false)
+                : null;
             _playerDot = UiKit.MakeSizedImage(_playerRoot, PlayerDotName, UiKit.Disc(), UiKit.Amber,
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, PlayerDotSize, PlayerDotSize, false);
             _playerRoot.gameObject.SetActive(false);
             _playerShown = false;
             _playerVisible = false;
+            _headingInitialized = false;
+            _playerHeadingApplied = float.NaN;
+        }
+
+        /// <summary>
+        /// Cached white 16 × 16 triangle sprite for the heading arrow (built once per domain, never per frame):
+        /// apex at top-centre, base along the bottom edge, 1 px analytic anti-aliased coverage; clamped, bilinear,
+        /// HideAndDontSave. The sprite and its texture are owned by this class (_arrowSprite / _arrowTexture)
+        /// and freed by ReleaseStaticResources() when the last MinimapHudUI is destroyed. Returns null when
+        /// the engine refuses texture / sprite creation (the old tick needle alone then still shows the
+        /// heading); a texture created before a failure is destroyed again so no half-built resource leaks.
+        /// </summary>
+        private static Sprite ArrowSprite()
+        {
+            if (_arrowSprite != null) return _arrowSprite;
+            Texture2D tex = null;
+            Sprite sprite = null;
+            try
+            {
+                const int n = ArrowTextureSize;
+                tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
+                tex.name = ArrowTextureName;
+                tex.wrapMode = TextureWrapMode.Clamp;
+                tex.filterMode = FilterMode.Bilinear;
+                tex.hideFlags = HideFlags.HideAndDontSave;
+                Color32[] pixels = new Color32[n * n];
+                byte white = 255;
+                for (int y = 0; y < n; y++)
+                {
+                    float v = (y + 0.5f) / n;               // 0 at the base .. 1 at the apex
+                    float half = (1f - v) * (n * 0.5f);      // triangle half-width on this row
+                    for (int x = 0; x < n; x++)
+                    {
+                        float dx = Math.Abs(x + 0.5f - n * 0.5f);
+                        float a = half - dx + 0.5f;
+                        if (a < 0f) a = 0f; else if (a > 1f) a = 1f;
+                        pixels[y * n + x] = new Color32(white, white, white, (byte)Math.Round(a * 255f));
+                    }
+                }
+                tex.SetPixels32(pixels);
+                tex.Apply(false, true);
+                sprite = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), n, 0, SpriteMeshType.FullRect);
+                if (sprite == null)
+                {
+                    DestroyStaticObject(tex);
+                    return null;
+                }
+                sprite.name = ArrowTextureName;
+                _arrowTexture = tex;
+                _arrowSprite = sprite;
+                return _arrowSprite;
+            }
+            catch (Exception)
+            {
+                if (sprite != null) DestroyStaticObject(sprite);
+                if (tex != null) DestroyStaticObject(tex);
+                return null;
+            }
         }
 
         private void BuildLegend(MinimapLayout layout)
@@ -980,6 +1245,8 @@ namespace Underlord.UI
             if (p == null)
             {
                 _playerVisible = false;
+                _headingInitialized = false;
+                _playerHeadingApplied = float.NaN;
                 if (_playerRoot != null && _playerShown)
                 {
                     _playerRoot.gameObject.SetActive(false);
@@ -996,8 +1263,14 @@ namespace Underlord.UI
             _playerYaw = yaw;
             MinimapPoint mp = MinimapFormat.PlayerPoint(_layout, pos.x, pos.z, MapWidth, MapHeight, MinimapFormat.PlayerPad);
             _playerPoint = mp;
-            float heading = MinimapFormat.HeadingDegrees(yaw);
+            float target = MinimapFormat.HeadingDegrees(yaw);
+            _targetHeading = target;
+            // Damped 12 Hz shortest-arc follow; snap on the first frame after show / rebuild and under
+            // reduced motion (CameraBob off), so the arrow rests exactly and steals no rotation writes.
+            bool snap = !_headingInitialized || !AccessibilityState.CameraBob;
+            float heading = MinimapFormat.SmoothHeading(_playerHeading, target, Time.unscaledDeltaTime, HeadingSmoothingHz, snap);
             _playerHeading = heading;
+            _headingInitialized = true;
 
             if (_playerRoot != null)
             {
@@ -1009,10 +1282,15 @@ namespace Underlord.UI
                     _playerShown = true;
                 }
             }
-            if (_playerTick != null)
+            if (_playerTick != null || _playerArrow != null)
             {
-                Quaternion rot = Quaternion.Euler(0f, 0f, heading);
-                if (_playerTick.rectTransform != null) _playerTick.rectTransform.localRotation = rot;
+                if (float.IsNaN(_playerHeadingApplied) || Math.Abs(_playerHeadingApplied - heading) > 0.0005f)
+                {
+                    Quaternion rot = Quaternion.Euler(0f, 0f, heading);
+                    if (_playerTick != null && _playerTick.rectTransform != null) _playerTick.rectTransform.localRotation = rot;
+                    if (_playerArrow != null && _playerArrow.rectTransform != null) _playerArrow.rectTransform.localRotation = rot;
+                    _playerHeadingApplied = heading;
+                }
             }
             _playerVisible = true;
         }

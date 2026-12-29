@@ -36,12 +36,35 @@ namespace Underlord.UI
     /// #FF9A8C). Read-only over Core (Crew, CrewWagesDue, Catalog.FindUnderlink); never writes
     /// WorldState. Null refs: one warning at Start, then those parts no-op.
     ///
+    /// AAA Wave 4 — toast slide-in easing (pure ToastSlideFormat, unscaled time): a new toast drops
+    /// into place over 0.18 s (ease-out cubic): the HUD_Toast RectTransform starts 16 px ABOVE its
+    /// captured resting anchoredPosition (base y + 16 -> base y) while the text and pill alpha ease
+    /// 0 -> 1; the last 0.12 s of the existing hold timer fade the toast out (remaining / 0.12) so
+    /// the toast is transparent exactly when the timer hits 0 and Hide() runs — the timer, the
+    /// public API and the hide moment are unchanged. HUD_Toast is a top-centre child of HUD_Canvas
+    /// (anchors 0.5,1, pivot 0.5,1, anchoredPosition (0,-164), 900x48) with NO LayoutGroup on it or
+    /// its parent, so animating anchoredPosition against the base captured on first Show is safe;
+    /// anchors / size / sibling order / node names are never touched. The base position is cached
+    /// once (_baseX/_baseY) and restored in Hide(). Fade writes go to toastText.color and the
+    /// HUD_Toast Image colour (alpha scaled from the cached 0.86 pill colour), NOT to a CanvasGroup,
+    /// so HudTitleGate can add/record/restore its own CanvasGroup on HUD_Toast without contention.
+    /// Reduced motion (AccessibilityState.CameraBob == false, UiTransitionFormat.ReducedMotion):
+    /// no slide and no fades — alpha snaps to 1 at rest position, Hide() at expiry as before.
+    /// Rapid retriggers (Show while showing) restart the slide from 0 cleanly (elapsed reset,
+    /// forced write with the new tone). Settled state (slide finished, toast holding) does no work
+    /// and nothing is allocated per frame (colour / anchoredPosition written only when alpha moved
+    /// by > 0.002 or the offset by > 0.05 px).
+    ///
     /// Compile/run not yet verified in PlayMode by this author.
     /// </summary>
     public sealed class HudToastUI : MonoBehaviour
     {
         /// <summary>Default time a toast stays on screen (unscaled seconds).</summary>
         public const float DefaultSeconds = 2.5f;
+        /// <summary>Alpha change smaller than this is not written to the UI (settled / near-end frames).</summary>
+        public const float SlideAlphaEpsilon = 0.002f;
+        /// <summary>Slide offset change smaller than this (reference px) is not written to the UI.</summary>
+        public const float SlideOffsetEpsilon = 0.05f;
 
         [Header("HUD_Toast (top-centre, hidden when empty)")]
         [Tooltip("HUD_Toast. Hidden in OnEnable/Start; shown by Show() and the crew notices below.")]
@@ -65,6 +88,17 @@ namespace Underlord.UI
         private float _remaining;
         private long _unpaidTick = -1;
         private bool _warnedMissingRefs;
+        private float _elapsed;
+        private bool _slideSettled;
+        private Color _tone = Cream;
+        private float _appliedAlpha = -1f;
+        private float _appliedOffset;
+        private RectTransform _toastRect;
+        private float _baseX;
+        private float _baseY;
+        private bool _hasBase;
+        private Image _toastBackdrop;
+        private Color _backdropBase = Color.white;
 
         /// <summary>True while a toast is on screen.</summary>
         public bool IsShowing { get; private set; }
@@ -109,6 +143,26 @@ namespace Underlord.UI
             {
                 _remaining = 0f;
                 Hide();
+                return;
+            }
+            if (!_slideSettled)
+            {
+                _elapsed += dt;
+                if (_elapsed >= ToastSlideFormat.SlideSeconds)
+                {
+                    _elapsed = ToastSlideFormat.SlideSeconds;
+                    _slideSettled = true;
+                    ApplySlide(true);
+                }
+                else
+                {
+                    ApplySlide(false);
+                }
+            }
+            else if (_remaining <= ToastSlideFormat.HideSeconds)
+            {
+                // Out-fade window: the toast is transparent exactly when the timer reaches 0.
+                ApplySlide(false);
             }
         }
 
@@ -127,10 +181,14 @@ namespace Underlord.UI
             if (float.IsNaN(s) || float.IsInfinity(s) || s <= 0f) s = DefaultSeconds;
 
             if (toastText.text != message) toastText.text = message;
-            toastText.color = color;
+            _tone = color;
             _remaining = s;
+            _elapsed = 0f;
+            _slideSettled = false;
             IsShowing = true;
+            EnsureSlideSetup();
             SetActiveSafe(toastRoot, true);
+            ApplySlide(true);
         }
 
         /// <summary>Shows a crew notice built by CrewFormat (tone → colour).</summary>
@@ -144,8 +202,68 @@ namespace Underlord.UI
         {
             IsShowing = false;
             _remaining = 0f;
+            _elapsed = 0f;
+            _slideSettled = false;
+            _appliedAlpha = -1f;
+            _appliedOffset = 0f;
+            if (_toastRect != null && _hasBase) _toastRect.anchoredPosition = new Vector2(_baseX, _baseY);
             if (toastText != null && toastText.text.Length > 0) toastText.text = "";
             SetActiveSafe(toastRoot, false);
+        }
+
+        // ------------------------------------------------------------------ slide-in easing (ToastSlideFormat)
+
+        /// <summary>
+        /// Caches the toast's resting anchoredPosition and pill Image colour the first time a toast
+        /// is shown (HUD_Toast sits directly under HUD_Canvas, no LayoutGroup). Null-safe.
+        /// </summary>
+        private void EnsureSlideSetup()
+        {
+            if (toastRoot == null) return;
+            if (_toastRect == null && !_hasBase)
+            {
+                _toastRect = toastRoot.GetComponent<RectTransform>();
+                if (_toastRect != null)
+                {
+                    _baseX = _toastRect.anchoredPosition.x;
+                    _baseY = _toastRect.anchoredPosition.y;
+                    _hasBase = true;
+                }
+            }
+            if (_toastBackdrop == null)
+            {
+                _toastBackdrop = toastRoot.GetComponent<Image>();
+                if (_toastBackdrop != null) _backdropBase = _toastBackdrop.color;
+            }
+        }
+
+        /// <summary>
+        /// Applies the slide-in / out-fade frame: alpha to toastText.color and the pill Image
+        /// (HUD_Toast), y offset (base + OffsetAt) to anchoredPosition. Writes only when the frame
+        /// is forced (Show / slide settle) or moved by more than the epsilon; reduced motion snaps
+        /// to alpha 1 at the resting position with no slide.
+        /// </summary>
+        private void ApplySlide(bool force)
+        {
+            if (toastText == null) return;
+            bool reduced = UiTransitionFormat.ReducedMotion(AccessibilityState.CameraBob);
+            float alpha = ToastSlideFormat.AlphaAt(_elapsed, _remaining, reduced);
+            if (force || Mathf.Abs(alpha - _appliedAlpha) > SlideAlphaEpsilon)
+            {
+                _appliedAlpha = alpha;
+                toastText.color = new Color(_tone.r, _tone.g, _tone.b, alpha);
+                if (_toastBackdrop != null)
+                {
+                    Color b = _backdropBase;
+                    _toastBackdrop.color = new Color(b.r, b.g, b.b, b.a * alpha);
+                }
+            }
+            float offset = ToastSlideFormat.OffsetAt(_elapsed, reduced);
+            if (_toastRect != null && _hasBase && (force || Mathf.Abs(offset - _appliedOffset) > SlideOffsetEpsilon))
+            {
+                _appliedOffset = offset;
+                _toastRect.anchoredPosition = new Vector2(_baseX, _baseY + offset);
+            }
         }
 
         // ------------------------------------------------------------------ crew notices (Core events)
