@@ -1,0 +1,31 @@
+# UNDERLORD Hero Materials: Prop_Hero_WaterTower
+newmtl M_Tower_Concrete
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Tower_Steel
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Tower_Rust
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Tower_Wood
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Tower_TankWood
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Tower_Roof
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+

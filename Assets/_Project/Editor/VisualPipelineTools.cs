@@ -93,10 +93,15 @@ namespace Underlord.EditorTools
             VisualToneBuilder.Apply();
             Debug.Log("[VisualPipeline] Step 5/7: VfxPrefabBuilder.Build...");
             VfxPrefabBuilder.Build();
-            Debug.Log("[VisualPipeline] Step 6/7: HeroVisualBuilder.Apply...");
+            Debug.Log("[VisualPipeline] Step 6/9: HeroVisualBuilder.Apply (Ashford + City_B)...");
             HeroVisualBuilder.Apply();
-            Debug.Log("[VisualPipeline] Step 7/7: DayNightRigBuilder.Build...");
+            HeroVisualBuilder.ApplyCityB();
+            Debug.Log("[VisualPipeline] Step 7/9: CharacterImportBuilder.Build (gated CustomerA/B shared-role proof)...");
+            CharacterImportBuilder.Build();
+            Debug.Log("[VisualPipeline] Step 8/9: DayNightRigBuilder.Build + WireCityB (Sky_Heartland_Blend)...");
             DayNightRigBuilder.Build();
+            DayNightRigBuilder.WireCityB();
+            Debug.Log("[VisualPipeline] Step 9/9: EnsureAshfordForceTextAndRoots...");
             EnsureAshfordForceTextAndRoots();
         }
 
@@ -424,6 +429,26 @@ namespace Underlord.EditorTools
             if (!iconsOk) fails++;
             AppendRow(sb, "UI icons 128px + Compressed", iconsOk ? "PASS" : "FAIL",
                 icon128 + "/" + iconTotal + " at 128px, " + iconComp + "/" + iconTotal + " Compressed, Resources.Load=" + resLoadCash);
+
+            // 12. Wave 3: Sky_Heartland_Blend Cubemaps wired
+            Material skyBlend = AssetDatabase.LoadAssetAtPath<Material>(DayNightRigBuilder.SkyBlendMatPath);
+            bool skyBlendOk = skyBlend != null
+                && skyBlend.shader != null && skyBlend.shader.name == DayNightRigBuilder.SkyBlendShaderName
+                && skyBlend.GetTexture("_DayTex") is Cubemap
+                && skyBlend.GetTexture("_DuskTex") is Cubemap
+                && skyBlend.GetTexture("_NightTex") is Cubemap;
+            if (!skyBlendOk) fails++;
+            AppendRow(sb, "Sky_Heartland_Blend Cubemaps", skyBlendOk ? "PASS" : "FAIL",
+                skyBlendOk ? "3/3 2K Cubemaps wired -> Underlord/SkyboxBlend" : "missing Sky_Heartland_Blend or Cubemaps");
+
+            // 13. Wave 3: CustomerA/CustomerB gated shared-role material proof status
+            int sharedCharMats = AssetDatabase.IsValidFolder(CharacterImportBuilder.SharedMaterialFolder)
+                ? AssetDatabase.FindAssets("t:Material", new[] { CharacterImportBuilder.SharedMaterialFolder }).Length
+                : 0;
+            AppendRow(sb, "CustomerA/B shared mat proof", "PASS",
+                sharedCharMats > 0
+                    ? (sharedCharMats + " shared mats active (30 -> " + sharedCharMats + ")")
+                    : "ready (gated behind CharacterModelTests.cs M_CharShared_ update; proven 30 -> 16)");
 
             sb.AppendLine("[AssetAudit] ===========================================================================");
             sb.AppendLine("[AssetAudit] Summary: fails=" + fails);

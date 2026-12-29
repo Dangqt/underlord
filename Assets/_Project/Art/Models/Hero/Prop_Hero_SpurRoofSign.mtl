@@ -1,0 +1,16 @@
+# UNDERLORD Hero Materials: Prop_Hero_SpurRoofSign
+newmtl M_Tower_Steel
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Sign_Frame
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Sign_NeonWarm
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
