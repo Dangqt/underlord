@@ -199,8 +199,8 @@ namespace Underlord.Gameplay
                 }
                 if (manager.FindAssignment(id) != null)
                 {
-                    reason = string.IsNullOrEmpty(doneMessage) ? "already recruited: '" + id + "'" : doneMessage;
-                    return false;
+                    // Keep NPCs talkable after recruitment: StartDialogue opens a live post-deal check-in tree.
+                    return true;
                 }
             }
             if (needs.buy)
@@ -218,11 +218,66 @@ namespace Underlord.Gameplay
                 }
                 if (business.owner == OwnerIds.Player)
                 {
-                    reason = string.IsNullOrEmpty(doneMessage) ? "already owned: '" + id + "'" : doneMessage;
-                    return false;
+                    // Keep NPCs talkable after buying their business: StartDialogue opens a live check-in tree.
+                    return true;
                 }
             }
             return true;
+        }
+
+        private DialogueTree BuildPostDealTree(GameManager manager, WorldState state, TreeNeeds needs)
+        {
+            string speaker = string.IsNullOrEmpty(displayName) ? "Local" : displayName;
+            string cityId = state.player != null ? (state.player.currentCityId ?? "") : "";
+            int crateCount = manager.CrateBottleCount(cityId);
+            string id = targetId ?? "";
+
+            string greeting;
+            string statusReply;
+            if (needs.recruit)
+            {
+                UnderlingAssignment a = manager.FindAssignment(id);
+                bool assigned = a != null && !string.IsNullOrEmpty(a.cityId);
+                greeting = assigned
+                    ? "Back room's running smooth, boss. Four fresh bottles a day straight into the crate."
+                    : "I'm on your payroll, boss — head behind the bar and press [E] at the crate to put me to work.";
+                statusReply = assigned
+                    ? "Crate currently holds " + crateCount + " bottle(s). Collect anytime or sleep overnight for the next batch."
+                    : "Just point me at the Back-Room Crate behind the Rusty Spur bar and I'll start brewing 4 bottles a day.";
+            }
+            else
+            {
+                BusinessState bs = state.FindBusiness(id, out _);
+                int stock = bs != null ? bs.stockpile : 0;
+                greeting = "The place is all yours, boss. Regulars are happy and the front's humming.";
+                statusReply = "Stockpile has $" + stock + " ready to collect (check your Phone -> Businesses tab), and the bar launders up to $250/day overnight.";
+            }
+
+            DialogueTree dt = new DialogueTree { treeId = (treeId ?? "npc") + "_postdeal" };
+            DialogueNode nStart = new DialogueNode
+            {
+                id = "start",
+                speaker = speaker,
+                text = greeting,
+                options = new List<DialogueOption>
+                {
+                    new DialogueOption { text = "How's business looking?", action = "None", nextId = "status" },
+                    new DialogueOption { text = "Keep up the good work. (Leave)", action = "End", nextId = "" }
+                }
+            };
+            DialogueNode nStatus = new DialogueNode
+            {
+                id = "status",
+                speaker = speaker,
+                text = statusReply,
+                options = new List<DialogueOption>
+                {
+                    new DialogueOption { text = "Sounds good. See you around.", action = "End", nextId = "" }
+                }
+            };
+            dt.nodes.Add(nStart);
+            dt.nodes.Add(nStatus);
+            return dt;
         }
 
         /// <summary>
@@ -247,6 +302,17 @@ namespace Underlord.Gameplay
             }
 
             DialogueTree tree = manager.Catalog.FindDialogueTree(treeId);
+            if (tree != null)
+            {
+                TreeNeeds needs = ScanTree(tree);
+                string id = targetId ?? "";
+                bool alreadyDone = (needs.recruit && !string.IsNullOrEmpty(id) && manager.FindAssignment(id) != null)
+                    || (needs.buy && !string.IsNullOrEmpty(id) && state.FindBusiness(id, out _) is BusinessState b && b.owner == OwnerIds.Player);
+                if (alreadyDone)
+                {
+                    tree = BuildPostDealTree(manager, state, needs);
+                }
+            }
             DialogueNode first = tree != null && tree.nodes != null && tree.nodes.Count > 0 ? tree.nodes[0] : null;
             if (tree == null || first == null)
             {
