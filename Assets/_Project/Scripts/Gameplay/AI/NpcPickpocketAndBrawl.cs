@@ -169,22 +169,10 @@ namespace Underlord.Gameplay
                     return;
                 }
             }
-            // Start pickpocket [P] or direct robbery/mug [G] on a standing, non-hostile NPC.
+            // [P] Rob / Mug, [G] Stealth Pickpocket minigame on any standing, non-hostile NPC.
             else if (_nearbyNpc != null && !_nearbyNpc.knockedOut && !_nearbyNpc.hostile)
             {
                 if (Input.GetKeyDown(KeyCode.P))
-                {
-                    if (_nearbyNpc.pickpocketCooldown > 0f)
-                    {
-                        ShowToast(_nearbyNpc.displayName + " is watching their pockets (" + Mathf.CeilToInt(_nearbyNpc.pickpocketCooldown) + "s)", 2f, new Color(1f, 0.78f, 0.42f, 1f));
-                    }
-                    else
-                    {
-                        StartPickpocket(_nearbyNpc);
-                    }
-                    return;
-                }
-                if (Input.GetKeyDown(KeyCode.G))
                 {
                     if (_nearbyNpc.pickpocketCooldown > 0f)
                     {
@@ -193,6 +181,18 @@ namespace Underlord.Gameplay
                     else
                     {
                         AttemptRobbery(_nearbyNpc, player, gm);
+                    }
+                    return;
+                }
+                if (Input.GetKeyDown(KeyCode.G))
+                {
+                    if (_nearbyNpc.pickpocketCooldown > 0f)
+                    {
+                        ShowToast(_nearbyNpc.displayName + " is watching their pockets (" + Mathf.CeilToInt(_nearbyNpc.pickpocketCooldown) + "s)", 2f, new Color(1f, 0.78f, 0.42f, 1f));
+                    }
+                    else
+                    {
+                        StartPickpocket(_nearbyNpc);
                     }
                     return;
                 }
@@ -661,11 +661,11 @@ namespace Underlord.Gameplay
                 else if (!_nearbyNpc.knockedOut && !_nearbyNpc.hostile)
                     prompt = _nearbyNpc.pickpocketCooldown > 0f
                         ? _nearbyNpc.displayName + " is alert (" + Mathf.CeilToInt(_nearbyNpc.pickpocketCooldown) + "s)"
-                        : "[P] Pickpocket   ·   [G] Rob " + _nearbyNpc.displayName;
+                        : "[E] Talk   ·   [P] Rob " + _nearbyNpc.displayName + "   ·   [G] Pickpocket";
 
                 if (prompt.Length > 0)
                 {
-                    float w = 440f;
+                    float w = 510f;
                     float x = (Screen.width - w) * 0.5f;
                     float y = Screen.height - 178f;
                     GUI.color = new Color(0.08f, 0.06f, 0.05f, 0.88f);

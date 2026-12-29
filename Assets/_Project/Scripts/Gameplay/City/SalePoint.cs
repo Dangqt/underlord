@@ -377,8 +377,8 @@ namespace Underlord.Gameplay
         [SerializeField] private bool requireCounterStock = true;
         [Tooltip("Optional counter surface anchor where stocked 3D bottles line up. Empty = servePoint or this transform.")]
         [SerializeField] private Transform counterBottleAnchor;
-        [Tooltip("Max visible bottles that can sit on the bar counter at once.")]
-        [SerializeField] private int maxCounterBottles = 12;
+        [Tooltip("Max bottles that can be stocked on the bar counter at once (up to 12 visible 3D props on the bar top).")]
+        [SerializeField] private int maxCounterBottles = 99;
 
         private readonly List<BottleStock> _counterStock = new List<BottleStock>();
         private readonly List<GameObject> _counterBottleProps = new List<GameObject>();
@@ -412,7 +412,8 @@ namespace Underlord.Gameplay
                 return false;
             }
             _counterStock.Add(taken);
-            SpawnCounterBottleProp(_counterStock.Count - 1);
+            if (_counterBottleProps.Count < 12)
+                SpawnCounterBottleProp(_counterBottleProps.Count);
             return true;
         }
 
@@ -492,7 +493,8 @@ namespace Underlord.Gameplay
             {
                 bottle = _counterStock[0];
                 _counterStock.RemoveAt(0);
-                RemoveFrontCounterBottleProp();
+                if (_counterStock.Count < _counterBottleProps.Count)
+                    RemoveFrontCounterBottleProp();
                 fromCounter = true;
             }
             else if (!requireCounterStock)
