@@ -169,22 +169,29 @@ namespace Underlord.EditorTools
         public const string MaterialFolder = "Assets/_Project/Art/Materials/Characters";
         public const string SharedMaterialFolder = MaterialFolder + "/Shared";
 
-        // Shared-material consolidation (Wave 3 proof, ACTIVATED on main in Wave 4): CustomerA + CustomerB share
-        // role materials under Art/Materials/Characters/Shared/M_CharShared_<role>.mat (30 -> 16 mats, verified
-        // PlayMode 10/10, CharacterVerifier 137/137, EditMode 1479/1479 incl. CharacterModelTests M_CharShared_
-        // allowance, CaptureWithCharacters before/after MSE ~0). Default ON so a plain Build() / pipeline run keeps
-        // the shared set (CleanupSupersededSharedProofMaterials removes superseded per-character customer mats);
-        // see docs/design/character-material-consolidation.md for the next phase.
+        // Shared-material consolidation (Wave 5 — Sal Plan B', docs/design/character-material-consolidation.md):
+        //   - 8 MPB-painted palette roles -> Shared/M_CharShared_<role>.mat (deterministic mode hex, _Color == _BaseColor)
+        //   - 78 fixed-role signatures -> Shared/M_CharShared_<hex>s<sm>_<role>.mat (zero fixed-colour visual delta)
+        //   - Textured roles (Darlene.top) -> M_<Key>_<role>.mat (plaid _BaseMap, _BaseColor = white)
+        //   - 0 unbound orphan mats (only slots present in FBX bytes are built/kept) -> 86 Shared + 1 textured = 87 mats.
         public static bool EnableSharedCustomerProof = true;
-        private static readonly HashSet<string> SharedProofKeys = new HashSet<string>(StringComparer.Ordinal) { "CustomerA", "CustomerB" };
+
+        private static readonly Dictionary<string, string> PaletteRoleDefaultHex = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "accessory", "#8A2E28" },
+            { "apron",     "#6B6A4A" },
+            { "bottom",    "#3E5878" },
+            { "hair",      "#1E1A18" },
+            { "shoes",     "#1D1B19" },
+            { "skin",      "#C99A76" },
+            { "top",       "#E8E0D0" },
+            { "topAccent", "#E3D2AE" },
+        };
 
         [MenuItem("Underlord/Run CustomerA-B Shared Mat Proof", false, 61)]
         public static void BuildWithSharedCustomerProof()
         {
-            bool prev = EnableSharedCustomerProof;
-            EnableSharedCustomerProof = true;
-            try { Build(); }
-            finally { EnableSharedCustomerProof = prev; }
+            Build();
         }
         public const string LitShaderName = "Universal Render Pipeline/Lit";
         public const int TextureMaxSize = 512;
@@ -264,33 +271,40 @@ namespace Underlord.EditorTools
                 }
             }
 
-            // ---- materials + model import + verification -----------------------------------------------------------
+            // ---- materials + model import + verification (Plan B': only build mats for slots present in FBX bytes) ----
+            HashSet<string> touchedPaths = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < specs.Count; i++)
             {
                 CharacterModelSpec spec = specs[i];
+                string fbxFull = FullPath(Folder + "/" + spec.Key + ".fbx");
+                byte[] fbxBytes = File.Exists(fbxFull) ? File.ReadAllBytes(fbxFull) : null;
                 Dictionary<string, Material> mats = new Dictionary<string, Material>();
                 for (int r = 0; r < spec.Roles.Count; r++)
                 {
-                    Material m = BuildMaterial(spec, spec.Roles[r], lit, textures, ref materialsCreated, ref materialsUpdated, ref warnings);
-                    if (m != null) mats[spec.Roles[r]] = m;
+                    string role = spec.Roles[r];
+                    if (fbxBytes != null && !FbxContainsSlot(fbxBytes, "M_" + role)) continue; // skip unbound orphans
+                    string matPath;
+                    Material m = BuildMaterial(spec, role, lit, textures, touchedPaths, out matPath, ref materialsCreated, ref materialsUpdated, ref warnings);
+                    if (m != null)
+                    {
+                        mats[role] = m;
+                        if (!string.IsNullOrEmpty(matPath)) touchedPaths.Add(matPath);
+                    }
                 }
-                materialsTotal += mats.Count;
 
                 int remaps;
                 bool ok = ImportAndVerifyModel(spec, mats, out remaps, ref warnings);
                 remapsTotal += remaps;
                 if (ok) modelsImported++;
             }
+            materialsTotal = touchedPaths.Count;
 
             AssetDatabase.SaveAssets();
-            if (EnableSharedCustomerProof)
+            int removedLegacy = CleanupSupersededCharacterMaterials(touchedPaths);
+            if (removedLegacy > 0)
             {
-                int removedLegacy = CleanupSupersededSharedProofMaterials();
-                if (removedLegacy > 0) Debug.Log("[CharacterImportBuilder] Wave 3 gated 2-char proof (CustomerA/CustomerB): removed " + removedLegacy + " superseded per-character materials -> now sharing " + SharedMaterialFolder);
-            }
-            else if (AssetDatabase.IsValidFolder(SharedMaterialFolder))
-            {
-                AssetDatabase.DeleteAsset(SharedMaterialFolder);
+                Debug.Log("[CharacterImportBuilder] Plan B' consolidation: removed " + removedLegacy
+                    + " superseded/orphan character materials -> " + materialsTotal + " distinct mats active (" + SharedMaterialFolder + " + textured per-key).");
             }
 
             for (int i = 0; i < ExpectedKeys.Length; i++)
@@ -304,7 +318,7 @@ namespace Underlord.EditorTools
                 }
             }
 
-            Debug.Log("[CharacterImportBuilder] materials: " + materialsTotal + " (" + materialsCreated + " created, " + materialsUpdated + " updated) under " + MaterialFolder);
+            Debug.Log("[CharacterImportBuilder] materials: " + materialsTotal + " distinct (" + materialsCreated + " created, " + materialsUpdated + " updated) under " + MaterialFolder);
             Debug.Log("[CharacterImportBuilder] imported " + modelsImported + " models, " + materialsTotal + " materials, " + remapsTotal + " remaps; warnings=" + warnings);
         }
 
@@ -340,14 +354,22 @@ namespace Underlord.EditorTools
         }
 
         private static Material BuildMaterial(CharacterModelSpec spec, string role, Shader lit, Dictionary<string, Texture2D> textures,
-            ref int created, ref int updated, ref int warnings)
+            HashSet<string> touchedPaths, out string matPath, ref int created, ref int updated, ref int warnings)
         {
-            bool useShared = EnableSharedCustomerProof && SharedProofKeys.Contains(spec.Key) && !spec.Textures.ContainsKey(role);
-            string name = useShared ? ("M_CharShared_" + role) : ("M_" + spec.Key + "_" + role);
-            string matPath = (useShared ? SharedMaterialFolder : MaterialFolder) + "/" + name + ".mat";
+            bool textured = spec.Textures.ContainsKey(role);
+            bool useShared = !textured;
+            bool isPaletteRole = PaletteRoleDefaultHex.ContainsKey(role);
 
             string hex = "";
-            spec.Palette.TryGetValue(role, out hex);
+            if (useShared && isPaletteRole)
+            {
+                hex = PaletteRoleDefaultHex[role];
+            }
+            else
+            {
+                spec.Palette.TryGetValue(role, out hex);
+            }
+
             Color color;
             if (!TryHex(hex, out color))
             {
@@ -356,7 +378,32 @@ namespace Underlord.EditorTools
                 Debug.LogWarning("[CharacterImportBuilder] " + spec.Key + "." + role + ": bad palette colour '" + hex + "' - using magenta");
             }
 
+            float sm = SmoothnessFor(role);
+            float mt = MetallicFor(role);
+            string name;
+            if (!useShared)
+            {
+                name = "M_" + spec.Key + "_" + role;
+            }
+            else if (isPaletteRole)
+            {
+                name = "M_CharShared_" + role;
+            }
+            else
+            {
+                // Plan B': grouped fixed role signature (zero fixed-colour delta; no '_' in group token so RoleOf stays exact)
+                string cleanHex = NormalizeHex6(hex);
+                int smPct = Mathf.RoundToInt(sm * 100f);
+                name = "M_CharShared_" + cleanHex + "s" + smPct.ToString("00", CultureInfo.InvariantCulture) + "_" + role;
+            }
+            matPath = (useShared ? SharedMaterialFolder : MaterialFolder) + "/" + name + ".mat";
+
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (touchedPaths != null && touchedPaths.Contains(matPath) && mat != null)
+            {
+                return mat; // already created/updated deterministically during this Build()
+            }
+
             if (mat == null)
             {
                 mat = new Material(lit); // URP Lit
@@ -377,15 +424,30 @@ namespace Underlord.EditorTools
             Texture2D tex = null;
             if (spec.Textures.TryGetValue(role, out texFile) && texFile != null) textures.TryGetValue(texFile, out tex);
 
-            mat.SetColor("_BaseColor", tex != null ? Color.white : color);
-            // Keep the legacy _Color mirror equal to _BaseColor (newly created mats otherwise left _Color at white;
-            // the audit / proof gates expect _BaseColor == _Color, like the older per-character materials).
-            if (mat.HasProperty("_Color")) mat.SetColor("_Color", mat.GetColor("_BaseColor"));
+            Color finalColor = tex != null ? Color.white : color;
+            mat.SetColor("_BaseColor", finalColor);
+            // Keep the legacy _Color mirror equal to _BaseColor (proof/audit gates expect _BaseColor == _Color).
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", finalColor);
             if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", SmoothnessFor(role));
-            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", MetallicFor(role));
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", sm);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", mt);
             EditorUtility.SetDirty(mat);
             return mat;
+        }
+
+        private static string NormalizeHex6(string hex)
+        {
+            if (string.IsNullOrEmpty(hex)) return "ff00ff";
+            string h = hex.Trim();
+            if (h.StartsWith("#", StringComparison.Ordinal)) h = h.Substring(1);
+            return h.Length == 6 ? h.ToLowerInvariant() : "ff00ff";
+        }
+
+        private static string RoleAfterLastUnderscore(string matName)
+        {
+            if (string.IsNullOrEmpty(matName)) return "";
+            int idx = matName.LastIndexOf('_');
+            return (idx >= 0 && idx + 1 < matName.Length) ? matName.Substring(idx + 1) : "";
         }
 
         /// <summary>Role-based gloss (URP Lit _Smoothness): cloth / skin 0.12 by default, hard bits a little glossier.</summary>
@@ -525,8 +587,10 @@ namespace Underlord.EditorTools
                     slots++;
                     string shaderName = mat.shader != null ? mat.shader.name : "(no shader)";
                     bool litOk = mat.shader != null && shaderName == LitShaderName;
-                    bool nameOk = mat.name.StartsWith("M_" + spec.Key + "_", StringComparison.Ordinal)
-                        || (SharedProofKeys.Contains(spec.Key) && mat.name.StartsWith("M_CharShared_", StringComparison.Ordinal));
+                    string matRole = RoleAfterLastUnderscore(mat.name);
+                    bool ownOk = matRole.Length > 0 && mat.name == "M_" + spec.Key + "_" + matRole && spec.Textures.ContainsKey(matRole);
+                    bool sharedOk = matRole.Length > 0 && mat.name.StartsWith("M_CharShared_", StringComparison.Ordinal) && !spec.Textures.ContainsKey(matRole);
+                    bool nameOk = ownOk || sharedOk;
                     if (!litOk)
                     {
                         ok = false;
@@ -535,14 +599,9 @@ namespace Underlord.EditorTools
                     if (!nameOk)
                     {
                         ok = false;
-                        Debug.LogError("[CharacterImportBuilder] " + spec.Key + ": material '" + mat.name + "' on '" + rend.name + "' is not an M_" + spec.Key + "_<role> or M_CharShared_<role> material - the FBX slot was not remapped");
+                        Debug.LogError("[CharacterImportBuilder] " + spec.Key + ": material '" + mat.name + "' on '" + rend.name + "' is not M_" + spec.Key + "_<role> (textured) or M_CharShared_[<group>_]<role> (untextured) - the FBX slot was not remapped");
                     }
-                    string stripped = mat.name;
-                    if (litOk && nameOk)
-                    {
-                        if (mat.name.StartsWith("M_" + spec.Key + "_", StringComparison.Ordinal)) stripped = mat.name.Substring(("M_" + spec.Key + "_").Length);
-                        else if (mat.name.StartsWith("M_CharShared_", StringComparison.Ordinal)) stripped = mat.name.Substring("M_CharShared_".Length);
-                    }
+                    string stripped = (litOk && nameOk && matRole.Length > 0) ? matRole : mat.name;
                     usedNames.Add(stripped);
                 }
             }
@@ -700,16 +759,16 @@ namespace Underlord.EditorTools
         // =====================================================================================================
         //  HELPERS
         // =====================================================================================================
-        private static int CleanupSupersededSharedProofMaterials()
+        private static int CleanupSupersededCharacterMaterials(HashSet<string> touchedPaths)
         {
             int removed = 0;
             string[] guids = AssetDatabase.FindAssets("t:Material", new[] { MaterialFolder });
             for (int i = 0; i < guids.Length; i++)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-                if (path.StartsWith(SharedMaterialFolder + "/", StringComparison.Ordinal)) continue;
+                if (string.IsNullOrEmpty(path) || touchedPaths.Contains(path)) continue;
                 string fn = Path.GetFileNameWithoutExtension(path);
-                if (fn.StartsWith("M_CustomerA_", StringComparison.Ordinal) || fn.StartsWith("M_CustomerB_", StringComparison.Ordinal))
+                if (fn.StartsWith("M_", StringComparison.Ordinal))
                 {
                     if (AssetDatabase.DeleteAsset(path)) removed++;
                 }

@@ -8,72 +8,72 @@ ModelImporter:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_accessory
-    second: {fileID: 2100000, guid: b72450e2ac68040cda5739037163dd46, type: 2}
+    second: {fileID: 2100000, guid: 04fb8fd67d0c9427b8ebc70997e1b62d, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_bottom
-    second: {fileID: 2100000, guid: 28e74bc82867f4897b9ce46e2cd0abc9, type: 2}
+    second: {fileID: 2100000, guid: 124aecc47fce54f78900a1c12d84a5f1, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_eye
-    second: {fileID: 2100000, guid: 9d7e47a2245ea4699a555e7df9ff153e, type: 2}
+    second: {fileID: 2100000, guid: 844feab4529df4f55be0499496f886dd, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_gold
-    second: {fileID: 2100000, guid: 926131e3c0acc4deab93c3fb11c4d5b7, type: 2}
+    second: {fileID: 2100000, guid: daf17fcb492ed4ba8a2e8f82e436b568, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_hair
-    second: {fileID: 2100000, guid: 8d6204ea38fb149309ad1b3fe2e96539, type: 2}
+    second: {fileID: 2100000, guid: e5133cf915e1c493b8261ffe32575eba, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_lapel
-    second: {fileID: 2100000, guid: 4d2915eae717b4d8a9025c3247060922, type: 2}
+    second: {fileID: 2100000, guid: f62b680eca0b64491ae0845b33a4f321, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_mouth
-    second: {fileID: 2100000, guid: 4d999e29e161a44eea5c8308b0de7936, type: 2}
+    second: {fileID: 2100000, guid: 2ed57c7bb356c4534bee68025e1b2d87, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_sclera
-    second: {fileID: 2100000, guid: 8ae72b4e462154270b9139d052b1a9ac, type: 2}
+    second: {fileID: 2100000, guid: adf79bd38e0634d7e98ff74854642e68, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_shirt
-    second: {fileID: 2100000, guid: cfd501d0fdb7e4fea9cdbf5d045cfcdc, type: 2}
+    second: {fileID: 2100000, guid: 3825f41bb0b2e4ec0acdd5592342956c, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_shoes
-    second: {fileID: 2100000, guid: 8a43d2123939d454297d11326785e061, type: 2}
+    second: {fileID: 2100000, guid: 983a3b0b7974446d6bffb8eb43b9220e, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_skin
-    second: {fileID: 2100000, guid: 61ff60b293a184d90a135f60900b0087, type: 2}
+    second: {fileID: 2100000, guid: 2bf560f73811b45d58691e4d9675c5de, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_sole
-    second: {fileID: 2100000, guid: 83e1234908f47413287355a3576af7dd, type: 2}
+    second: {fileID: 2100000, guid: c52c2a16d4b454b7a86b02aba4623594, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_top
-    second: {fileID: 2100000, guid: 5ac306100dba442a383ff59abed9fcd1, type: 2}
+    second: {fileID: 2100000, guid: 70bb7f647acab4da5a2159271e453ed1, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_topAccent
-    second: {fileID: 2100000, guid: af852aa06eb96443fb9ad146fb846ca6, type: 2}
+    second: {fileID: 2100000, guid: b01aa62f840ae41618aa83215bb2dbe3, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

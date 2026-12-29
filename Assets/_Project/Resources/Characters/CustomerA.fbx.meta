@@ -23,12 +23,12 @@ ModelImporter:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_cuff
-    second: {fileID: 2100000, guid: 4d3c165d443fe4fe7841e50fe2f3d3a4, type: 2}
+    second: {fileID: 2100000, guid: de6983b28a98442e5bc47618be9c584d, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_eye
-    second: {fileID: 2100000, guid: d58c3496b2e6245679cddd88d31264a0, type: 2}
+    second: {fileID: 2100000, guid: 844feab4529df4f55be0499496f886dd, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -38,17 +38,17 @@ ModelImporter:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_hatMesh
-    second: {fileID: 2100000, guid: 2b9ddae1259644d38b6c7edb1e867d12, type: 2}
+    second: {fileID: 2100000, guid: 74eeae2659bf7447481fc3b74307cffa, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_mouth
-    second: {fileID: 2100000, guid: fa862fea519354906a03e7c4597a6646, type: 2}
+    second: {fileID: 2100000, guid: 2ed57c7bb356c4534bee68025e1b2d87, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_sclera
-    second: {fileID: 2100000, guid: afe51a1ff9df7484a9fac6ea02840865, type: 2}
+    second: {fileID: 2100000, guid: adf79bd38e0634d7e98ff74854642e68, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -63,12 +63,12 @@ ModelImporter:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_sole
-    second: {fileID: 2100000, guid: 11aabc6cba205415aa62f4a41052426d, type: 2}
+    second: {fileID: 2100000, guid: 7aac22373add646079402927f16c2567, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_stubble
-    second: {fileID: 2100000, guid: 6ac330f796dc34608b92831f4c52d4ff, type: 2}
+    second: {fileID: 2100000, guid: 935a0176ecb384ae7954c34e88c5dc74, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -83,7 +83,7 @@ ModelImporter:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: M_woodDark
-    second: {fileID: 2100000, guid: 0a984bb675eef464ab01587e5686f94e, type: 2}
+    second: {fileID: 2100000, guid: 9d58fbe3eda114c27aa6df0e23c05c28, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

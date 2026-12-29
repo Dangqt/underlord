@@ -1,0 +1,26 @@
+# UNDERLORD Hero Materials: Prop_Hero_WallFrame
+newmtl M_Hero_Walnut
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Hero_LinenWhite
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Hero_ArtCanvas
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Hero_Quilt
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Hero_RugNavy
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
