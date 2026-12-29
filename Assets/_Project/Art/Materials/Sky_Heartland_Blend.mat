@@ -37,7 +37,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _BlendDusk: 0.54992604
+    - _BlendDusk: 1
     - _BlendNight: 0
     - _Exposure: 1
     m_Colors:
