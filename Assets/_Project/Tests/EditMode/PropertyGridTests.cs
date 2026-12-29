@@ -55,5 +55,48 @@ namespace Underlord.Tests.EditMode
             Assert.AreEqual(2, gm.GetFurnitureCount("shelf_rack"));
             Assert.AreEqual(0, gm.GetPlacedFurnitureList(FurnitureCatalog.MotelRoomSiteId).Count);
         }
+
+        [Test]
+        public void BarCounterAndStorageUnits_PersistInWorldState_AndNormaliseCleanly()
+        {
+            BalanceConfig cfg = new BalanceConfig();
+            WorldCatalog cat = new WorldCatalog();
+            cat.cities.Add(new CityData { id = "ashford", displayName = "Ashford", unlockLevel = 1 });
+            GameManager gm = new GameManager(cfg, cat, null);
+            gm.NewGame();
+
+            // Stock bottles on bar counter and verify count + FIFO take.
+            Assert.IsTrue(gm.AddBarCounterBottle(new BottleStock("bourbon", new List<string> { "oak" }, 100, 3)));
+            Assert.IsTrue(gm.AddBarCounterBottle(new BottleStock("bourbon", new List<string>(), 120, 2)));
+            Assert.AreEqual(5, gm.BarCounterBottleCount);
+            Assert.AreEqual(5, BottleStocks.Total(gm.State.player.barCounterBottles));
+
+            // Create a storage locker stash + place a storage shelf with its own container.
+            Assert.IsTrue(gm.TryCreateStash("ashford", StashKinds.Locker, out string stashId).success);
+            StashState stash = gm.FindStash(stashId);
+            Assert.IsNotNull(stash);
+            Assert.IsFalse(string.IsNullOrEmpty(stash.containerId));
+            ContainerState stashContainer = gm.FindContainer(stash.containerId);
+            Assert.IsNotNull(stashContainer);
+            Assert.IsTrue(ContainerRules.Add(stashContainer, new ItemStack { itemId = "bourbon", productId = "bourbon", quality = 1.0f, packageTier = PackageTiers.Loose, count = 4 }, cfg.itemStackLimit));
+
+            Assert.IsTrue(gm.AddFurniture("shelf_rack", 1).success);
+            Assert.IsTrue(gm.TryPlaceFurniture(FurnitureCatalog.MotelRoomSiteId, "shelf_rack", 0, 0, 0, 4, 5, out PlacedFurniture shelf).success);
+            Assert.IsFalse(string.IsNullOrEmpty(shelf.containerId));
+            ContainerState shelfContainer = gm.FindContainer(shelf.containerId);
+            Assert.IsNotNull(shelfContainer);
+            Assert.IsTrue(ContainerRules.Add(shelfContainer, new ItemStack { itemId = "bourbon", productId = "bourbon", ingredientIds = new List<string> { "oak" }, quality = 1.1f, packageTier = PackageTiers.Loose, count = 6 }, cfg.itemStackLimit));
+
+            // Simulate migration/normalisation on load: all bar counter bottles + storage containers survive intact.
+            SaveMigration.Migrate(gm.State);
+            Assert.AreEqual(5, gm.BarCounterBottleCount);
+            Assert.AreEqual(4, ContainerRules.CountUnits(gm.FindContainer(stash.containerId), "bourbon"));
+            Assert.AreEqual(6, ContainerRules.CountUnits(gm.FindContainer(shelf.containerId), "bourbon"));
+
+            Assert.IsTrue(gm.TryTakeBarCounterBottle(out BottleStock taken));
+            Assert.IsNotNull(taken);
+            Assert.AreEqual("bourbon", taken.productId);
+            Assert.AreEqual(4, gm.BarCounterBottleCount);
+        }
     }
 }

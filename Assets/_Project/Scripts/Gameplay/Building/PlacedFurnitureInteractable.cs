@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Underlord.Core;
 using UnityEngine;
@@ -57,10 +58,12 @@ namespace Underlord.Gameplay
             {
                 if (string.IsNullOrEmpty(ContainerId))
                 {
-                    CoreResult cr = gm.TryCreateContainer(ContainerKinds.Rack, gm.State.player.currentCityId ?? "", SiteId, out string createdId, def.ContainerSlots > 0 ? def.ContainerSlots : 4);
+                    string containerSite = SiteId == FurnitureCatalog.MotelRoomSiteId ? "" : SiteId;
+                    CoreResult cr = gm.TryCreateContainer(ContainerKinds.Rack, gm.State.player.currentCityId ?? "", containerSite, out string createdId, def.ContainerSlots > 0 ? def.ContainerSlots : 4);
                     if (cr.success && !string.IsNullOrEmpty(createdId))
                     {
                         ContainerId = createdId;
+                        PersistContainerId(gm, createdId);
                     }
                 }
                 if (!string.IsNullOrEmpty(ContainerId)) TryOpenContainerScreen(ContainerId);
@@ -112,17 +115,39 @@ namespace Underlord.Gameplay
             return "bourbon";
         }
 
+        private void PersistContainerId(GameManager gm, string containerId)
+        {
+            if (gm == null || gm.State == null || string.IsNullOrEmpty(InstanceId)) return;
+            List<PlacedFurniture> list = gm.GetPlacedFurnitureList(SiteId);
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                PlacedFurniture pf = list[i];
+                if (pf != null && string.Equals(pf.instanceId, InstanceId, StringComparison.Ordinal))
+                {
+                    pf.containerId = containerId;
+                    return;
+                }
+            }
+        }
+
         private static void TryOpenContainerScreen(string containerId)
         {
             try
             {
-                Type uiType = Type.GetType("Underlord.UI.ContainerScreenUI, UL.UI");
-                if (uiType == null) uiType = Type.GetType("Underlord.UI.ContainerScreenUI");
-                if (uiType == null) return;
-                UnityEngine.Object found = UnityEngine.Object.FindAnyObjectByType(uiType, FindObjectsInactive.Include);
-                if (found == null) return;
-                MethodInfo open = uiType.GetMethod("Open", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(string) }, null);
-                if (open != null) open.Invoke(found, new object[] { containerId });
+                MonoBehaviour[] all = UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include);
+                if (all == null) return;
+                for (int i = 0; i < all.Length; i++)
+                {
+                    MonoBehaviour mb = all[i];
+                    if (mb == null || mb.GetType().FullName != "Underlord.UI.ContainerScreenUI") continue;
+                    MethodInfo open = mb.GetType().GetMethod("OpenForContainer", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(string) }, null);
+                    if (open != null)
+                    {
+                        open.Invoke(mb, new object[] { containerId });
+                        return;
+                    }
+                }
             }
             catch (Exception)
             {

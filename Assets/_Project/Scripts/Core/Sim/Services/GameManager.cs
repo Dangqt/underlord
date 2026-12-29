@@ -4957,6 +4957,43 @@ namespace Underlord.Core
             return h.ToString("x16", CultureInfo.InvariantCulture);
         }
 
+        // ------------------------------------------------------------------ bar counter stock (persisted in WorldState)
+
+        /// <summary>Total bottles currently stocked on the bar counter (persisted in PlayerProgress.barCounterBottles).</summary>
+        public int BarCounterBottleCount
+        {
+            get
+            {
+                if (State == null || State.player == null) return 0;
+                return BottleStocks.Total(State.player.barCounterBottles);
+            }
+        }
+
+        /// <summary>Adds a bottle stock entry onto the bar counter (persisted across saves).</summary>
+        public bool AddBarCounterBottle(BottleStock bottle)
+        {
+            if (State == null || State.player == null || bottle == null || string.IsNullOrEmpty(bottle.productId)) return false;
+            int count = bottle.count > 0 ? bottle.count : 1;
+            if (State.player.barCounterBottles == null) State.player.barCounterBottles = new List<BottleStock>();
+            BottleStocks.Add(State.player.barCounterBottles, bottle.productId, bottle.ingredientIds, bottle.qualityPercent, count);
+            return true;
+        }
+
+        /// <summary>Removes and returns 1 bottle from the front of the persisted bar counter stock.</summary>
+        public bool TryTakeBarCounterBottle(out BottleStock taken)
+        {
+            taken = null;
+            if (State == null || State.player == null || State.player.barCounterBottles == null) return false;
+            return BottleStocks.TryTakeOne(State.player.barCounterBottles, out taken);
+        }
+
+        /// <summary>Clears all persisted bar counter bottles.</summary>
+        public void ClearBarCounterBottles()
+        {
+            if (State == null || State.player == null || State.player.barCounterBottles == null) return;
+            State.player.barCounterBottles.Clear();
+        }
+
         private void RaiseStateReplaced()
         {
             GameEvents.RaiseStateReplaced();

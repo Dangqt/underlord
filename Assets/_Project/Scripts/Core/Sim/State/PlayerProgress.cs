@@ -132,6 +132,8 @@ namespace Underlord.Core
         public List<FurnitureStock> furnitureItems = new List<FurnitureStock>();
         /// <summary>Furniture &amp; scheme tools placed on the player's own Motel Room interior grid.</summary>
         public List<PlacedFurniture> motelFurniture = new List<PlacedFurniture>();
+        /// <summary>Bottles stocked on the bar counter (The Rusty Spur) waiting for customers to buy.</summary>
+        public List<BottleStock> barCounterBottles = new List<BottleStock>();
     }
 
     /// <summary>

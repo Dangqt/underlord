@@ -102,9 +102,34 @@ namespace Underlord.Gameplay
             get
             {
                 GameManager manager = GameManager.Instance;
-                if (manager == null || manager.State == null || manager.State.player == null || string.IsNullOrEmpty(stashId)) return null;
+                if (manager == null || manager.State == null || manager.State.player == null) return null;
+                TryRebindExistingStash(manager);
+                if (string.IsNullOrEmpty(stashId)) return null;
                 return manager.FindStash(stashId);
             }
+        }
+
+        private void OnEnable()
+        {
+            GameEvents.OnStateReplaced += HandleStateReplaced;
+            GameManager manager = GameManager.Instance;
+            if (manager != null) TryRebindExistingStash(manager);
+        }
+
+        private void OnDisable()
+        {
+            GameEvents.OnStateReplaced -= HandleStateReplaced;
+        }
+
+        private void HandleStateReplaced()
+        {
+            GameManager manager = GameManager.Instance;
+            if (manager == null || manager.State == null || manager.State.player == null) return;
+            if (!string.IsNullOrEmpty(stashId) && manager.FindStash(stashId) == null)
+            {
+                stashId = "";
+            }
+            TryRebindExistingStash(manager);
         }
 
         public string GetPromptText()
@@ -116,6 +141,7 @@ namespace Underlord.Gameplay
             {
                 return HandsPromptFormat.WarehouseClosed(manager.Config.warehouseOpenHour);
             }
+            TryRebindExistingStash(manager);
             StashState stash = string.IsNullOrEmpty(stashId) ? null : manager.FindStash(stashId);
             if (stash == null)
             {
@@ -294,9 +320,54 @@ namespace Underlord.Gameplay
             return false;
         }
 
-        /// <summary>Finds the serialized stash or creates it in ResolveCity (TryCreateStash(cityId, kind, out id)).</summary>
+        /// <summary>
+        /// Rebinds this scene interactable to an already-saved StashState (matching city + kind)
+        /// after loading a save or reloading the scene, so stored items are never orphaned.
+        /// </summary>
+        private void TryRebindExistingStash(GameManager manager)
+        {
+            if (manager == null || manager.State == null || manager.State.player == null) return;
+            if (!string.IsNullOrEmpty(stashId) && manager.FindStash(stashId) != null) return;
+
+            List<StashState> list = manager.State.player.stashes;
+            if (list == null || list.Count == 0) return;
+
+            string targetCity = ResolveCity(manager);
+            StashContainerInteractable[] others = null;
+            try { others = FindObjectsByType<StashContainerInteractable>(FindObjectsInactive.Include); }
+            catch (Exception) { others = null; }
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                StashState candidate = list[i];
+                if (candidate == null || string.IsNullOrEmpty(candidate.id)) continue;
+                if (!string.Equals(candidate.kind, kind, StringComparison.Ordinal)) continue;
+                if (!string.IsNullOrEmpty(targetCity) && !string.Equals(candidate.cityId, targetCity, StringComparison.Ordinal)) continue;
+
+                bool claimedByOther = false;
+                if (others != null)
+                {
+                    for (int j = 0; j < others.Length; j++)
+                    {
+                        StashContainerInteractable other = others[j];
+                        if (other != null && other != this && string.Equals(other.stashId, candidate.id, StringComparison.Ordinal))
+                        {
+                            claimedByOther = true;
+                            break;
+                        }
+                    }
+                }
+                if (claimedByOther) continue;
+
+                stashId = candidate.id;
+                return;
+            }
+        }
+
+        /// <summary>Finds the serialized stash (or rebinds an existing saved stash) or creates it in ResolveCity.</summary>
         private bool EnsureStash(GameManager manager, out StashState stash)
         {
+            TryRebindExistingStash(manager);
             stash = string.IsNullOrEmpty(stashId) ? null : manager.FindStash(stashId);
             if (stash != null) return true;
 

@@ -460,6 +460,12 @@ namespace Underlord.Core
             // evaluate as that order; no schema bump — version stays 13).
             if (p.bottles == null) p.bottles = new List<BottleStock>();
             BottleStocks.Normalise(p.bottles);
+            // Additive: bottles stocked on the bar counter (persisted across saves).
+            if (p.barCounterBottles == null) p.barCounterBottles = new List<BottleStock>();
+            BottleStocks.Normalise(p.barCounterBottles);
+            // Additive: carried boxed furniture and Motel Room placed furniture.
+            if (p.furnitureItems == null) p.furnitureItems = new List<FurnitureStock>();
+            if (p.motelFurniture == null) p.motelFurniture = new List<PlacedFurniture>();
             // Additive schemaVersion-1 field: ingredient inventory (T-035); missing -> empty.
             if (p.ingredients == null) p.ingredients = new List<IngredientStock>();
             IngredientStocks.Normalise(p.ingredients);
@@ -827,6 +833,7 @@ namespace Underlord.Core
                     b.waste = ClampInt(b.waste, 0, WasteRules.DefaultWasteCap);
                     b.care = ClampInt(b.care, 0, WasteRules.DefaultCareMax);
                     if (b.care <= 0 && b.waste == 0) b.care = WasteRules.DefaultCareMax;
+                    if (b.placedFurniture == null) b.placedFurniture = new List<PlacedFurniture>();
                     // v6 (Wave A2): production slots.
                     if (b.productionSlots == null) b.productionSlots = new List<ProductionSlot>();
                     for (int sl = b.productionSlots.Count - 1; sl >= 0; sl--)
