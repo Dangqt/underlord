@@ -7,6 +7,41 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: M_Car_Glass
+    second: {fileID: 2100000, guid: 5a98f966c1927428395ddce452d0eadd, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Car_Grille
+    second: {fileID: 2100000, guid: 98dd6541ae937423ebcebe76092379df, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Car_Headlight
+    second: {fileID: 2100000, guid: 5033235d0c5284b418e0a5b23a687ef1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Car_Maroon
+    second: {fileID: 2100000, guid: 965ec5f5ded324c74829c957bd8cb6e7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Car_Taillight
+    second: {fileID: 2100000, guid: 57d93f24e2b1f492d8f88835e73720dd, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Car_Teal
+    second: {fileID: 2100000, guid: 3e2d29844dfbd4c1fb1854cfba1164ce, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Car_Tire
+    second: {fileID: 2100000, guid: 66ecf5ff827b04b6e861ab4aa763834c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: M_Hero_ArtCanvas
     second: {fileID: 2100000, guid: 2fb8f15c988eb4b9790812996a1b3b3e, type: 2}
   - first:
@@ -97,8 +132,23 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: M_Sign_BlueLanternFace
+    second: {fileID: 2100000, guid: 09395922561df46079053ef7d9628803, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Sign_CarWashFace
+    second: {fileID: 2100000, guid: 622f1c06294d34f8ca4773b7f95204bc, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: M_Sign_Frame
     second: {fileID: 2100000, guid: 67b2e97fb587f4c0ca3a029d3754c292, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Sign_MotelFace
+    second: {fileID: 2100000, guid: b4ce58f4433214b7c802504732cd4585, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -109,6 +159,16 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: M_Sign_NeonWarm
     second: {fileID: 2100000, guid: 9e0b8644b5d7848ba90d5d5879bd6850, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Sign_RedMesaBillboard
+    second: {fileID: 2100000, guid: a51bb7624d9164d73bdd315b294f8e46, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Sign_SpurFace
+    second: {fileID: 2100000, guid: 1adbc872502c5431b80b653b8453e642, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

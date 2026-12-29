@@ -25,6 +25,8 @@ namespace Underlord.EditorTools
         public const string ProcFolder = "Assets/_Project/Art/Textures/Proc";
         public const string MicroFolder = "Assets/_Project/Art/Textures/Micro";
         public const string DecalsTexFolder = "Assets/_Project/Art/Textures/Decals";
+        public const string VehiclesTexFolder = "Assets/_Project/Art/Textures/Vehicles";
+        public const string SignsTexFolder = "Assets/_Project/Art/Textures/Signs";
         public const string RootName = "Visual_HeroUpgrades";
         public const string LitShaderName = "Universal Render Pipeline/Lit";
         public const string EmissiveShaderName = "Underlord/EmissiveGlow";
@@ -104,6 +106,20 @@ namespace Underlord.EditorTools
         private static readonly string[] SupersededAshfordSpurDoors = { "Spur_DoorLeaf" };
         private static readonly string[] SupersededCityBBarDoors = { "Bar_DoorLeaf" };
         private static readonly string[] SupersededCityBStorefrontDoors = { "Storefront_ServiceDoor" };
+        private static readonly string[] SupersededMotelParkedCar = { "Motel_ParkedCar_Body", "Motel_ParkedCar_Cabin" };
+        private static readonly string[] SupersededAshfordClosedMotelDoors =
+        {
+            "Motel_Door_Room1", "Motel_Door_Room2", "Motel_Door_Room3", "Motel_Door_Room4",
+            "Motel_Door_Room5", "Motel_Door_Room6", "Motel_Door_Room7"
+        };
+        private static readonly string[] SupersededCityBClosedMotelDoors =
+        {
+            "Motel_Door_Room3", "Motel_Door_Room5", "Motel_Door_Room7"
+        };
+        private static readonly string[] SupersededCarWashSign =
+        {
+            "CarWash_SignFace", "CarWash_SignLetter_1", "CarWash_SignLetter_2", "CarWash_SignLetter_3"
+        };
 
         [MenuItem("Underlord/Apply Hero 3D Upgrades", false, 84)]
         public static void Apply()
@@ -207,6 +223,25 @@ namespace Underlord.EditorTools
             int hiddenExt = HideSupersededGroupRenderers(scene, "Zone_Motel", SupersededMotelWalkwayPrimitives)
                 + HideSupersededGroupRenderers(scene, "Zone_CarWash", SupersededCarWashPrimitives)
                 + HideSupersededGroupRenderers(scene, "Zone_Dressing", SupersededTrashCanPrimitives);
+
+            // Wave 7: Textured Hero Pickup Truck replacing 2-cube Motel_ParkedCar + sculpted closed motel doors + retro neon signs
+            placed += PlaceModel(scene, extGrp, "Prop_Hero_PickupTruck.obj", "Hero_MotelPickup", new Vector3(29.0f, 0.02f, 43.5f), 0f, 1f, mats);
+            hiddenExt += HideSupersededGroupRenderers(scene, "Zone_Motel", SupersededMotelParkedCar);
+            for (int r = 1; r <= 7; r++)
+            {
+                float cx = 4f + (r - 0.5f) * 5f;
+                placed += PlaceModelScaled(scene, doorsGrp, "Prop_Hero_DoorLeaf.obj", "Hero_MotelClosedDoor_" + r,
+                    new Vector3(cx - 0.45f, 0.10f, 49.98f), 0f, new Vector3(0.90f, 0.95f, 1.00f), mats);
+            }
+            hiddenDoors += HideSupersededGroupRenderers(scene, "Zone_Motel", SupersededAshfordClosedMotelDoors);
+            // Crisp textured retro neon signs (Car Wash tower, Rusty Spur roof marquee, Motel neon pylon)
+            Transform signsGrp = new GameObject("Hero_TexturedSigns").transform;
+            signsGrp.SetParent(root.transform, false);
+            placed += PlaceSignQuad(signsGrp, "Hero_Sign_CarWash", mats["M_Sign_CarWashFace"], new Vector3(76.0f, 6.80f, 22.43f), 180f, 10.35f, 2.20f);
+            hiddenExt += HideSupersededGroupRenderers(scene, "Zone_CarWash", SupersededCarWashSign);
+            placed += PlaceSignQuad(signsGrp, "Hero_Sign_SpurRoof", mats["M_Sign_SpurFace"], new Vector3(18.0f, 5.86f, 21.84f), 180f, 6.08f, 1.56f);
+            placed += PlaceSignQuad(signsGrp, "Hero_Sign_MotelPylon_F", mats["M_Sign_MotelFace"], new Vector3(5.6f, 4.78f, 40.2f) + Quaternion.Euler(0f, 12f, 0f) * new Vector3(0f, 0f, -0.26f), 12f, 1.52f, 2.75f);
+            placed += PlaceSignQuad(signsGrp, "Hero_Sign_MotelPylon_B", mats["M_Sign_MotelFace"], new Vector3(5.6f, 4.78f, 40.2f) + Quaternion.Euler(0f, 12f, 0f) * new Vector3(0f, 0f,  0.26f), 192f, 1.52f, 2.75f);
 
             // 4. Wave 3: Motel Neon Sign Pylon (west edge of motel court facing Main Street)
             placed += PlaceModel(scene, root.transform, "Prop_Hero_MotelPylon.obj", "Hero_MotelPylon", new Vector3(5.6f, 0.10f, 40.2f), 12f, 1f, mats);
@@ -367,6 +402,23 @@ namespace Underlord.EditorTools
             int hiddenExtB = HideSupersededGroupRenderers(scene, "Zone_Motel", SupersededMotelWalkwayPrimitives)
                 + HideSupersededGroupRenderers(scene, "Zone_Dressing", SupersededTrashCanPrimitives);
 
+            // Wave 7: City_B Textured Hero Classic Sedan + sculpted closed motel doors + Blue Lantern & Red Mesa Billboard signs
+            placed += PlaceModel(scene, extGrpB, "Prop_Hero_Sedan.obj", "Hero_MotelSedan", new Vector3(95.0f, 0.02f, 43.5f), 0f, 1f, mats);
+            hiddenExtB += HideSupersededGroupRenderers(scene, "Zone_Motel", SupersededMotelParkedCar);
+            int[] closedB = { 3, 5, 7 };
+            for (int i = 0; i < closedB.Length; i++)
+            {
+                float cx = 70f + (closedB[i] - 0.5f) * 5f;
+                placed += PlaceModelScaled(scene, doorsGrpB, "Prop_Hero_DoorLeaf.obj", "Hero_MotelClosedDoor_" + closedB[i],
+                    new Vector3(cx - 0.45f, 0.10f, 49.98f), 0f, new Vector3(0.90f, 0.95f, 1.00f), mats);
+            }
+            hiddenDoorsB += HideSupersededGroupRenderers(scene, "Zone_Motel", SupersededCityBClosedMotelDoors);
+            Transform signsGrpB = new GameObject("Hero_TexturedSigns").transform;
+            signsGrpB.SetParent(root.transform, false);
+            placed += PlaceSignQuad(signsGrpB, "Hero_Sign_BlueLanternRoof", mats["M_Sign_BlueLanternFace"], new Vector3(78.0f, 5.86f, 21.84f), 180f, 6.08f, 1.56f);
+            placed += PlaceSignQuad(signsGrpB, "Hero_Sign_RedMesaBillboard", mats["M_Sign_RedMesaBillboard"], new Vector3(44.0f, 5.80f, 45.84f), 0f, 10.80f, 2.98f);
+            placed += PlaceSignQuad(signsGrpB, "Hero_Sign_MotelPylon_F", mats["M_Sign_MotelFace"], new Vector3(71.5f, 4.78f, 40.2f) + Quaternion.Euler(0f, -10f, 0f) * new Vector3(0f, 0f, -0.26f), -10f, 1.52f, 2.75f);
+
             // 4. Red Mesa Motel Neon Pylon (motel is north-east X 70..110) + Blue Lantern Roof Sign (bar X 66..90) + Oak Barrels
             placed += PlaceModel(scene, root.transform, "Prop_Hero_MotelPylon.obj", "Hero_MotelPylon", new Vector3(71.5f, 0.10f, 40.2f), -10f, 1f, mats);
             placed += PlaceModel(scene, root.transform, "Prop_Hero_SpurRoofSign.obj", "Hero_BarRoofSign", new Vector3(78.0f, 4.55f, 21.5f), 0f, 1f, mats);
@@ -445,6 +497,44 @@ namespace Underlord.EditorTools
             go.transform.localScale = scale;
             AssignMaterialsByGroupName(go, mats);
             StripCollidersAndMarkStatic(go, 0);
+            return 1;
+        }
+
+        private static int PlaceModelScaled(Scene scene, Transform parent, string objFile, string name, Vector3 pos, float yaw, Vector3 scale, Dictionary<string, Material> mats)
+        {
+            GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(ModelsFolder + "/" + objFile);
+            if (asset == null) return 0;
+            GameObject go = PrefabUtility.InstantiatePrefab(asset, scene) as GameObject;
+            if (go == null) return 0;
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            go.transform.localScale = scale;
+            AssignMaterialsByGroupName(go, mats);
+            StripCollidersAndMarkStatic(go, HeroStaticFlags);
+            return 1;
+        }
+
+        private static int PlaceSignQuad(Transform parent, string name, Material mat, Vector3 pos, float yaw, float width, float height)
+        {
+            if (mat == null) return 0;
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = name;
+            Collider c = go.GetComponent<Collider>();
+            if (c != null) UnityEngine.Object.DestroyImmediate(c);
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            go.transform.localScale = new Vector3(width, height, 1f);
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            go.layer = 0;
+            GameObjectUtility.SetStaticEditorFlags(go, HeroStaticFlags);
             return 1;
         }
 
@@ -632,6 +722,8 @@ namespace Underlord.EditorTools
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_CarWashVacuum.obj", mats, 55f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_ChangeMachine.obj", mats, 35f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_TrashCan.obj", mats, 50f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_PickupTruck.obj", mats, 40f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_Sedan.obj", mats, 40f);
         }
 
         private static Dictionary<string, Material> BuildDecalMaterials()
@@ -744,7 +836,27 @@ namespace Underlord.EditorTools
             d["M_Hero_RugNavy"]    = MakePbrMat("M_Hero_RugNavy",    lit, Hex("#293A4C"), "Micro", "Fabric",  4f, 4f, 0.00f, 0.65f, 0.16f, useProc: false);
             d["M_Hero_Walnut"]     = MakePbrMat("M_Hero_Walnut",     lit, Hex("#4C3120"), "Micro", "Wood",    2f, 2f, 0.00f, 0.55f, 0.36f, useProc: false);
             d["M_Hero_CrtGlass"]   = MakePbrMat("M_Hero_CrtGlass",   lit, Hex("#161D20"), "Micro", "Surface", 2f, 2f, 0.15f, 0.08f, 0.85f, useProc: false);
-            d["M_Hero_ArtCanvas"]  = MakePbrMat("M_Hero_ArtCanvas",  lit, Hex("#BE6C3B"), "Micro", "Fabric",  3f, 3f, 0.00f, 0.35f, 0.22f, useProc: false);
+            Material artMat = MakePbrMat("M_Hero_ArtCanvas", lit, Color.white, "Micro", "Fabric", 3f, 3f, 0.00f, 0.22f, 0.20f, useProc: false);
+            Texture artTex = LoadSignTex("T_Sign_ArtSunset.png");
+            if (artTex != null) { artMat.SetTexture("_BaseMap", artTex); artMat.SetTextureScale("_BaseMap", Vector2.one); }
+            EditorUtility.SetDirty(artMat);
+            d["M_Hero_ArtCanvas"] = artMat;
+
+            // Wave 7: Textured Automotive PBR Hero Materials
+            d["M_Car_Maroon"]    = MakeVehicleMat("M_Car_Maroon", lit, Hex("#6B2426"), "Paint",  1.5f, 0.45f, 0.45f, 0.92f);
+            d["M_Car_Teal"]      = MakeVehicleMat("M_Car_Teal",   lit, Hex("#2D565C"), "Paint",  1.5f, 0.45f, 0.45f, 0.92f);
+            d["M_Car_Tire"]      = MakeVehicleMat("M_Car_Tire",   lit, Color.white,    "Tire",   2.0f, 0.00f, 0.85f, 0.45f);
+            d["M_Car_Grille"]    = MakeVehicleMat("M_Car_Grille", lit, Color.white,    "Grille", 1.5f, 0.85f, 0.90f, 0.85f);
+            d["M_Car_Glass"]     = MakeVehicleMat("M_Car_Glass",  lit, Color.white,    "Glass",  1.0f, 0.15f, 0.08f, 0.95f);
+            d["M_Car_Headlight"] = MakeGlowMat("M_Car_Headlight", glow, Hex("#FFE6B0"), 1.65f);
+            d["M_Car_Taillight"] = MakeGlowMat("M_Car_Taillight", glow, Hex("#FF2E2A"), 1.45f);
+
+            // Wave 7: Retro Weathered Neon & Billboard Sign Materials
+            d["M_Sign_SpurFace"]         = MakeSignMat("M_Sign_SpurFace",         lit, "T_Sign_SpurMarquee.png",        0.55f);
+            d["M_Sign_BlueLanternFace"]  = MakeSignMat("M_Sign_BlueLanternFace",  lit, "T_Sign_BlueLanternMarquee.png", 0.55f);
+            d["M_Sign_MotelFace"]        = MakeSignMat("M_Sign_MotelFace",        lit, "T_Sign_MotelNeon.png",          0.55f);
+            d["M_Sign_CarWashFace"]      = MakeSignMat("M_Sign_CarWashFace",      lit, "T_Sign_CarWashMarquee.png",     0.25f);
+            d["M_Sign_RedMesaBillboard"] = MakeSignMat("M_Sign_RedMesaBillboard", lit, "T_Sign_BillboardRedMesa.png",   0.18f);
             Material shade = MakePbrMat("M_Hero_LampShade", lit, Hex("#F2E4C8"), "Micro", "Fabric", 3f, 3f, 0.00f, 0.28f, 0.20f, useProc: false);
             shade.EnableKeyword("_EMISSION");
             shade.SetColor("_EmissionColor", Hex("#FFCF82") * 0.65f);
@@ -760,6 +872,78 @@ namespace Underlord.EditorTools
             mat.SetColor("_BaseColor", Color.white);
             if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", c * hdrMult);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", c * hdrMult);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Texture LoadSignTex(string file)
+        {
+            string p = SignsTexFolder + "/" + file;
+            TextureImporter ti = AssetImporter.GetAtPath(p) as TextureImporter;
+            if (ti != null)
+            {
+                bool dirty = false;
+                if (ti.textureType != TextureImporterType.Default) { ti.textureType = TextureImporterType.Default; dirty = true; }
+                if (!ti.sRGBTexture) { ti.sRGBTexture = true; dirty = true; }
+                if (ti.wrapMode != TextureWrapMode.Clamp) { ti.wrapMode = TextureWrapMode.Clamp; dirty = true; }
+                if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; dirty = true; }
+                if (ti.maxTextureSize != 1024) { ti.maxTextureSize = 1024; dirty = true; }
+                if (ti.textureCompression != TextureImporterCompression.CompressedHQ) { ti.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
+                if (dirty) ti.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture>(p);
+        }
+
+        private static Material MakeSignMat(string name, Shader lit, string file, float emitIntensity)
+        {
+            Material mat = EnsureMat(name, lit);
+            Texture tex = LoadSignTex(file);
+            mat.SetColor("_BaseColor", Color.white);
+            mat.SetTexture("_BaseMap", tex);
+            mat.SetTextureScale("_BaseMap", Vector2.one);
+            mat.SetFloat("_Metallic", 0.05f);
+            mat.SetFloat("_Smoothness", 0.35f);
+            if (emitIntensity > 0.01f && tex != null)
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetTexture("_EmissionMap", tex);
+                mat.SetColor("_EmissionColor", Color.white * emitIntensity);
+            }
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material MakeVehicleMat(string name, Shader lit, Color tint, string kind, float tile, float metallic, float bumpScale, float smooth)
+        {
+            Material mat = EnsureMat(name, lit);
+            mat.SetColor("_BaseColor", tint);
+            Texture baseTex = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_" + kind + "_Base.png");
+            Texture nrmTex  = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_" + kind + "_Normal.png");
+            Texture msTex   = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_" + kind + "_MetSmooth.png");
+            Texture occTex  = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_" + kind + "_Occ.png");
+            if (baseTex != null) { mat.SetTexture("_BaseMap", baseTex); mat.SetTextureScale("_BaseMap", new Vector2(tile, tile)); }
+            if (nrmTex != null)
+            {
+                mat.SetTexture("_BumpMap", nrmTex);
+                mat.SetTextureScale("_BumpMap", new Vector2(tile, tile));
+                mat.SetFloat("_BumpScale", bumpScale);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+            if (occTex != null)
+            {
+                mat.SetTexture("_OcclusionMap", occTex);
+                mat.SetFloat("_OcclusionStrength", 0.85f);
+                mat.EnableKeyword("_OCCLUSIONMAP");
+            }
+            if (msTex != null)
+            {
+                mat.SetTexture("_MetallicGlossMap", msTex);
+                mat.EnableKeyword("_METALLICSPECGLOSSMAP");
+                mat.SetFloat("_SmoothnessTextureChannel", 0f);
+            }
+            mat.SetFloat("_Metallic", metallic);
+            mat.SetFloat("_Smoothness", smooth);
+            mat.SetFloat("_WorkflowMode", 1f);
             EditorUtility.SetDirty(mat);
             return mat;
         }

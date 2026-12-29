@@ -1,0 +1,41 @@
+# UNDERLORD Hero Materials: Prop_Hero_Sedan
+newmtl M_Tower_Steel
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Car_Tire
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Hero_Chrome
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Car_Teal
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Car_Glass
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Car_Grille
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Car_Headlight
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Car_Taillight
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
