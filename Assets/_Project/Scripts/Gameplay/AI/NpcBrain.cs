@@ -142,6 +142,16 @@ namespace Underlord.Gameplay
         private float _deferredElapsed;
         private bool _deferredWarned;
 
+        // Active NPC registry for lightweight NPC-to-NPC separation (zero per-frame allocs).
+        private static readonly System.Collections.Generic.List<NpcBrain> ActiveBrains = new System.Collections.Generic.List<NpcBrain>(32);
+        private const float NpcSeparationRadius = 0.80f;
+        private const float NpcSeparationSpeed = 1.65f;
+        private const float PlayerPushRadius = 0.88f;
+        private const float PlayerPushSpeed = 4.8f;
+        private static int _nextBrainId;
+        private int _brainId;
+        private int _stuckSidestepCount;
+
         // Movement-pass state (see class summary).
         private bool _hasMoveTarget;
         private Vector3 _moveTarget;
@@ -234,7 +244,13 @@ namespace Underlord.Gameplay
         /// <summary>Pooled NPCs reactivated at a new position get fresh movement / idle-look state.</summary>
         protected virtual void OnEnable()
         {
+            if (!ActiveBrains.Contains(this)) ActiveBrains.Add(this);
             ResetMovementState();
+        }
+
+        protected virtual void OnDisable()
+        {
+            ActiveBrains.Remove(this);
         }
 
         /// <summary>One-time setup hook called from Awake once the agent is resolved.</summary>
@@ -382,6 +398,8 @@ namespace Underlord.Gameplay
             UpdateMovementGuard(dt);
             OnStateUpdate(State);
             UpdatePlayerYield(dt);
+            ApplyNpcSeparation(dt);
+            ApplyPlayerPush(dt);
         }
 
         private void Update()
@@ -417,11 +435,13 @@ namespace Underlord.Gameplay
             if (agent == null) return;
             if (turnSpeedDeg > 0f) agent.angularSpeed = turnSpeedDeg;
             if (moveAcceleration > 0f) agent.acceleration = moveAcceleration;
+            agent.radius = 0.30f;
             agent.autoBraking = true;
             agent.updateRotation = true;
-            agent.obstacleAvoidanceType = ObstacleAvoidanceType.MedQualityObstacleAvoidance;
-            // Deterministic per-position priority in 35..64 (spreads who yields to whom in a crowd).
-            int priority = 35 + (int)(NpcMovementRules.PhaseFor(transform.position.x, transform.position.z) * 30f);
+            agent.obstacleAvoidanceType = ObstacleAvoidanceType.HighQualityObstacleAvoidance;
+            // Unique per-instance priority in 20..79 so co-spawned NPCs never deadlock with equal priority.
+            if (_brainId == 0) _brainId = ++_nextBrainId;
+            int priority = 20 + ((_brainId * 17) % 60);
             agent.avoidancePriority = priority > 99 ? 99 : priority;
         }
 
@@ -431,6 +451,7 @@ namespace Underlord.Gameplay
             _hasMoveTarget = false;
             _moveTarget = Vector3.zero;
             _stuckRetried = false;
+            _stuckSidestepCount = 0;
             _stuckTime = 0f;
             _pendingTime = 0f;
             _haveRemaining = false;
@@ -590,13 +611,121 @@ namespace Underlord.Gameplay
                 return;
             }
             _stuckTime += dt;
-            if (_stuckTime >= stuckSeconds && !_stuckRetried)
+            if (_stuckTime >= stuckSeconds && _stuckSidestepCount < 4)
             {
                 _stuckRetried = true;
+                _stuckSidestepCount++;
                 _stuckTime = 0f;
                 _haveRemaining = false;
-                agent.SetDestination(_moveTarget);
+                if (!TryStuckSidestep())
+                {
+                    agent.SetDestination(_moveTarget);
+                }
             }
+        }
+
+        /// <summary>
+        /// When an NPC is jammed against another NPC or a tight corner, take a short lateral
+        /// sidestep on the NavMesh (alternating right/left) and then resume the original target.
+        /// </summary>
+        private bool TryStuckSidestep()
+        {
+            if (agent == null || !agent.enabled || !agent.isOnNavMesh) return false;
+            Vector3 toTarget = _moveTarget - transform.position;
+            toTarget.y = 0f;
+            if (toTarget.sqrMagnitude < 0.04f) return false;
+            Vector3 dir = toTarget.normalized;
+            float sign = (_stuckSidestepCount % 2 == 1) ? 1f : -1f;
+            Vector3 lateral = new Vector3(dir.z * sign, 0f, -dir.x * sign);
+            Vector3 probe = transform.position + lateral * 0.90f + dir * 0.35f;
+            NavMeshHit hit;
+            if (!NavMesh.SamplePosition(probe, out hit, 0.8f, NavMesh.AllAreas)) return false;
+            _resumeTarget = _moveTarget;
+            _hasResume = true;
+            _avoidPoint = hit.position;
+            _avoiding = true;
+            _avoidElapsed = 0f;
+            agent.isStopped = false;
+            return agent.SetDestination(_avoidPoint);
+        }
+
+        /// <summary>
+        /// Smooth NPC-to-NPC separation while walking: gently nudges passing NPCs laterally apart
+        /// (with a right-hand passing bias on head-on approaches) via NavMeshAgent.Move so they
+        /// never bump head-on or clump in doorways/sidewalks.
+        /// </summary>
+        private void ApplyNpcSeparation(float dt)
+        {
+            if (dt <= 0f || agent == null || !agent.enabled || !agent.isOnNavMesh) return;
+            if (!agent.hasPath || agent.isStopped) return;
+
+            Vector3 myPos = transform.position;
+            Vector3 push = Vector3.zero;
+            float rSq = NpcSeparationRadius * NpcSeparationRadius;
+            for (int i = 0; i < ActiveBrains.Count; i++)
+            {
+                NpcBrain other = ActiveBrains[i];
+                if (other == null || other == this || !other.isActiveAndEnabled) continue;
+                Vector3 diff = myPos - other.transform.position;
+                diff.y = 0f;
+                float dSq = diff.sqrMagnitude;
+                if (dSq >= rSq) continue;
+                float dist = Mathf.Sqrt(dSq);
+                Vector3 away;
+                if (dist > 0.001f)
+                {
+                    away = diff / dist;
+                }
+                else
+                {
+                    float a = (_brainId & 0xFF) * 0.618f;
+                    away = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                }
+                float strength = (NpcSeparationRadius - dist) / NpcSeparationRadius;
+                // Add a gentle right-hand passing bias so two head-on NPCs pass cleanly instead of mirroring.
+                Vector3 right = new Vector3(away.z, 0f, -away.x);
+                push += (away + right * 0.35f) * strength;
+            }
+            if (push.sqrMagnitude > 0.0001f)
+            {
+                float mag = push.magnitude;
+                if (mag > 1f) push /= mag;
+                agent.Move(push * (NpcSeparationSpeed * dt));
+            }
+        }
+
+        /// <summary>
+        /// Lets the player smoothly push any NPC out of the way by walking into them. Uses
+        /// NavMeshAgent.Move so pushed NPCs stay strictly on the baked NavMesh and can never be
+        /// shoved through walls.
+        /// </summary>
+        private void ApplyPlayerPush(float dt)
+        {
+            if (dt <= 0f || agent == null || !agent.enabled || !agent.isOnNavMesh) return;
+            Transform player = NpcPlayerProbe.Player;
+            if (player == null) return;
+
+            Vector3 diff = transform.position - player.position;
+            diff.y = 0f;
+            float dist = diff.magnitude;
+            if (dist >= PlayerPushRadius) return;
+
+            Vector3 away;
+            if (dist > 0.001f)
+            {
+                away = diff / dist;
+            }
+            else
+            {
+                away = player.forward;
+                away.y = 0f;
+                if (away.sqrMagnitude < 0.001f) away = Vector3.forward;
+                else away.Normalize();
+            }
+
+            float proximity = Mathf.Clamp01((PlayerPushRadius - dist) / PlayerPushRadius);
+            float speed = PlayerPushSpeed * (0.45f + 0.55f * proximity);
+            agent.Move(away * (speed * dt));
         }
 
         /// <summary>

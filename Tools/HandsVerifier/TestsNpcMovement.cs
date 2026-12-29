@@ -447,7 +447,7 @@ namespace Underlord.HandsVerifier
             };
             for (int i = 0; i < brainApi.Length; i++) Check.True(brain.Contains(brainApi[i]), "NpcBrain keeps API: " + brainApi[i]);
             Check.True(brain.Contains("AddComponent<NavMeshAgent>()") && brain.Contains("OnAgentReady();"), "NpcBrain keeps the lazy agent creation path");
-            Check.True(brain.Contains("agent.avoidancePriority") && brain.Contains("agent.angularSpeed") && brain.Contains("agent.acceleration") && brain.Contains("ObstacleAvoidanceType.MedQualityObstacleAvoidance"), "agent steering / avoidance setup present");
+            Check.True(brain.Contains("agent.avoidancePriority") && brain.Contains("agent.angularSpeed") && brain.Contains("agent.acceleration") && brain.Contains("ObstacleAvoidanceType.HighQualityObstacleAvoidance"), "agent steering / avoidance setup present");
             Check.True(brain.Contains("protected bool MoveTo(Vector3 destination, bool force = false)") && brain.Contains("repathThreshold = 0.15f"), "throttled MoveTo + 0.15 m repath threshold");
             Check.True(brain.Contains("stuckSeconds = 2f") && brain.Contains("stuckPendingSeconds = 1.5f") && brain.Contains("_stuckRetried"), "bounded stuck / pathPending re-path");
             Check.True(brain.Contains("_yieldPaused") && brain.Contains("protected bool YieldToPlayer"), "player yield with opt-out");
