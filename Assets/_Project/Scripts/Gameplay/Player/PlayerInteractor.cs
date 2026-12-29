@@ -6,6 +6,18 @@ using UnityEngine.InputSystem;
 namespace Underlord.Gameplay
 {
     /// <summary>
+    /// Marker for a door interactable (Wave 5). A target implementing this is treated as a door by
+    /// PlayerInteractor: its interact feedback is the gentler CameraFeel.DoorPulse (0.015 m over
+    /// 0.14 s) instead of the generic 0.025 m / 0.12 s interact dip — one pulse, never both.
+    /// Purely a camera-feel hint; the door's own collider / state / keep logic is untouched.
+    /// No door script exists in the repo yet (doors are static greybox leaves); a future door
+    /// interactable opts in by implementing this interface (and can tween its hinge with DoorFeel).
+    /// </summary>
+    public interface IDoorInteractable : IInteractable
+    {
+    }
+
+    /// <summary>
     /// "What am I looking at?" (plan.html section 07). A ray of 3 m from the view camera along
     /// its forward axis; the first hit collider that has an IInteractable on itself or a parent
     /// becomes the current target. Its prompt goes to the HUD through
@@ -16,7 +28,9 @@ namespace Underlord.Gameplay
     /// Camera feel: when Interact() actually calls a live target's Interact(), the interactor
     /// queues a tiny forward camera dip on the same GameObject / parent PlayerController
     /// (CameraFeel.InteractPulseAmplitude 0.025 m, CameraFeel.InteractPulseDuration 0.12 s,
-    /// CameraImpulseAxis.Forward). Skipped when a minigame / UI screen blocks input, when there
+    /// CameraImpulseAxis.Forward). For a door target (one implementing IDoorInteractable) the
+    /// gentler CameraFeel.DoorPulse (0.015 m over 0.14 s) replaces that generic dip — exactly one
+    /// pulse per interact, never both. Skipped when a minigame / UI screen blocks input, when there
     /// is nothing targeted, when the target's Interact() throws, when there is no PlayerController,
     /// or when AccessibilityState.CameraBob is off (PlayerController drops camera impulses then).
     ///
@@ -123,11 +137,16 @@ namespace Underlord.Gameplay
             IInteractable target = _currentTarget;
             if (!IsAlive(target)) return;
             target.Interact();
-            PulseCameraOnInteract();
+            PulseCameraOnInteract(target);
         }
 
-        /// <summary>Interact feedback (view only): a 2.5 cm forward camera dip + return on the PlayerController (PlayerController skips it while CameraBob is off).</summary>
-        private void PulseCameraOnInteract()
+        /// <summary>
+        /// Interact feedback (view only): a forward camera dip + return on the PlayerController
+        /// (PlayerController skips it while CameraBob is off). Door targets (IDoorInteractable) get
+        /// the gentler CameraFeel.DoorPulse (0.015 m / 0.14 s) INSTEAD of the generic 0.025 m / 0.12 s
+        /// interact dip — one pulse per interact, never two.
+        /// </summary>
+        private void PulseCameraOnInteract(IInteractable target)
         {
             PlayerController controller = _controller;
             if (controller == null)
@@ -137,7 +156,14 @@ namespace Underlord.Gameplay
                 _controller = controller;
             }
             if (controller == null) return;
-            controller.AddCameraPulse(CameraFeel.InteractPulseAmplitude, CameraFeel.InteractPulseDuration, CameraImpulseAxis.Forward);
+            if (target is IDoorInteractable)
+            {
+                controller.AddCameraPulse(CameraFeel.DoorPulseAmplitude, CameraFeel.DoorPulseDuration, CameraImpulseAxis.Forward);
+            }
+            else
+            {
+                controller.AddCameraPulse(CameraFeel.InteractPulseAmplitude, CameraFeel.InteractPulseDuration, CameraImpulseAxis.Forward);
+            }
         }
 
         private void OnInteractPerformed(InputAction.CallbackContext context)

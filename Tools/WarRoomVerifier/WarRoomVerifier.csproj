@@ -71,6 +71,8 @@
     <!-- AAA Wave 4 HUD polish: screen-edge law vignette + toast slide-in easing (namespace Underlord.UI, UL.Gameplay assembly; BCL only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/ScreenEdgePulseFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/ToastSlideFormat.cs" />
+    <!-- AAA Wave 5 HUD polish: milestone toast classifier + timing + colour tokens (namespace Underlord.UI, UL.Gameplay assembly; BCL only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/MilestoneToastFormat.cs" />
     <!-- The EditMode format fixture (same source Unity's Test Runner runs). -->
     <Compile Include="../../Assets/_Project/Tests/EditMode/WarRoomFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/SyndicateFormatTests.cs" />

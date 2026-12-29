@@ -42,6 +42,22 @@ namespace Underlord.Gameplay
     ///   * Cop strobe emphasis - StrobeScaleFor(wanted) returns 1.0 on patrol / holding a stop
     ///     and 1.35 while the player is wanted (InvestigationProbe.IsWanted), so CopBrain only
     ///     re-attaches VFX_PoliceStrobe on a scale transition.
+    ///   * Bar toast beat (AAA Wave 5) - IsBarSocialHour(phase01) gates the evening social window
+    ///     [0.68 .. 0.92]; BarToastCadence(venue, time, phase) / NextBarToastDelay(venue) /
+    ///     BarToastOffset(venue) / BarToastBeat(venue, time) give each cluster venue a
+    ///     deterministic 10..18 s beat with a 0.75 s pulse window; ShouldBarToast(clusteredPatrons,
+    ///     phase, busy) needs >= 2 patrons and no gesture playing. The lead patron raises a glass
+    ///     with BarToastLeadGestureKind ("sale": arm raise ~58 deg, 0.9 s) and clustered neighbours
+    ///     answer BarToastReplyDelay (0.35 s) later with BarToastReplyGestureKind ("acknowledge":
+    ///     0.55 s nod).
+    ///   * Wanted cop scan (AAA Wave 5) - CopScanInterval/Duration/Amplitude(scanIndex) roll a
+    ///     deterministic 6..10 s trigger cooldown, 1.2..2.0 s pause and +/-35..50 deg sweep;
+    ///     ShouldCopScan(wanted, patrolling, sinceLast, scanIndex) and ShouldContinueCopScan(
+    ///     wanted, playerDistance, elapsed, duration, clearance) gate it; CopScanYaw(elapsed,
+    ///     duration, amplitude) is one full sinusoid 0 -> +amp -> 0 -> -amp -> 0 over the pause.
+    ///   * Landmark clearance (AAA Wave 5) - AvoidLandmarkPoint / ClearLandmarks push a candidate
+    ///     spot out of LandmarkClearanceRadius (1.2 m) around static landmark anchors (nearby
+    ///     static obstacles / venue door anchors) without touching the NavMesh.
     /// </summary>
     public static class AmbientTownRules
     {
@@ -505,6 +521,252 @@ namespace Underlord.Gameplay
         public static float StrobeScaleFor(bool wanted)
         {
             return wanted ? CopStrobeWantedScale : CopStrobePatrolScale;
+        }
+
+        // ------------------------------------------------------------------ bar toast beat (AAA Wave 5)
+
+        /// <summary>Evening social window start (phase): the venue front starts gathering just before dusk onset (0.70).</summary>
+        public const float BarSocialStartPhase = 0.68f;
+        /// <summary>Evening social window end (phase): the toast beat winds down before deep night (~0.92, late evening).</summary>
+        public const float BarSocialEndPhase = 0.92f;
+        /// <summary>Minimum dwelling clustered patrons near a venue before a toast beat fires (one raises, at least one answers).</summary>
+        public const int BarToastMinPatrons = 2;
+        /// <summary>Shortest / longest gap between two toast beats at one venue (the per-venue cooldown, seconds).</summary>
+        public const float BarToastIntervalMin = 10f;
+        public const float BarToastIntervalMax = 18f;
+        /// <summary>Width of the beat's pulse window (seconds); a frame-rate Tick always lands inside it once per beat.</summary>
+        public const float BarToastPulseSec = 0.75f;
+        /// <summary>Delay (seconds) before the clustered neighbours answer the lead patron's raised glass.</summary>
+        public const float BarToastReplyDelay = 0.35f;
+        /// <summary>Planar range (m) from a venue anchor within which a dwelling clustered patron counts as "at the venue".</summary>
+        public const float BarToastPatronRange = 5.5f;
+        /// <summary>Lead gesture: "sale" = arm raise ~58 deg, 0.9 s one-shot (reads as raising a glass).</summary>
+        public const string BarToastLeadGestureKind = "sale";
+        /// <summary>Neighbour reply gesture: "acknowledge" = 0.55 s nod + head tilt (reads as cheering / toasting back).</summary>
+        public const string BarToastReplyGestureKind = "acknowledge";
+
+        /// <summary>
+        /// True during the evening bar social window: phase in [BarSocialStartPhase .. BarSocialEndPhase]
+        /// = [0.68 .. 0.92] (gathering as the lamps come on at 0.70, through late evening before
+        /// deep night). NaN / Infinity -> false.
+        /// </summary>
+        public static bool IsBarSocialHour(float phase01)
+        {
+            if (float.IsNaN(phase01) || float.IsInfinity(phase01)) return false;
+            float p = Wrap01(phase01);
+            return p >= BarSocialStartPhase && p <= BarSocialEndPhase;
+        }
+
+        /// <summary>
+        /// Deterministic per-venue toast period / cooldown (seconds) in [BarToastIntervalMin,
+        /// BarToastIntervalMax] = [10, 18]. Same venue index -> same value every run.
+        /// </summary>
+        public static float NextBarToastDelay(int venueIndex)
+        {
+            float f = ClusterHash01(ClusterHash(venueIndex * 131 + 17), 71);
+            float d = BarToastIntervalMin + f * (BarToastIntervalMax - BarToastIntervalMin);
+            if (d < BarToastIntervalMin) d = BarToastIntervalMin;
+            if (d > BarToastIntervalMax) d = BarToastIntervalMax;
+            return d;
+        }
+
+        /// <summary>Deterministic phase offset in [0, NextBarToastDelay(venueIndex)) that staggers the venue beats against each other.</summary>
+        public static float BarToastOffset(int venueIndex)
+        {
+            float f = ClusterHash01(ClusterHash(venueIndex * 131 + 17), 73);
+            return f * NextBarToastDelay(venueIndex);
+        }
+
+        /// <summary>
+        /// Venue beat number at scene time <paramref name="time"/>: floor((time + offset) / period).
+        /// Monotonic in time; -1 for negative / NaN / Infinity time.
+        /// </summary>
+        public static int BarToastBeat(int venueIndex, float time)
+        {
+            if (float.IsNaN(time) || float.IsInfinity(time) || time < 0f) return -1;
+            float period = NextBarToastDelay(venueIndex);
+            if (!(period > 0f)) return -1;
+            double beat = Math.Floor(((double)time + BarToastOffset(venueIndex)) / period);
+            if (beat > int.MaxValue) return int.MaxValue;
+            if (beat < 0.0) return -1;
+            return (int)beat;
+        }
+
+        /// <summary>
+        /// Deterministic toast cadence for venue <paramref name="venueIndex"/> at scene time
+        /// <paramref name="time"/> and time-of-day <paramref name="phase01"/>: true only during
+        /// IsBarSocialHour and within the first BarToastPulseSec (0.75 s) of a venue beat whose
+        /// period is NextBarToastDelay(venueIndex) (10..18 s). Callers latch the beat number
+        /// (BarToastBeat) so one pulse fires at most one toast. NaN / Infinity / negative time -> false.
+        /// </summary>
+        public static bool BarToastCadence(int venueIndex, float time, float phase01)
+        {
+            if (!IsBarSocialHour(phase01)) return false;
+            int beat = BarToastBeat(venueIndex, time);
+            if (beat < 0) return false;
+            float period = NextBarToastDelay(venueIndex);
+            double local = ((double)time + BarToastOffset(venueIndex)) - beat * (double)period;
+            return local >= 0.0 && local < BarToastPulseSec;
+        }
+
+        /// <summary>
+        /// Gate for a toast beat: at least BarToastMinPatrons (2) dwelling clustered patrons at the
+        /// venue, inside the social hour, and no dialogue / reaction / gesture currently playing.
+        /// </summary>
+        public static bool ShouldBarToast(int clusteredPatrons, float phase01, bool busy)
+        {
+            if (busy) return false;
+            if (clusteredPatrons < BarToastMinPatrons) return false;
+            return IsBarSocialHour(phase01);
+        }
+
+        // ------------------------------------------------------------------ wanted cop scan (AAA Wave 5)
+
+        /// <summary>Slowest / widest yaw sweep of the wanted intersection scan (degrees either side of the pause facing).</summary>
+        public const float CopScanAmplitudeMinDeg = 35f;
+        public const float CopScanAmplitudeMaxDeg = 50f;
+        /// <summary>Shortest / longest scan pause at a waypoint (seconds).</summary>
+        public const float CopScanDurationMin = 1.2f;
+        public const float CopScanDurationMax = 2.0f;
+        /// <summary>Shortest / longest gap between scan pauses while wanted (seconds, per scan index).</summary>
+        public const float CopScanIntervalMin = 6f;
+        public const float CopScanIntervalMax = 10f;
+        /// <summary>Player distance (m) within which a patrolling cop yields out of the scan immediately.</summary>
+        public const float CopScanPlayerClearance = 3f;
+
+        /// <summary>Deterministic cooldown before scan number <paramref name="scanIndex"/> (6..10 s, per cop scan sequence).</summary>
+        public static float CopScanInterval(int scanIndex)
+        {
+            float f = ClusterHash01(ClusterHash(scanIndex * 53 + 7), 91);
+            return Clamp(CopScanIntervalMin + f * (CopScanIntervalMax - CopScanIntervalMin), CopScanIntervalMin, CopScanIntervalMax);
+        }
+
+        /// <summary>Deterministic pause length for scan number <paramref name="scanIndex"/> (1.2..2.0 s).</summary>
+        public static float CopScanDuration(int scanIndex)
+        {
+            float f = ClusterHash01(ClusterHash(scanIndex * 53 + 7), 93);
+            return Clamp(CopScanDurationMin + f * (CopScanDurationMax - CopScanDurationMin), CopScanDurationMin, CopScanDurationMax);
+        }
+
+        /// <summary>Deterministic yaw amplitude for scan number <paramref name="scanIndex"/> (35..50 deg).</summary>
+        public static float CopScanAmplitude(int scanIndex)
+        {
+            float f = ClusterHash01(ClusterHash(scanIndex * 53 + 7), 95);
+            return Clamp(CopScanAmplitudeMinDeg + f * (CopScanAmplitudeMaxDeg - CopScanAmplitudeMinDeg), CopScanAmplitudeMinDeg, CopScanAmplitudeMaxDeg);
+        }
+
+        /// <summary>
+        /// True when a patrolling cop should start scan number <paramref name="scanIndex"/>: the
+        /// player is wanted, the cop is in a patrol state (never chase / arrest / leave), and at
+        /// least CopScanInterval(scanIndex) (6..10 s) have passed since the last scan.
+        /// </summary>
+        public static bool ShouldCopScan(bool wanted, bool patrolling, float elapsedSinceLastScan, int scanIndex)
+        {
+            if (!wanted || !patrolling) return false;
+            if (float.IsNaN(elapsedSinceLastScan) || float.IsInfinity(elapsedSinceLastScan)) return false;
+            return elapsedSinceLastScan >= CopScanInterval(scanIndex);
+        }
+
+        /// <summary>
+        /// True while an in-progress scan should keep running: still wanted, pause not over
+        /// (elapsed &lt; duration), and the player is farther than the clearance (3 m) - otherwise
+        /// the scan yields immediately. NaN duration / elapsed / non-positive duration -> false.
+        /// </summary>
+        public static bool ShouldContinueCopScan(bool wanted, float playerDistance, float elapsed, float duration, float playerClearance = CopScanPlayerClearance)
+        {
+            if (!wanted) return false;
+            if (float.IsNaN(elapsed) || float.IsNaN(duration) || !(duration > 0f)) return false;
+            if (elapsed >= duration) return false;
+            if (float.IsNaN(playerDistance)) return true;
+            return playerDistance > playerClearance;
+        }
+
+        /// <summary>
+        /// Additive yaw offset (degrees) of the scan sweep at <paramref name="elapsed"/> seconds into
+        /// a scan of <paramref name="duration"/> seconds: amplitude * sin(2*pi*elapsed/duration),
+        /// a full slow sweep 0 -> +amplitude (at 1/4) -> 0 (at 1/2) -> -amplitude (at 3/4) -> 0
+        /// (at duration). Returns 0 outside (0, duration), for duration &lt;= 0 and for NaN.
+        /// </summary>
+        public static float CopScanYaw(float elapsed, float duration, float amplitude)
+        {
+            if (float.IsNaN(elapsed) || float.IsNaN(duration) || float.IsNaN(amplitude)) return 0f;
+            if (float.IsInfinity(elapsed) || !(duration > 0f) || elapsed <= 0f || elapsed >= duration) return 0f;
+            double u = (double)elapsed / duration;
+            return (float)((double)amplitude * Math.Sin(2.0 * Math.PI * u));
+        }
+
+        // ------------------------------------------------------------------ landmark clearance (AAA Wave 5)
+
+        /// <summary>Default clearance (m) a pedestrian destination keeps from a static landmark anchor.</summary>
+        public const float LandmarkClearanceRadius = 1.2f;
+
+        /// <summary>
+        /// Pushes point (x, z) radially out to <paramref name="radius"/> from one static landmark
+        /// (landmarkX, landmarkZ) when it lies inside that radius. Returns true when it moved
+        /// (outX / outZ = pushed point); false leaves (outX, outZ) = (x, z) (outside, radius &lt;= 0,
+        /// NaN or Infinity). Coincident with the landmark: deterministic push toward +Z.
+        /// </summary>
+        public static bool AvoidLandmarkPoint(float x, float z, float landmarkX, float landmarkZ, float radius, out float outX, out float outZ)
+        {
+            outX = x;
+            outZ = z;
+            if (float.IsNaN(x) || float.IsNaN(z) || float.IsNaN(landmarkX) || float.IsNaN(landmarkZ)) return false;
+            if (float.IsInfinity(x) || float.IsInfinity(z) || float.IsInfinity(landmarkX) || float.IsInfinity(landmarkZ)) return false;
+            if (!(radius > 0f) || float.IsInfinity(radius)) return false;
+            double dx = (double)x - landmarkX;
+            double dz = (double)z - landmarkZ;
+            double d = Math.Sqrt(dx * dx + dz * dz);
+            if (d >= radius) return false;
+            if (d < 1e-4)
+            {
+                outX = landmarkX;
+                outZ = landmarkZ + radius;
+                return true;
+            }
+            double s = radius / d;
+            outX = (float)(landmarkX + dx * s);
+            outZ = (float)(landmarkZ + dz * s);
+            return true;
+        }
+
+        /// <summary>
+        /// Clears a candidate point against a list of static landmark anchors (parallel arrays of
+        /// landmark X / Z, first <paramref name="count"/> entries; null or empty -> unchanged).
+        /// Applies AvoidLandmarkPoint once per landmark in order (deterministic; no allocations).
+        /// Returns true when any landmark moved the point.
+        /// </summary>
+        public static bool ClearLandmarks(float x, float z, float[] landmarkXs, float[] landmarkZs, int count, float radius, out float outX, out float outZ)
+        {
+            outX = x;
+            outZ = z;
+            if (landmarkXs == null || landmarkZs == null) return false;
+            if (!(radius > 0f) || float.IsInfinity(radius)) return false;
+            int n = count;
+            if (n > landmarkXs.Length) n = landmarkXs.Length;
+            if (n > landmarkZs.Length) n = landmarkZs.Length;
+            if (n <= 0) return false;
+            bool moved = false;
+            float cx = x;
+            float cz = z;
+            for (int i = 0; i < n; i++)
+            {
+                float nx, nz;
+                if (!AvoidLandmarkPoint(cx, cz, landmarkXs[i], landmarkZs[i], radius, out nx, out nz)) continue;
+                cx = nx;
+                cz = nz;
+                moved = true;
+            }
+            outX = cx;
+            outZ = cz;
+            return moved;
+        }
+
+        private static float Clamp(float v, float min, float max)
+        {
+            if (float.IsNaN(v)) return min;
+            if (v < min) return min;
+            if (v > max) return max;
+            return v;
         }
     }
 }

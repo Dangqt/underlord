@@ -136,6 +136,8 @@ namespace Underlord.HandsVerifier
             RegisterMixFeel(l);
             // --- AAA Wave 4 Rocco: crosshair pulse, landing dip, ambient pumpjack nod (source guards)
             RegisterWave4Rocco(l);
+            // --- AAA Wave 5 Rocco: sprint breath settle, door cue + hinge tween maths, Wave 5 hero pumpjack names (source guards)
+            RegisterWave5Rocco(l);
             // --- static source scans
             l.Add(T("Static_HandsSources_NoStateWrites_GatesWired", Static_HandsSources_NoStateWrites_GatesWired));
             return l;

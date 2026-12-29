@@ -176,28 +176,103 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
-        public void ControlsLegend_Copy_Keys_AndFit()
+        public void ControlsLegend_Sections_Copy_AndOrder()
         {
-            // Two short muted lines under the feedback band (PAUSE_Controls, 17 px, 640 px box).
-            // [I] Bag = the Inventory screen ("DUFFEL BAG", InventoryHotkey.toggleKey); the redundant
-            // "[Esc] Pause" token was dropped to keep the legend at two lines <= 80 chars (Esc is
-            // on the pause Hint line: "[W/S] select · [Enter] confirm · [Esc] resume").
-            Assert.AreEqual("[E] Interact · [I] Bag · [Tab] Phone · [M] Map · [R] War Room · [J] Charter", PauseMenuFormat.ControlsLine1);
-            Assert.AreEqual("[O] Contacts · [K] Clipboard · [V] Reading · Still: hold [X] pour, tap [S] shake", PauseMenuFormat.ControlsLine2);
-            Assert.AreEqual(PauseMenuFormat.ControlsLine1 + "\n" + PauseMenuFormat.ControlsLine2, PauseMenuFormat.ControlsLegend);
-            Assert.AreEqual(2, PauseMenuFormat.ControlsLegend.Split('\n').Length, "exactly two legend lines");
-            // Every listed key is a real world hotkey in code; Pour is a hold, Shake is a tap (never "hold [S]").
-            string[] keys = { "[E] Interact", "[I] Bag", "[Tab] Phone", "[M] Map", "[R] War Room", "[J] Charter", "[O] Contacts",
-                              "[K] Clipboard", "[V] Reading", "hold [X] pour", "tap [S] shake" };
+            // AAA Wave 5: sectioned two-column legend (5 aligned lines). Stable reading order:
+            // Movement -> Interact -> Menus -> Screens -> Extras. Every key is a real world hotkey.
+            Assert.AreEqual(5, PauseMenuFormat.LegendSectionCount, "five sections");
+            Assert.AreEqual("MOVEMENT", PauseMenuFormat.LegendMovementHeader);
+            Assert.AreEqual("[WASD] Move · [Shift] Sprint", PauseMenuFormat.LegendMovementRow);
+            Assert.AreEqual("INTERACT", PauseMenuFormat.LegendInteractHeader);
+            Assert.AreEqual("[E] Interact · [I] Bag · [Tab] Phone", PauseMenuFormat.LegendInteractRow);
+            Assert.AreEqual("MENUS", PauseMenuFormat.LegendMenusHeader);
+            Assert.AreEqual("[M] Map · [R] War Room · [J] Charter", PauseMenuFormat.LegendMenusRow);
+            Assert.AreEqual("SCREENS", PauseMenuFormat.LegendScreensHeader);
+            Assert.AreEqual("[O] Contacts · [K] Clipboard · [V] Reading", PauseMenuFormat.LegendScreensRow);
+            Assert.AreEqual("EXTRAS", PauseMenuFormat.LegendExtrasHeader);
+            Assert.AreEqual("[Esc] Pause · Still: hold [X] pour, tap [S] shake", PauseMenuFormat.LegendExtrasRow);
+
+            Assert.AreEqual("MOVEMENT\nINTERACT\nMENUS\nSCREENS\nEXTRAS", PauseMenuFormat.LegendHeaders);
+            Assert.AreEqual(PauseMenuFormat.LegendHeaders, string.Join("\n", new string[]
+            {
+                PauseMenuFormat.LegendHeaderAt(0), PauseMenuFormat.LegendHeaderAt(1), PauseMenuFormat.LegendHeaderAt(2),
+                PauseMenuFormat.LegendHeaderAt(3), PauseMenuFormat.LegendHeaderAt(4)
+            }));
+            Assert.AreEqual(PauseMenuFormat.LegendEntries, string.Join("\n", new string[]
+            {
+                PauseMenuFormat.LegendRowTextAt(0), PauseMenuFormat.LegendRowTextAt(1), PauseMenuFormat.LegendRowTextAt(2),
+                PauseMenuFormat.LegendRowTextAt(3), PauseMenuFormat.LegendRowTextAt(4)
+            }));
+            Assert.AreEqual(5, PauseMenuFormat.LegendHeaders.Split('\n').Length, "five header lines");
+            Assert.AreEqual(5, PauseMenuFormat.LegendEntries.Split('\n').Length, "five entry lines");
+            Assert.AreEqual(5, PauseMenuFormat.ControlsLegend.Split('\n').Length, "five combined lines");
+            Assert.AreEqual(PauseMenuFormat.ControlsLegend, PauseMenuFormat.LegendSections(), "LegendSections() == ControlsLegend");
+        }
+
+        [Test]
+        public void ControlsLegend_RowStruct_LineAt_AndOutOfRange()
+        {
+            PauseMenuFormat.LegendRow row = PauseMenuFormat.LegendRowAt(0);
+            Assert.AreEqual("MOVEMENT", row.Header);
+            Assert.AreEqual("[WASD] Move · [Shift] Sprint", row.Keys);
+            row = PauseMenuFormat.LegendRowAt(4);
+            Assert.AreEqual("EXTRAS", row.Header);
+            Assert.AreEqual(PauseMenuFormat.LegendExtrasRow, row.Keys);
+            Assert.AreEqual("MOVEMENT  [WASD] Move · [Shift] Sprint", PauseMenuFormat.LegendLineAt(0));
+            Assert.AreEqual("SCREENS  [O] Contacts · [K] Clipboard · [V] Reading", PauseMenuFormat.LegendLineAt(3));
+            Assert.AreEqual("EXTRAS  " + PauseMenuFormat.LegendExtrasRow, PauseMenuFormat.LegendLineAt(4));
+            Assert.AreEqual(PauseMenuFormat.LegendMovementHeader + "  " + PauseMenuFormat.LegendMovementRow + "\n"
+                + PauseMenuFormat.LegendInteractHeader + "  " + PauseMenuFormat.LegendInteractRow + "\n"
+                + PauseMenuFormat.LegendMenusHeader + "  " + PauseMenuFormat.LegendMenusRow + "\n"
+                + PauseMenuFormat.LegendScreensHeader + "  " + PauseMenuFormat.LegendScreensRow + "\n"
+                + PauseMenuFormat.LegendExtrasHeader + "  " + PauseMenuFormat.LegendExtrasRow, PauseMenuFormat.ControlsLegend);
+
+            // Out of range: empty strings, never throws.
+            PauseMenuFormat.LegendRow bad = PauseMenuFormat.LegendRowAt(-1);
+            Assert.AreEqual("", bad.Header);
+            Assert.AreEqual("", bad.Keys);
+            bad = PauseMenuFormat.LegendRowAt(5);
+            Assert.AreEqual("", bad.Header);
+            Assert.AreEqual("", bad.Keys);
+            Assert.AreEqual("", PauseMenuFormat.LegendHeaderAt(-1));
+            Assert.AreEqual("", PauseMenuFormat.LegendHeaderAt(99));
+            Assert.AreEqual("", PauseMenuFormat.LegendRowTextAt(5));
+            Assert.AreEqual("", PauseMenuFormat.LegendLineAt(-3));
+            Assert.AreEqual("", PauseMenuFormat.LegendLineAt(5));
+        }
+
+        [Test]
+        public void ControlsLegend_Keys_Readable_AndFit()
+        {
+            // Every listed key is a real world hotkey in code; Pour is a hold, Shake is a tap.
+            string entries = PauseMenuFormat.LegendEntries;
+            string legend = PauseMenuFormat.ControlsLegend;
+            string[] keys = { "[WASD] Move", "[Shift] Sprint", "[E] Interact", "[I] Bag", "[Tab] Phone", "[M] Map", "[R] War Room",
+                              "[J] Charter", "[O] Contacts", "[K] Clipboard", "[V] Reading", "[Esc] Pause", "hold [X] pour", "tap [S] shake" };
             for (int i = 0; i < keys.Length; i++)
             {
-                Assert.IsTrue(PauseMenuFormat.ControlsLegend.Contains(keys[i]), "legend lists " + keys[i]);
+                Assert.IsTrue(entries.Contains(keys[i]), "entries list " + keys[i]);
+                Assert.IsTrue(legend.Contains(keys[i]), "combined legend lists " + keys[i]);
             }
-            Assert.IsFalse(PauseMenuFormat.ControlsLegend.Contains("hold [S]"), "shake is a tap, not a hold");
-            // Fit budget: <= 80 chars per line (measured 590.5 px / 564.0 px in Arial 17 regular <= 640 px box).
-            Assert.LessOrEqual(PauseMenuFormat.ControlsLine1.Length, PauseMenuFormat.ControlsMaxLineChars);
-            Assert.LessOrEqual(PauseMenuFormat.ControlsLine2.Length, PauseMenuFormat.ControlsMaxLineChars);
-            Assert.AreEqual(80, PauseMenuFormat.ControlsMaxLineChars);
+            Assert.IsTrue(PauseMenuFormat.LegendExtrasRow.StartsWith("[Esc] Pause", System.StringComparison.Ordinal), "[Esc] Pause leads Extras");
+            Assert.IsFalse(legend.Contains("hold [S]"), "shake is a tap, not a hold");
+            Assert.IsFalse(legend.Contains("[Q") && legend.Contains("Q/Tab"), "no invented Q/Tab key cap");
+
+            // Fit budget: entries <= 52 chars, combined lines <= 64 chars (entries column 420 px,
+            // widest row 326.7 px in Arial 16 regular; header column 100 px, widest 92.5 px bold).
+            string[] rows = entries.Split('\n');
+            string[] lines = legend.Split('\n');
+            Assert.AreEqual(5, rows.Length);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                Assert.LessOrEqual(rows[i].Length, PauseMenuFormat.LegendMaxEntryChars, "entry " + i + " within char budget");
+                Assert.LessOrEqual(lines[i].Length, PauseMenuFormat.LegendMaxLineChars, "line " + i + " within char budget");
+            }
+            Assert.AreEqual(64, PauseMenuFormat.LegendMaxLineChars);
+            Assert.AreEqual(52, PauseMenuFormat.LegendMaxEntryChars);
+            Assert.AreEqual(49, PauseMenuFormat.LegendExtrasRow.Length, "longest row is 49 chars");
+            Assert.AreEqual(57, PauseMenuFormat.LegendLineAt(4).Length, "longest combined line is 57 chars");
+            Assert.AreEqual("[W/S] select · [Enter] confirm · [Esc] resume", PauseMenuFormat.Hint, "pause hint unchanged");
         }
     }
 }

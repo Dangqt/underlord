@@ -36,6 +36,11 @@ namespace Underlord.HandsVerifier
             l.Add(T("AmbientTown_Wave4_Rules_StrobeAndReact", AmbientTown_Wave4_Rules_StrobeAndReact));
             l.Add(T("AmbientTown_SourceGuards_PedestrianCadence_Spawner", AmbientTown_SourceGuards_PedestrianCadence_Spawner));
             l.Add(T("AmbientTown_SourceGuards_CopStrobe_Emphasis", AmbientTown_SourceGuards_CopStrobe_Emphasis));
+            l.Add(T("AmbientTown_Wave5_BarToast_Rules", AmbientTown_Wave5_BarToast_Rules));
+            l.Add(T("AmbientTown_Wave5_CopScan_Rules", AmbientTown_Wave5_CopScan_Rules));
+            l.Add(T("AmbientTown_Wave5_LandmarkAvoidance_Rules", AmbientTown_Wave5_LandmarkAvoidance_Rules));
+            l.Add(T("AmbientTown_SourceGuards_Wave5_BarToast", AmbientTown_SourceGuards_Wave5_BarToast));
+            l.Add(T("AmbientTown_SourceGuards_Wave5_CopScan", AmbientTown_SourceGuards_Wave5_CopScan));
             return l;
         }
 
@@ -1270,7 +1275,13 @@ namespace Underlord.HandsVerifier
             Check.True(attach.Contains("_strobeScale = scale;") && attach.Contains("_strobe = VfxSpawner.Attach(\"VFX_PoliceStrobe\", transform, strobeOffset, scale, 0f);"), "single attach helper uses the ruled scale");
             Check.True(MethodBody(cop, "private void StopStrobe()").Contains("_strobeScale = 0f;"), "stop resets the remembered scale");
             Check.Equal(1, CountOccurrencesIn(cop, "VfxSpawner.Attach("), "single strobe attach call site overall");
-            Check.Equal(1, CountOccurrencesIn(cop, "InvestigationProbe.IsWanted()"), "wanted read once per UpdateStrobe");
+            // Wave 5: the wanted flag is read once in UpdateStrobe (strobe) and once at the top of
+            // OnStateUpdate (patrol scan, Idle/Travel only - never Work/Leave).
+            Check.Equal(2, CountOccurrencesIn(cop, "InvestigationProbe.IsWanted()"), "wanted read once per UpdateStrobe + once per patrol OnStateUpdate");
+            Check.True(CountOccurrencesIn(update, "InvestigationProbe.IsWanted()") == 1, "UpdateStrobe keeps its own single wanted read");
+            string scanUpdate = MethodBody(cop, "protected override void OnStateUpdate(NpcState state)");
+            Check.Equal(1, CountOccurrencesIn(scanUpdate, "InvestigationProbe.IsWanted()"), "scan wanted read lives in OnStateUpdate only");
+            Check.True(scanUpdate.Contains("if (state == NpcState.Idle || state == NpcState.Travel) wanted = InvestigationProbe.IsWanted();"), "wanted read only while patrolling (Idle/Travel), never Work/Leave");
             Check.True(MethodBody(cop, "protected override void OnStateEnter(NpcState state)").Contains("UpdateStrobe();"), "strobe refreshed on state enter");
             string poll = MethodBody(cop, "private void TickPresentationFx()");
             Check.True(poll.Contains("if (now >= _nextStrobePoll)") && poll.Contains("UpdateStrobe();"), "strobe refreshed on the 0.5 s poll only");
@@ -1280,5 +1291,355 @@ namespace Underlord.HandsVerifier
             Check.False(code.Contains("new GameObject") || code.Contains("AddComponent") || code.Contains("Physics."), "no new scene objects / colliders added");
             Check.False(cop.Contains("VfxSpawner.Play("), "no additional one-shot VFX added");
         }
+        // ------------------------------------------------------------------ 19. Wave 5 pure rules: bar toast beat
+
+        private static void AmbientTown_Wave5_BarToast_Rules()
+        {
+            // social hour window: evening [0.68 .. 0.92]
+            Check.Equal(0.68f, AmbientTownRules.BarSocialStartPhase, "social window starts 0.68 (just before dusk onset 0.70)");
+            Check.Equal(0.92f, AmbientTownRules.BarSocialEndPhase, "social window ends 0.92 (late evening, before deep night)");
+            Check.True(AmbientTownRules.BarSocialStartPhase < AmbientTownRules.DuskOnsetPhase, "gathering begins before the dusk onset");
+            Check.True(AmbientTownRules.BarSocialEndPhase < 1f && AmbientTownRules.BarSocialEndPhase > AmbientTownRules.HeadlightFullPhase, "window covers dusk into evening");
+            Check.True(AmbientTownRules.IsBarSocialHour(0.68f), "0.68 in social hour");
+            Check.True(AmbientTownRules.IsBarSocialHour(0.70f), "dusk onset in social hour");
+            Check.True(AmbientTownRules.IsBarSocialHour(0.80f), "night onset in social hour");
+            Check.True(AmbientTownRules.IsBarSocialHour(0.92f), "0.92 in social hour");
+            Check.False(AmbientTownRules.IsBarSocialHour(0.679f), "0.679 before social hour");
+            Check.False(AmbientTownRules.IsBarSocialHour(0.921f), "0.921 after social hour");
+            Check.False(AmbientTownRules.IsBarSocialHour(0.55f), "noon is not social hour");
+            Check.False(AmbientTownRules.IsBarSocialHour(0.30f), "morning is not social hour");
+            Check.False(AmbientTownRules.IsBarSocialHour(0.05f), "deep night is not social hour");
+            Check.False(AmbientTownRules.IsBarSocialHour(float.NaN), "NaN phase -> false");
+            Check.False(AmbientTownRules.IsBarSocialHour(float.PositiveInfinity), "Infinity phase -> false");
+            Check.True(AmbientTownRules.IsBarSocialHour(1.75f), "1.75 wraps to 0.75 (social hour)");
+
+            // gestures + gating constants
+            Check.Equal("sale", AmbientTownRules.BarToastLeadGestureKind, "lead gesture 'sale' (arm raise reads as raising a glass)");
+            Check.Equal("acknowledge", AmbientTownRules.BarToastReplyGestureKind, "reply gesture 'acknowledge' (nod)");
+            Check.Equal(2, AmbientTownRules.BarToastMinPatrons, "at least 2 clustered patrons");
+            Check.True(AmbientTownRules.BarToastIntervalMin >= 10f && AmbientTownRules.BarToastIntervalMax <= 18f, "toast interval 10..18 s");
+            Check.True(AmbientTownRules.BarToastIntervalMin < AmbientTownRules.BarToastIntervalMax, "interval range is a real range");
+            Check.Equal(0.35f, AmbientTownRules.BarToastReplyDelay, "reply staggered 0.35 s later");
+            Check.True(AmbientTownRules.BarToastPulseSec > 0f && AmbientTownRules.BarToastPulseSec < AmbientTownRules.BarToastIntervalMin, "pulse window shorter than the cooldown");
+            Check.True(AmbientTownRules.BarToastPatronRange >= AmbientTownRules.ClusterPeerRange && AmbientTownRules.BarToastPatronRange <= 8f, "patron range covers the cluster spots");
+
+            for (int venue = 0; venue < AmbientTownRules.ClusterVenueCount; venue++)
+            {
+                float delay = AmbientTownRules.NextBarToastDelay(venue);
+                Check.True(delay >= 10f && delay <= 18f, "venue " + venue + " toast period 10..18 s: " + delay);
+                Check.Equal(delay, AmbientTownRules.NextBarToastDelay(venue), "deterministic period (venue " + venue + ")");
+                float offset = AmbientTownRules.BarToastOffset(venue);
+                Check.True(offset >= 0f && offset < delay, "venue " + venue + " stagger offset inside one period: " + offset);
+                Check.Equal(AmbientTownRules.BarToastBeat(venue, 0f), AmbientTownRules.BarToastBeat(venue, 0f), "deterministic beat");
+                Check.True(AmbientTownRules.BarToastBeat(venue, -1f) == -1, "negative time -> beat -1");
+                Check.True(AmbientTownRules.BarToastBeat(venue, float.NaN) == -1 && AmbientTownRules.BarToastBeat(venue, float.PositiveInfinity) == -1, "NaN/Inf time -> beat -1");
+                Check.True(AmbientTownRules.BarToastBeat(venue, 0f) == 0 && AmbientTownRules.BarToastBeat(venue, delay * 2f) == 2, "beat steps once per period");
+
+                // scan scene time: pulses only inside the social hour, one per beat, spacing == period
+                int lastBeat = -1;
+                float lastPulseTime = -1f;
+                float pulseStart = -1f;
+                int pulseCount = 0;
+                float period = delay;
+                for (int k = 0; k <= 12000; k++)
+                {
+                    float t = k * 0.01f;
+                    float phase = 0.80f;
+                    bool on = AmbientTownRules.BarToastCadence(venue, t, phase);
+                    int beat = AmbientTownRules.BarToastBeat(venue, t);
+                    if (on)
+                    {
+                        if (pulseStart < 0f) pulseStart = t;
+                        if (beat != lastBeat)
+                        {
+                            if (lastBeat >= 0)
+                            {
+                                float gap = t - lastPulseTime;
+                                Check.Near(period, gap, 0.02f, "venue " + venue + " pulse spacing == period (" + gap + ")");
+                            }
+                            lastBeat = beat;
+                            lastPulseTime = t;
+                            pulseCount++;
+                        }
+                    }
+                    else if (pulseStart >= 0f && beat == lastBeat && t - lastPulseTime < period * 0.4f)
+                    {
+                        // pulse width: first off frame after a pulse started is ~BarToastPulseSec wide
+                        float width = t - lastPulseTime;
+                        Check.True(width >= AmbientTownRules.BarToastPulseSec - 0.02f && width <= AmbientTownRules.BarToastPulseSec + 0.02f, "pulse width == BarToastPulseSec (" + width + ")");
+                        pulseStart = -1f;
+                    }
+                    if (t > period * 4f + 2f) break;
+                }
+                Check.True(pulseCount >= 4, "venue " + venue + " several pulses fire in 4 periods: " + pulseCount);
+                // outside the social hour the cadence never fires
+                for (int k = 0; k < 400; k++)
+                {
+                    float t = k * 0.07f;
+                    Check.False(AmbientTownRules.BarToastCadence(venue, t, 0.40f), "no toast pulses in daytime");
+                    Check.False(AmbientTownRules.BarToastCadence(venue, t, 0.10f), "no toast pulses late night");
+                }
+                Check.False(AmbientTownRules.BarToastCadence(venue, float.NaN, 0.80f), "NaN time -> no cadence");
+                Check.False(AmbientTownRules.BarToastCadence(venue, float.PositiveInfinity, 0.80f), "Inf time -> no cadence");
+                Check.False(AmbientTownRules.BarToastCadence(venue, -1f, 0.80f), "negative time -> no cadence");
+                Check.False(AmbientTownRules.BarToastCadence(venue, 5f, float.NaN), "NaN phase -> no cadence");
+            }
+            Check.True(AmbientTownRules.NextBarToastDelay(0) != AmbientTownRules.NextBarToastDelay(1), "two venues get different periods / offsets");
+            Check.True(AmbientTownRules.BarToastOffset(0) != AmbientTownRules.BarToastOffset(1), "two venues are staggered");
+
+            // ShouldBarToast gate: >= 2 patrons, social hour, not busy
+            Check.False(AmbientTownRules.ShouldBarToast(0, 0.80f, false), "0 patrons -> no toast");
+            Check.False(AmbientTownRules.ShouldBarToast(1, 0.80f, false), "1 patron -> no toast (needs an audience)");
+            Check.True(AmbientTownRules.ShouldBarToast(2, 0.80f, false), "2 patrons in social hour -> toast");
+            Check.True(AmbientTownRules.ShouldBarToast(3, 0.72f, false), "3 patrons -> toast");
+            Check.False(AmbientTownRules.ShouldBarToast(2, 0.80f, true), "busy (gesture/dialogue playing) -> no toast");
+            Check.False(AmbientTownRules.ShouldBarToast(2, 0.30f, false), "daytime -> no toast");
+            Check.False(AmbientTownRules.ShouldBarToast(2, float.NaN, false), "NaN phase -> no toast");
+        }
+
+        // ------------------------------------------------------------------ 20. Wave 5 pure rules: wanted cop scan
+
+        private static void AmbientTown_Wave5_CopScan_Rules()
+        {
+            Check.True(AmbientTownRules.CopScanAmplitudeMinDeg >= 35f && AmbientTownRules.CopScanAmplitudeMinDeg <= 50f, "min sweep amplitude 35 deg");
+            Check.True(AmbientTownRules.CopScanAmplitudeMaxDeg <= 50f && AmbientTownRules.CopScanAmplitudeMaxDeg >= 35f, "max sweep amplitude 50 deg");
+            Check.True(AmbientTownRules.CopScanDurationMin >= 1.2f && AmbientTownRules.CopScanDurationMin <= 2.0f, "min pause 1.2 s");
+            Check.True(AmbientTownRules.CopScanDurationMax <= 2.0f && AmbientTownRules.CopScanDurationMax >= 1.2f, "max pause 2.0 s");
+            Check.True(AmbientTownRules.CopScanIntervalMin >= 6f && AmbientTownRules.CopScanIntervalMin <= 10f, "min trigger 6 s");
+            Check.True(AmbientTownRules.CopScanIntervalMax <= 10f && AmbientTownRules.CopScanIntervalMax >= 6f, "max trigger 10 s");
+            Check.Equal(3f, AmbientTownRules.CopScanPlayerClearance, "player clearance 3 m");
+
+            for (int i = 0; i < 24; i++)
+            {
+                float interval = AmbientTownRules.CopScanInterval(i);
+                float duration = AmbientTownRules.CopScanDuration(i);
+                float amp = AmbientTownRules.CopScanAmplitude(i);
+                Check.True(interval >= 6f && interval <= 10f, "scan " + i + " interval 6..10 s: " + interval);
+                Check.True(duration >= 1.2f && duration <= 2.0f, "scan " + i + " duration 1.2..2.0 s: " + duration);
+                Check.True(amp >= 35f && amp <= 50f, "scan " + i + " amplitude 35..50 deg: " + amp);
+                Check.Equal(interval, AmbientTownRules.CopScanInterval(i), "deterministic interval");
+                Check.Equal(duration, AmbientTownRules.CopScanDuration(i), "deterministic duration");
+                Check.Equal(amp, AmbientTownRules.CopScanAmplitude(i), "deterministic amplitude");
+
+                // trigger gate
+                Check.False(AmbientTownRules.ShouldCopScan(false, true, interval + 1f, i), "not wanted -> never scan");
+                Check.False(AmbientTownRules.ShouldCopScan(true, false, interval + 1f, i), "not patrolling -> never scan");
+                Check.False(AmbientTownRules.ShouldCopScan(true, true, interval - 0.05f, i), "before the cooldown -> no scan");
+                Check.True(AmbientTownRules.ShouldCopScan(true, true, interval, i), "at the cooldown -> scan");
+                Check.True(AmbientTownRules.ShouldCopScan(true, true, interval + 3f, i), "after the cooldown -> scan");
+                Check.False(AmbientTownRules.ShouldCopScan(true, true, float.NaN, i), "NaN elapsed -> no scan");
+
+                // continue gate
+                Check.False(AmbientTownRules.ShouldContinueCopScan(false, 99f, duration * 0.5f, duration), "wanted cleared -> yield");
+                Check.False(AmbientTownRules.ShouldContinueCopScan(true, 1.5f, duration * 0.5f, duration), "player close -> yield");
+                Check.False(AmbientTownRules.ShouldContinueCopScan(true, 3f, duration * 0.5f, duration), "player at clearance -> yield");
+                Check.True(AmbientTownRules.ShouldContinueCopScan(true, 3.01f, duration * 0.5f, duration), "player beyond clearance -> keep scanning");
+                Check.True(AmbientTownRules.ShouldContinueCopScan(true, float.NaN, duration * 0.5f, duration), "no player (NaN distance) -> keep scanning");
+                Check.False(AmbientTownRules.ShouldContinueCopScan(true, 99f, duration, duration), "elapsed >= duration -> done");
+                Check.False(AmbientTownRules.ShouldContinueCopScan(true, 99f, 0.1f, 0f), "zero duration -> false");
+
+                // yaw envelope: 0 -> +amp -> 0 -> -amp -> 0
+                float maxSeen = 0f;
+                float minSeen = 0f;
+                for (int k = 0; k <= 100; k++)
+                {
+                    float u = k / 100f;
+                    float yaw = AmbientTownRules.CopScanYaw(duration * u, duration, amp);
+                    Check.True(Math.Abs(yaw) <= amp + 1e-3f, "yaw stays within +/- amplitude");
+                    if (yaw > maxSeen) maxSeen = yaw;
+                    if (yaw < minSeen) minSeen = yaw;
+                    float mirror = AmbientTownRules.CopScanYaw(duration * (1f - u), duration, amp);
+                    Check.Near(-yaw, mirror, 1e-3f, "sweep is antisymmetric around mid-pause");
+                }
+                Check.Near(0f, AmbientTownRules.CopScanYaw(0f, duration, amp), 1e-4f, "yaw starts at 0");
+                Check.Near(0f, AmbientTownRules.CopScanYaw(duration, duration, amp), 1e-4f, "yaw ends at 0");
+                Check.Near(amp, AmbientTownRules.CopScanYaw(duration * 0.25f, duration, amp), 1e-3f, "yaw +amp at 1/4");
+                Check.Near(0f, AmbientTownRules.CopScanYaw(duration * 0.5f, duration, amp), 1e-3f, "yaw 0 at 1/2");
+                Check.Near(-amp, AmbientTownRules.CopScanYaw(duration * 0.75f, duration, amp), 1e-3f, "yaw -amp at 3/4");
+                Check.Near(amp, maxSeen, 1e-2f, "peak reaches +amplitude");
+                Check.Near(-amp, minSeen, 1e-2f, "trough reaches -amplitude");
+            }
+            Check.Near(0f, AmbientTownRules.CopScanYaw(-0.1f, 1.5f, 40f), 1e-5f, "negative elapsed -> 0");
+            Check.Near(0f, AmbientTownRules.CopScanYaw(1.6f, 1.5f, 40f), 1e-5f, "past duration -> 0");
+            Check.Near(0f, AmbientTownRules.CopScanYaw(0.5f, 0f, 40f), 1e-5f, "zero duration -> 0");
+            Check.Near(0f, AmbientTownRules.CopScanYaw(float.NaN, 1.5f, 40f), 1e-5f, "NaN elapsed -> 0");
+            Check.Near(0f, AmbientTownRules.CopScanYaw(0.5f, 1.5f, float.NaN), 1e-5f, "NaN amplitude -> 0");
+            Check.True(AmbientTownRules.CopScanInterval(0) != AmbientTownRules.CopScanInterval(1) || AmbientTownRules.CopScanDuration(0) != AmbientTownRules.CopScanDuration(1), "scan sequence varies per index");
+        }
+
+        // ------------------------------------------------------------------ 21. Wave 5 pure rules: landmark clearance
+
+        private static void AmbientTown_Wave5_LandmarkAvoidance_Rules()
+        {
+            Check.Equal(1.2f, AmbientTownRules.LandmarkClearanceRadius, "landmark clearance 1.2 m");
+            float ox, oz;
+
+            // outside the radius: unchanged
+            Check.False(AmbientTownRules.AvoidLandmarkPoint(5f, 0f, 0f, 0f, 1.2f, out ox, out oz), "outside radius -> no move");
+            Check.Near(5f, ox, 1e-5f, "outside x unchanged");
+            Check.Near(0f, oz, 1e-5f, "outside z unchanged");
+            Check.False(AmbientTownRules.AvoidLandmarkPoint(1.2f, 0f, 0f, 0f, 1.2f, out ox, out oz), "exactly on the radius -> no move");
+
+            // inside: pushed radially out to exactly the radius
+            Check.True(AmbientTownRules.AvoidLandmarkPoint(0.3f, 0f, 0f, 0f, 1.2f, out ox, out oz), "inside radius -> pushed");
+            Check.Near(1.2f, ox, 1e-4f, "pushed to radius along +X");
+            Check.Near(0f, oz, 1e-4f, "pushed stays on the axis");
+            Check.True(AmbientTownRules.AvoidLandmarkPoint(0f, -0.4f, 0f, 0f, 1.2f, out ox, out oz), "inside on -Z -> pushed");
+            Check.Near(0f, ox, 1e-4f, "x stays 0");
+            Check.Near(-1.2f, oz, 1e-4f, "pushed to -Z radius");
+            Check.True(AmbientTownRules.AvoidLandmarkPoint(10.5f, 10.5f, 10f, 10f, 1.2f, out ox, out oz), "diagonal inside -> pushed");
+            Check.Near(1.2f, AmbientTownRules.PlanarDistance(ox, oz, 10f, 10f), 1e-3f, "diagonal push distance == radius");
+
+            // coincident: deterministic +Z push
+            Check.True(AmbientTownRules.AvoidLandmarkPoint(3f, 3f, 3f, 3f, 1.2f, out ox, out oz), "coincident -> deterministic push");
+            Check.Near(3f, ox, 1e-5f, "coincident x stays");
+            Check.Near(4.2f, oz, 1e-4f, "coincident pushed +Z by radius");
+
+            // bad inputs: unchanged, false
+            Check.False(AmbientTownRules.AvoidLandmarkPoint(0.1f, 0f, 0f, 0f, 0f, out ox, out oz), "zero radius -> no move");
+            Check.False(AmbientTownRules.AvoidLandmarkPoint(0.1f, 0f, 0f, 0f, -1f, out ox, out oz), "negative radius -> no move");
+            Check.Near(0.1f, ox, 1e-5f, "bad radius x unchanged");
+            Check.False(AmbientTownRules.AvoidLandmarkPoint(float.NaN, 0f, 0f, 0f, 1.2f, out ox, out oz), "NaN point -> no move");
+            Check.False(AmbientTownRules.AvoidLandmarkPoint(0.1f, 0f, 0f, 0f, float.NaN, out ox, out oz), "NaN radius -> no move");
+            Check.False(AmbientTownRules.AvoidLandmarkPoint(0.1f, 0f, 0f, 0f, float.PositiveInfinity, out ox, out oz), "Inf radius -> no move");
+
+            // list variant: null / empty / count 0 -> unchanged; sequential pushes work
+            Check.False(AmbientTownRules.ClearLandmarks(0.5f, 0f, null, null, 1, 1.2f, out ox, out oz), "null arrays -> no move");
+            float[] lx = { 0f, 10f };
+            float[] lz = { 0f, 0f };
+            Check.False(AmbientTownRules.ClearLandmarks(0.5f, 0f, lx, lz, 0, 1.2f, out ox, out oz), "count 0 -> no move");
+            Check.True(AmbientTownRules.ClearLandmarks(0.5f, 0f, lx, lz, 2, 1.2f, out ox, out oz), "inside landmark 0 -> moved");
+            Check.Near(1.2f, ox, 1e-4f, "cleared to radius of landmark 0");
+            Check.False(AmbientTownRules.ClearLandmarks(5f, 5f, lx, lz, 2, 1.2f, out ox, out oz), "clear of both -> no move");
+            Check.Near(5f, ox, 1e-5f, "clear x unchanged");
+            float[] bigX = new float[5];
+            float[] bigZ = new float[5];
+            for (int i = 0; i < 5; i++) { bigX[i] = 0f; bigZ[i] = 0f; }
+            Check.True(AmbientTownRules.ClearLandmarks(0f, 0f, bigX, bigZ, 5, 1.2f, out ox, out oz), "coincident list -> moved");
+            Check.True(AmbientTownRules.PlanarDistance(ox, oz, 0f, 0f) >= 1.2f - 1e-3f, "cleared point is at least the radius away");
+            Check.False(AmbientTownRules.ClearLandmarks(0.1f, 0f, lx, lz, 2, float.NaN, out ox, out oz), "NaN radius -> no move");
+
+            // venue door anchors from both scenes clear the current cluster spots (no-op wiring)
+            float[] anchorsX = { 27.2f, 46.0f };
+            float[] anchorsZ = { 23.1f, 22.03f };
+            for (int venue = 0; venue < AmbientTownRules.ClusterVenueCount; venue++)
+            {
+                for (int slot = 0; slot < AmbientTownRules.ClusterSpotCount; slot++)
+                {
+                    float sx, sz;
+                    Check.True(AmbientTownRules.ClusterSpot(venue, slot, anchorsX[venue], anchorsZ[venue], out sx, out sz), "cluster spot resolves");
+                    Check.False(AmbientTownRules.ClearLandmarks(sx, sz, anchorsX, anchorsZ, 2, AmbientTownRules.LandmarkClearanceRadius, out ox, out oz), "cluster spot (venue " + venue + " slot " + slot + ") already clear of door anchors");
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ 22. Wave 5 source guards: bar toast beat
+
+        private static void AmbientTown_SourceGuards_Wave5_BarToast()
+        {
+            string customer = ReadSource("Gameplay/AI/CustomerBrain.cs");
+            string cCode = string.Join("\n", Array.FindAll(customer.Split('\n'), line => !line.TrimStart().StartsWith("//")));
+
+            Check.True(customer.Contains("public bool TryPlayToastLead()"), "TryPlayToastLead API");
+            string lead = MethodBody(customer, "public bool TryPlayToastLead()");
+            Check.True(lead.Contains("if (_clusterPhase != 2) return false;"), "lead toast only while dwelling at the cluster spot");
+            Check.True(lead.Contains("return PlayClusterGesture(AmbientTownRules.BarToastLeadGestureKind);"), "lead raises the glass with the ruled gesture");
+            Check.True(customer.Contains("public void ScheduleToastReply()"), "ScheduleToastReply API");
+            string reply = MethodBody(customer, "public void ScheduleToastReply()");
+            Check.True(reply.Contains("if (_clusterPhase != 2) return;") && reply.Contains("_toastReplyLeft = AmbientTownRules.BarToastReplyDelay;"), "reply scheduled only while dwelling");
+            string gesture = MethodBody(customer, "private bool PlayClusterGesture(string kind)");
+            Check.True(gesture.Contains("_clusterVisual = GetComponentInChildren<ProceduralCharacter>(true);"), "cached body lookup for toast gestures");
+            Check.True(gesture.Contains("if (_clusterVisual == null) return false;") && gesture.Contains("if (_clusterVisual.IsPlayingGesture) return false;"), "toast gesture null-safe + never interrupts dialogue/reaction/gesture");
+            Check.True(gesture.Contains("return _clusterVisual.PlayGesture(kind);"), "plays the gesture through the body animator");
+            Check.False(gesture.Contains("GetComponent<NpcCharacterPresenter>()"), "presenter untouched");
+            string dwell = MethodBody(customer, "private void UpdateIdleCluster()");
+            Check.True(dwell.Contains("_toastReplyLeft -= TickDelta;") && dwell.Contains("PlayClusterGesture(AmbientTownRules.BarToastReplyGestureKind);"), "dwell counts down and plays the reply gesture");
+            Check.True(MethodBody(customer, "private void ResetClusterState()").Contains("_toastReplyLeft = 0f;"), "cluster reset clears the pending reply");
+            Check.True(MethodBody(customer, "public void BeginIdleCluster(Vector3 spot, Vector3 facePoint, Transform leavePoint, int hash, bool hasPeer)").Contains("_toastReplyLeft = 0f;"), "new cluster stay clears any pending reply");
+            Check.False(cCode.Contains("WorldState") || cCode.Contains("CityState"), "toast beat never touches WorldState/CityState");
+            Check.False(cCode.Contains("System.Random") || cCode.Contains("DateTime") || cCode.Contains("Guid"), "no dice/clocks in CustomerBrain");
+
+            string spawner = ReadSource("Gameplay/AI/CustomerSpawner.cs");
+            string tick = MethodBody(spawner, "public void Tick(float deltaTime)");
+            Check.True(tick.Contains("TickBarToasts();"), "Tick drives the bar toast beat");
+            int idleCall = tick.IndexOf("TickIdleClusters(deltaTime);", StringComparison.Ordinal);
+            int toastCall = tick.IndexOf("TickBarToasts();", StringComparison.Ordinal);
+            int saleGuard = tick.IndexOf("if (salePoint == null || spawnPoints == null", StringComparison.Ordinal);
+            Check.True(idleCall > 0 && toastCall > idleCall && saleGuard > toastCall, "toast tick runs after idle clusters, before the sale-source guard");
+            Check.True(spawner.Contains("private void TickBarToasts()"), "TickBarToasts exists");
+            string toast = MethodBody(spawner, "private void TickBarToasts()");
+            Check.True(toast.Contains("if (!idleClustersEnabled || _idleActive.Count < AmbientTownRules.BarToastMinPatrons) return;"), "toast tick cheap-skip when disabled or < 2 idles");
+            Check.True(toast.Contains("float phase = ResolveIdlePhase();") && toast.Contains("if (!AmbientTownRules.IsBarSocialHour(phase)) return;"), "social-hour gate from the pure rule");
+            Check.True(toast.Contains("if (!AmbientTownRules.BarToastCadence(venue, now, phase)) continue;"), "per-venue deterministic cadence");
+            Check.True(toast.Contains("int beat = AmbientTownRules.BarToastBeat(venue, now);"), "beat index latched");
+            Check.True(toast.Contains("if (beat < 0 || _barToastLastBeat[venue] == beat) continue;"), "one toast per beat pulse (cooldown)");
+            Check.True(toast.Contains("!patron.IsClusterDwelling") && toast.Contains("AmbientTownRules.PlanarDistance(spot.x, spot.z, anchorX, anchorZ) > AmbientTownRules.BarToastPatronRange"), "counts only dwelling clustered patrons near the venue anchor");
+            Check.True(toast.Contains("if (patrons < AmbientTownRules.BarToastMinPatrons) continue;"), "at least 2 patrons required");
+            Check.True(toast.Contains("if (AmbientTownRules.ShouldBarToast(patrons, phase, false))"), "gate from the pure rule");
+            Check.True(toast.Contains("if (patron.TryPlayToastLead()) lead = patron;"), "one lead patron raises (skips gesturing bodies)");
+            Check.True(toast.Contains("patron.ScheduleToastReply();"), "neighbours answer 0.35 s later");
+            Check.True(toast.Contains("_barToastLastBeat[venue] = beat;"), "beat latched after evaluation");
+            Check.False(toast.Contains("salePoint") || toast.Contains("_active."), "toast tick never touches the sale queue");
+            Check.False(toast.Contains("GameObject.Find") || toast.Contains("FindAnyObjectByType") || toast.Contains("GetComponent"), "no per-frame lookups in the toast tick");
+            Check.False(toast.Contains("new GameObject") || toast.Contains("AddComponent") || toast.Contains("VfxSpawner"), "no new scene objects / VFX from the toast beat");
+            Check.True(MethodBody(spawner, "private void EnsureClusterVenues()").Contains("_barToastLastBeat[i] = int.MinValue;"), "beat latches initialised to -1-equivalent (never beat 0 at start)");
+
+            // landmark clearance wiring
+            string spawnIdle = MethodBody(spawner, "public CustomerBrain SpawnIdleClusterOne()");
+            Check.True(spawnIdle.Contains("AmbientTownRules.ClearLandmarks(spotX, spotZ, _clusterLandmarkX, _clusterLandmarkZ, _clusterLandmarkCount, AmbientTownRules.LandmarkClearanceRadius, out clearX, out clearZ)"), "cluster spot cleared against the venue door anchors");
+            Check.True(spawnIdle.Contains("spotX = clearX;") && spawnIdle.Contains("spotZ = clearZ;"), "cleared spot applied");
+            string venues = MethodBody(spawner, "private void EnsureClusterVenues()");
+            Check.True(venues.Contains("_clusterLandmarkCount = 0;") && venues.Contains("_clusterLandmarkX[_clusterLandmarkCount] = p.x;"), "door anchors collected once as landmark anchors");
+            Check.Equal(1, CountOccurrencesIn(spawner, "_active.Add(customer);"), "sale list only gets SpawnOne customers");
+            Check.Equal(1, CountOccurrencesIn(spawner, "salePoint.RegisterCustomer(customer)"), "only SpawnOne registers at the SalePoint");
+        }
+
+        // ------------------------------------------------------------------ 23. Wave 5 source guards: wanted cop scan
+
+        private static void AmbientTown_SourceGuards_Wave5_CopScan()
+        {
+            string cop = ReadSource("Gameplay/AI/CopBrain.cs");
+            string code = string.Join("\n", Array.FindAll(cop.Split('\n'), line => !line.TrimStart().StartsWith("//")));
+
+            Check.True(cop.Contains("private bool _scanning;") && cop.Contains("private int _scanIndex;") && cop.Contains("private float _sinceScan;"), "scan state fields");
+            Check.True(cop.Contains("private float scanYieldRange = AmbientTownRules.CopScanPlayerClearance;"), "scan yield range defaults to the rule (3 m)");
+            string update = MethodBody(cop, "protected override void OnStateUpdate(NpcState state)");
+            Check.True(update.Contains("if (state == NpcState.Idle || state == NpcState.Travel) wanted = InvestigationProbe.IsWanted();"), "wanted read only in patrol states");
+            string idleCase = update.Substring(update.IndexOf("case NpcState.Idle:", StringComparison.Ordinal));
+            idleCase = idleCase.Substring(0, idleCase.IndexOf("case NpcState.Travel:", StringComparison.Ordinal));
+            Check.True(idleCase.Contains("if (WaypointCount == 0)") && idleCase.Contains("if (UpdateWantedScan(wanted)) break;"), "scan hooks into the waypoint Idle pause only");
+            Check.True(idleCase.IndexOf("if (UpdateWantedScan(wanted)) break;", StringComparison.Ordinal) > idleCase.IndexOf("if (WaypointCount == 0)", StringComparison.Ordinal), "scan skipped when the cop has no route");
+            string workCase = update.Substring(update.IndexOf("case NpcState.Work:", StringComparison.Ordinal));
+            workCase = workCase.Substring(0, workCase.IndexOf("case NpcState.Leave:", StringComparison.Ordinal));
+            Check.False(workCase.Contains("Scan"), "Work (stop / arrest) never runs or interrupts the scan");
+            Check.True(workCase.Contains("if (StateTime >= stopDurationSec) ChangeState(NpcState.Idle);"), "Work stop duration unchanged");
+            string travelCase = update.Substring(update.IndexOf("case NpcState.Travel:", StringComparison.Ordinal));
+            travelCase = travelCase.Substring(0, travelCase.IndexOf("case NpcState.Work:", StringComparison.Ordinal));
+            Check.True(travelCase.Contains("_sinceScan = wanted ? _sinceScan + TickDelta : 0f;"), "patrol clock accumulates in Travel");
+            Check.False(travelCase.Contains("ApplyScanYaw") || travelCase.Contains("BeginScan"), "scan sweep never starts while walking");
+
+            string scan = MethodBody(cop, "private bool UpdateWantedScan(bool wanted)");
+            Check.True(scan.Contains("AmbientTownRules.ShouldContinueCopScan(wanted, playerDistance, _scanElapsed, _scanDuration, scanYieldRange)"), "continue gate from the pure rule (yields on wanted clear / player close)");
+            Check.True(scan.Contains("AmbientTownRules.CopScanYaw(_scanElapsed, _scanDuration, _scanAmplitude)"), "sweep yaw from the pure rule");
+            Check.True(scan.Contains("AmbientTownRules.ShouldCopScan(true, true, _sinceScan, _scanIndex)"), "trigger gate from the pure rule");
+            Check.True(scan.Contains("if (!wanted)") && scan.Contains("_sinceScan = 0f;"), "cooldown resets when wanted clears");
+            Check.False(scan.Contains("GameManager") || scan.Contains("VfxSpawner") || scan.Contains("new "), "scan logic pure presentation, no state writes / VFX");
+            Check.True(cop.Contains("_scanDuration = AmbientTownRules.CopScanDuration(_scanIndex);") && cop.Contains("_scanAmplitude = AmbientTownRules.CopScanAmplitude(_scanIndex);"), "scan duration / amplitude rolled deterministically per scan index");
+            string yaw = MethodBody(cop, "private void ApplyScanYaw(float yaw)");
+            Check.True(yaw.Contains("_scanPivot.localRotation = _scanPivotBase * Quaternion.Euler(0f, yaw, 0f);"), "additive local rotation on the visual pivot (root / NavMeshAgent untouched)");
+            Check.False(yaw.Contains("transform.position") || yaw.Contains("SetDestination"), "scan never fights root navigation");
+            string end = MethodBody(cop, "private void EndScan(bool complete)");
+            Check.True(end.Contains("if (_scanPivot != null) _scanPivot.localRotation = _scanPivotBase;"), "pivot rotation restored on exit");
+            Check.True(end.Contains("if (complete) _scanIndex = _scanIndex < int.MaxValue ? _scanIndex + 1 : 0;"), "scan sequence advances only on completion");
+            Check.True(MethodBody(cop, "private void ResolveScanPivot()").Contains("else if (transform.childCount > 0) _scanPivot = transform.GetChild(0);"), "pivot is the character child (scanVisual override, else first child, else root)");
+            Check.True(MethodBody(cop, "protected override void OnStateExit(NpcState state)").Contains("if (state == NpcState.Idle && _scanning) EndScan(false);"), "scan cancelled on Idle exit");
+            Check.True(MethodBody(cop, "public void PreparePatrol(Transform exit, int waypointIndexOverride = -1)").Contains("if (_scanning) EndScan(false);"), "pool reuse cancels any active scan");
+            Check.False(code.Contains("GameManager"), "CopBrain never touches GameManager (pure-brain guard)");
+            Check.False(code.Contains("private void Update()"), "no per-frame Update added");
+            Check.False(code.Contains("new GameObject") || code.Contains("AddComponent") || code.Contains("Physics."), "no new scene objects added for the scan");
+            Check.False(cop.Contains("VfxSpawner.Play("), "scan adds no VFX");
+            Check.False(cop.Contains("Quaternion.LookRotation"), "no snap rotation");
+        }
+
     }
 }

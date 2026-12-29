@@ -39,6 +39,14 @@ namespace Underlord.Gameplay
     ///     queued through the same impulse slots / clamp / unscaled clock / CameraBob gate — the
     ///     camera dips down and returns. Movement (planar acceleration, gravity, grounded stick) is
     ///     unchanged; the detector only reads IsGrounded and _verticalVelocity.
+    ///   Sprint breath settle (Wave 5): stopping from a sprint (previous frame IsSprinting, now not
+    ///     sprinting with no Move input and the pre-deceleration planar speed still at/above
+    ///     CameraFeel.SprintSettleMinSpeed 3.9 m/s) starts a tiny settle over
+    ///     CameraFeel.SprintSettleDuration 0.35 s via CameraFeel.SprintSettleAmplitude(speed, true, age):
+    ///     a decaying sine (scale bound 0.025 m, actual peak ~0.015 m) added to the camera
+    ///     localPosition on top of base + bob — forward = +settle, vertical = -settle * 0.45 — on
+    ///     scaled dt. Skipped + cleared when AccessibilityState.CameraBob (or headBobEnabled) is off,
+    ///     reset on disable / restore / enable. It never touches _planarVelocity or Move.
     ///
     /// This component holds view state only (yaw/pitch, planar and vertical velocity, bob phase,
     /// cursor lock). It touches no gameplay state and never references GameManager. plan.html
@@ -168,6 +176,11 @@ namespace Underlord.Gameplay
         private float _airborneSeconds;
         private int _landingDipCount;
         private float _lastLandingDipAmplitude;
+        private bool _wasSprinting;
+        private bool _sprintSettleActive;
+        private float _sprintSettleAge;
+        private float _sprintSettleSpeed;
+        private float _sprintSettleOffset;
 
         /// <summary>True while the cursor is locked and look/move input is being read.</summary>
         public bool CursorLocked { get { return _cursorLocked; } }
@@ -231,6 +244,15 @@ namespace Underlord.Gameplay
 
         /// <summary>Magnitude (metres) of the last landing dip queued (0 none yet / reset on disable); the camera dips -this on Vertical.</summary>
         public float LastLandingDipAmplitude { get { return _lastLandingDipAmplitude; } }
+
+        /// <summary>True while the sprint breath settle is playing (started when stopping from a sprint; ~0.35 s).</summary>
+        public bool SprintSettleActive { get { return _sprintSettleActive; } }
+
+        /// <summary>Seconds elapsed in the current sprint breath settle (0 when inactive).</summary>
+        public float SprintSettleAge { get { return _sprintSettleAge; } }
+
+        /// <summary>Forward settle offset (metres) applied to the camera this frame (0 when inactive / CameraBob off).</summary>
+        public float SprintSettleOffset { get { return _sprintSettleOffset; } }
 
         /// <summary>
         /// Queues a vertical decaying-sine camera knock: amplitudeMeters * sin(2*pi*frequencyHz*age) *
@@ -322,6 +344,8 @@ namespace Underlord.Gameplay
             _bobPhase = 0f;
             _bobAmplitude = 0f;
             IsSprinting = false;
+            _wasSprinting = false;
+            ClearSprintSettle();
             _wasGrounded = true;
             _airborneSeconds = 0f;
             GameSettingsState.Changed += OnSettingsChanged;
@@ -340,6 +364,8 @@ namespace Underlord.Gameplay
             _unlockedByEscape = false;
             _planarVelocity = Vector3.zero;
             IsSprinting = false;
+            _wasSprinting = false;
+            ClearSprintSettle();
             _wasGrounded = true;
             _airborneSeconds = 0f;
             _lastLandingDipAmplitude = 0f;
@@ -363,6 +389,7 @@ namespace Underlord.Gameplay
         {
             if (AccessibilityState.CameraBob) return;
             _bobAmplitude = 0f;
+            ClearSprintSettle();
             ClearImpulses();
             _impulseOffset = Vector3.zero;
             if (cameraTransform != null && cameraTransform != transform) cameraTransform.localPosition = _cameraBaseLocalPosition;
@@ -561,6 +588,7 @@ namespace Underlord.Gameplay
             float speed = walkSpeed * (sprinting ? sprintMultiplier : 1f);
             if (speed < 0f) speed = 0f;
 
+            float planarSpeedBefore = _planarVelocity.magnitude;
             Vector3 target = hasInput ? wish * speed : Vector3.zero;
             bool groundedBeforeMove = _controller != null && _controller.isGrounded;
             float rate = groundedBeforeMove
@@ -571,6 +599,7 @@ namespace Underlord.Gameplay
             _planarVelocity = Vector3.MoveTowards(_planarVelocity, target, rate * dt);
             _planarVelocity.y = 0f;
             IsSprinting = sprinting;
+            UpdateSprintSettle(planarSpeedBefore, sprinting, hasInput);
 
             UpdateVerticalVelocity(dt, groundedBeforeMove);
             if (_controller != null)
@@ -632,6 +661,33 @@ namespace Underlord.Gameplay
             }
         }
 
+        /// <summary>
+        /// Sprint breath settle trigger (view state only; no movement change). On the frame the
+        /// player stops from a sprint (last frame sprinting, this frame not sprinting with no Move
+        /// input, pre-deceleration planar speed still at/above CameraFeel.SprintSettleMinSpeed)
+        /// starts the settle from that speed. Releasing Sprint while still walking does not trigger
+        /// (the FOV ease covers that); a stop during UI-blocked input can trigger and freezes with
+        /// dt = 0. CameraBob off / head bob off clears it inside UpdateCameraPolish.
+        /// </summary>
+        private void UpdateSprintSettle(float planarSpeedBefore, bool sprinting, bool hasInput)
+        {
+            bool wasSprinting = _wasSprinting;
+            _wasSprinting = sprinting;
+            if (!wasSprinting || sprinting || hasInput) return;
+            if (planarSpeedBefore < CameraFeel.SprintSettleMinSpeed) return;
+            _sprintSettleActive = true;
+            _sprintSettleAge = 0f;
+            _sprintSettleSpeed = planarSpeedBefore;
+        }
+
+        private void ClearSprintSettle()
+        {
+            _sprintSettleActive = false;
+            _sprintSettleAge = 0f;
+            _sprintSettleSpeed = 0f;
+            _sprintSettleOffset = 0f;
+        }
+
         private void CacheCameraBase()
         {
             _camera = null;
@@ -664,6 +720,8 @@ namespace Underlord.Gameplay
         {
             _bobPhase = 0f;
             _bobAmplitude = 0f;
+            _wasSprinting = false;
+            ClearSprintSettle();
             ClearImpulses();
             _impulseOffset = Vector3.zero;
             if (cameraTransform != null && cameraTransform != transform)
@@ -700,12 +758,36 @@ namespace Underlord.Gameplay
             _bobAmplitude = Mathf.MoveTowards(_bobAmplitude, bobMoving ? 1f : 0f, dt * BobEaseRate);
             _bobAmplitude = Mathf.Clamp01(_bobAmplitude);
 
+            // Sprint breath settle (Wave 5): tiny decaying forward/vertical settle after stopping from
+            // a sprint, sampled on scaled dt and skipped/cleared with CameraBob (or head bob) off.
+            float settle = 0f;
+            if (bobAllowed && _sprintSettleActive)
+            {
+                settle = CameraFeel.SprintSettleAmplitude(_sprintSettleSpeed, true, _sprintSettleAge);
+                _sprintSettleAge += dt;
+                if (_sprintSettleAge >= CameraFeel.SprintSettleDuration)
+                {
+                    _sprintSettleActive = false;
+                    _sprintSettleAge = 0f;
+                    _sprintSettleSpeed = 0f;
+                }
+            }
+            else if (!bobAllowed && _sprintSettleActive)
+            {
+                ClearSprintSettle();
+            }
+            _sprintSettleOffset = settle;
+
             Vector3 offset = Vector3.zero;
             if (bobAllowed && _bobAmplitude > 0f)
             {
                 float vertical = Mathf.Sin(_bobPhase * 2f) * bobVertical * _bobAmplitude;
                 float lateral = Mathf.Sin(_bobPhase) * bobLateral * _bobAmplitude;
                 offset = Vector3.up * vertical + transform.right * lateral;
+            }
+            if (settle != 0f)
+            {
+                offset += Vector3.forward * settle + Vector3.up * (-settle * CameraFeel.SprintSettleVerticalShare);
             }
 
             // Camera impulses (CameraFeel): stacked decaying sines / pulses on UNSCALED time so a knock

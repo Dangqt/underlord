@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 using Underlord.Gameplay.Characters;
 using Underlord.Gameplay.Characters.Nameplates;
@@ -12,8 +14,12 @@ namespace Underlord.Core.Tests
     /// and the ProceduralCharacter model path. These run against the REAL imported FBX assets, so they are
     /// the Unity-side verification of: Resources paths, the "&lt;Key&gt;" root + "Head" child hierarchy,
     /// the neck-pivot origin of Head, orientation (upright, feet at y=0), uniform scaling to
-    /// recipe.Height, the material names produced by CharacterImportBuilder (M_&lt;Key&gt;_&lt;role&gt;; CustomerA /
-    /// CustomerB may share role materials named M_CharShared_&lt;role&gt; under Art/Materials/Characters/Shared/),
+    /// recipe.Height, the material names produced by CharacterImportBuilder (untextured slots share role materials
+    /// under Art/Materials/Characters/Shared/: palette roles M_CharShared_&lt;role&gt;, fixed roles
+    /// M_CharShared_&lt;group&gt;_&lt;role&gt; (Plan B', e.g. M_CharShared_3a3a3as35_glasses) or role-only
+    /// M_CharShared_&lt;role&gt; (the CustomerA/CustomerB proof set); only textured roles keep M_&lt;Key&gt;_&lt;role&gt;
+    /// — Darlene top. The non-customer presets on main are still on the pre-consolidation per-model
+    /// M_&lt;Key&gt;_&lt;role&gt; layout until the Plan B' builder runs, so each preset must be uniformly one layout),
     /// the MaterialPropertyBlock palette paint (8 palette roles only), the split limb children
     /// (LegL/LegR on Darlene; LegL/LegR/ArmL/ArmR on CustomerA/CustomerB/Cop/Botanist; none on
     /// Player/Randy/Shopkeeper), the CharacterWalkAnimator hook (T-077) and Rosa the Botanist
@@ -38,14 +44,100 @@ namespace Underlord.Core.Tests
 
         private static readonly string[] PresetKeys = { "Player", "Darlene", "Randy", "Shopkeeper", "Cop", "CustomerA", "CustomerB", "Botanist" };
 
-        // Wave 4: CustomerA / CustomerB share role materials under Art/Materials/Characters/Shared/
-        // (M_CharShared_<role>.mat) — see docs/team/customer-mat-proof-review.md. Every other model key keeps
-        // its strict per-model M_<Key>_<role>.mat names. The role tokens bound by each customer are fixed:
-        private static readonly string[] CustomerAPaletteRoles = { "skin", "hair", "top", "topAccent", "apron", "bottom", "shoes", "accessory" };
-        private static readonly string[] CustomerAFixedRoles = { "cuff", "eye", "hatMesh", "mouth", "sclera", "sole", "stubble", "woodDark" };
-        private static readonly string[] CustomerBPaletteRoles = { "skin", "hair", "top", "topAccent", "bottom", "shoes" };
-        private static readonly string[] CustomerBFixedRoles = { "cuff", "eye", "mouth", "sclera", "sole", "woodDark" };
-        private const string SharedCustomerMaterialPrefix = "M_CharShared_";
+        // Wave 5 (docs/design/character-material-consolidation.md §2.1 / §5a / §5c): material consolidation.
+        // Plan B′ binds every untextured slot to a shared role material under Art/Materials/Characters/Shared/:
+        //   palette roles (8)  -> M_CharShared_<role>                                e.g. M_CharShared_skin
+        //   fixed roles (23)   -> M_CharShared_<group>_<role>                       e.g. M_CharShared_3a3a3as35_glasses
+        //                         <group> = "<6 hex>s<smoothness digits>" (regex below)
+        //   textured roles     -> M_<Key>_<role> (own name)                         Darlene top = M_Darlene_top
+        // The live main working tree is mid-rollout: CustomerA/CustomerB use the 16-material shared proof set
+        // (role-only M_CharShared_<role> for palette + fixed roles) while Player/Darlene/Randy/Shopkeeper/Cop/
+        // Botanist still bind per-model M_<Key>_<role> materials. The test therefore accepts both the legacy
+        // per-model layout and the shared layout, but demands each preset be uniformly one of the two: once a
+        // preset has any shared slot, every non-textured slot on it must be shared (own-name only for textured
+        // roles); a fixed role is accepted as role-only M_CharShared_<role> (CustomerA/B proof / Phase B shape)
+        // or grouped M_CharShared_<group>_<role> (Plan B′); legacy own-name is accepted only as a whole-preset layout.
+        private const string SharedMaterialPrefix = "M_CharShared_";
+        private const string MaterialFolderPath = "Assets/_Project/Art/Materials/Characters/";
+        private const string SharedMaterialFolderPath = MaterialFolderPath + "Shared/";
+        private const string LitShaderName = "Universal Render Pipeline/Lit";
+        private const string CharacterToneShaderName = "Underlord/CharacterTone";
+        private const string CharacterTonePropertyName = "CharacterTone";
+        private const float ColorEpsilon = 1e-5f;
+        private const float SmoothnessEpsilon = 1e-3f;
+        private const string DarleneTopMaterialName = "M_Darlene_top";
+
+        // Plan B′ fixed-role group token: 6 hex digits + 's' + 1-2 smoothness digits (e.g. 3a3a3as35); case-insensitive.
+        private static readonly Regex SharedFixedGroupPattern = new Regex("^[0-9a-f]{6}s[0-9]{1,2}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        // §5a measured palette role counts per preset, in PresetKeys order (7, 6, 7, 7, 8, 8, 6, 8).
+        private static readonly int[] ExpectedPaletteRoleCounts = { 7, 6, 7, 7, 8, 8, 6, 8 };
+
+        private sealed class PresetRoleTable
+        {
+            public readonly string[] PaletteRoles;
+            public readonly string[] FixedRoles;
+            public readonly string[] TexturedRoles;
+
+            public PresetRoleTable(string[] paletteRoles, string[] fixedRoles, string[] texturedRoles)
+            {
+                PaletteRoles = paletteRoles;
+                FixedRoles = fixedRoles;
+                TexturedRoles = texturedRoles;
+            }
+
+            public HashSet<string> AllRoles()
+            {
+                HashSet<string> all = new HashSet<string>(System.StringComparer.Ordinal);
+                for (int i = 0; i < PaletteRoles.Length; i++) all.Add(PaletteRoles[i]);
+                for (int i = 0; i < FixedRoles.Length; i++) all.Add(FixedRoles[i]);
+                return all;
+            }
+
+            public bool IsTextured(string role)
+            {
+                return System.Array.IndexOf(TexturedRoles, role) >= 0;
+            }
+        }
+
+        // §5a / §2.1 expected role sets per preset (bound roles unchanged by consolidation). Counts:
+        // Player 12, Darlene 21, Randy 13, Shopkeeper 18, Cop 16, CustomerA 16, CustomerB 12, Botanist 19.
+        // Textured roles: Darlene top only (T_Char_FlannelPlaid, M_Darlene_top); none on the other 7 presets.
+        private static readonly Dictionary<string, PresetRoleTable> PresetRoles = new Dictionary<string, PresetRoleTable>(System.StringComparer.Ordinal)
+        {
+            { "Player", new PresetRoleTable(
+                new[] { "accessory", "bottom", "hair", "shoes", "skin", "top", "topAccent" },
+                new[] { "eye", "lapel", "mouth", "sclera", "sole" },
+                new string[0]) },
+            { "Darlene", new PresetRoleTable(
+                new[] { "bottom", "hair", "shoes", "skin", "top", "topAccent" },
+                new[] { "bottle", "bottleCap", "capBill", "cuff", "eye", "hat", "hatMesh", "label", "mouth", "patch", "sclera", "sole", "undershirt", "wood", "woodDark" },
+                new[] { "top" }) },
+            { "Randy", new PresetRoleTable(
+                new[] { "apron", "bottom", "hair", "shoes", "skin", "top", "topAccent" },
+                new[] { "eye", "mouth", "sclera", "shirt", "sole", "woodDark" },
+                new string[0]) },
+            { "Shopkeeper", new PresetRoleTable(
+                new[] { "apron", "bottom", "hair", "shoes", "skin", "top", "topAccent" },
+                new[] { "belt", "cuff", "eye", "glasses", "lens", "metal", "mouth", "sclera", "sole", "stubble", "woodDark" },
+                new string[0]) },
+            { "Cop", new PresetRoleTable(
+                new[] { "accessory", "apron", "bottom", "hair", "shoes", "skin", "top", "topAccent" },
+                new[] { "belt", "eye", "gold", "metal", "mouth", "sclera", "sole", "woodDark" },
+                new string[0]) },
+            { "CustomerA", new PresetRoleTable(
+                new[] { "accessory", "apron", "bottom", "hair", "shoes", "skin", "top", "topAccent" },
+                new[] { "cuff", "eye", "hatMesh", "mouth", "sclera", "sole", "stubble", "woodDark" },
+                new string[0]) },
+            { "CustomerB", new PresetRoleTable(
+                new[] { "bottom", "hair", "shoes", "skin", "top", "topAccent" },
+                new[] { "cuff", "eye", "mouth", "sclera", "sole", "woodDark" },
+                new string[0]) },
+            { "Botanist", new PresetRoleTable(
+                new[] { "accessory", "apron", "bottom", "hair", "shoes", "skin", "top", "topAccent" },
+                new[] { "cuff", "eye", "hat", "label", "metal", "mouth", "patch", "sclera", "sole", "wood", "woodDark" },
+                new string[0]) },
+        };
 
         private readonly List<GameObject> _spawned = new List<GameObject>();
 
@@ -109,31 +201,40 @@ namespace Underlord.Core.Tests
         [Test]
         public void ImportedMaterialAssets_AreMappedTo_M_Key_Role()
         {
+            HashSet<string> allSharedNames = new HashSet<string>(System.StringComparer.Ordinal);
+            Dictionary<string, HashSet<string>> sharedNamesByRole = new Dictionary<string, HashSet<string>>(System.StringComparer.Ordinal);
+            HashSet<string> allSharedRoleTokens = new HashSet<string>(System.StringComparer.Ordinal);
+            HashSet<string> allTexturedNames = new HashSet<string>(System.StringComparer.Ordinal);
+            HashSet<string> allOwnNonTexturedNames = new HashSet<string>(System.StringComparer.Ordinal);
+            HashSet<string> sharedLayoutRoleUnion = new HashSet<string>(System.StringComparer.Ordinal);
+            HashSet<string> allPresetRoleUnion = new HashSet<string>(System.StringComparer.Ordinal);
+            int sharedLayoutKeys = 0;
+            int legacyDistinctNamesExpected = 0;
+            int nonTexturedSlotsTotal = 0;
+            int sharedSlotsTotal = 0;
+            int ownNonTexturedSlotsTotal = 0;
+
             for (int i = 0; i < PresetKeys.Length; i++)
             {
                 string key = PresetKeys[i];
+                PresetRoleTable roleTable = PresetRoles[key];
+                Assert.IsNotNull(roleTable, key + ": expected role table present");
+                Assert.AreEqual(ExpectedPaletteRoleCounts[i], roleTable.PaletteRoles.Length,
+                    key + ": §5a palette role count for " + key + " (7,6,7,7,8,8,6,8)");
                 GameObject prefab = CharacterModelLibrary.Load(key);
                 Assert.IsNotNull(prefab, key + ": model not loaded");
                 Renderer[] renderers = CharacterModelLibrary.CollectRenderers(prefab);
                 Assert.GreaterOrEqual(renderers.Length, 2, key + ": body + head renderers");
 
-                // Wave 4 shared-role proof: CustomerA / CustomerB may bind M_CharShared_<role> materials
-                // (one material per role under Art/Materials/Characters/Shared/); every other key keeps the
-                // strict per-model M_<Key>_<role> names.
-                bool allowsShared = key == "CustomerA" || key == "CustomerB";
-                string prefix = "M_" + key + "_";
-                string[] paletteRoles = key == "CustomerA" ? CustomerAPaletteRoles : CustomerBPaletteRoles;
-                string[] fixedRoles = key == "CustomerA" ? CustomerAFixedRoles : CustomerBFixedRoles;
-                HashSet<string> expectedRoles = null;
-                if (allowsShared)
-                {
-                    expectedRoles = new HashSet<string>(System.StringComparer.Ordinal);
-                    for (int p = 0; p < paletteRoles.Length; p++) expectedRoles.Add(paletteRoles[p]);
-                    for (int f = 0; f < fixedRoles.Length; f++) expectedRoles.Add(fixedRoles[f]);
-                }
+                HashSet<string> expectedRoles = roleTable.AllRoles();
+                for (int e = 0; e < roleTable.PaletteRoles.Length; e++) allPresetRoleUnion.Add(roleTable.PaletteRoles[e]);
+                for (int f = 0; f < roleTable.FixedRoles.Length; f++) allPresetRoleUnion.Add(roleTable.FixedRoles[f]);
+
                 HashSet<string> seenRoles = new HashSet<string>(System.StringComparer.Ordinal);
                 HashSet<string> seenPaletteRoles = new HashSet<string>(System.StringComparer.Ordinal);
                 int paletteSlots = 0;
+                int sharedSlotsOnKey = 0;
+                int ownNonTexturedSlotsOnKey = 0;
                 for (int r = 0; r < renderers.Length; r++)
                 {
                     Material[] mats = renderers[r].sharedMaterials;
@@ -142,43 +243,255 @@ namespace Underlord.Core.Tests
                     {
                         Material m = mats[s];
                         Assert.IsNotNull(m, key + ": renderer " + r + " slot " + s + " is null");
-                        bool ownName = m.name.StartsWith(prefix, System.StringComparison.Ordinal);
-                        bool sharedName = allowsShared && m.name.StartsWith(SharedCustomerMaterialPrefix, System.StringComparison.Ordinal);
-                        Assert.IsTrue(ownName || sharedName,
-                            "material '" + m.name + "' should be named '" + prefix + "<role>'"
-                            + (allowsShared ? " or '" + SharedCustomerMaterialPrefix + "<role>' (shared CustomerA/CustomerB role material)" : "")
-                            + " (CharacterImportBuilder remap; raw inline FBX materials mean the builder has not run)");
                         string role = CharacterModelLibrary.RoleOf(m);
                         Assert.IsFalse(string.IsNullOrEmpty(role), key + ": material '" + m.name + "' has no role after the last '_'");
                         Assert.IsFalse(role.IndexOf('_') >= 0, key + ": role token '" + role + "' of material '" + m.name + "' must not contain '_'");
-                        if (sharedName)
+                        Assert.IsTrue(expectedRoles.Contains(role),
+                            key + ": role '" + role + "' of material '" + m.name + "' is not one of the " + expectedRoles.Count + " roles bound by " + key);
+                        bool paletteRole = CharacterModelLibrary.IsPaletteRole(role);
+                        Assert.AreEqual(paletteRole, System.Array.IndexOf(roleTable.PaletteRoles, role) >= 0,
+                            key + ": role '" + role + "' (" + m.name + ") palette classification must match the authored role table");
+
+                        bool texturedRole = roleTable.IsTextured(role);
+                        string ownName = "M_" + key + "_" + role;
+                        bool ownExact = m.name == ownName;
+                        bool sharedPrefix = m.name.StartsWith(SharedMaterialPrefix, System.StringComparison.Ordinal);
+                        string assetPath = AssetDatabase.GetAssetPath(m);
+                        string context = key + " role '" + role + "' (" + m.name + ")";
+
+                        if (texturedRole)
                         {
-                            Assert.AreEqual(role, m.name.Substring(SharedCustomerMaterialPrefix.Length), key + ": shared material '" + m.name + "' must be M_CharShared_<role>");
-                            Assert.IsTrue(CharacterModelLibrary.IsPaletteRole(role) || expectedRoles.Contains(role),
-                                key + ": shared material '" + m.name + "' resolves to unknown role '" + role + "'");
+                            // Textured roles never collapse: own M_<Key>_<role> under the top-level Characters folder
+                            // (Darlene top -> M_Darlene_top, plaid _BaseMap, white _BaseColor).
+                            Assert.IsTrue(ownExact,
+                                context + ": textured role must be named '" + ownName + "' (own M_<Key>_<role> material), got '" + m.name + "'");
+                            Assert.AreEqual(MaterialFolderPath + m.name + ".mat", assetPath,
+                                context + ": textured material must live under '" + MaterialFolderPath + "' (not Shared/)");
+                            allTexturedNames.Add(m.name);
                         }
-                        if (expectedRoles != null)
+                        else if (sharedPrefix)
                         {
-                            Assert.IsTrue(expectedRoles.Contains(role),
-                                key + ": role '" + role + "' of material '" + m.name + "' is not one of the " + expectedRoles.Count + " roles bound by " + key);
-                            bool paletteRole = CharacterModelLibrary.IsPaletteRole(role);
-                            Assert.AreEqual(paletteRole, System.Array.IndexOf(paletteRoles, role) >= 0,
-                                key + ": role '" + role + "' (" + m.name + ") palette classification must match the authored role table");
-                            seenRoles.Add(role);
-                            if (paletteRole) seenPaletteRoles.Add(role);
+                            // Shared role material (Plan B′ / CustomerA-B proof set): palette roles are exactly
+                            // M_CharShared_<role>; fixed roles are M_CharShared_<group>_<role> (group regex) or,
+                            // for the CustomerA/B proof set live on main, role-only M_CharShared_<role>.
+                            Assert.IsTrue(IsValidSharedMaterialName(m.name, role, paletteRole),
+                                context + ": shared material name must be "
+                                + (paletteRole ? "'" + SharedMaterialPrefix + role + "' (palette)"
+                                    : "'" + SharedMaterialPrefix + role + "' (role-only proof) or '" + SharedMaterialPrefix + "<group>_" + role + "' with <group> = \"<6 hex>s<1-2 digits>\"")
+                                + ", got '" + m.name + "'");
+                            Assert.IsTrue(assetPath.StartsWith(SharedMaterialFolderPath, System.StringComparison.Ordinal),
+                                context + ": shared material must live under '" + SharedMaterialFolderPath + "', got '" + assetPath + "'");
+                            sharedSlotsOnKey++;
+                            sharedSlotsTotal++;
+                            allSharedNames.Add(m.name);
+                            allSharedRoleTokens.Add(role);
+                            HashSet<string> namesForRole;
+                            if (!sharedNamesByRole.TryGetValue(role, out namesForRole))
+                            {
+                                namesForRole = new HashSet<string>(System.StringComparer.Ordinal);
+                                sharedNamesByRole[role] = namesForRole;
+                            }
+                            namesForRole.Add(m.name);
                         }
-                        if (CharacterModelLibrary.IsPaletteRole(role)) paletteSlots++;
+                        else
+                        {
+                            // Legacy per-model layout (pre-consolidation): M_<Key>_<role> under the top-level folder.
+                            // Accepted only as a whole-preset layout (checked below) while the 6 non-customer presets
+                            // have not been migrated yet; never mixed with shared slots on the same preset.
+                            Assert.IsTrue(ownExact,
+                                context + ": untextured slot must be a shared role material '"
+                                + (paletteRole ? SharedMaterialPrefix + role : SharedMaterialPrefix + "<group>_" + role)
+                                + "' (Plan B′) or the legacy per-model '" + ownName + "', got '" + m.name + "'");
+                            Assert.AreEqual(MaterialFolderPath + m.name + ".mat", assetPath,
+                                context + ": legacy per-model material must live under '" + MaterialFolderPath + "', got '" + assetPath + "'");
+                            ownNonTexturedSlotsOnKey++;
+                            ownNonTexturedSlotsTotal++;
+                            allOwnNonTexturedNames.Add(m.name);
+                        }
+
+                        // Material content: URP Lit, no keywords, _Color == _BaseColor, smoothness per role, no textures
+                        // except the textured role (checked in here), no CharacterTone.
+                        AssertMaterialContent(m, role, texturedRole, context);
+
+                        seenRoles.Add(role);
+                        if (paletteRole)
+                        {
+                            seenPaletteRoles.Add(role);
+                            paletteSlots++;
+                        }
+                        nonTexturedSlotsTotal += texturedRole ? 0 : 1;
                     }
                 }
+
                 Assert.GreaterOrEqual(paletteSlots, 4, key + ": expected several palette-role material slots on the imported model");
-                if (expectedRoles != null)
+                // Roles bound per preset are unchanged by consolidation (shared M_CharShared_... or per-model
+                // M_<Key>_<role> names all resolve to the same role tokens).
+                Assert.AreEqual(JoinSorted(expectedRoles), JoinSorted(seenRoles),
+                    key + ": role tokens bound by the imported model must match the authored table (" + expectedRoles.Count + " roles)");
+                Assert.AreEqual(roleTable.PaletteRoles.Length, seenPaletteRoles.Count, key + ": distinct palette roles bound");
+                Assert.AreEqual(ExpectedPaletteRoleCounts[i], seenPaletteRoles.Count, key + ": distinct palette role count matches §5a");
+                Assert.IsTrue(sharedSlotsOnKey == 0 || ownNonTexturedSlotsOnKey == 0,
+                    key + ": non-textured slots must be uniformly shared (M_CharShared_...) or uniformly legacy per-model (M_" + key + "_<role>); found "
+                    + sharedSlotsOnKey + " shared and " + ownNonTexturedSlotsOnKey + " per-model");
+                Assert.Greater(sharedSlotsOnKey + ownNonTexturedSlotsOnKey, 0, key + ": expected at least one non-textured slot");
+                if (sharedSlotsOnKey > 0)
                 {
-                    // Shared role materials must not change which roles are bound:
-                    // CustomerA = 8 palette + 8 fixed = 16 roles; CustomerB = 6 palette + 6 fixed = 12 roles.
-                    Assert.AreEqual(JoinSorted(expectedRoles), JoinSorted(seenRoles),
-                        key + ": role tokens bound by the imported model (shared M_CharShared_<role> or per-model M_" + key + "_<role> must resolve to the same roles)");
-                    Assert.AreEqual(paletteRoles.Length, seenPaletteRoles.Count, key + ": distinct palette roles bound");
+                    sharedLayoutKeys++;
+                    for (int e = 0; e < roleTable.PaletteRoles.Length; e++)
+                    {
+                        if (!roleTable.IsTextured(roleTable.PaletteRoles[e])) sharedLayoutRoleUnion.Add(roleTable.PaletteRoles[e]);
+                    }
+                    for (int f = 0; f < roleTable.FixedRoles.Length; f++) sharedLayoutRoleUnion.Add(roleTable.FixedRoles[f]);
                 }
+                else
+                {
+                    // Legacy layout: one distinct material name per non-textured role on this preset (a material
+                    // can appear on several renderer slots of the same model, e.g. skin on body + head).
+                    foreach (string role in expectedRoles)
+                    {
+                        if (!roleTable.IsTextured(role)) legacyDistinctNamesExpected++;
+                    }
+                }
+            }
+
+            // ---- distinct-name assertions, computed from the scan (both the 575 proof state and Plan B′) ----------------
+            // Exactly one own-named textured material across the 8 presets: M_Darlene_top.
+            Assert.AreEqual(1, allTexturedNames.Count, "exactly one own-named textured material across the 8 presets");
+            Assert.IsTrue(allTexturedNames.Contains(DarleneTopMaterialName), "the textured material is '" + DarleneTopMaterialName + "'");
+            // Every role bound by a shared-layout preset is covered by a shared material name (16 roles for the
+            // CustomerA/CustomerB proof set today; 31 roles = 8 palette + 23 fixed once all 8 presets are shared).
+            Assert.AreEqual(JoinSorted(sharedLayoutRoleUnion), JoinSorted(allSharedRoleTokens),
+                "shared material role tokens must cover exactly the non-textured roles bound by the shared-layout presets");
+            Assert.AreEqual(sharedLayoutKeys > 0, allSharedNames.Count > 0, "shared material names present iff a preset uses the shared layout");
+            // Per role: palette roles have exactly one shared name (M_CharShared_<role>); fixed roles have at least one
+            // (role-only in the proof set / Phase B, or one per colour+gloss signature in Plan B′). The distinct-name
+            // count therefore follows from the scanned roles: == role tokens when role-only, >= when grouped.
+            foreach (KeyValuePair<string, HashSet<string>> kv in sharedNamesByRole)
+            {
+                if (CharacterModelLibrary.IsPaletteRole(kv.Key))
+                {
+                    Assert.AreEqual(1, kv.Value.Count, "palette role '" + kv.Key + "' must map to exactly one shared material name ("
+                        + SharedMaterialPrefix + kv.Key + "); got " + JoinSorted(kv.Value));
+                    Assert.IsTrue(kv.Value.Contains(SharedMaterialPrefix + kv.Key),
+                        "palette role '" + kv.Key + "' shared material must be '" + SharedMaterialPrefix + kv.Key + "'");
+                }
+                else
+                {
+                    Assert.GreaterOrEqual(kv.Value.Count, 1, "fixed role '" + kv.Key + "' has at least one shared material name");
+                }
+            }
+            Assert.GreaterOrEqual(allSharedNames.Count, allSharedRoleTokens.Count, "at least one shared material name per shared role token");
+            Assert.LessOrEqual(allSharedNames.Count, sharedSlotsTotal, "distinct shared names cannot exceed shared slots");
+            Assert.AreEqual(legacyDistinctNamesExpected, allOwnNonTexturedNames.Count,
+                "legacy per-model layout has one distinct M_<Key>_<role> name per non-textured role on its preset ("
+                + legacyDistinctNamesExpected + " names over " + ownNonTexturedSlotsTotal + " slots)");
+            Assert.AreEqual(nonTexturedSlotsTotal, sharedSlotsTotal + ownNonTexturedSlotsTotal,
+                "every non-textured slot is either shared (" + sharedSlotsTotal + ") or legacy per-model (" + ownNonTexturedSlotsTotal + ")");
+            if (sharedLayoutKeys == PresetKeys.Length)
+            {
+                // Plan B′ (or Phase B): all 8 presets migrated — every untextured slot is Shared; no M_<Key>_<role>
+                // name remains outside the textured role; shared role tokens == union of all preset roles (31).
+                Assert.AreEqual(0, allOwnNonTexturedNames.Count, "all presets shared: no untextured slot may keep an M_<Key>_<role> name");
+                Assert.AreEqual(JoinSorted(allPresetRoleUnion), JoinSorted(allSharedRoleTokens),
+                    "all presets shared: shared role tokens cover every role in the 8-preset table (8 palette + 23 fixed)");
+                Assert.AreEqual(nonTexturedSlotsTotal, sharedSlotsTotal, "all presets shared: every non-textured slot uses a shared material");
+            }
+            else
+            {
+                // Mid-rollout on main today: CustomerA/CustomerB shared proof set + the other presets still per-model.
+                Assert.Greater(sharedLayoutKeys, 0, "at least one preset on the shared layout");
+                Assert.Greater(allOwnNonTexturedNames.Count, 0, "unmigrated presets still use legacy per-model material names");
+            }
+            System.Console.WriteLine("[CharacterModelTests] presets shared-layout=" + sharedLayoutKeys + "/" + PresetKeys.Length
+                + ", distinct shared names=" + allSharedNames.Count + " over " + allSharedRoleTokens.Count + " role tokens"
+                + ", textured own=" + allTexturedNames.Count + ", legacy per-model names=" + allOwnNonTexturedNames.Count
+                + ", slots shared=" + sharedSlotsTotal + " legacy=" + ownNonTexturedSlotsTotal);
+        }
+
+        /// <summary>
+        /// §5a shared material name rule. Palette roles: exactly M_CharShared_&lt;role&gt; (no group). Fixed roles:
+        /// M_CharShared_&lt;group&gt;_&lt;role&gt; where &lt;group&gt; matches ^[0-9a-f]{6}s[0-9]{1,2}$ (Plan B′,
+        /// e.g. M_CharShared_3a3a3as35_glasses), or role-only M_CharShared_&lt;role&gt; for the CustomerA/CustomerB
+        /// proof set live on main (Phase A) / Phase B. Any other spelling is rejected.
+        /// </summary>
+        private static bool IsValidSharedMaterialName(string materialName, string role, bool paletteRole)
+        {
+            if (materialName == null || !materialName.StartsWith(SharedMaterialPrefix, System.StringComparison.Ordinal)) return false;
+            string suffix = materialName.Substring(SharedMaterialPrefix.Length);
+            if (paletteRole) return suffix == role;
+            if (suffix == role) return true;
+            int split = suffix.LastIndexOf('_');
+            if (split <= 0 || split >= suffix.Length - 1) return false;
+            string group = suffix.Substring(0, split);
+            string tailRole = suffix.Substring(split + 1);
+            return tailRole == role && SharedFixedGroupPattern.IsMatch(group);
+        }
+
+        /// <summary>Role-based URP Lit _Smoothness (same table as CharacterImportBuilder.SmoothnessFor).</summary>
+        private static float ExpectedSmoothnessFor(string role)
+        {
+            switch (role)
+            {
+                case "shoes": return 0.20f;
+                case "accessory": return 0.18f;
+                case "belt": return 0.18f;
+                case "wood":
+                case "woodDark": return 0.15f;
+                case "metal": return 0.45f;
+                case "gold": return 0.45f;
+                case "lens": return 0.55f;
+                case "bottle": return 0.55f;
+                case "bottleCap": return 0.30f;
+                case "glasses": return 0.35f;
+                case "eye": return 0.30f;
+                case "sole": return 0.15f;
+                case "mouth": return 0.15f;
+                case "hatHard": return 0.25f;
+                default: return 0.12f; // skin, hair, top, topAccent, apron, bottom, cuff, shirt, hat, hatMesh, capBill, label, stubble, lapel, undershirt
+            }
+        }
+
+        private static bool ColorsApproximatelyEqual(Color a, Color b, float epsilon)
+        {
+            return Mathf.Abs(a.r - b.r) <= epsilon && Mathf.Abs(a.g - b.g) <= epsilon
+                && Mathf.Abs(a.b - b.b) <= epsilon && Mathf.Abs(a.a - b.a) <= epsilon;
+        }
+
+        private static void AssertMaterialContent(Material m, string role, bool texturedRole, string context)
+        {
+            Assert.IsNotNull(m.shader, context + ": material has a shader");
+            Assert.AreEqual(LitShaderName, m.shader.name, context + ": material must use URP Lit");
+            Assert.AreNotEqual(CharacterToneShaderName, m.shader.name, context + ": material must not use the legacy CharacterTone shader");
+            Assert.IsFalse(m.HasProperty(CharacterTonePropertyName), context + ": material must not carry a CharacterTone property");
+            string[] keywords = m.shaderKeywords;
+            Assert.IsTrue(keywords == null || keywords.Length == 0,
+                context + ": material must have no shader keywords (m_ValidKeywords empty); got " + (keywords == null ? 0 : keywords.Length));
+            Assert.IsTrue(m.HasProperty("_BaseColor") && m.HasProperty("_Color"), context + ": material exposes _BaseColor and _Color");
+            Color baseColor = m.GetColor("_BaseColor");
+            Color legacyColor = m.GetColor("_Color");
+            Assert.IsTrue(ColorsApproximatelyEqual(baseColor, legacyColor, ColorEpsilon),
+                context + ": _Color " + legacyColor + " must equal _BaseColor " + baseColor);
+            Assert.IsTrue(m.HasProperty("_Smoothness"), context + ": material exposes _Smoothness");
+            float smoothness = m.GetFloat("_Smoothness");
+            Assert.Greater(smoothness, 0f, context + ": _Smoothness must be > 0");
+            Assert.That(smoothness, Is.EqualTo(ExpectedSmoothnessFor(role)).Within(SmoothnessEpsilon),
+                context + ": _Smoothness must match the role table for '" + role + "'");
+            if (texturedRole)
+            {
+                Assert.IsTrue(m.HasProperty("_BaseMap"), context + ": textured material exposes _BaseMap");
+                Texture baseMap = m.GetTexture("_BaseMap");
+                Assert.IsNotNull(baseMap, context + ": textured material must have a non-null _BaseMap (Darlene plaid)");
+                Assert.IsTrue(ColorsApproximatelyEqual(baseColor, Color.white, ColorEpsilon),
+                    context + ": textured material _BaseColor must be white; got " + baseColor);
+            }
+            else
+            {
+                string[] textureProps = m.GetTexturePropertyNames();
+                for (int t = 0; t < textureProps.Length; t++)
+                {
+                    Assert.IsNull(m.GetTexture(textureProps[t]), context + ": untextured material must not bind texture '" + textureProps[t] + "'");
+                }
+                Assert.IsNull(m.GetTexture("_BaseMap"), context + ": untextured material _BaseMap must be null");
             }
         }
 

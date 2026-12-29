@@ -23,6 +23,17 @@ namespace Underlord.Gameplay
     /// the pause (ping-pong ends turn around instead of snapping); Work turns to face a nearby
     /// player (else looks around). The cop yields to a player standing in its way while walking.
     ///
+    /// Wanted intersection scan (AAA Wave 5, additive, patrol Idle only): while the player is
+    /// wanted (InvestigationProbe.IsWanted) a cop pausing at a patrol waypoint (Idle with a
+    /// route) occasionally holds the pause 1.2..2.0 s and slowly sweeps its visual yaw +/-35..50
+    /// deg (AmbientTownRules.CopScanYaw over the pause, roll from CopScanDuration/Amplitude,
+    /// trigger every CopScanInterval 6..10 s via ShouldCopScan). The sweep is applied as an
+    /// additive LOCAL rotation on the cop's character child (scanVisual, else the first child,
+    /// else the root - restored exactly on exit) while the root / NavMeshAgent stays still and
+    /// neither FacePoint nor IdleLookAround runs, so root navigation is never fought. It yields
+    /// immediately when the wanted flag clears or the player steps within scanYieldRange (3 m),
+    /// never runs in Travel / Work (stop / arrest) / Leave, and never touches the strobe path.
+    ///
     /// VFX (VfxSpawner, Resources/VFX/*; all silent no-ops while the prefabs are absent):
     ///   VFX_PoliceStrobe - attached once to this cop at strobeOffset (0, 1.9, 0) while the cop
     ///            holds a stop (Work) OR while the player is wanted (wanted /
@@ -69,6 +80,12 @@ namespace Underlord.Gameplay
         [Tooltip("Seconds between wanted-state checks for the strobe while patrolling (cheap poll, not per frame).")]
         [SerializeField] private float strobePollSec = 0.5f;
 
+        [Header("Wanted scan pause (patrol only, presentation)")]
+        [Tooltip("Player distance (m): an active scan yields immediately when the player steps closer than this.")]
+        [SerializeField] private float scanYieldRange = AmbientTownRules.CopScanPlayerClearance;
+        [Tooltip("Optional character child whose local rotation carries the additive scan sweep. Empty: first child transform, else this transform.")]
+        [SerializeField] private Transform scanVisual;
+
         private int _waypointIndex;
         private int _direction = 1;
         private bool _leaveReached;
@@ -78,6 +95,17 @@ namespace Underlord.Gameplay
         private GameObject _strobe;
         private float _strobeScale;
         private float _nextStrobePoll;
+
+        // Wanted scan state: pause timer, rolled sweep params, cooldown clock and visual pivot.
+        private bool _scanning;
+        private float _scanElapsed;
+        private float _scanDuration;
+        private float _scanAmplitude;
+        private int _scanIndex;
+        private float _sinceScan;
+        private Transform _scanPivot;
+        private bool _scanPivotResolved;
+        private Quaternion _scanPivotBase;
 
         /// <summary>Raised once when a Leaving cop reaches its exit (or cannot walk) and should be pooled.</summary>
         public event Action<CopBrain> LeaveCompleted;
@@ -125,6 +153,9 @@ namespace Underlord.Gameplay
             _leaveUnreachable = false;
             _direction = 1;
             _waypointIndex = ClampIndex(waypointIndexOverride >= 0 ? waypointIndexOverride : startWaypointIndex, WaypointCount);
+            if (_scanning) EndScan(false);
+            _scanIndex = 0;
+            _sinceScan = 0f;
             SetStopAnimation(false);
             ResetIdleLook();
             ChangeState(NpcState.Idle);
@@ -195,11 +226,16 @@ namespace Underlord.Gameplay
         protected override void OnStateExit(NpcState state)
         {
             if (state == NpcState.Work) SetStopAnimation(false);
+            if (state == NpcState.Idle && _scanning) EndScan(false);
         }
 
         protected override void OnStateUpdate(NpcState state)
         {
             TickPresentationFx();
+            // Wanted read only while patrolling (Idle / Travel): Work (stop / arrest) and Leave
+            // never look at it, so a scan can never interrupt a stop or a chase.
+            bool wanted = false;
+            if (state == NpcState.Idle || state == NpcState.Travel) wanted = InvestigationProbe.IsWanted();
             switch (state)
             {
                 case NpcState.Idle:
@@ -209,6 +245,7 @@ namespace Underlord.Gameplay
                         IdleLookAround(TickDelta);
                         break;
                     }
+                    if (UpdateWantedScan(wanted)) break;
                     if (StateTime < waypointPauseSec)
                     {
                         // Pause at the waypoint: look around first, then turn around smoothly toward
@@ -221,6 +258,7 @@ namespace Underlord.Gameplay
                     break;
 
                 case NpcState.Travel:
+                    _sinceScan = wanted ? _sinceScan + TickDelta : 0f;
                     if (WaypointCount == 0)
                     {
                         ChangeState(NpcState.Idle);
@@ -292,6 +330,83 @@ namespace Underlord.Gameplay
         private void SetStopAnimation(bool value)
         {
             if (animator != null && !string.IsNullOrEmpty(stopBoolParam)) animator.SetBool(stopBoolParam, value);
+        }
+
+        // ------------------------------------------------------------------ wanted scan pause (patrol Idle only)
+
+        /// <summary>
+        /// Drives the wanted intersection scan while the cop pauses at a patrol waypoint. Returns
+        /// true while the scan owns the pause (the normal idle-look / turn / travel transition is
+        /// skipped that frame). While not scanning it advances the cooldown clock and starts a
+        /// scan when AmbientTownRules.ShouldCopScan allows it (wanted + patrol + 6..10 s since
+        /// the last scan) and the player is not within scanYieldRange. The sweep is an additive
+        /// local rotation on the visual pivot (character child); the root and NavMeshAgent stay
+        /// untouched. Yields immediately when wanted clears or the player steps close
+        /// (ShouldContinueCopScan) and restores the pivot rotation on every exit.
+        /// </summary>
+        private bool UpdateWantedScan(bool wanted)
+        {
+            if (_scanning)
+            {
+                Transform player = NpcPlayerProbe.Player;
+                float playerDistance = player != null ? FlatDistance(player.position, transform.position) : float.MaxValue;
+                _scanElapsed += TickDelta;
+                if (!AmbientTownRules.ShouldContinueCopScan(wanted, playerDistance, _scanElapsed, _scanDuration, scanYieldRange))
+                {
+                    EndScan(true);
+                    return false;
+                }
+                ApplyScanYaw(AmbientTownRules.CopScanYaw(_scanElapsed, _scanDuration, _scanAmplitude));
+                return true;
+            }
+            if (!wanted)
+            {
+                _sinceScan = 0f;
+                return false;
+            }
+            _sinceScan += TickDelta;
+            if (!AmbientTownRules.ShouldCopScan(true, true, _sinceScan, _scanIndex)) return false;
+            Transform target = NpcPlayerProbe.Player;
+            if (target != null && FlatDistance(target.position, transform.position) <= scanYieldRange) return false;
+            BeginScan();
+            ApplyScanYaw(AmbientTownRules.CopScanYaw(_scanElapsed, _scanDuration, _scanAmplitude));
+            return true;
+        }
+
+        private void BeginScan()
+        {
+            _scanning = true;
+            _scanElapsed = 0f;
+            _scanDuration = AmbientTownRules.CopScanDuration(_scanIndex);
+            _scanAmplitude = AmbientTownRules.CopScanAmplitude(_scanIndex);
+            ResolveScanPivot();
+            if (_scanPivot != null) _scanPivotBase = _scanPivot.localRotation;
+        }
+
+        /// <summary>Ends the scan: restores the pivot rotation; complete advances the scan sequence and resets the cooldown.</summary>
+        private void EndScan(bool complete)
+        {
+            if (!_scanning) return;
+            _scanning = false;
+            _scanElapsed = 0f;
+            if (_scanPivot != null) _scanPivot.localRotation = _scanPivotBase;
+            if (complete) _scanIndex = _scanIndex < int.MaxValue ? _scanIndex + 1 : 0;
+            _sinceScan = 0f;
+        }
+
+        private void ResolveScanPivot()
+        {
+            if (_scanPivotResolved) return;
+            _scanPivotResolved = true;
+            if (scanVisual != null) _scanPivot = scanVisual;
+            else if (transform.childCount > 0) _scanPivot = transform.GetChild(0);
+            else _scanPivot = transform;
+        }
+
+        private void ApplyScanYaw(float yaw)
+        {
+            if (_scanPivot == null) return;
+            _scanPivot.localRotation = _scanPivotBase * Quaternion.Euler(0f, yaw, 0f);
         }
 
         // ------------------------------------------------------------------ VFX (presentation only)

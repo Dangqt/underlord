@@ -486,19 +486,27 @@ namespace Underlord.EditorTools
             string outDir = Path.Combine(dir, "furn"); Directory.CreateDirectory(outDir);
             int ok = 0, total = 0;
 
-            // ---- City_Ashford interiors at dusk (t = 0.30): 6 original views + 4 depth-pass views ----
+            // ---- City_Ashford interiors at dusk (t = 0.30): 6 original + 4 depth-pass + 9 wave-5 views (5 grow room, 4 hardware) ----
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
             Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
-            string[] names = { "hw_door", "hw_west", "hw_east", "spur_front", "spur_pool", "spur_dart", "hw_paint", "hw_counter", "spur_bar", "spur_back" };
+            string[] names = { "hw_door", "hw_west", "hw_east", "spur_front", "spur_pool", "spur_dart", "hw_paint", "hw_counter", "spur_bar", "spur_back",
+                "grow_door", "grow_nutrient_wall", "grow_supply_rack", "grow_fan_east", "grow_back_duct",
+                "grow_timer_lintel", "hw_pegboard", "hw_rope_coil", "hw_counter_paint" };
             Vector3[] pos = {
                 new Vector3(46f, 1.65f, 20.6f), new Vector3(45.5f, 1.6f, 16.6f), new Vector3(50.5f, 1.6f, 15.6f),
                 new Vector3(26f, 1.65f, 20.2f), new Vector3(12.8f, 1.65f, 18.0f), new Vector3(11.8f, 1.6f, 15.8f),
-                new Vector3(51.0f, 1.6f, 9.0f), new Vector3(46.5f, 1.65f, 16.2f), new Vector3(13.0f, 1.65f, 18.6f), new Vector3(17.2f, 1.6f, 9.6f) };
+                new Vector3(51.0f, 1.6f, 9.0f), new Vector3(46.5f, 1.65f, 16.2f), new Vector3(13.0f, 1.65f, 18.6f), new Vector3(17.2f, 1.6f, 9.6f),
+                new Vector3(46.3f, 1.62f, 51.6f), new Vector3(46.55f, 1.52f, 54.30f), new Vector3(46.75f, 1.50f, 54.95f),
+                new Vector3(46.0f, 1.55f, 54.9f), new Vector3(45.6f, 1.50f, 54.6f),
+                new Vector3(46.45f, 1.55f, 55.40f), new Vector3(37.6f, 1.62f, 18.05f), new Vector3(36.6f, 1.62f, 13.50f), new Vector3(44.35f, 1.65f, 12.45f) };
             Vector3[] look = {
                 new Vector3(46f, 1.15f, 6f), new Vector3(36.2f, 1.0f, 16.5f), new Vector3(57.6f, 1.1f, 13.5f),
                 new Vector3(9f, 1.0f, 15f), new Vector3(7.9f, 0.85f, 16.9f), new Vector3(8.0f, 1.5f, 11.2f),
-                new Vector3(57.6f, 1.45f, 13.6f), new Vector3(46.0f, 2.1f, 10.6f), new Vector3(15.5f, 1.95f, 13.4f), new Vector3(8.6f, 1.15f, 2.9f) };
-            float[] fov = { 74f, 72f, 70f, 74f, 68f, 68f, 66f, 70f, 72f, 72f };
+                new Vector3(57.6f, 1.45f, 13.6f), new Vector3(46.0f, 2.1f, 10.6f), new Vector3(15.5f, 1.95f, 13.4f), new Vector3(8.6f, 1.15f, 2.9f),
+                new Vector3(46.45f, 1.25f, 55.6f), new Vector3(44.95f, 1.08f, 53.20f), new Vector3(44.86f, 1.05f, 55.40f),
+                new Vector3(47.75f, 2.15f, 53.95f), new Vector3(46.9f, 2.40f, 57.35f),
+                new Vector3(46.30f, 2.05f, 53.00f), new Vector3(34.28f, 1.78f, 18.05f), new Vector3(34.30f, 1.85f, 13.50f), new Vector3(44.35f, 1.32f, 10.55f) };
+            float[] fov = { 74f, 72f, 70f, 74f, 68f, 68f, 66f, 70f, 72f, 72f, 70f, 68f, 68f, 62f, 74f, 64f, 62f, 58f, 60f };
             total += names.Length;
             ok += FurnShoot(outDir, names, pos, look, fov);
 
@@ -507,13 +515,17 @@ namespace Underlord.EditorTools
             try { Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f); } catch (Exception e) { Debug.LogWarning("[RenderProbe] furniture tour: City_B DayNightLightingRig.ApplyAll skipped: " + e.Message); }
             // wave 3: +6 City_B cantina views (Red Mesa clutter: west wall, counter/backbar, arch + dart wall, door wall,
             // back room wheel, back-room keg/crate stack)
+            // wave 5: +3 City_B hardware views (east pegboard, west rope coil, counter display)
             string[] bNames = { "cb_hw_east", "cb_hw_mid", "cb_bar_front", "cb_bar_back", "cb_bar_dart",
-                "cb_bar_cantina_west", "cb_bar_cantina_counter", "cb_bar_cantina_arch", "cb_bar_cantina_door", "cb_bar_cantina_backroom", "cb_bar_cantina_backstack" };
+                "cb_bar_cantina_west", "cb_bar_cantina_counter", "cb_bar_cantina_arch", "cb_bar_cantina_door", "cb_bar_cantina_backroom", "cb_bar_cantina_backstack",
+                "cb_hw_pegboard", "cb_hw_west_coil", "cb_hw_counter_paint" };
             Vector3[] bPos = { new Vector3(53.0f, 1.6f, 15.0f), new Vector3(51.0f, 1.65f, 16.2f), new Vector3(84.5f, 1.65f, 19.2f), new Vector3(79.5f, 1.6f, 9.8f), new Vector3(72.4f, 1.6f, 15.5f),
-                new Vector3(71.6f, 1.6f, 19.6f), new Vector3(77.6f, 1.65f, 17.4f), new Vector3(72.4f, 1.65f, 14.6f), new Vector3(72.8f, 1.65f, 16.4f), new Vector3(77.6f, 1.65f, 8.4f), new Vector3(73.6f, 1.6f, 6.2f) };
+                new Vector3(71.6f, 1.6f, 19.6f), new Vector3(77.6f, 1.65f, 17.4f), new Vector3(72.4f, 1.65f, 14.6f), new Vector3(72.8f, 1.65f, 16.4f), new Vector3(77.6f, 1.65f, 8.4f), new Vector3(73.6f, 1.6f, 6.2f),
+                new Vector3(57.2f, 1.60f, 16.90f), new Vector3(41.0f, 1.60f, 16.35f), new Vector3(51.5f, 1.62f, 12.4f) };
             Vector3[] bLook = { new Vector3(61.6f, 1.3f, 19.2f), new Vector3(50.0f, 2.1f, 10.6f), new Vector3(79.5f, 1.95f, 13.4f), new Vector3(69.2f, 1.15f, 2.9f), new Vector3(69.4f, 1.6f, 11.2f),
-                new Vector3(66.3f, 1.55f, 19.2f), new Vector3(79.6f, 2.6f, 11.1f), new Vector3(68.2f, 2.4f, 11.1f), new Vector3(68.6f, 2.2f, 21.75f), new Vector3(82.4f, 1.7f, 2.3f), new Vector3(70.7f, 0.8f, 4.4f) };
-            float[] bFov = { 68f, 70f, 72f, 72f, 66f, 68f, 74f, 70f, 70f, 68f, 66f };
+                new Vector3(66.3f, 1.55f, 19.2f), new Vector3(79.6f, 2.6f, 11.1f), new Vector3(68.2f, 2.4f, 11.1f), new Vector3(68.6f, 2.2f, 21.75f), new Vector3(82.4f, 1.7f, 2.3f), new Vector3(70.7f, 0.8f, 4.4f),
+                new Vector3(61.72f, 1.80f, 16.90f), new Vector3(38.3f, 1.75f, 16.45f), new Vector3(51.5f, 1.28f, 10.55f) };
+            float[] bFov = { 68f, 70f, 72f, 72f, 66f, 68f, 74f, 70f, 70f, 68f, 66f, 62f, 62f, 62f };
             total += bNames.Length;
             ok += FurnShoot(outDir, bNames, bPos, bLook, bFov);
             Debug.Log("[RenderProbe] furniture tour: " + ok + "/" + total + " views into " + outDir);
@@ -605,24 +617,31 @@ namespace Underlord.EditorTools
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
             Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
             // wave 3: +2 Ashford motel-court views of the hero Heartland trees (a_motel_tree_a / a_motel_tree_b)
+            // wave 5: +6 street-sidewalk views (Spur corner mailbox / ash bin, hardware corner trash can + news box, car wash
+            // curb trash can + express box, motel court-edge trash can + hydrant, Spur west parking sign)
             string[] aNames = { "a_street_dusk", "a_hardware_front", "a_spur_front", "a_alley_still", "a_alley_back", "a_motel_court", "a_east_lot",
                 "a_motel_walkway", "a_motel_rooms", "a_hardware_windows", "a_spur_windows", "a_spur_door", "a_carwash_office",
-                "a_motel_tree_a", "a_motel_tree_b" };
+                "a_motel_tree_a", "a_motel_tree_b",
+                "a_spur_corner_curb", "a_hw_corner_curb", "a_carwash_curb", "a_motel_edge_w", "a_motel_edge_e", "a_parking_sign_spurw" };
             Vector3[] aPos = {
                 new Vector3(58.0f, 1.70f, 36.6f), new Vector3(44.0f, 1.65f, 29.5f), new Vector3(15.8f, 1.65f, 26.8f),
                 new Vector3(32.6f, 1.65f, 21.8f), new Vector3(32.9f, 1.65f, 20.4f), new Vector3(20.5f, 1.70f, 40.0f),
                 new Vector3(97.8f, 1.70f, 15.0f),
                 new Vector3(10.0f, 1.60f, 44.2f), new Vector3(24.5f, 1.60f, 44.5f), new Vector3(46.0f, 1.65f, 30.0f),
                 new Vector3(16.2f, 1.65f, 28.8f), new Vector3(27.0f, 1.65f, 27.5f), new Vector3(63.6f, 1.65f, 27.0f),
-                new Vector3(20.0f, 1.70f, 44.6f), new Vector3(31.5f, 1.65f, 36.8f) };
+                new Vector3(20.0f, 1.70f, 44.6f), new Vector3(31.5f, 1.65f, 36.8f),
+                new Vector3(26.3f, 1.70f, 28.6f), new Vector3(56.0f, 1.70f, 28.4f), new Vector3(81.3f, 1.65f, 27.6f),
+                new Vector3(14.6f, 1.70f, 41.8f), new Vector3(38.4f, 1.65f, 41.0f), new Vector3(11.6f, 1.60f, 26.4f) };
             Vector3[] aLook = {
                 new Vector3(26.0f, 2.2f, 23.5f), new Vector3(46.5f, 2.0f, 22.0f), new Vector3(15.4f, 2.2f, 22.0f),
                 new Vector3(32.5f, 1.2f, 9.5f), new Vector3(32.5f, 1.3f, 9.0f), new Vector3(9.0f, 2.6f, 46.5f),
                 new Vector3(105.5f, 1.3f, 18.3f),
                 new Vector3(17.5f, 1.90f, 50.0f), new Vector3(30.5f, 2.00f, 50.0f), new Vector3(46.0f, 2.15f, 21.9f),
                 new Vector3(16.0f, 2.05f, 22.0f), new Vector3(27.2f, 1.90f, 22.0f), new Vector3(63.8f, 1.90f, 22.0f),
-                new Vector3(13.5f, 1.80f, 38.8f), new Vector3(35.8f, 1.90f, 38.78f) };
-            float[] aFov = { 62f, 62f, 66f, 66f, 68f, 70f, 64f, 66f, 62f, 60f, 64f, 60f, 58f, 58f, 58f };
+                new Vector3(13.5f, 1.80f, 38.8f), new Vector3(35.8f, 1.90f, 38.78f),
+                new Vector3(26.4f, 0.95f, 23.5f), new Vector3(56.2f, 0.95f, 23.4f), new Vector3(81.4f, 1.05f, 23.4f),
+                new Vector3(11.0f, 0.85f, 38.3f), new Vector3(41.2f, 0.80f, 38.3f), new Vector3(9.1f, 2.0f, 23.75f) };
+            float[] aFov = { 62f, 62f, 66f, 66f, 68f, 70f, 64f, 66f, 62f, 60f, 64f, 60f, 58f, 58f, 58f, 74f, 74f, 68f, 58f, 54f, 50f };
             total += aNames.Length;
             ok += DressShoot(outDir, aNames, aPos, aLook, aFov);
 
@@ -631,21 +650,28 @@ namespace Underlord.EditorTools
             try { Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f); } catch (Exception e) { Debug.LogWarning("[RenderProbe] dressing tour: City_B DayNightLightingRig.ApplyAll skipped: " + e.Message); }
             // wave 3: +9 City_B views (b_motel_tree_a, b_bar_cantina, b_bar_cantina_w, b_bar_cantina_e, b_gap_wheel,
             // b_store_redmesa, b_north_redmesa, b_motel_redmesa, b_store_bay1_r)
+            // wave 5: +6 City_B sidewalk views (hardware corner teal mailbox + parking sign, storefront west/east curb,
+            // bar east corner ash bin + street-name pole, motel court-edge trash can + hydrant)
             string[] bNames = { "b_storefront", "b_bar", "b_motel", "b_storefront_bays", "b_storefront_bay3", "b_motel_walkway", "b_bar_windows", "b_hardware_windows",
-                "b_motel_tree_a", "b_bar_cantina", "b_bar_cantina_w", "b_bar_cantina_e", "b_gap_wheel", "b_store_redmesa", "b_north_redmesa", "b_motel_redmesa", "b_store_bay1_r" };
+                "b_motel_tree_a", "b_bar_cantina", "b_bar_cantina_w", "b_bar_cantina_e", "b_gap_wheel", "b_store_redmesa", "b_north_redmesa", "b_motel_redmesa", "b_store_bay1_r",
+                "b_hw_curb", "b_store_curb_w", "b_store_curb_e", "b_bar_corner_curb", "b_motel_edge_w", "b_motel_edge_e" };
             Vector3[] bPos = {
                 new Vector3(22.0f, 1.65f, 28.4f), new Vector3(77.5f, 1.65f, 27.6f), new Vector3(86.0f, 1.70f, 41.5f),
                 new Vector3(20.0f, 1.65f, 31.5f), new Vector3(12.4f, 1.65f, 28.2f), new Vector3(74.5f, 1.60f, 44.3f),
                 new Vector3(78.0f, 1.65f, 28.6f), new Vector3(50.0f, 1.65f, 30.0f),
                 new Vector3(86.0f, 1.70f, 44.2f), new Vector3(79.6f, 1.65f, 29.0f), new Vector3(70.8f, 1.65f, 28.4f), new Vector3(85.6f, 1.65f, 28.4f),
-                new Vector3(64.2f, 1.65f, 6.5f), new Vector3(21.5f, 1.65f, 30.2f), new Vector3(21.5f, 1.80f, 48.4f), new Vector3(89.2f, 1.70f, 44.6f), new Vector3(14.5f, 1.65f, 27.6f) };
+                new Vector3(64.2f, 1.65f, 6.5f), new Vector3(21.5f, 1.65f, 30.2f), new Vector3(21.5f, 1.80f, 48.4f), new Vector3(89.2f, 1.70f, 44.6f), new Vector3(14.5f, 1.65f, 27.6f),
+                new Vector3(50.2f, 1.70f, 28.6f), new Vector3(9.6f, 1.70f, 27.2f), new Vector3(27.3f, 1.65f, 27.4f),
+                new Vector3(85.4f, 1.70f, 28.6f), new Vector3(78.2f, 1.70f, 41.4f), new Vector3(89.2f, 1.68f, 41.1f) };
             Vector3[] bLook = {
                 new Vector3(21.0f, 2.8f, 22.0f), new Vector3(77.2f, 2.2f, 22.0f), new Vector3(74.0f, 2.6f, 46.5f),
                 new Vector3(20.0f, 2.2f, 22.0f), new Vector3(12.4f, 2.0f, 22.0f), new Vector3(82.5f, 1.9f, 50.0f),
                 new Vector3(79.5f, 2.0f, 22.0f), new Vector3(50.0f, 2.15f, 21.9f),
                 new Vector3(79.5f, 1.80f, 38.8f), new Vector3(79.6f, 2.3f, 22.0f), new Vector3(71.5f, 2.25f, 22.0f), new Vector3(86.6f, 2.2f, 22.0f),
-                new Vector3(65.9f, 0.85f, 8.5f), new Vector3(21.5f, 2.9f, 22.0f), new Vector3(28.0f, 1.5f, 42.5f), new Vector3(82.0f, 1.5f, 47.4f), new Vector3(14.2f, 1.2f, 22.3f) };
-            float[] bFov = { 68f, 68f, 72f, 68f, 64f, 66f, 66f, 60f, 58f, 64f, 66f, 62f, 62f, 62f, 70f, 62f, 58f };
+                new Vector3(65.9f, 0.85f, 8.5f), new Vector3(21.5f, 2.9f, 22.0f), new Vector3(28.0f, 1.5f, 42.5f), new Vector3(82.0f, 1.5f, 47.4f), new Vector3(14.2f, 1.2f, 22.3f),
+                new Vector3(50.0f, 1.05f, 23.4f), new Vector3(9.9f, 0.95f, 23.4f), new Vector3(25.6f, 1.1f, 23.4f),
+                new Vector3(86.2f, 1.15f, 23.5f), new Vector3(75.9f, 0.85f, 38.4f), new Vector3(92.5f, 0.8f, 38.35f) };
+            float[] bFov = { 68f, 68f, 72f, 68f, 64f, 66f, 66f, 60f, 58f, 64f, 66f, 62f, 62f, 62f, 70f, 62f, 58f, 76f, 72f, 66f, 74f, 54f, 52f };
             total += bNames.Length;
             ok += DressShoot(outDir, bNames, bPos, bLook, bFov);
 

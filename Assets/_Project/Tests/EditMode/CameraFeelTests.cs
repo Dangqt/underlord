@@ -371,6 +371,190 @@ namespace Underlord.Core.Tests
             Assert.IsFalse(CameraFeel.ShouldLandDip(float.PositiveInfinity, -8f), "infinite airborne time -> false");
             Assert.IsFalse(CameraFeel.ShouldLandDip(0.3f, float.NegativeInfinity), "infinite speed -> false");
         }
+
+        // ------------------------------------------------------------------ sprint breath settle + door feel (Wave 5)
+
+        [Test]
+        public void SprintSettle_Constants_AreSubtleAndInRange()
+        {
+            Assert.AreEqual(0.025f, CameraFeel.SprintSettleMaxAmplitude, 0f);
+            Assert.AreEqual(0.35f, CameraFeel.SprintSettleDuration, 0f);
+            Assert.AreEqual(3.9f, CameraFeel.SprintSettleMinSpeed, 0f);
+            Assert.AreEqual(6.24f, CameraFeel.SprintSettleFullSpeed, 0f);
+            Assert.AreEqual(0.45f, CameraFeel.SprintSettleVerticalShare, 0f);
+            Assert.IsTrue(CameraFeel.SprintSettleMaxAmplitude > 0.01f && CameraFeel.SprintSettleMaxAmplitude <= 0.025f, "settle scale <= 0.025 m");
+            Assert.IsTrue(CameraFeel.SprintSettleDuration >= 0.30f && CameraFeel.SprintSettleDuration <= 0.40f, "settle ~0.35 s");
+            Assert.IsTrue(CameraFeel.SprintSettleFullSpeed > CameraFeel.SprintSettleMinSpeed, "full speed above trigger speed");
+            Assert.IsTrue(CameraFeel.SprintSettleVerticalShare > 0f && CameraFeel.SprintSettleVerticalShare <= 0.5f, "subtle vertical share");
+
+            // actual sampled peak is well under the scale bound and inside the ~0.025 m budget
+            float peak = 0f;
+            for (int i = 1; i < 350; i++)
+            {
+                float v = Math.Abs(CameraFeel.SprintSettleAmplitude(6.24f, true, i * 0.001f));
+                if (v > peak) peak = v;
+            }
+            Assert.IsTrue(peak > 0.010f, "peak is perceptible: " + peak);
+            Assert.IsTrue(peak <= CameraFeel.SprintSettleMaxAmplitude + 1e-6f, "peak <= scale bound: " + peak);
+            Assert.IsTrue(peak <= 0.025f + 1e-6f, "peak <= 0.025 m: " + peak);
+            Assert.IsTrue(peak < CameraFeel.MaxImpulseOffsetMeters, "single settle well inside the impulse clamp");
+        }
+
+        [Test]
+        public void SprintSettle_Amplitude_DecayingWaveAndBounds()
+        {
+            float d = CameraFeel.SprintSettleDuration;
+            float a = CameraFeel.SprintSettleMaxAmplitude;
+            // not a sprint stop -> never any settle
+            for (int i = 0; i <= 40; i++)
+                Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(6.24f, false, i * 0.01f), 0f, "wasSprinting false -> 0 at " + i);
+
+            // closed form at full sprint speed (strength 1): x = 0.25 -> sin(pi/2) = 1, env = 0.75^2 = 0.5625
+            Assert.AreEqual(a * 0.5625f, CameraFeel.SprintSettleAmplitude(6.24f, true, d * 0.25f), 1e-6f, "quarter: forward nudge");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(6.24f, true, d * 0.5f), 1e-6f, "half: zero crossing");
+            Assert.AreEqual(-a * 0.0625f, CameraFeel.SprintSettleAmplitude(6.24f, true, d * 0.75f), 1e-6f, "three-quarter: gentle settle back");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(6.24f, true, 0f), 0f, "elapsed 0 -> 0");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(6.24f, true, d), 0f, "elapsed == duration -> 0");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(6.24f, true, d * 1.5f), 0f, "after end -> 0");
+
+            // speed scales strength linearly between MinSpeed (3.9) and FullSpeed (6.24), clamped above
+            float midSpeed = 0.5f * (CameraFeel.SprintSettleMinSpeed + CameraFeel.SprintSettleFullSpeed);
+            Assert.AreEqual(0.5f * a * 0.5625f, CameraFeel.SprintSettleAmplitude(midSpeed, true, d * 0.25f), 1e-6f, "mid speed = half strength");
+            Assert.AreEqual(CameraFeel.SprintSettleAmplitude(6.24f, true, d * 0.25f), CameraFeel.SprintSettleAmplitude(9f, true, d * 0.25f), 1e-6f, "above full speed clamps");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(CameraFeel.SprintSettleMinSpeed, true, d * 0.25f), 1e-6f, "at/below min speed -> 0 strength");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(2.0f, true, d * 0.25f), 0f, "slow stop -> no settle");
+            Assert.IsTrue(CameraFeel.SprintSettleAmplitude(4.5f, true, d * 0.25f) < CameraFeel.SprintSettleAmplitude(6.0f, true, d * 0.25f), "faster stop -> larger settle");
+
+            // shape: positive in the first half, negative in the second, bounded, deterministic
+            for (int i = 1; i < 100; i++)
+            {
+                float elapsed = i * 0.001f;
+                float v = CameraFeel.SprintSettleAmplitude(6.24f, true, elapsed);
+                Assert.IsTrue(Math.Abs(v) <= a + 1e-6f, "bounded at " + elapsed);
+                if (elapsed < d * 0.5f) Assert.IsTrue(v >= 0f, "forward nudge in the first half at " + elapsed);
+                if (elapsed > d * 0.5f && elapsed < d) Assert.IsTrue(v <= 0f, "settle back in the second half at " + elapsed);
+                Assert.AreEqual(v, CameraFeel.SprintSettleAmplitude(6.24f, true, elapsed), 0f, "deterministic");
+            }
+            Assert.IsTrue(Math.Abs(CameraFeel.SprintSettleAmplitude(6.24f, true, d * 0.97f)) < 0.001f, "settled near the end");
+        }
+
+        [Test]
+        public void SprintSettle_InvalidInputs()
+        {
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(6.24f, true, -0.01f), 0f, "negative elapsed");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(float.NaN, true, 0.1f), 0f, "NaN speed");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(float.PositiveInfinity, true, 0.1f), 0f, "+inf speed");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(6.24f, true, float.NaN), 0f, "NaN elapsed");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(6.24f, true, float.PositiveInfinity), 0f, "+inf elapsed");
+            Assert.AreEqual(0f, CameraFeel.SprintSettleAmplitude(6.24f, true, float.NegativeInfinity), 0f, "-inf elapsed");
+        }
+
+        [Test]
+        public void DoorCue_Constants_AndDoorPulseShape()
+        {
+            Assert.AreEqual(0.015f, CameraFeel.DoorPulseAmplitude, 0f);
+            Assert.AreEqual(0.14f, CameraFeel.DoorPulseDuration, 0f);
+            Assert.IsTrue(CameraFeel.DoorPulseAmplitude > 0f && CameraFeel.DoorPulseAmplitude < CameraFeel.InteractPulseAmplitude, "door cue is gentler than the generic interact dip");
+            Assert.IsTrue(CameraFeel.DoorPulseDuration >= 0.10f && CameraFeel.DoorPulseDuration <= 0.20f, "door cue duration 0.10..0.20 s");
+
+            Assert.AreEqual(0f, CameraFeel.DoorPulse(0f), 0f, "starts at 0");
+            Assert.AreEqual(CameraFeel.DoorPulseAmplitude, CameraFeel.DoorPulse(CameraFeel.DoorPulseDuration * 0.5f), 1e-6f, "peak 0.015 m at the midpoint");
+            Assert.AreEqual(0f, CameraFeel.DoorPulse(CameraFeel.DoorPulseDuration), 0f, "returns to 0 at the end");
+            Assert.AreEqual(0f, CameraFeel.DoorPulse(CameraFeel.DoorPulseDuration * 1.5f), 0f, "0 after the end");
+            Assert.AreEqual(0f, CameraFeel.DoorPulse(-0.01f), 0f, "negative age -> 0");
+            Assert.AreEqual(0f, CameraFeel.DoorPulse(float.NaN), 0f, "NaN age -> 0");
+            for (int i = 0; i <= 14; i++)
+            {
+                float age = i * 0.01f;
+                Assert.AreEqual(CameraFeel.Pulse(age, CameraFeel.DoorPulseAmplitude, CameraFeel.DoorPulseDuration), CameraFeel.DoorPulse(age), 1e-6f, "same half-sine shape as Pulse at " + age);
+                Assert.IsTrue(CameraFeel.DoorPulse(age) >= 0f, "non-negative forward cue at " + age);
+            }
+        }
+
+        [Test]
+        public void DoorFeel_Swing_ConstantsAndEaseOut()
+        {
+            Assert.AreEqual(0.20f, DoorFeel.SwingDuration, 0f);
+            Assert.AreEqual(72f, DoorFeel.SwingOpenDegrees, 0f);
+            Assert.AreEqual(0.05f, DoorFeel.SwingSettleEpsilonDegrees, 0f);
+            Assert.IsTrue(DoorFeel.SwingDuration >= 0.18f && DoorFeel.SwingDuration <= 0.24f, "swing 0.18..0.24 s");
+            Assert.IsTrue(DoorFeel.SwingOpenDegrees >= 65f && DoorFeel.SwingOpenDegrees <= 80f, "swing 65..80 deg");
+
+            Assert.AreEqual(0f, DoorFeel.EaseOut(0f), 0f);
+            Assert.AreEqual(1f, DoorFeel.EaseOut(1f), 0f);
+            Assert.AreEqual(0f, DoorFeel.EaseOut(-2f), 0f, "negative clamps to 0");
+            Assert.AreEqual(1f, DoorFeel.EaseOut(2f), 1f, "past 1 clamps to 1");
+            Assert.AreEqual(1f, DoorFeel.EaseOut(float.NaN), 0f, "NaN -> finished (1)");
+            Assert.AreEqual(0.875f, DoorFeel.EaseOut(0.5f), 1e-6f, "cubic ease-out half = 0.875");
+            Assert.AreEqual(0.578125f, DoorFeel.EaseOut(0.25f), 1e-6f, "cubic ease-out quarter = 0.578125");
+            Assert.IsTrue(DoorFeel.EaseOut(0.2f) > 0.2f, "ease-out starts fast");
+            float prev = 0f;
+            for (int i = 0; i <= 100; i++)
+            {
+                float e = DoorFeel.EaseOut(i / 100f);
+                Assert.IsTrue(e >= prev - 1e-6f, "monotonic at " + i);
+                Assert.IsTrue(e >= 0f && e <= 1f, "0..1 at " + i);
+                prev = e;
+            }
+        }
+
+        [Test]
+        public void DoorFeel_SwingAngle_OpensAndReversesFromCurrentAngle()
+        {
+            float d = DoorFeel.SwingDuration;
+            // opening from closed 0 to open 72
+            Assert.AreEqual(0f, DoorFeel.SwingAngle(0f, 0f, 72f, true, 0f), 1e-6f, "elapsed 0 holds from");
+            Assert.AreEqual(0f, DoorFeel.SwingAngle(0f, 0f, 72f, true, -1f), 1e-6f, "negative elapsed holds from");
+            Assert.AreEqual(0f, DoorFeel.SwingAngle(0f, 0f, 72f, true, float.NaN), 1e-6f, "NaN elapsed holds from");
+            Assert.AreEqual(72f * 0.875f, DoorFeel.SwingAngle(0f, 0f, 72f, true, d * 0.5f), 1e-4f, "halfway = 87.5% of the swing (ease-out)");
+            Assert.AreEqual(72f, DoorFeel.SwingAngle(0f, 0f, 72f, true, d), 1e-6f, "duration reaches open");
+            Assert.AreEqual(72f, DoorFeel.SwingAngle(0f, 0f, 72f, true, d * 3f), 1e-6f, "past duration stays at open");
+            float prev = -1f;
+            for (int i = 0; i <= 20; i++)
+            {
+                float a = DoorFeel.SwingAngle(0f, 0f, 72f, true, i * (d / 20f));
+                Assert.IsTrue(a >= prev - 1e-4f, "monotonic open at " + i);
+                Assert.IsTrue(a >= 0f && a <= 72f + 1e-4f, "within closed..open at " + i);
+                prev = a;
+            }
+
+            // closing eases to the cached closed angle from wherever it currently is
+            Assert.AreEqual(0f, DoorFeel.SwingAngle(0f, 0f, 72f, false, d), 1e-6f, "closing from 0 ends at closed");
+            float partialOpen = DoorFeel.SwingAngle(0f, 0f, 72f, true, d * 0.5f);   // 63 deg
+            Assert.AreEqual(partialOpen, DoorFeel.SwingAngle(partialOpen, 0f, 72f, false, 0f), 1e-6f, "reverse starts from the current angle (no snap)");
+            float reversed = DoorFeel.SwingAngle(partialOpen, 0f, 72f, false, d * 0.5f);
+            Assert.AreEqual(partialOpen * (1f - 0.875f), reversed, 1e-4f, "reverse eases from current (63 * 0.125 = 7.875)");
+            Assert.AreEqual(0f, DoorFeel.SwingAngle(partialOpen, 0f, 72f, false, d), 1e-6f, "reverse completes at closed");
+            Assert.IsTrue(DoorFeel.SwingAngle(partialOpen, 0f, 72f, false, 0.001f) > partialOpen - 5f, "reverse has no discontinuity at the start");
+            // reversing back to open from partial close resumes from the current angle, too
+            float partialClose = DoorFeel.SwingAngle(partialOpen, 0f, 72f, false, d * 0.5f);
+            float reopened = DoorFeel.SwingAngle(partialClose, 0f, 72f, true, d * 0.5f);
+            Assert.AreEqual(partialClose + (72f - partialClose) * 0.875f, reopened, 1e-4f, "re-open from current angle");
+
+            // non-zero closed base (e.g. a hinge authored at 10 deg): 70 deg swing to 80
+            Assert.AreEqual(10f, DoorFeel.SwingAngle(10f, 10f, 80f, true, 0f), 1e-5f);
+            Assert.AreEqual(10f + 70f * 0.875f, DoorFeel.SwingAngle(10f, 10f, 80f, true, d * 0.5f), 1e-4f);
+            Assert.AreEqual(80f, DoorFeel.SwingAngle(10f, 10f, 80f, true, d), 1e-5f);
+            Assert.AreEqual(10f, DoorFeel.SwingAngle(80f, 10f, 80f, false, d), 1e-5f);
+            // NaN from -> target
+            Assert.AreEqual(72f, DoorFeel.SwingAngle(float.NaN, 0f, 72f, true, 0.05f), 1e-6f, "NaN from -> open target when opening");
+            Assert.AreEqual(0f, DoorFeel.SwingAngle(float.NaN, 0f, 72f, false, 0.05f), 1e-6f, "NaN from -> closed target when closing");
+        }
+
+        [Test]
+        public void DoorFeel_IsSettled()
+        {
+            Assert.IsTrue(DoorFeel.IsSettled(72f, true, 0f, 72f), "at open");
+            Assert.IsTrue(DoorFeel.IsSettled(71.96f, true, 0f, 72f), "within epsilon of open");
+            Assert.IsFalse(DoorFeel.IsSettled(71.9f, true, 0f, 72f), "0.1 deg off -> not settled");
+            Assert.IsFalse(DoorFeel.IsSettled(0f, true, 0f, 72f), "closed while opening -> not settled");
+            Assert.IsTrue(DoorFeel.IsSettled(0f, false, 0f, 72f), "at closed");
+            Assert.IsTrue(DoorFeel.IsSettled(0.04f, false, 0f, 72f), "within epsilon of closed");
+            Assert.IsFalse(DoorFeel.IsSettled(72f, false, 0f, 72f), "open while closing -> not settled");
+            Assert.IsTrue(DoorFeel.IsSettled(float.NaN, true, 0f, 72f), "NaN counts as settled");
+            Assert.IsTrue(DoorFeel.IsSettled(80.04f, true, 10f, 80f), "non-zero base within epsilon");
+            Assert.IsFalse(DoorFeel.IsSettled(79.9f, true, 10f, 80f), "non-zero base 0.1 deg off");
+        }
     }
 }
 #endif

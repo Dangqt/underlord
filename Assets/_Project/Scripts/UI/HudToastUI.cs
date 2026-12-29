@@ -55,6 +55,20 @@ namespace Underlord.UI
     /// and nothing is allocated per frame (colour / anchoredPosition written only when alpha moved
     /// by > 0.002 or the offset by > 0.05 px).
     ///
+    /// AAA Wave 5 — milestone toast accent (pure MilestoneToastFormat): a toast whose text
+    /// classifies as a milestone (money line "$10,000 ...", respect / rank-up / empire-level cues,
+    /// or the word "milestone") gets a gold accent: the title colour switches to #FFF0C2, the pill
+    /// background is tinted #1A1206 (alpha kept), a 4 px #F2B84B left accent bar
+    /// (HUD_Toast_Accent, built lazily once under HUD_Toast, raycastTarget false) is shown and the
+    /// hold time is extended by +0.8 s through MilestoneToastFormat.DisplaySeconds. Normal toasts
+    /// are byte-for-byte the old look and timing. The existing Show(message, color, seconds)
+    /// signature auto-detects the milestone rule from the text; Show(message, bool milestone,
+    /// seconds) and ShowMilestone(message) are explicit opt-in / opt-out overloads for callers.
+    /// The accent bar is a plain stretched Image child (anchors (0,0)-(0,1), 4 px wide, 4 px from
+    /// the left edge, 6 px inset top/bottom) created on the first Show via UiKit.MakeImage; it
+    /// rides the same parent slide/fade and its alpha is the same slide alpha. No layout group,
+    /// anchors, sizeDelta, sibling order, CanvasGroup or node names of the prefab are touched.
+    ///
     /// Compile/run not yet verified in PlayMode by this author.
     /// </summary>
     public sealed class HudToastUI : MonoBehaviour
@@ -65,6 +79,14 @@ namespace Underlord.UI
         public const float SlideAlphaEpsilon = 0.002f;
         /// <summary>Slide offset change smaller than this (reference px) is not written to the UI.</summary>
         public const float SlideOffsetEpsilon = 0.05f;
+        /// <summary>Name of the lazily-built milestone accent bar child of HUD_Toast.</summary>
+        public const string AccentNodeName = "HUD_Toast_Accent";
+        /// <summary>Width of the milestone accent bar in reference pixels (4 px).</summary>
+        public const float AccentWidth = 4f;
+        /// <summary>Left inset of the accent bar from the pill's left edge (4 px).</summary>
+        public const float AccentInsetX = 4f;
+        /// <summary>Top/bottom inset of the accent bar inside the 48 px pill (6 px).</summary>
+        public const float AccentInsetY = 6f;
 
         [Header("HUD_Toast (top-centre, hidden when empty)")]
         [Tooltip("HUD_Toast. Hidden in OnEnable/Start; shown by Show() and the crew notices below.")]
@@ -99,6 +121,9 @@ namespace Underlord.UI
         private bool _hasBase;
         private Image _toastBackdrop;
         private Color _backdropBase = Color.white;
+        private bool _milestoneStyle;
+        private bool _accentBuilt;
+        private Image _accentImage;
 
         /// <summary>True while a toast is on screen.</summary>
         public bool IsShowing { get; private set; }
@@ -171,23 +196,55 @@ namespace Underlord.UI
         /// <summary>
         /// Shows one toast line. A new call replaces the current message and restarts the timer
         /// (max one visible; no queue). seconds NaN/Infinity/<= 0 falls back to DefaultSeconds.
+        /// The milestone accent is auto-detected from the text (MilestoneToastFormat.IsMilestone):
+        /// milestone lines get the gold title/tint/accent bar and +0.8 s hold time.
         /// </summary>
         public void Show(string message, Color color, float seconds = DefaultSeconds)
+        {
+            ShowInternal(message, color, seconds, MilestoneToastFormat.IsMilestone(message));
+        }
+
+        /// <summary>
+        /// Explicit style overload: milestone = true forces the gold milestone accent (+0.8 s) even
+        /// when the text does not classify as one; false keeps the plain look even when it would.
+        /// </summary>
+        public void Show(string message, bool milestone, float seconds = DefaultSeconds)
+        {
+            ShowInternal(message, Cream, seconds, milestone);
+        }
+
+        /// <summary>Shows a milestone toast (gold accent, bright title, +0.8 s) with the default tone.</summary>
+        public void ShowMilestone(string message)
+        {
+            ShowInternal(message, Cream, DefaultSeconds, true);
+        }
+
+        private void ShowInternal(string message, Color color, float seconds, bool milestone)
         {
             if (string.IsNullOrEmpty(message)) return;
             if (toastText == null) return;
 
             float s = seconds;
             if (float.IsNaN(s) || float.IsInfinity(s) || s <= 0f) s = DefaultSeconds;
+            s = MilestoneToastFormat.DisplaySeconds(s, milestone);
+
+            Color tone = color;
+            if (milestone)
+            {
+                MilestoneColor title = MilestoneToastFormat.Title;
+                tone = new Color(title.R, title.G, title.B, color.a);
+            }
 
             if (toastText.text != message) toastText.text = message;
-            _tone = color;
+            _milestoneStyle = milestone;
+            _tone = tone;
             _remaining = s;
             _elapsed = 0f;
             _slideSettled = false;
             IsShowing = true;
             EnsureSlideSetup();
             SetActiveSafe(toastRoot, true);
+            if (_accentImage != null) SetActiveSafe(_accentImage.gameObject, _milestoneStyle);
             ApplySlide(true);
         }
 
@@ -204,6 +261,7 @@ namespace Underlord.UI
             _remaining = 0f;
             _elapsed = 0f;
             _slideSettled = false;
+            _milestoneStyle = false;
             _appliedAlpha = -1f;
             _appliedOffset = 0f;
             if (_toastRect != null && _hasBase) _toastRect.anchoredPosition = new Vector2(_baseX, _baseY);
@@ -235,6 +293,28 @@ namespace Underlord.UI
                 _toastBackdrop = toastRoot.GetComponent<Image>();
                 if (_toastBackdrop != null) _backdropBase = _toastBackdrop.color;
             }
+            if (!_accentBuilt) EnsureAccentBuilt();
+        }
+
+        /// <summary>
+        /// Builds the milestone accent bar child once, lazily on the first Show: a 4 px wide
+        /// #F2B84B Image pinned to the left edge of HUD_Toast (anchors (0,0)-(0,1), 4 px from left,
+        /// 6 px inset top/bottom), raycastTarget false, starts hidden and transparent. No sibling /
+        /// layout edits: it is simply the last child of HUD_Toast (the pill background and the text
+        /// live under the same parent, the bar sits in the left gutter clear of the 12 px text inset).
+        /// </summary>
+        private void EnsureAccentBuilt()
+        {
+            if (_accentBuilt || toastRoot == null) return;
+            _accentBuilt = true;
+            MilestoneColor accent = MilestoneToastFormat.Accent;
+            _accentImage = UiKit.MakeImage(toastRoot.transform, AccentNodeName, null,
+                new Color(accent.R, accent.G, accent.B, 0f),
+                Vector2.zero, new Vector2(0f, 1f),
+                new Vector2(AccentInsetX, AccentInsetY), new Vector2(AccentInsetX + AccentWidth, -AccentInsetY), false);
+            if (_accentImage == null) return;
+            _accentImage.raycastTarget = false;
+            SetActiveSafe(_accentImage.gameObject, false);
         }
 
         /// <summary>
@@ -255,7 +335,17 @@ namespace Underlord.UI
                 if (_toastBackdrop != null)
                 {
                     Color b = _backdropBase;
+                    if (_milestoneStyle)
+                    {
+                        MilestoneColor pillTint = MilestoneToastFormat.PillTint;
+                        b = new Color(pillTint.R, pillTint.G, pillTint.B, b.a);
+                    }
                     _toastBackdrop.color = new Color(b.r, b.g, b.b, b.a * alpha);
+                }
+                if (_accentImage != null && _accentImage.gameObject.activeSelf)
+                {
+                    MilestoneColor accent = MilestoneToastFormat.Accent;
+                    _accentImage.color = new Color(accent.R, accent.G, accent.B, alpha);
                 }
             }
             float offset = ToastSlideFormat.OffsetAt(_elapsed, reduced);

@@ -479,6 +479,176 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(0f, ToastSlideFormat.AlphaAt(0f, float.NaN), 0.0001f, "AlphaAt(0, NaN) -> 0 (slide-in governs)");
             Assert.AreEqual(1f, ToastSlideFormat.AlphaAt(ToastSlideFormat.SlideSeconds, float.NaN), 0.0001f, "AlphaAt(end, NaN) -> 1 (no out fade)");
         }
+
+        // ================================================================== MilestoneToastFormat
+
+        [Test]
+        public void Milestone_Constants_Timing_And_Colours()
+        {
+            Assert.AreEqual(2.5f, MilestoneToastFormat.DefaultSeconds, 0.0001f, "base default 2.5 s (mirror of HudToastUI.DefaultSeconds)");
+            Assert.AreEqual(0.8f, MilestoneToastFormat.MilestoneBonusSeconds, 0.0001f, "milestone bonus +0.8 s");
+            Assert.AreEqual("#F2B84B", MilestoneToastFormat.AccentHex, "gold/amber accent token");
+            Assert.AreEqual("#FFF0C2", MilestoneToastFormat.TitleHex, "bright warm title token");
+            Assert.AreEqual("#1A1206", MilestoneToastFormat.PillHex, "warm pill tint token");
+
+            // RGB tokens match their hex strings (byte / 255 within 0.001).
+            Assert.AreEqual(0xF2 / 255f, MilestoneToastFormat.Accent.R, 0.001f, "accent R");
+            Assert.AreEqual(0xB8 / 255f, MilestoneToastFormat.Accent.G, 0.001f, "accent G");
+            Assert.AreEqual(0x4B / 255f, MilestoneToastFormat.Accent.B, 0.001f, "accent B");
+            Assert.AreEqual(0xFF / 255f, MilestoneToastFormat.Title.R, 0.001f, "title R");
+            Assert.AreEqual(0xF0 / 255f, MilestoneToastFormat.Title.G, 0.001f, "title G");
+            Assert.AreEqual(0xC2 / 255f, MilestoneToastFormat.Title.B, 0.001f, "title B");
+            Assert.AreEqual(0x1A / 255f, MilestoneToastFormat.PillTint.R, 0.001f, "pill R");
+            Assert.AreEqual(0x12 / 255f, MilestoneToastFormat.PillTint.G, 0.001f, "pill G");
+            Assert.AreEqual(0x06 / 255f, MilestoneToastFormat.PillTint.B, 0.001f, "pill B");
+
+            // Gold hue order R > G > B; title is brighter than the accent; the pill is dark.
+            Assert.IsTrue(MilestoneToastFormat.Accent.R > MilestoneToastFormat.Accent.G && MilestoneToastFormat.Accent.G > MilestoneToastFormat.Accent.B, "accent is warm gold");
+            Assert.IsTrue(MilestoneToastFormat.Title.R + MilestoneToastFormat.Title.G + MilestoneToastFormat.Title.B > MilestoneToastFormat.Accent.R + MilestoneToastFormat.Accent.G + MilestoneToastFormat.Accent.B, "title brighter than accent bar");
+            Assert.IsTrue(MilestoneToastFormat.PillTint.R < 0.2f && MilestoneToastFormat.PillTint.G < 0.2f && MilestoneToastFormat.PillTint.B < 0.2f, "pill tint stays dark");
+            Assert.IsTrue(MilestoneToastFormat.Title.R >= 0.9f && MilestoneToastFormat.Title.G >= 0.9f && MilestoneToastFormat.Title.B >= 0.7f, "title is a bright warm white");
+        }
+
+        [Test]
+        public void Milestone_Classify_Money()
+        {
+            Assert.AreEqual(MilestoneToastKind.Money, MilestoneToastFormat.Classify("$10,000 clean"), "$ amount line");
+            Assert.AreEqual(MilestoneToastKind.Money, MilestoneToastFormat.Classify("$1,000 in the bank"), "$ amount line with words");
+            Assert.AreEqual(MilestoneToastKind.Money, MilestoneToastFormat.Classify("  $500 · first grand  "), "leading/trailing whitespace trimmed");
+            Assert.AreEqual(MilestoneToastKind.Money, MilestoneToastFormat.Classify("$0"), "digit right after $");
+            Assert.AreEqual(MilestoneToastKind.Money, MilestoneToastFormat.Classify("$10,000 milestone"), "milestone word + money prefix -> Money");
+
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("$"), "bare $ without a digit is not a milestone");
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("$abc"), "$ without digit is not a milestone");
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("Wages paid · $27"), "crew wage toast stays plain");
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("Cash: $500"), "money not at line start stays plain");
+            Assert.IsTrue(MilestoneToastFormat.IsMilestone("$10,000 clean"), "IsMilestone true for money");
+            Assert.IsFalse(MilestoneToastFormat.IsMilestone("Wages paid · $27"), "IsMilestone false for crew wage");
+        }
+
+        [Test]
+        public void Milestone_Classify_Respect()
+        {
+            Assert.AreEqual(MilestoneToastKind.Respect, MilestoneToastFormat.Classify("Respect up — Respect 50"), "respect up");
+            Assert.AreEqual(MilestoneToastKind.Respect, MilestoneToastFormat.Classify("Respect rank 2"), "respect rank");
+            Assert.AreEqual(MilestoneToastKind.Respect, MilestoneToastFormat.Classify("Respect maxed — 100"), "respect max(ed)");
+            Assert.AreEqual(MilestoneToastKind.Respect, MilestoneToastFormat.Classify("Max respect reached"), "max respect");
+            Assert.AreEqual(MilestoneToastKind.Respect, MilestoneToastFormat.Classify("Respect title — Kingpin"), "respect title");
+            Assert.AreEqual(MilestoneToastKind.Respect, MilestoneToastFormat.Classify("Respect unlocked"), "respect unlocked");
+            Assert.AreEqual(MilestoneToastKind.Respect, MilestoneToastFormat.Classify("Respect milestone — 50"), "respect + milestone word");
+
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("Respect 10"), "plain respect stat");
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("Respect +5"), "plain respect delta is not a milestone");
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("Respect — 30"), "plain respect line");
+            Assert.IsTrue(MilestoneToastFormat.IsMilestone("Respect up — Respect 50"), "IsMilestone true for respect");
+        }
+
+        [Test]
+        public void Milestone_Classify_Rank()
+        {
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("Level up — Level 4"), "level up");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("Level-Up: rank 3"), "level-up hyphen");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("LEVELUP"), "levelup no space");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("Rank up — Made Man"), "rank up");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("rank-up"), "rank-up hyphen");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("New rank: Soldier"), "new rank");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("Empire level 4"), "empire level");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("Empire rank 2"), "empire rank");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("Promoted to captain"), "promoted");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("Max level reached"), "max level");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("Rank 2 — Made Man"), "Rank <digit> prefix");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("  rank 7"), "Rank <digit> after leading spaces");
+
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("Ranking up the coast"), "ranking up is not rank up");
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("Rank — the list"), "Rank without digit is plain");
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("Ranked 2nd in the county"), "Ranked is not Rank <digit>");
+            Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify("Level 4 unlocked"), "bare level line is plain");
+        }
+
+        [Test]
+        public void Milestone_Classify_MilestoneWord_And_Case()
+        {
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("Milestone: first city flipped"), "milestone word defaults to Rank");
+            Assert.AreEqual(MilestoneToastKind.Respect, MilestoneToastFormat.Classify("Milestone — respect earned"), "milestone word + respect -> Respect");
+            Assert.AreEqual(MilestoneToastKind.Money, MilestoneToastFormat.Classify("$10,000 milestone"), "milestone word + $ prefix -> Money");
+
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("MILESTONE"), "case-insensitive milestone");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("LEVEL UP"), "case-insensitive level up");
+            Assert.AreEqual(MilestoneToastKind.Respect, MilestoneToastFormat.Classify("rEsPeCt Up"), "mixed case respect up");
+            Assert.AreEqual(MilestoneToastKind.Rank, MilestoneToastFormat.Classify("PROMOTED"), "case-insensitive promoted");
+        }
+
+        [Test]
+        public void Milestone_Classify_Plain_Real_Toasts_And_Nulls()
+        {
+            // Real lines raised by HudToastUI (CrewFormat) and BustedDirector (LawPromptFormat).
+            string[] plain =
+            {
+                null, "", "   ", "\t\n",
+                "Wages paid · $27",
+                "Wages unpaid — crew loyalty is slipping",
+                "Darlene unpaid — loyalty -8 (Restless 44)",
+                "Darlene is Mutinous (loyalty 24) — output halved",
+                "Darlene walked out (loyalty 0) — output stopped",
+                "Frisk: clean - on your way.",
+                "Respect 10",
+                "Heat 12",
+                "Day 3 · 14:00",
+                "Saved · Day 3, 14:00"
+            };
+            for (int i = 0; i < plain.Length; i++)
+            {
+                Assert.AreEqual(MilestoneToastKind.Plain, MilestoneToastFormat.Classify(plain[i]), "plain: " + (plain[i] ?? "<null>"));
+                Assert.IsFalse(MilestoneToastFormat.IsMilestone(plain[i]), "IsMilestone false: " + (plain[i] ?? "<null>"));
+            }
+        }
+
+        [Test]
+        public void Milestone_DisplaySeconds_Extends_Only_Milestones()
+        {
+            Assert.AreEqual(2.5f, MilestoneToastFormat.DisplaySeconds(2.5f, false), 0.0001f, "normal default unchanged");
+            Assert.AreEqual(3f, MilestoneToastFormat.DisplaySeconds(3f, false), 0.0001f, "normal explicit seconds unchanged");
+            Assert.AreEqual(1.2f, MilestoneToastFormat.DisplaySeconds(1.2f, false), 0.0001f, "normal short seconds unchanged");
+            Assert.AreEqual(3.3f, MilestoneToastFormat.DisplaySeconds(2.5f, true), 0.0001f, "milestone default 2.5 -> 3.3");
+            Assert.AreEqual(3.8f, MilestoneToastFormat.DisplaySeconds(3f, true), 0.0001f, "milestone explicit 3 -> 3.8");
+            Assert.AreEqual(2.0f, MilestoneToastFormat.DisplaySeconds(1.2f, true), 0.0001f, "milestone short 1.2 -> 2.0");
+            Assert.AreEqual(2.5f, MilestoneToastFormat.DisplaySeconds(float.NaN, false), 0.0001f, "NaN falls back to default (normal)");
+            Assert.AreEqual(3.3f, MilestoneToastFormat.DisplaySeconds(float.NaN, true), 0.0001f, "NaN falls back to default then bonus");
+            Assert.AreEqual(2.5f, MilestoneToastFormat.DisplaySeconds(float.PositiveInfinity, false), 0.0001f, "+Inf falls back to default");
+            Assert.AreEqual(3.3f, MilestoneToastFormat.DisplaySeconds(float.NegativeInfinity, true), 0.0001f, "-Inf falls back then bonus");
+            Assert.AreEqual(2.5f, MilestoneToastFormat.DisplaySeconds(0f, false), 0.0001f, "0 falls back to default");
+            Assert.AreEqual(3.3f, MilestoneToastFormat.DisplaySeconds(-4f, true), 0.0001f, "negative falls back then bonus");
+            for (int i = 0; i < 6; i++)
+            {
+                float[] probes = { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 0f, -1f, 2.5f };
+                float v = MilestoneToastFormat.DisplaySeconds(probes[i], true);
+                Assert.IsFalse(float.IsNaN(v) || float.IsInfinity(v), "finite milestone seconds");
+                Assert.AreEqual(MilestoneToastFormat.DisplaySeconds(probes[i], false) + 0.8f, v, 0.0001f, "milestone = base + 0.8");
+            }
+        }
+
+        [Test]
+        public void Milestone_TitleOf_And_PillOf()
+        {
+            MilestoneColor baseColor = new MilestoneColor(0.945f, 0.925f, 0.878f); // cream
+            MilestoneColor titlePlain = MilestoneToastFormat.TitleOf(baseColor, false);
+            Assert.AreEqual(baseColor.R, titlePlain.R, 0.0001f);
+            Assert.AreEqual(baseColor.G, titlePlain.G, 0.0001f);
+            Assert.AreEqual(baseColor.B, titlePlain.B, 0.0001f);
+            MilestoneColor titleMilestone = MilestoneToastFormat.TitleOf(baseColor, true);
+            Assert.AreEqual(MilestoneToastFormat.Title.R, titleMilestone.R, 0.0001f);
+            Assert.AreEqual(MilestoneToastFormat.Title.G, titleMilestone.G, 0.0001f);
+            Assert.AreEqual(MilestoneToastFormat.Title.B, titleMilestone.B, 0.0001f);
+
+            MilestoneColor pillPlain = MilestoneToastFormat.PillOf(baseColor, false);
+            Assert.AreEqual(baseColor.R, pillPlain.R, 0.0001f);
+            Assert.AreEqual(baseColor.G, pillPlain.G, 0.0001f);
+            Assert.AreEqual(baseColor.B, pillPlain.B, 0.0001f);
+            MilestoneColor pillMilestone = MilestoneToastFormat.PillOf(baseColor, true);
+            Assert.AreEqual(MilestoneToastFormat.PillTint.R, pillMilestone.R, 0.0001f);
+            Assert.AreEqual(MilestoneToastFormat.PillTint.G, pillMilestone.G, 0.0001f);
+            Assert.AreEqual(MilestoneToastFormat.PillTint.B, pillMilestone.B, 0.0001f);
+        }
     }
 }
 #endif

@@ -389,6 +389,42 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(0, (int)PumpjackRockAxis.Right);
             Assert.AreEqual(1, (int)PumpjackRockAxis.Forward);
         }
+
+        [Test]
+        public void Pumpjack_Wave5HeroNames_MatchRules()
+        {
+            // Wave 5 hero pumpjack: root "Hero_Pumpjack" or "Prop_Hero_Pumpjack" with a direct child
+            // "WalkingBeam" (pivot on Vector3.right), or a "...Beam"/"Beam" child.
+            Assert.IsTrue(AmbientPumpjackRules.IsPumpjackName("Hero_Pumpjack"), "Hero_Pumpjack is discovered as a pumpjack root");
+            Assert.IsTrue(AmbientPumpjackRules.IsPumpjackName("Prop_Hero_Pumpjack"), "Prop_Hero_Pumpjack is discovered");
+            Assert.IsTrue(AmbientPumpjackRules.IsHeroRootName("Hero_Pumpjack"), "Hero_Pumpjack matches IsHeroRootName");
+            Assert.IsTrue(AmbientPumpjackRules.IsHeroRootName("Prop_Hero_Pumpjack"), "Prop_Hero_Pumpjack matches IsHeroRootName");
+            Assert.IsTrue(AmbientPumpjackRules.IsHeroRootName("hero_pumpjack"), "hero_pumpjack lowercase matches");
+            Assert.IsFalse(AmbientPumpjackRules.IsPrimitiveRootName("Hero_Pumpjack"), "Hero_Pumpjack is not the primitive root");
+            Assert.IsFalse(AmbientPumpjackRules.IsPrimitiveRootName("Prop_Hero_Pumpjack"), "Prop_Hero_Pumpjack is not the primitive root");
+
+            // beam child names
+            Assert.IsTrue(AmbientPumpjackRules.IsBeamName("WalkingBeam"), "WalkingBeam matches IsBeamName");
+            Assert.IsTrue(AmbientPumpjackRules.IsBeamName("Hero_Pumpjack_Beam"), "Hero_Pumpjack_Beam matches IsBeamName");
+            Assert.IsTrue(AmbientPumpjackRules.IsBeamName("Beam"), "Beam matches IsBeamName");
+            Assert.IsTrue(AmbientPumpjackRules.IsBeamName("Horsehead"), "Horsehead matches IsBeamName");
+            Assert.IsFalse(AmbientPumpjackRules.IsBeamName("Hero_Pumpjack"), "the hero root name itself is not a beam");
+
+            // first beam-like direct child is picked regardless of sibling order
+            Assert.AreEqual(2, AmbientPumpjackRules.PickBeamChild(new[] { "Base", "Tower", "WalkingBeam" }), "WalkingBeam picked at index 2");
+            Assert.AreEqual(1, AmbientPumpjackRules.PickBeamChild(new[] { "Base", "Hero_Pumpjack_Beam" }), "Hero_Pumpjack_Beam picked at index 1");
+            Assert.AreEqual(1, AmbientPumpjackRules.PickBeamChild(new[] { "Base", "Beam" }), "Beam picked at index 1");
+            Assert.AreEqual(1, AmbientPumpjackRules.PickBeamChild(new[] { "Base", "WalkingBeam", "Beam" }), "first match (WalkingBeam at index 1) wins");
+
+            // axis: every hero root + beam combination rocks about local X (Right = pitch)
+            Assert.AreEqual(PumpjackRockAxis.Right, AmbientPumpjackRules.RockAxisFor("Hero_Pumpjack", "WalkingBeam"), "Hero_Pumpjack / WalkingBeam -> Right (X)");
+            Assert.AreEqual(PumpjackRockAxis.Right, AmbientPumpjackRules.RockAxisFor("Prop_Hero_Pumpjack", "WalkingBeam"), "Prop_Hero_Pumpjack / WalkingBeam -> Right (X)");
+            Assert.AreEqual(PumpjackRockAxis.Right, AmbientPumpjackRules.RockAxisFor("Hero_Pumpjack", "Hero_Pumpjack_Beam"), "Hero_Pumpjack / Hero_Pumpjack_Beam -> Right (X)");
+            Assert.AreEqual(PumpjackRockAxis.Right, AmbientPumpjackRules.RockAxisFor("Hero_Pumpjack", "Beam"), "Hero_Pumpjack / Beam -> Right (X)");
+            Assert.AreEqual(PumpjackRockAxis.Right, AmbientPumpjackRules.RockAxisFor("Hero_Pumpjack", "Pumpjack_Beam"), "hero root beats a primitive beam token -> Right (X)");
+            // primitive stays Forward (Z) on the same rules
+            Assert.AreEqual(PumpjackRockAxis.Forward, AmbientPumpjackRules.RockAxisFor("Pumpjack_Prop", "Pumpjack_Beam"), "primitive unchanged -> Forward (Z)");
+        }
     }
 }
 #endif

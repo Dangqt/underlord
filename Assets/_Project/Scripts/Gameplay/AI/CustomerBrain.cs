@@ -40,6 +40,11 @@ namespace Underlord.Gameplay
     /// plays the character's public "talk" gesture on the AmbientTownRules.ClusterTalkInterval
     /// cadence (3..5 s) while a peer stands within ClusterPeerRange, then ChangeState(Leave)
     /// walks it out through the normal Leave path (LeaveCompleted -> spawner idle pool).
+    /// While dwelling with a peer in the evening social hour a patron may also take part in a
+    /// bar toast beat (AAA Wave 5): CustomerSpawner calls TryPlayToastLead() on one patron
+    /// ("sale" raised glass) and ScheduleToastReply() on the other clustered patrons, who answer
+    /// "acknowledge" 0.35 s later (AmbientTownRules.BarToast*); both gestures are skipped while
+    /// the body is already gesturing / talking / reacting.
     /// _salePoint stays null and _queueIndex stays -1 for the whole cluster stay, so the
     /// shopping flow (Idle -> Travel -> Buy -> Leave, queue registration, serve side-step,
     /// ReadyToServe, Sell) is untouched; Work is never entered by the shopping flow and the
@@ -82,6 +87,7 @@ namespace Underlord.Gameplay
         private Vector3 _clusterFacePoint;
         private float _clusterDwellLeft;
         private float _clusterTalkLeft;
+        private float _toastReplyLeft;
         private ProceduralCharacter _clusterVisual;
         private bool _clusterVisualResolved;
 
@@ -221,8 +227,34 @@ namespace Underlord.Gameplay
             _clusterTalkIndex = 0;
             _clusterDwellLeft = AmbientTownRules.ClusterDwellSeconds(hash);
             _clusterTalkLeft = AmbientTownRules.ClusterTalkLeadSeconds(hash);
+            _toastReplyLeft = 0f;
             ResetIdleLook();
             ChangeState(NpcState.Work);
+        }
+
+        /// <summary>
+        /// Bar toast beat (AAA Wave 5), lead side: a dwelling clustered patron raises its glass
+        /// with AmbientTownRules.BarToastLeadGestureKind ("sale": arm raise, 0.9 s). Only from the
+        /// living cluster dwell, and only when the character body exists and is not already
+        /// playing a gesture (dialogue / reaction / talk / acknowledge all go through the same
+        /// body animator, so a busy body is never interrupted). Returns true when the gesture was
+        /// accepted by the body; never throws, never touches state.
+        /// </summary>
+        public bool TryPlayToastLead()
+        {
+            if (_clusterPhase != 2) return false;
+            return PlayClusterGesture(AmbientTownRules.BarToastLeadGestureKind);
+        }
+
+        /// <summary>
+        /// Bar toast beat (AAA Wave 5), neighbour side: schedules the "acknowledge" cheer reply
+        /// AmbientTownRules.BarToastReplyDelay (0.35 s) later while the patron keeps dwelling.
+        /// Ignored when not dwelling at a cluster spot.
+        /// </summary>
+        public void ScheduleToastReply()
+        {
+            if (_clusterPhase != 2) return;
+            _toastReplyLeft = AmbientTownRules.BarToastReplyDelay;
         }
 
         /// <summary>
@@ -574,6 +606,7 @@ namespace Underlord.Gameplay
             _clusterHasPeer = false;
             _clusterDwellLeft = 0f;
             _clusterTalkLeft = 0f;
+            _toastReplyLeft = 0f;
             _clusterSpot = Vector3.zero;
             _clusterFacePoint = Vector3.zero;
         }
@@ -621,6 +654,16 @@ namespace Underlord.Gameplay
                 }
             }
 
+            if (_toastReplyLeft > 0f)
+            {
+                _toastReplyLeft -= TickDelta;
+                if (_toastReplyLeft <= 0f)
+                {
+                    _toastReplyLeft = 0f;
+                    PlayClusterGesture(AmbientTownRules.BarToastReplyGestureKind);
+                }
+            }
+
             _clusterDwellLeft -= TickDelta;
             if (_clusterDwellLeft <= 0f)
             {
@@ -647,6 +690,24 @@ namespace Underlord.Gameplay
             if (_clusterVisual == null) return;
             if (_clusterVisual.IsPlayingGesture) return;
             _clusterVisual.PlayGesture(NpcPresenceRules.TalkGestureKind);
+        }
+
+        /// <summary>
+        /// Toast-beat gesture helper (AAA Wave 5): plays <paramref name="kind"/> ("sale" raised
+        /// glass / "acknowledge" cheer reply) through the cached public body animator. Null-safe
+        /// and never interrupts a gesture already playing (talk, reaction, acknowledge, sale).
+        /// Returns true only when the body accepted it. No allocations after the first lookup.
+        /// </summary>
+        private bool PlayClusterGesture(string kind)
+        {
+            if (!_clusterVisualResolved)
+            {
+                _clusterVisualResolved = true;
+                _clusterVisual = GetComponentInChildren<ProceduralCharacter>(true);
+            }
+            if (_clusterVisual == null) return false;
+            if (_clusterVisual.IsPlayingGesture) return false;
+            return _clusterVisual.PlayGesture(kind);
         }
 
         private void ResolveEffects()

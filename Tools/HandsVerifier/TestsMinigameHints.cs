@@ -33,24 +33,30 @@ namespace Underlord.HandsVerifier
         private static void PauseLegend_SourceGuard_LegendInRuntimePanel()
         {
             // PauseMenuFormat (UL.Gameplay) is compiled + tested by Tools/WarRoomVerifier (EditMode
-            // PauseMenuFormatTests.ControlsLegend_Copy_Keys_AndFit). Here: source guards that the runtime
-            // pause panel actually renders the legend, inside the widened card, with no overlap.
+            // PauseMenuFormatTests.ControlsLegend_*). AAA Wave 5: sectioned two-column legend. Here:
+            // source guards that the runtime pause panel renders both columns inside the widened
+            // card with no overlap (detailed format guards live in TestsHudPolish.PauseMenuLegend).
             string format = ReadSource("Gameplay/Economy/PauseMenuFormat.cs");
-            Check.True(format.IndexOf("public const string ControlsLine1 = \"[E] Interact · [I] Bag · [Tab] Phone · [M] Map · [R] War Room · [J] Charter\";", StringComparison.Ordinal) >= 0, "ControlsLine1 copy (incl. [I] Bag inventory)");
-            Check.True(format.IndexOf("public const string ControlsLine2 = \"[O] Contacts · [K] Clipboard · [V] Reading · Still: hold [X] pour, tap [S] shake\";", StringComparison.Ordinal) >= 0, "ControlsLine2 copy");
-            Check.True(format.IndexOf("public const string ControlsLegend = ControlsLine1 + \"\\n\" + ControlsLine2;", StringComparison.Ordinal) >= 0, "ControlsLegend joins both lines");
+            Check.True(format.IndexOf("public const string LegendMovementRow = \"[WASD] Move · [Shift] Sprint\";", StringComparison.Ordinal) >= 0, "Movement row copy");
+            Check.True(format.IndexOf("public const string LegendInteractRow = \"[E] Interact · [I] Bag · [Tab] Phone\";", StringComparison.Ordinal) >= 0, "Interact row copy (incl. [I] Bag inventory)");
+            Check.True(format.IndexOf("public const string LegendMenusRow = \"[M] Map · [R] War Room · [J] Charter\";", StringComparison.Ordinal) >= 0, "Menus row copy");
+            Check.True(format.IndexOf("public const string LegendScreensRow = \"[O] Contacts · [K] Clipboard · [V] Reading\";", StringComparison.Ordinal) >= 0, "Screens row copy");
+            Check.True(format.IndexOf("public const string LegendExtrasRow = \"[Esc] Pause · Still: hold [X] pour, tap [S] shake\";", StringComparison.Ordinal) >= 0, "Extras row copy");
             Check.True(format.IndexOf("public const string Hint = \"[W/S] select · [Enter] confirm · [Esc] resume\";", StringComparison.Ordinal) >= 0, "Pause hint copy unchanged");
 
             string ui = ReadSource("UI/PauseMenuUI.cs");
-            Check.True(ui.IndexOf("UiKit.MakeText(frame, \"PAUSE_Controls\", PauseMenuFormat.ControlsLegend, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,", StringComparison.Ordinal) >= 0, "PAUSE_Controls built: 17 px muted centred legend");
-            Check.True(ui.IndexOf("0.5f, 1f, 0.5f, 1f, 0f, -570f, 640f, 46f);", StringComparison.Ordinal) >= 0, "PAUSE_Controls rect: top-origin y -570, 640 x 46");
-            Check.True(ui.IndexOf("0f, 0f, 760f, 704f, true);", StringComparison.Ordinal) >= 0, "PAUSE_Frame 760 x 704 (was 760 x 660)");
-            Check.True(ui.IndexOf("0f, 0f, 760f, 704f, false);", StringComparison.Ordinal) >= 0, "PAUSE_Outline 760 x 704");
-            Check.True(ui.IndexOf("SetText(controlsText, PauseMenuFormat.ControlsLegend);", StringComparison.Ordinal) >= 0, "Refresh writes the legend");
+            Check.True(ui.IndexOf("UiKit.MakeText(frame, \"PAUSE_Controls_Headers\", PauseMenuFormat.LegendHeaders, 16, UiKit.Amber, true, TextAnchor.UpperLeft,", StringComparison.Ordinal) >= 0, "PAUSE_Controls_Headers built: 16 Bold amber headers");
+            Check.True(ui.IndexOf("0.5f, 1f, 0f, 1f, -218f, -584f, 100f, 108f);", StringComparison.Ordinal) >= 0, "header rect: x -218, y -584, 100 x 108");
+            Check.True(ui.IndexOf("UiKit.MakeText(frame, \"PAUSE_Controls\", PauseMenuFormat.LegendEntries, 16, UiKit.Muted, false, TextAnchor.UpperLeft,", StringComparison.Ordinal) >= 0, "PAUSE_Controls built: 16 muted entries");
+            Check.True(ui.IndexOf("0.5f, 1f, 0f, 1f, -104f, -584f, 420f, 108f);", StringComparison.Ordinal) >= 0, "entries rect: x -104, y -584, 420 x 108");
+            Check.True(ui.IndexOf("0f, 0f, 760f, 760f, true);", StringComparison.Ordinal) >= 0, "PAUSE_Frame 760 x 760");
+            Check.True(ui.IndexOf("0f, 0f, 760f, 760f, false);", StringComparison.Ordinal) >= 0, "PAUSE_Outline 760 x 760");
+            Check.True(ui.IndexOf("SetText(controlsHeadersText, PauseMenuFormat.LegendHeaders);", StringComparison.Ordinal) >= 0, "Refresh writes the headers");
+            Check.True(ui.IndexOf("SetText(controlsText, PauseMenuFormat.LegendEntries);", StringComparison.Ordinal) >= 0, "Refresh writes the entries");
             Check.True(ui.IndexOf("UiKit.MakeText(frame, \"PAUSE_Hint\", PauseMenuFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,\n                0.5f, 0f, 0.5f, 0f, 0f, 22f, 660f, 26f);", StringComparison.Ordinal) >= 0, "PAUSE_Hint stays bottom-anchored y 22");
-            // No overlap inside the 704 card: feedback -540..-566, controls -570..-616, hint 656..682 (top-origin).
-            Check.True(570f + 46f <= 704f - 22f - 26f - 30f, "controls block clears PAUSE_Hint by >= 30 px");
-            Check.True(540f + 26f <= 570f, "controls block starts at/below the feedback band");
+            // No overlap inside the 760 card: feedback -540..-566, legend -584..-692, hint -712..-738.
+            Check.True(584f + 108f <= 760f - 22f - 26f - 20f, "legend block clears PAUSE_Hint by >= 20 px");
+            Check.True(540f + 26f <= 584f, "legend block starts below the feedback band");
             // The legend only lists real world hotkeys; pour is hold, shake is tap.
             Check.True(ui.IndexOf("stillPrompt\"", StringComparison.Ordinal) < 0, "no stray stillPrompt field");
         }

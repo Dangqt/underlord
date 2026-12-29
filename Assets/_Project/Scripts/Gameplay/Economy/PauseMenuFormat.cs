@@ -21,7 +21,10 @@ namespace Underlord.UI
     /// Location line: "Day 3 · 14:00 · Ashford" (city omitted when empty).
     /// Save feedback: "Saved · Day 3, 14:00" / "Save failed — &lt;SaveSystem.LastError&gt;".
     /// Unwired-row feedback (muted): "No saves yet." (Load Game) / "Settings unavailable." (Settings).
-    /// Controls legend: ControlsLine1 / ControlsLine2 / ControlsLegend (two muted 17 px lines in PAUSE_Controls).
+    /// Controls legend (AAA Wave 5): a sectioned two-column legend — PAUSE_Controls_Headers (amber
+    /// bold section headers: MOVEMENT / INTERACT / MENUS / SCREENS / EXTRAS) beside PAUSE_Controls
+    /// (muted key rows), five aligned lines each. Pure helpers: LegendRowAt / LegendLineAt /
+    /// LegendSections / LegendHeaders / LegendEntries, with LegendRow structs and fit budgets.
     /// </summary>
     public static class PauseMenuFormat
     {
@@ -29,23 +32,107 @@ namespace Underlord.UI
         public const string Title = "Take a breath.";
         public const string Hint = "[W/S] select · [Enter] confirm · [Esc] resume";
 
-        // Compact in-game controls legend (PAUSE_Controls, two 17 px muted lines under the hint area).
-        // Every key here exists in code: E Interact (PlayerControls "Interact"); Tab phone
-        // (PhoneController.toggleKey); M map (WorldMapController.toggleKey); R War Room
-        // (WarRoomUI.toggleKey); J Charter Board (CharterBoardHotkey.openKey); O Contacts & Web
-        // (ContactsDossierHotkey.openKey); K Property & Handler Clipboard (StaffClipboardHotkey.openKey);
-        // V The Reading (ReadingHotkey.toggleKey); I Inventory ("DUFFEL BAG", InventoryHotkey.toggleKey);
-        // at the still hold X pour (MixStationInput "Pour" held) / tap S shake (MixStationInput
-        // "Shake" press: begin, then lock). Esc pause/resume is on the pause Hint line above and
-        // PAUSE_Controls stays two lines: [I] Bag (the screen title is "DUFFEL BAG") and dropping
-        // the redundant "[Esc] Pause" token made room for it. Each line is <= 80 chars (75 / 79;
-        // Arial 17 regular inside the 640 px PAUSE_Controls box on the 760 px PAUSE_Frame).
-        public const string ControlsLine1 = "[E] Interact · [I] Bag · [Tab] Phone · [M] Map · [R] War Room · [J] Charter";
-        public const string ControlsLine2 = "[O] Contacts · [K] Clipboard · [V] Reading · Still: hold [X] pour, tap [S] shake";
-        /// <summary>Both legend lines joined by a newline (what PAUSE_Controls renders).</summary>
-        public const string ControlsLegend = ControlsLine1 + "\n" + ControlsLine2;
-        /// <summary>Max chars per legend line (fit budget for the 640 px box at 17 px).</summary>
-        public const int ControlsMaxLineChars = 80;
+        // Sectioned in-game controls legend (PAUSE_Controls_Headers + PAUSE_Controls, two aligned
+        // columns). Every key here exists in code: [WASD] Move is the PlayerControls "Move" action
+        // (W/A/S/D + arrows, Settings/Input/PlayerControls.inputactions); [Shift] Sprint is
+        // "Sprint" (leftShift); [E] Interact is "Interact"; [I] Bag is InventoryHotkey.toggleKey
+        // (the screen title is "DUFFEL BAG"); [Tab] Phone is PhoneController.toggleKey; [M] Map is
+        // WorldMapController.toggleKey; [R] War Room is WarRoomUI.toggleKey; [J] Charter is
+        // CharterBoardHotkey.openKey; [O] Contacts is ContactsDossierHotkey.openKey; [K]
+        // Clipboard is StaffClipboardHotkey.openKey; [V] Reading is ReadingHotkey.toggleKey; [Esc]
+        // Pause opens/closes the pause menu (PauseMenuUI); at the still hold [X] pour (Pour,
+        // held) / tap [S] shake (Shake, press: begin, then lock). Esc resume also stays on the
+        // pause Hint line above. Reading order is stable: Movement → Interact → Menus → Screens →
+        // Extras. Layout fit (Arial 16 at the 760 px PAUSE_Frame): header column 100 px (widest
+        // "MOVEMENT" 92.5 px), entries column 420 px (widest row "[Esc] Pause · Still: hold [X]
+        // pour, tap [S] shake" 326.7 px), 5 lines at lineSpacing 1.1 ≈ 101 px inside a 108 px box.
+        public const int LegendSectionCount = 5;
+        public const int LegendMaxLineChars = 64;
+        public const int LegendMaxEntryChars = 52;
+
+        public const string LegendMovementHeader = "MOVEMENT";
+        public const string LegendMovementRow = "[WASD] Move · [Shift] Sprint";
+        public const string LegendInteractHeader = "INTERACT";
+        public const string LegendInteractRow = "[E] Interact · [I] Bag · [Tab] Phone";
+        public const string LegendMenusHeader = "MENUS";
+        public const string LegendMenusRow = "[M] Map · [R] War Room · [J] Charter";
+        public const string LegendScreensHeader = "SCREENS";
+        public const string LegendScreensRow = "[O] Contacts · [K] Clipboard · [V] Reading";
+        public const string LegendExtrasHeader = "EXTRAS";
+        public const string LegendExtrasRow = "[Esc] Pause · Still: hold [X] pour, tap [S] shake";
+
+        /// <summary>Header column text (5 lines, what PAUSE_Controls_Headers renders).</summary>
+        public const string LegendHeaders = LegendMovementHeader + "\n" + LegendInteractHeader + "\n" + LegendMenusHeader + "\n" + LegendScreensHeader + "\n" + LegendExtrasHeader;
+        /// <summary>Entries column text (5 lines, what PAUSE_Controls renders).</summary>
+        public const string LegendEntries = LegendMovementRow + "\n" + LegendInteractRow + "\n" + LegendMenusRow + "\n" + LegendScreensRow + "\n" + LegendExtrasRow;
+        /// <summary>Combined single-column legend: each line is "HEADER  row" joined by newlines.</summary>
+        public const string ControlsLegend = LegendMovementHeader + "  " + LegendMovementRow + "\n"
+            + LegendInteractHeader + "  " + LegendInteractRow + "\n"
+            + LegendMenusHeader + "  " + LegendMenusRow + "\n"
+            + LegendScreensHeader + "  " + LegendScreensRow + "\n"
+            + LegendExtrasHeader + "  " + LegendExtrasRow;
+
+        private static readonly string[] LegendHeaderTable =
+        {
+            LegendMovementHeader, LegendInteractHeader, LegendMenusHeader, LegendScreensHeader, LegendExtrasHeader
+        };
+        private static readonly string[] LegendRowTable =
+        {
+            LegendMovementRow, LegendInteractRow, LegendMenusRow, LegendScreensRow, LegendExtrasRow
+        };
+
+        /// <summary>One legend section: the header (e.g. "MOVEMENT") and its key row ("[WASD] Move · [Shift] Sprint").</summary>
+        public struct LegendRow
+        {
+            public string Header;
+            public string Keys;
+
+            public LegendRow(string header, string keys)
+            {
+                Header = header ?? "";
+                Keys = keys ?? "";
+            }
+        }
+
+        /// <summary>Section at index 0..4 (Movement, Interact, Menus, Screens, Extras); empty out of range.</summary>
+        public static LegendRow LegendRowAt(int index)
+        {
+            if (index < 0 || index >= LegendSectionCount) return new LegendRow("", "");
+            return new LegendRow(LegendHeaderTable[index], LegendRowTable[index]);
+        }
+
+        /// <summary>Section header at index 0..4 ("MOVEMENT" .. "EXTRAS"); "" out of range.</summary>
+        public static string LegendHeaderAt(int index)
+        {
+            if (index < 0 || index >= LegendSectionCount) return "";
+            return LegendHeaderTable[index];
+        }
+
+        /// <summary>Section key row at index 0..4; "" out of range.</summary>
+        public static string LegendRowTextAt(int index)
+        {
+            if (index < 0 || index >= LegendSectionCount) return "";
+            return LegendRowTable[index];
+        }
+
+        /// <summary>Single legend line for a section: "MOVEMENT  [WASD] Move · [Shift] Sprint"; "" out of range.</summary>
+        public static string LegendLineAt(int index)
+        {
+            if (index < 0 || index >= LegendSectionCount) return "";
+            return LegendHeaderTable[index] + "  " + LegendRowTable[index];
+        }
+
+        /// <summary>All five legend lines joined by newlines (same text as ControlsLegend).</summary>
+        public static string LegendSections()
+        {
+            string text = "";
+            for (int i = 0; i < LegendSectionCount; i++)
+            {
+                if (i > 0) text += "\n";
+                text += LegendLineAt(i);
+            }
+            return text;
+        }
 
         public const string ResumeLabel = "Resume";
         public const string SaveLabel = "Save Game";

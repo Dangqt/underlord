@@ -39,6 +39,13 @@ namespace Underlord.Gameplay.WorldUI
     ///     (+0.010, -0.010, +0.003) m), hidden and renderers off with the pill. Same alpha fade as the pill.
     ///   - focused = bound interactable is ReferenceEquals(PlayerInteractor.CurrentTarget): amber prompt text + amber
     ///     alt-hint text + focused pill texture + pill scale x1.06.
+    ///   - prompt-only polish (AAA Wave 5, docs/narrative/nameplate-spec.md §13.5): labels with NO title and NO
+    ///     subtitle (interactable-only pills: doors, crates, boards) multiply the eased alpha by the view-angle fade
+    ///     (WorldLabelStyle.ViewFade of dot(cameraForwardXZ, dirToAnchorXZ): 1 at dot &gt;= 0.25, 0 at dot &lt;= 0.05,
+    ///     smoothstep between -> hidden at the screen edge / behind) and the near-range fade (WorldLabelStyle.NearFade:
+    ///     1 at &gt;= 1.1 m, 0.35 at &lt;= 0.5 m, smoothstep between -> the pill stops filling the view when the viewer
+    ///     is on top of it). Any title or subtitle (character names, building names, site markers) keeps both
+    ///     factors at exactly 1 (alpha, colour writes and scale unchanged).
     ///   - viewer: viewCamera, else playerOverride, else Camera.main (cached, retried every 0.5 s while missing).
     ///     No viewer -> hidden. Never shown for the player's own body (viewer inside the label root's hierarchy).
     ///   - anchor: ProceduralCharacter.HeadAnchor / child named "HeadAnchor" (characters), else the top of the
@@ -76,6 +83,18 @@ namespace Underlord.Gameplay.WorldUI
         [Tooltip("Optional font asset. When empty the built-in legacy runtime font is resolved once.")]
         [SerializeField] private Font font = null;
 
+        [Header("Prompt-only labels (no title, no subtitle) — AAA Wave 5 readability polish")]
+        [Tooltip("Camera-forward dot at/above which a prompt-only label is fully opaque (1 = straight ahead, 0 = screen edge).")]
+        [SerializeField] private float promptViewFadeFullDot = WorldLabelStyle.PromptViewFadeFullDot;
+        [Tooltip("Camera-forward dot at/below which a prompt-only label has faded out completely (peripheral / behind).")]
+        [SerializeField] private float promptViewFadeZeroDot = WorldLabelStyle.PromptViewFadeZeroDot;
+        [Tooltip("Viewer distance (metres) at/inside which a prompt-only label is dimmed to promptNearFadeMinAlpha.")]
+        [SerializeField] private float promptNearFadeMinMeters = WorldLabelStyle.PromptNearFadeMinMeters;
+        [Tooltip("Viewer distance (metres) at/beyond which a prompt-only label is at full opacity.")]
+        [SerializeField] private float promptNearFadeFullMeters = WorldLabelStyle.PromptNearFadeFullMeters;
+        [Tooltip("Opacity floor (0..1) a prompt-only label fades to when the viewer is at/inside promptNearFadeMinMeters.")]
+        [SerializeField] private float promptNearFadeMinAlpha = WorldLabelStyle.PromptNearFadeMinAlpha;
+
         private static Font s_builtinFont;
         private static bool s_warnedNoFont;
         private const int MaxAnchorScans = 3;
@@ -106,6 +125,8 @@ namespace Underlord.Gameplay.WorldUI
         private bool _labelOn;
         private bool _focused;
         private float _labelAlpha;
+        private float _viewFade = 1f;    // AAA Wave 5: prompt-only view-angle factor (1 otherwise / after HideAll)
+        private float _nearFade = 1f;    // AAA Wave 5: prompt-only near-range factor (1 otherwise / after HideAll)
         private float _distance = float.PositiveInfinity;
         private float _pillWidth = WorldLabelStyle.PillMinWidthMeters;
 
@@ -239,7 +260,10 @@ namespace Underlord.Gameplay.WorldUI
         /// <summary>True while any part of the label is drawn.</summary>
         public bool IsVisible { get { return _labelOn; } }
 
-        /// <summary>Title/subtitle opacity 0..1 from the last evaluation (0 while hidden).</summary>
+        /// <summary>
+        /// Label opacity 0..1 from the last evaluation (eased distance alpha; for prompt-only labels also multiplied
+        /// by <see cref="ViewFade"/> and <see cref="NearFade"/>; 0 while hidden).
+        /// </summary>
         public float Opacity { get { return _labelAlpha; } }
 
         /// <summary>Last evaluated 3D distance in metres from the viewer to the anchor; +infinity while there is no viewer.</summary>
@@ -259,6 +283,22 @@ namespace Underlord.Gameplay.WorldUI
 
         /// <summary>Eased distance scale applied to the billboard (0.92 at the far edge → 1.0 at the near edge).</summary>
         public float LabelScale { get { return _labelScale; } }
+
+        /// <summary>True when both title and subtitle are empty: the label is just an interactable's "[E] ..." pill.</summary>
+        public bool PromptOnly { get { return WorldLabelStyle.IsPromptOnlyLabel(_title, _subtitle); } }
+
+        /// <summary>
+        /// View-angle fade factor from the last evaluation (0..1). Exactly 1 for labels with any title or subtitle,
+        /// when no viewer camera is resolved (playerOverride-only setups), and after HideAll / OnDisable (no viewer,
+        /// own body, disabled). A prompt-only label faded to 0 by the view angle reports 0 while hidden.
+        /// </summary>
+        public float ViewFade { get { return _viewFade; } }
+
+        /// <summary>
+        /// Near-range fade factor from the last evaluation (0.35..1 for prompt-only labels). Exactly 1 for labels
+        /// with any title or subtitle, and after HideAll / OnDisable (no viewer, own body, disabled).
+        /// </summary>
+        public float NearFade { get { return _nearFade; } }
 
         /// <summary>
         /// Sets the role family for the accent bar (rebuilds the bar lazily the first time a non-Default role is
@@ -515,6 +555,8 @@ namespace Underlord.Gameplay.WorldUI
             _accentVisible = false;
             _labelAlpha = 0f;
             _labelScale = 1f;
+            _viewFade = 1f;
+            _nearFade = 1f;
             _hasLastScale = false;
             _accentColourApplied = false;
             _pillWasOn = false;
@@ -969,6 +1011,19 @@ namespace Underlord.Gameplay.WorldUI
             NameplatePresentation presentation = WorldLabelStyle.TitlePresentation(distance, titleNearMeters, titleFarMeters);
             float alpha = presentation.Alpha;
             float scale = presentation.Scale;
+
+            // AAA Wave 5: prompt-only labels (no title, no subtitle) fade with the view angle and dim on close
+            // approach; every label with a title or subtitle keeps both factors at exactly 1 (alpha unchanged).
+            float viewFade = 1f;
+            float nearFade = 1f;
+            if (WorldLabelStyle.IsPromptOnlyLabel(_title, _subtitle))
+            {
+                viewFade = WorldLabelStyle.ViewFade(FacingDot(dx, dz), promptViewFadeFullDot, promptViewFadeZeroDot);
+                nearFade = WorldLabelStyle.NearFade(distance, promptNearFadeMinMeters, promptNearFadeFullMeters, promptNearFadeMinAlpha);
+                alpha *= viewFade * nearFade;
+            }
+            _viewFade = viewFade;
+            _nearFade = nearFade;
             bool labelOn = alpha > 0f;
             bool titleOn = labelOn && _title.Length > 0;
             bool subtitleOn = labelOn && _subtitle.Length > 0;
@@ -1152,6 +1207,8 @@ namespace Underlord.Gameplay.WorldUI
             _accentVisible = false;
             _labelAlpha = 0f;
             _labelScale = 1f;
+            _viewFade = 1f;
+            _nearFade = 1f;
             _hasLastScale = false;
             _accentColourApplied = false;
             _titleWasOn = false;
@@ -1173,6 +1230,24 @@ namespace Underlord.Gameplay.WorldUI
             SetRenderer(_altHintOutlineR, false);
             SetRenderer(_pillRenderer, false);
             SetRenderer(_accentRenderer, false);
+        }
+
+        /// <summary>
+        /// Flattened (XZ) facing dot for the prompt-only view fade: dot(cameraForwardXZ, direction from the viewer to
+        /// the anchor). Reads the cached viewer camera only (_viewerCamera; playerOverride-only setups and missing
+        /// cameras return 1 = no fade). Zero-length flattenings (camera looking straight up/down, viewer exactly on
+        /// the anchor) -> 1. No allocation, no Camera.main lookup, no string work.
+        /// </summary>
+        private float FacingDot(float dx, float dz)
+        {
+            if (_viewerCamera == null) return 1f;
+            Transform vt = _viewerCamera.transform;
+            if (vt == null) return 1f;
+            Vector3 forward = vt.forward;
+            float fl = forward.x * forward.x + forward.z * forward.z;
+            float al = dx * dx + dz * dz;
+            if (fl <= 1e-10f || al <= 1e-10f) return 1f;
+            return (forward.x * dx + forward.z * dz) / (float)Math.Sqrt(fl * al);
         }
 
         private void PlaceAndBillboard(Vector3 anchorPos, Vector3 viewerPos, float dx, float dz)

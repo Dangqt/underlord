@@ -26,6 +26,10 @@ namespace Underlord.HandsVerifier
             l.Add(T("HudPolish_LawStatusHudUI_EdgeOverlay_SourceGuard", HudPolish_LawStatusHudUI_EdgeOverlay_SourceGuard));
             l.Add(T("HudPolish_ToastSlide_Format_SourceGuard", HudPolish_ToastSlide_Format_SourceGuard));
             l.Add(T("HudPolish_HudToastUI_Slide_SourceGuard", HudPolish_HudToastUI_Slide_SourceGuard));
+            // --- AAA Wave 5: milestone toast accent + sectioned pause legend
+            l.Add(T("HudPolish_MilestoneToast_Format_SourceGuard", HudPolish_MilestoneToast_Format_SourceGuard));
+            l.Add(T("HudPolish_HudToastUI_MilestoneAccent_SourceGuard", HudPolish_HudToastUI_MilestoneAccent_SourceGuard));
+            l.Add(T("HudPolish_PauseMenuLegend_SourceGuard", HudPolish_PauseMenuLegend_SourceGuard));
         }
 
         private static void HudPolish_ScreenEdgePulse_Format_SourceGuard()
@@ -195,7 +199,7 @@ namespace Underlord.HandsVerifier
             string code = HudCodeOnly(toast);
             string update = HudMethodBody(code, "private void Update()");
             string apply = HudMethodBody(code, "private void ApplySlide(bool force)");
-            string show = HudMethodBody(code, "public void Show(string message, Color color, float seconds = DefaultSeconds)");
+            string show = HudMethodBody(code, "private void ShowInternal(string message, Color color, float seconds, bool milestone)");
             string hide = HudMethodBody(code, "public void Hide()");
 
             Check.True(code.Contains("ToastSlideFormat.AlphaAt(_elapsed, _remaining, reduced)"), "alpha from ToastSlideFormat.AlphaAt");
@@ -229,6 +233,154 @@ namespace Underlord.HandsVerifier
             Check.True(code.Contains("if (IsShowing) return;") || update.Contains("if (!IsShowing) return;"), "no work while hidden");
             Check.True(code.Contains("public bool IsShowing { get; private set; }") && code.Contains("public float Remaining { get { return _remaining; } }"), "public read-outs unchanged");
             Check.True(toast.Contains("HUD_Toast"), "HUD_Toast doc reference intact");
+            // Existing public Show signatures stay intact (the body moved to ShowInternal for the milestone overloads).
+            Check.True(code.Contains("public void Show(string message, Color color, float seconds = DefaultSeconds)"), "Show(string, Color, float) signature intact");
+            Check.True(code.Contains("public void Show(string message, CrewFormat.CrewToast kind, int loyalty, float seconds = DefaultSeconds)"), "crew Show overload intact");
+        }
+
+        // ------------------------------------------------------------------ AAA Wave 5: milestone toast accent
+
+        private static void HudPolish_MilestoneToast_Format_SourceGuard()
+        {
+            string src = ReadSource("Gameplay/Economy/MilestoneToastFormat.cs");
+            string code = HudCodeOnly(src);
+
+            Check.False(code.Contains("using UnityEngine"), "MilestoneToastFormat stays engine-free (no using UnityEngine)");
+            Check.False(code.Contains("MonoBehaviour"), "MilestoneToastFormat has no MonoBehaviour");
+            Check.True(code.Contains("namespace Underlord.UI"), "namespace Underlord.UI (UL.Gameplay assembly)");
+            Check.True(code.Contains("public enum MilestoneToastKind"), "milestone kind enum");
+            Check.True(code.Contains("Plain = 0") && code.Contains("Money = 1") && code.Contains("Respect = 2") && code.Contains("Rank = 3"), "four kinds: Plain / Money / Respect / Rank");
+            Check.True(code.Contains("public struct MilestoneColor"), "engine-free colour struct");
+            Check.True(code.Contains("public static class MilestoneToastFormat"), "static format class");
+
+            Check.True(code.Contains("public const float DefaultSeconds = 2.5f;"), "default seconds 2.5 mirror");
+            Check.True(code.Contains("public const float MilestoneBonusSeconds = 0.8f;"), "milestone bonus +0.8 s");
+            Check.True(code.Contains("public const string AccentHex = \"#F2B84B\";"), "gold accent hex #F2B84B");
+            Check.True(code.Contains("public const string TitleHex = \"#FFF0C2\";"), "bright title hex #FFF0C2");
+            Check.True(code.Contains("public const string PillHex = \"#1A1206\";"), "warm pill tint hex #1A1206");
+            Check.True(code.Contains("public static readonly MilestoneColor Accent = new MilestoneColor(0.949020f, 0.721569f, 0.294118f);"), "accent rgb token");
+            Check.True(code.Contains("public static readonly MilestoneColor Title = new MilestoneColor(1.000000f, 0.941176f, 0.760784f);"), "title rgb token");
+            Check.True(code.Contains("public static readonly MilestoneColor PillTint = new MilestoneColor(0.101961f, 0.070588f, 0.023529f);"), "pill rgb token");
+
+            Check.True(code.Contains("public static bool IsMilestone(string text)"), "IsMilestone(text)");
+            Check.True(code.Contains("public static MilestoneToastKind Classify(string text)"), "Classify(text)");
+            Check.True(code.Contains("public static float DisplaySeconds(float baseSeconds, bool milestone)"), "DisplaySeconds(base, milestone)");
+            Check.True(code.Contains("public static MilestoneColor TitleOf(MilestoneColor baseColor, bool milestone)"), "TitleOf(base, milestone)");
+            Check.True(code.Contains("public static MilestoneColor PillOf(MilestoneColor baseColor, bool milestone)"), "PillOf(base, milestone)");
+
+            // Rules + allocation-free scan.
+            Check.True(code.Contains("if (float.IsNaN(b) || float.IsInfinity(b) || b <= 0f) b = DefaultSeconds;"), "NaN/Infinity/<=0 base falls back to default");
+            Check.True(code.Contains("return milestone ? b + MilestoneBonusSeconds : b;"), "milestone = base + 0.8; normal unchanged");
+            Check.True(code.Contains("return milestone ? Title : baseColor;"), "milestone title colour");
+            Check.True(code.Contains("return milestone ? PillTint : baseColor;"), "milestone pill tint");
+            Check.True(code.Contains("if (start >= end || text[start] != '$') return false;"), "money rule: trimmed line starts with $");
+            Check.True(code.Contains("if (c >= '0' && c <= '9') return true;"), "money rule: requires a digit");
+            Check.True(code.Contains("ContainsAscii(text, start, end, \"milestone\")"), "milestone word rule");
+            Check.True(code.Contains("ContainsAscii(text, start, end, \"respect up\")"), "respect up rule");
+            Check.True(code.Contains("ContainsAscii(text, start, end, \"level up\")"), "level up rule");
+            Check.True(code.Contains("ContainsAscii(text, start, end, \"empire level\")"), "empire level rule");
+            Check.True(code.Contains("ContainsAscii(text, start, end, \"new rank\")"), "new rank rule");
+            Check.True(code.Contains("private static bool ContainsAscii(string text, int start, int end, string needle)"), "ASCII-only scanner");
+            Check.True(code.Contains("if (a >= 'A' && a <= 'Z') a = (char)(a + 32);"), "ASCII fold without ToLower / culture");
+            Check.False(code.Contains("ToLower(") || code.Contains("ToUpper("), "no culture-sensitive case calls");
+            Check.False(code.Contains("Regex") || code.Contains("string.Split") || code.Contains(".Split("), "no regex / Split in the pure helper");
+            Check.False(code.Contains(".Trim("), "no Trim allocation (index scan)");
+            Check.False(code.Contains("Substring("), "no Substring allocation");
+        }
+
+        private static void HudPolish_HudToastUI_MilestoneAccent_SourceGuard()
+        {
+            string toast = ReadSource("UI/HudToastUI.cs");
+            string code = HudCodeOnly(toast);
+            string update = HudMethodBody(code, "private void Update()");
+            string apply = HudMethodBody(code, "private void ApplySlide(bool force)");
+            string showColor = HudMethodBody(code, "public void Show(string message, Color color, float seconds = DefaultSeconds)");
+            string showBool = HudMethodBody(code, "public void Show(string message, bool milestone, float seconds = DefaultSeconds)");
+            string showMilestone = HudMethodBody(code, "public void ShowMilestone(string message)");
+            string showInternal = HudMethodBody(code, "private void ShowInternal(string message, Color color, float seconds, bool milestone)");
+            string accent = HudMethodBody(code, "private void EnsureAccentBuilt()");
+            string hide = HudMethodBody(code, "public void Hide()");
+
+            // Geometry constants + lazy accent child.
+            Check.True(code.Contains("public const string AccentNodeName = \"HUD_Toast_Accent\";"), "accent node HUD_Toast_Accent");
+            Check.True(code.Contains("public const float AccentWidth = 4f;"), "4 px accent bar");
+            Check.True(code.Contains("public const float AccentInsetX = 4f;") && code.Contains("public const float AccentInsetY = 6f;"), "4 px left / 6 px top-bottom insets");
+            Check.True(code.Contains("private bool _accentBuilt;") && code.Contains("private Image _accentImage;"), "accent state fields");
+            Check.True(code.Contains("if (!_accentBuilt) EnsureAccentBuilt();"), "accent built from setup (first Show)");
+            Check.True(accent.Contains("if (_accentBuilt || toastRoot == null) return;") && accent.Contains("_accentBuilt = true;"), "EnsureAccentBuilt is once-only + null-safe");
+            Check.True(accent.Contains("UiKit.MakeImage(toastRoot.transform, AccentNodeName, null,"), "accent is an Image child under HUD_Toast");
+            Check.True(accent.Contains("Vector2.zero, new Vector2(0f, 1f),"), "accent anchors (0,0)-(0,1) left stretch");
+            Check.True(accent.Contains("new Vector2(AccentInsetX, AccentInsetY), new Vector2(AccentInsetX + AccentWidth, -AccentInsetY), false);"), "accent rect: 4 px wide, 4 px in, 6 px top/bottom, raycast off");
+            Check.True(accent.Contains("_accentImage.raycastTarget = false;"), "accent raycastTarget false");
+            Check.True(accent.Contains("SetActiveSafe(_accentImage.gameObject, false);"), "accent starts hidden");
+            Check.False(code.Contains("new GameObject("), "no hand-built GameObject (uses UiKit.MakeImage)");
+
+            // Public API: old Show auto-detects; explicit overloads opt in/out.
+            Check.True(showColor.Contains("ShowInternal(message, color, seconds, MilestoneToastFormat.IsMilestone(message));"), "Show(string, Color, float) auto-detects via pure rule");
+            Check.True(showBool.Contains("ShowInternal(message, Cream, seconds, milestone);"), "Show(string, bool, float) explicit");
+            Check.True(showMilestone.Contains("ShowInternal(message, Cream, DefaultSeconds, true);"), "ShowMilestone(message) helper");
+            Check.True(showInternal.Contains("s = MilestoneToastFormat.DisplaySeconds(s, milestone);"), "timer extension via pure DisplaySeconds");
+            Check.True(showInternal.Contains("MilestoneColor title = MilestoneToastFormat.Title;"), "milestone title colour from token");
+            Check.True(showInternal.Contains("_milestoneStyle = milestone;"), "milestone style flag cached");
+            Check.True(showInternal.Contains("if (_accentImage != null) SetActiveSafe(_accentImage.gameObject, _milestoneStyle);"), "accent shown only for milestone toasts");
+            Check.True(showInternal.Contains("_elapsed = 0f;") && showInternal.Contains("_slideSettled = false;") && showInternal.Contains("ApplySlide(true);"), "slide restarts cleanly");
+            Check.True(hide.Contains("_milestoneStyle = false;"), "Hide resets the milestone style");
+
+            // Slide/fade alpha carries the accent + pill tint; normal toasts keep the captured colour.
+            Check.True(apply.Contains("Color b = _backdropBase;"), "normal pill keeps the captured colour");
+            Check.True(apply.Contains("MilestoneColor pillTint = MilestoneToastFormat.PillTint;"), "milestone pill tint");
+            Check.True(apply.Contains("_toastBackdrop.color = new Color(b.r, b.g, b.b, b.a * alpha);"), "pill alpha still scaled from base");
+            Check.True(apply.Contains("if (_accentImage != null && _accentImage.gameObject.activeSelf)"), "accent alpha only when active");
+            Check.True(apply.Contains("_accentImage.color = new Color(accent.R, accent.G, accent.B, alpha);"), "accent alpha follows the slide/fade alpha");
+            Check.True(apply.Contains("Mathf.Abs(alpha - _appliedAlpha) > SlideAlphaEpsilon"), "accent writes stay behind the alpha epsilon");
+            Check.True(code.Contains("toastText.color = new Color(_tone.r, _tone.g, _tone.b, alpha);"), "title writes tone + alpha unchanged");
+
+            // No per-frame allocation / strings; reduced motion + existing slide logic untouched.
+            Check.False(update.Contains("new ") || update.Contains("ToString(") || update.Contains("$\""), "no allocations / strings in Update");
+            Check.False(apply.Contains("new string") || apply.Contains("ToString(") || apply.Contains("$\""), "no string allocations in ApplySlide");
+            Check.True(code.Contains("UiTransitionFormat.ReducedMotion(AccessibilityState.CameraBob)"), "reduced motion path unchanged");
+            Check.False(code.Contains("LayoutGroup"), "no layout group manipulation");
+            Check.False(code.Contains("CanvasGroup"), "no CanvasGroup (HudTitleGate owns its own)");
+            Check.False(code.Contains("SetAsLastSibling") || code.Contains("SetAsFirstSibling") || code.Contains("SetSiblingIndex"), "sibling order untouched");
+        }
+
+        private static void HudPolish_PauseMenuLegend_SourceGuard()
+        {
+            string format = ReadSource("Gameplay/Economy/PauseMenuFormat.cs");
+            string fmt = HudCodeOnly(format);
+            Check.False(fmt.Contains("using UnityEngine"), "PauseMenuFormat stays engine-free");
+            Check.True(fmt.Contains("public const int LegendSectionCount = 5;"), "five legend sections");
+            Check.True(fmt.Contains("public const string LegendMovementRow = \"[WASD] Move · [Shift] Sprint\";"), "Movement row");
+            Check.True(fmt.Contains("public const string LegendInteractRow = \"[E] Interact · [I] Bag · [Tab] Phone\";"), "Interact row (keeps [I] Bag)");
+            Check.True(fmt.Contains("public const string LegendMenusRow = \"[M] Map · [R] War Room · [J] Charter\";"), "Menus row");
+            Check.True(fmt.Contains("public const string LegendScreensRow = \"[O] Contacts · [K] Clipboard · [V] Reading\";"), "Screens row");
+            Check.True(fmt.Contains("public const string LegendExtrasRow = \"[Esc] Pause · Still: hold [X] pour, tap [S] shake\";"), "Extras row (Esc Pause added; pour hold, shake tap)");
+            Check.True(fmt.Contains("public const string LegendHeaders = LegendMovementHeader + \"\\n\" + LegendInteractHeader"), "LegendHeaders const");
+            Check.True(fmt.Contains("public const string LegendEntries = LegendMovementRow + \"\\n\" + LegendInteractRow"), "LegendEntries const");
+            Check.True(fmt.Contains("public struct LegendRow"), "LegendRow struct");
+            Check.True(fmt.Contains("public static LegendRow LegendRowAt(int index)"), "LegendRowAt(index)");
+            Check.True(fmt.Contains("public static string LegendLineAt(int index)"), "LegendLineAt(index)");
+            Check.True(fmt.Contains("public static string LegendSections()"), "LegendSections()");
+            Check.True(fmt.Contains("public const int LegendMaxLineChars = 64;") && fmt.Contains("public const int LegendMaxEntryChars = 52;"), "fit budgets");
+            Check.False(fmt.Contains("ControlsLine1") || fmt.Contains("ControlsLine2"), "old two-line consts removed");
+            Check.True(fmt.Contains("public const string Hint = \"[W/S] select · [Enter] confirm · [Esc] resume\";"), "pause hint unchanged");
+
+            string ui = ReadSource("UI/PauseMenuUI.cs");
+            Check.True(ui.Contains("UiKit.MakeText(frame, \"PAUSE_Controls_Headers\", PauseMenuFormat.LegendHeaders, 16, UiKit.Amber, true, TextAnchor.UpperLeft,"), "header column: 16 Bold amber, upper-left");
+            Check.True(ui.Contains("0.5f, 1f, 0f, 1f, -218f, -584f, 100f, 108f);"), "header rect: x -218, y -584, 100 x 108");
+            Check.True(ui.Contains("UiKit.MakeText(frame, \"PAUSE_Controls\", PauseMenuFormat.LegendEntries, 16, UiKit.Muted, false, TextAnchor.UpperLeft,"), "entries column: 16 muted, upper-left");
+            Check.True(ui.Contains("0.5f, 1f, 0f, 1f, -104f, -584f, 420f, 108f);"), "entries rect: x -104, y -584, 420 x 108");
+            Check.True(ui.Contains("controlsHeadersText.lineSpacing = 1.1f;") && ui.Contains("controlsText.lineSpacing = 1.1f;"), "both columns share lineSpacing 1.1 (row-aligned)");
+            Check.True(ui.Contains("0f, 0f, 760f, 760f, true);"), "PAUSE_Frame 760 x 760");
+            Check.True(ui.Contains("0f, 0f, 760f, 760f, false);"), "PAUSE_Outline 760 x 760");
+            Check.True(ui.Contains("SetText(controlsHeadersText, PauseMenuFormat.LegendHeaders);"), "Refresh writes the headers");
+            Check.True(ui.Contains("SetText(controlsText, PauseMenuFormat.LegendEntries);"), "Refresh writes the entries");
+            Check.True(ui.Contains("UiKit.MakeText(frame, \"PAUSE_Hint\", PauseMenuFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,\n                0.5f, 0f, 0.5f, 0f, 0f, 22f, 660f, 26f);"), "PAUSE_Hint stays bottom-anchored y 22");
+            // No overlap inside the 760 card: feedback -540..-566, legend -584..-692, hint -712..-738.
+            Check.True(584f + 108f <= 760f - 22f - 26f - 20f, "legend block clears PAUSE_Hint by >= 20 px");
+            Check.True(540f + 26f <= 584f, "legend block starts below the feedback band");
+            Check.True(ui.Contains("Time.timeScale = 0") && ui.Contains("UiTransition.Activate(panelRoot)"), "timeScale + UiTransition untouched");
+            Check.True(ui.Contains("\"PAUSE_Row_\" + (i + 1)"), "row node names unchanged");
         }
 
         private static void HudPolish_PureHelpers_EngineFree_SourceGuard()

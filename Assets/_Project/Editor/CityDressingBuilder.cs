@@ -30,6 +30,11 @@
 // Art/Models/Hero/Prop_Hero_HeartlandTree.obj (Hero materials M_Tree_Bark / M_Tree_CanopyMain / M_Tree_CanopyAlt assigned
 // per slot); City_B gets a Red Mesa / cantina street layer (wagon wheels, desert-sun plates, sombreros, chilli ristras,
 // wall lanterns, horse trough, cactus pots, saguaros, barrels/crates). Ashford is unchanged apart from the tree swap.
+// Wave 5 (2026-12-29): complementary sidewalk dressing in both cities (kept out of the hero zones): second curbside
+// mailbox (blue in Ashford, teal in City_B), lidded trash cans / ash bins on the south sidewalk and the motel court edge,
+// curb-side parking sign posts (no colliders) + a second street-name pole, a second red hydrant (court edge) and an
+// express parcel drop box (Ashford car wash side) / newspaper box. Keep-out check also reports new colliders overlapping
+// existing prop colliders (Store_Furniture, houses, hero objects, grow room...) and new parts clipping them.
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEditor;
@@ -90,6 +95,10 @@ namespace Underlord.EditorTools
 
         private static readonly List<Bounds> _parts = new List<Bounds>();
         private static readonly List<Bounds> _colliders = new List<Bounds>();
+        // wave 5: colliders of the props / furniture / houses / hero objects already in the scene (everything except the
+        // greybox *_Geometry structure) - new street colliders must not overlap them and new parts must not clip them
+        private static readonly List<Bounds> _existingCols = new List<Bounds>();
+        private static readonly List<string> _existingColNames = new List<string>();
         private static readonly List<NamedBox> StrictKeep = new List<NamedBox>();
         private static readonly List<NamedBox> WalkKeep = new List<NamedBox>();
         private static Shader _lit;
@@ -122,6 +131,7 @@ namespace Underlord.EditorTools
             _root = rootGo.transform;
             _root.position = Vector3.zero;
             _root.rotation = Quaternion.identity;
+            CollectExistingColliders();
 
             if (!cityB) DressingAshford(); else DressingCityB();
 
@@ -180,7 +190,54 @@ namespace Underlord.EditorTools
                 }
                 if (b.min.x < 0.3f || b.max.x > 119.7f || b.min.z < 0.3f || b.max.z > 59.7f) { outOfBlock++; Debug.LogWarning("[CityDressing] collider outside block at x " + b.center.x.ToString("F2", CultureInfo.InvariantCulture) + " z " + b.center.z.ToString("F2", CultureInfo.InvariantCulture)); }
             }
-            Debug.Log("[CityDressing] keepout check (" + _tag + "): strict hits " + strict + " / " + _parts.Count + " parts, collider hits " + walk + " / " + _colliders.Count + " colliders, outside block " + outOfBlock + " (zones " + StrictKeep.Count + " strict + " + WalkKeep.Count + " walk)");
+            // wave 5: new colliders vs existing prop colliders, and new parts clipping existing prop colliders (2 / 3 cm shrink)
+            int propOverlap = 0, propClip = 0;
+            foreach (Bounds b in _colliders)
+                for (int i = 0; i < _existingCols.Count; i++)
+                {
+                    Bounds e = _existingCols[i];
+                    if (b.max.x - 0.02f > e.min.x && b.min.x + 0.02f < e.max.x && b.max.y - 0.02f > e.min.y && b.min.y + 0.02f < e.max.y && b.max.z - 0.02f > e.min.z && b.min.z + 0.02f < e.max.z)
+                    {
+                        propOverlap++;
+                        if (propOverlap <= 12) Debug.LogWarning("[CityDressing] new collider overlaps existing prop '" + _existingColNames[i] + "' at x " + b.center.x.ToString("F2", CultureInfo.InvariantCulture) + " z " + b.center.z.ToString("F2", CultureInfo.InvariantCulture));
+                    }
+                }
+            foreach (Bounds b in _parts)
+                for (int i = 0; i < _existingCols.Count; i++)
+                {
+                    Bounds e = _existingCols[i];
+                    if (b.max.x - 0.03f > e.min.x && b.min.x + 0.03f < e.max.x && b.max.y - 0.03f > e.min.y && b.min.y + 0.03f < e.max.y && b.max.z - 0.03f > e.min.z && b.min.z + 0.03f < e.max.z)
+                    {
+                        propClip++;
+                        if (propClip <= 12) Debug.LogWarning("[CityDressing] part clips existing prop collider '" + _existingColNames[i] + "' at x " + b.center.x.ToString("F2", CultureInfo.InvariantCulture) + " z " + b.center.z.ToString("F2", CultureInfo.InvariantCulture) + " y " + b.center.y.ToString("F2", CultureInfo.InvariantCulture));
+                    }
+                }
+            Debug.Log("[CityDressing] keepout check (" + _tag + "): strict hits " + strict + " / " + _parts.Count + " parts, collider hits " + walk + " / " + _colliders.Count + " colliders, outside block " + outOfBlock + " (zones " + StrictKeep.Count + " strict + " + WalkKeep.Count + " walk), new-vs-existing collider overlaps " + propOverlap + ", new-part clips " + propClip + " (" + _existingCols.Count + " existing prop colliders)");
+        }
+
+        // Colliders of the props / furniture / houses / hero objects already in the scene (skips triggers, everything under
+        // a *_Geometry root - greybox walls, floors, counters, shelves - the City_Dressing root and colliders whose top is
+        // at or below the slab tops).
+        private static void CollectExistingColliders()
+        {
+            _existingCols.Clear(); _existingColNames.Clear();
+            Collider[] cols = Object.FindObjectsByType<Collider>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < cols.Length; i++)
+            {
+                Collider c = cols[i];
+                if (c == null || !c.enabled || c.isTrigger) continue;
+                Transform t = c.transform;
+                bool skip = false;
+                while (t != null)
+                {
+                    if (t.name == RootName || t.name.EndsWith("_Geometry")) { skip = true; break; }
+                    t = t.parent;
+                }
+                if (skip) continue;
+                Bounds b = c.bounds;
+                if (b.max.y <= 0.30f) continue;
+                _existingCols.Add(b); _existingColNames.Add(c.name);
+            }
         }
 
         // Building solid volumes (XZ rect + top Y) that dressing must never enter (checked against every mesh part).
@@ -1175,13 +1232,50 @@ namespace Underlord.EditorTools
             Box(t, "Top", 0, 1.02f, 0, 0.46f, 0.05f, 0.44f, "Kit_Trim_Dark");
         }
 
-        private static void Mailbox(Transform g, string name, float x, float z, float y, float yaw)
+        private static void Mailbox(Transform g, string name, float x, float z, float y, float yaw, string bodyMat = "D_Mailbox_Blue")
         {
             Transform t = Group(g, name, x, y, z, yaw);
             Box(t, "Post", 0, 0.33f, 0, 0.12f, 0.66f, 0.36f, "Kit_Trim_Dark");
-            Box(t, "Body", 0, 0.88f, 0, 0.54f, 0.44f, 0.46f, "D_Mailbox_Blue", true);
-            CylC(t, "Lid", 0, 1.10f, 0, 0.46f, 0.54f, "D_Mailbox_Blue", 0f, 0f, 90f);
+            Box(t, "Body", 0, 0.88f, 0, 0.54f, 0.44f, 0.46f, bodyMat, true);
+            CylC(t, "Lid", 0, 1.10f, 0, 0.46f, 0.54f, bodyMat, 0f, 0f, 90f);
             Box(t, "Handle", 0, 0.98f, 0.245f, 0.16f, 0.04f, 0.03f, "D_Galvanized");
+        }
+
+        // ---- wave 5 sidewalk props: lidded ash bin / urn, curb-side parking sign post (no colliders), express drop box ----
+        private static void AshBin(Transform g, string name, float x, float z, float y, float yaw, string bodyMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Cyl(t, "Base", 0, 0, 0, 0.42f, 0.08f, "Kit_Trim_Dark");
+            Cyl(t, "Body", 0, 0.08f, 0, 0.34f, 0.60f, bodyMat, true);
+            Cyl(t, "Band", 0, 0.50f, 0, 0.36f, 0.05f, "D_Galvanized");
+            Cyl(t, "Tray", 0, 0.67f, 0, 0.38f, 0.05f, "Kit_Trim_Dark");
+            Ball(t, "Dome", 0, 0.72f, 0, 0.33f, 0.22f, 0.33f, bodyMat);
+            Cyl(t, "Cap", 0, 0.875f, 0, 0.10f, 0.05f, "D_Galvanized");
+        }
+
+        private static void ParkingSign(Transform g, string name, float x, float z, float y, float yaw, bool redPlate, bool arrow)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Cyl(t, "Foot", 0, 0, 0, 0.13f, 0.05f, "Kit_Trim_Dark");
+            Cyl(t, "Pole", 0, 0, 0, 0.06f, 2.42f, "D_Galvanized");
+            Box(t, "Plate", 0, 2.12f, 0.036f, 0.36f, 0.50f, 0.022f, redPlate ? "D_Awning_Coral" : "D_Paint_White");
+            Box(t, "PlateHead", 0, 2.28f, 0.048f, 0.28f, 0.12f, 0.008f, redPlate ? "D_Paint_White" : "D_Sign_Blue");
+            Box(t, "PlateBarA", 0, 2.10f, 0.048f, 0.24f, 0.035f, 0.008f, redPlate ? "D_Paint_White" : "D_Sign_Green");
+            Box(t, "PlateBarB", 0, 2.00f, 0.048f, 0.18f, 0.03f, 0.008f, "Kit_Trim_Dark");
+            if (arrow) Box(t, "Arrow", 0, 2.44f, 0.036f, 0.24f, 0.09f, 0.02f, "D_Paint_White");
+        }
+
+        private static void ExpressBox(Transform g, string name, float x, float z, float y, float yaw, string bodyMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Plinth", 0, 0.07f, 0, 0.58f, 0.14f, 0.46f, "Kit_Trim_Dark");
+            Box(t, "Body", 0, 0.62f, 0, 0.62f, 0.96f, 0.50f, bodyMat, true);
+            Box(t, "TopLip", 0, 1.115f, 0.01f, 0.66f, 0.05f, 0.54f, "Kit_Trim_Dark");
+            Box(t, "SlotPlate", 0, 0.94f, 0.252f, 0.40f, 0.14f, 0.014f, "D_Galvanized");
+            Box(t, "Slot", 0, 0.94f, 0.259f, 0.30f, 0.035f, 0.010f, "D_Drain");
+            Box(t, "Label", 0, 0.56f, 0.252f, 0.42f, 0.18f, 0.010f, "D_Paint_White");
+            Box(t, "LabelBar", 0, 0.58f, 0.257f, 0.30f, 0.04f, 0.008f, "D_Awning_Coral");
+            Box(t, "DoorSeam", 0, 0.28f, 0.252f, 0.54f, 0.016f, 0.008f, "Kit_Trim_Dark");
         }
 
         private static void PylonSign(Transform g, string name, float x, float z, float y, float yaw, string bodyMat, string faceMat, string letterMat, string neonMat)
@@ -1907,6 +2001,16 @@ namespace Underlord.EditorTools
             BusStopSign(g, "CD_BusStopSign", 84.85f, 23.78f, F, 0f);
             WeedTuft(g, 62.15f, 22.10f, F, 0.9f, 3);
             WeedTuft(g, 0.62f, 39.6f, 0f, 1.1f, 6);
+            // wave 5: second blue mailbox + lidded ash bin at the Spur corner, lidded trash can + newspaper box at the
+            // hardware corner, parking sign posts (Spur west corner, hardware east corner) + a street-name pole at the
+            // car wash side. All outside every strict keep box; sign posts carry no colliders.
+            Mailbox(g, "CD_Mailbox_Spur", 23.30f, 23.72f, F, 0f);
+            AshBin(g, "CD_AshBin_Spur", 29.30f, 23.66f, F, 0f, "Furniture_Wrought");
+            TrashCan(g, "CD_TrashCan_HW", 57.15f, 23.62f, F, true, "D_Dumpster");
+            NewspaperBox(g, "CD_NewsBox_HW", 55.45f, 23.52f, F, 0f, "Furniture_Red");
+            ParkingSign(g, "CD_Sign_Parking_SpurW", 9.05f, 23.78f, F, 0f, false, false);
+            ParkingSign(g, "CD_Sign_Parking_HW", 54.55f, 23.78f, F, 0f, false, true);   // west of the news box (55.45): clear of the Diner board silhouette (58.5..61.5)
+            StreetSignPole(g, "CD_StreetSign_CarWash", 68.05f, 23.78f, F, 0f);
         }
 
         private static void AshfordSpurFront()
@@ -1997,6 +2101,9 @@ namespace Underlord.EditorTools
             VendingMachine(g, "CD_CarWash_Vending", 72.52f, 22.40f, F, 0f, "D_Vending_Cream", "Ashford_Accent_Rust", "Kit_Glow_Warm");
             // pier 78.25..80.75: newspaper boxes
             NewspaperBox(g, "CD_CarWash_NewsA", 78.95f, 22.23f, F, 0f, "Furniture_Blue");
+            // wave 5: lidded trash can + express parcel drop box on the curb side east of the news box (x 80..82.5, z ~23.6)
+            TrashCan(g, "CD_TrashCan_CarWash", 80.35f, 23.62f, F, true, "D_Dumpster");
+            ExpressBox(g, "CD_ExpressBox_CarWash", 82.15f, 23.52f, F, 0f, "D_Mailbox_Blue");
             // roof line (top 5.60)
             RoofHVAC(g, "CD_CarWash_RoofHVAC", 69.5f, 14.0f, 5.60f, 0f);
             Cyl(g, "CD_CarWash_Stack", 65.5f, 5.60f, 18.2f, 0.44f, 2.3f, "Kit_Metal_Rust");
@@ -2049,6 +2156,10 @@ namespace Underlord.EditorTools
             LuggageCart(g, "CD_Motel_LuggageCart", 5.1f, 49.25f, F, 180f);
             Bench(g, "CD_Motel_SmokingBench", 17.35f, 47.95f, F, 0f, 1.5f);
             PlanterBox(g, "CD_Motel_PlanterA", 12.6f, 47.80f, F, 0f, 1.0f, 0.5f, 0.5f, 11, true);
+            // wave 5: lidded trash can + red hydrant on the motel court edge (z ~38.4, outside the z 48.3..50 walkway lane;
+            // the hydrant sits 0.2 m clear of the House_54 west/front volume at x 41.71 / z 38.76)
+            TrashCan(g, "CD_TrashCan_Motel", 10.75f, 38.42f, Court, true, "D_Dumpster");
+            Hydrant(g, "CD_Hydrant_Motel", 41.05f, 38.38f, Court, 20f);
             // roof (top y 3.55)
         }
 
@@ -2160,6 +2271,18 @@ namespace Underlord.EditorTools
             WeedTuft(g, 5.95f, 22.08f, F, 0.8f, 61);
             WeedTuft(g, 34.1f, 22.08f, F, 0.9f, 62);
             WeedTuft(g, 119.3f, 40.5f, 0f, 1.1f, 71);
+            // wave 5 (Red Mesa palette): second teal mailbox at the hardware corner, lidded trash cans at the storefront
+            // west corner and on the hardware west wall (x 38.8), terracotta ash bin at the Blue Lantern east corner,
+            // newspaper box, coral parking plates at the storefront and hardware east side, street-name pole at the bar
+            // east corner. No colliders on the sign posts.
+            Mailbox(g, "CD_Mailbox_HW", 46.40f, 23.72f, F, 0f, "Furniture_Teal");
+            TrashCan(g, "CD_TrashCan_StoreW", 7.95f, 23.62f, F, true, "Furniture_Terracotta");
+            TrashCan(g, "CD_TrashCan_HW_W", 38.80f, 23.64f, F, true, "D_Dumpster");   // alley-mouth strict box ends z 23.4 / x 34.2..37.8
+            NewspaperBox(g, "CD_NewsBox_Store", 22.30f, 23.52f, F, 0f, "Furniture_Yellow");
+            ParkingSign(g, "CD_Sign_Parking_Store", 26.90f, 23.78f, F, 0f, true, false);
+            ParkingSign(g, "CD_Sign_Parking_HW", 54.10f, 23.78f, F, 0f, true, true);
+            StreetSignPole(g, "CD_StreetSign_BarE", 90.40f, 23.78f, F, 0f);
+            AshBin(g, "CD_AshBin_Bar", 89.30f, 23.66f, F, 0f, "Furniture_Terracotta");
         }
 
         private static void CityBStorefront()
@@ -2305,6 +2428,9 @@ namespace Underlord.EditorTools
             Bench(g, "CD_Motel_SmokingBench", 79.0f, 47.95f, F, 0f, 1.5f);
             PlanterBox(g, "CD_Motel_PlanterA", 86.6f, 47.80f, F, 0f, 1.0f, 0.5f, 0.5f, 13, true);
             MotelRedMesa(g);   // wave 3: 2 cactus pots on the walkway edge + 2 court saguaros
+            // wave 5: terracotta lidded trash can + red hydrant on the motel court edge (z ~38.4, outside the walkway lane)
+            TrashCan(g, "CD_TrashCan_Motel", 75.90f, 38.42f, Court, true, "Furniture_Terracotta");
+            Hydrant(g, "CD_Hydrant_Motel", 92.60f, 38.38f, Court, 20f);
             // roof (top 3.55)
         }
 

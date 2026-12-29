@@ -23,6 +23,16 @@ namespace Underlord.Gameplay.WorldUI
         public const float DefaultPromptRangeMeters = 3.4f;   // "[E] ..." pill range (PlayerInteractor ray is 3 m)
         public const float DefaultHeightOffsetMeters = 0f;    // root + heightOffset when there is no anchor/collider
 
+        // ---- prompt-only labels (interactable doors/crates: no title, no subtitle) readability polish (AAA Wave 5) ----
+        // Applied ONLY to labels whose title AND subtitle are both empty (the "[E] ..." pill alone): the prompt fades
+        // out toward the screen edge / behind the viewer, and dims gently when the viewer is almost on top of it.
+        // Character / building / site names (any title or subtitle) are never touched by these.
+        public const float PromptViewFadeFullDot = 0.25f;     // facing dot at/above this: full opacity (~75 deg off-axis)
+        public const float PromptViewFadeZeroDot = 0.05f;     // facing dot at/below this: faded out / hidden (~87 deg, behind)
+        public const float PromptNearFadeFullMeters = 1.1f;   // viewer at/beyond this distance: full opacity
+        public const float PromptNearFadeMinMeters = 0.5f;    // viewer at/inside this distance: dimmed to PromptNearFadeMinAlpha
+        public const float PromptNearFadeMinAlpha = 0.35f;    // close-approach floor: pill stays legible, stops filling the view
+
         // ---- timing ----
         public const float ViewerRetrySeconds = 0.5f;         // Camera.main lookup retry while missing
         public const float InteractorRetrySeconds = 0.5f;     // PlayerInteractor lookup retry while missing
@@ -214,6 +224,58 @@ namespace Underlord.Gameplay.WorldUI
                 if (!char.IsWhiteSpace(altHintLine[i])) return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// True for a prompt-only label: both the title and the subtitle are empty, so the label is just an
+        /// interactable's "[E] ..." pill (doors, crates, boards). Only these get the AAA Wave 5 view-angle fade and
+        /// near-range fade; character names, building names and site markers (any title or subtitle) never do.
+        /// </summary>
+        public static bool IsPromptOnlyLabel(string title, string subtitle)
+        {
+            return string.IsNullOrEmpty(title) && string.IsNullOrEmpty(subtitle);
+        }
+
+        /// <summary>
+        /// View-angle fade 0..1 for a prompt-only label (AAA Wave 5): <paramref name="facingDot"/> = dot of the
+        /// camera's flattened (XZ) forward and the flattened direction from the viewer to the label anchor
+        /// (1 = straight ahead, 0 = at the screen edge, negative = behind). 1 at/above <paramref name="fullAt"/>,
+        /// 0 at/below <paramref name="zeroAt"/>, smoothstep (3t^2 - 2t^3) between; degenerate fullAt &lt;= zeroAt
+        /// becomes a hard step at fullAt. Non-finite dot -> 1 (no fade: missing camera / zero vectors / NaN);
+        /// non-finite thresholds fall back to the PromptViewFade* defaults. Monotonic non-decreasing in the dot.
+        /// </summary>
+        public static float ViewFade(float facingDot, float fullAt, float zeroAt)
+        {
+            if (float.IsNaN(fullAt) || float.IsInfinity(fullAt)) fullAt = PromptViewFadeFullDot;
+            if (float.IsNaN(zeroAt) || float.IsInfinity(zeroAt)) zeroAt = PromptViewFadeZeroDot;
+            if (float.IsNaN(facingDot) || float.IsPositiveInfinity(facingDot)) return 1f;
+            if (float.IsNegativeInfinity(facingDot)) return 0f;
+            if (fullAt <= zeroAt) return facingDot >= fullAt ? 1f : 0f;
+            if (facingDot >= fullAt) return 1f;
+            if (facingDot <= zeroAt) return 0f;
+            float t = (facingDot - zeroAt) / (fullAt - zeroAt);
+            return t * t * (3f - 2f * t);
+        }
+
+        /// <summary>
+        /// Near-range fade for a prompt-only label (AAA Wave 5): 1 at/beyond <paramref name="fullDistance"/>,
+        /// <paramref name="minAlpha"/> at/inside <paramref name="minDistance"/> (and for negative distances),
+        /// smoothstep between. Guards: NaN / +inf distance -> 1 (no fade); non-finite tunables fall back to the
+        /// PromptNearFade* defaults; minAlpha is clamped to 0..1; degenerate fullDistance &lt;= minDistance becomes a
+        /// hard step at fullDistance. Monotonic non-decreasing in the distance.
+        /// </summary>
+        public static float NearFade(float distance, float minDistance, float fullDistance, float minAlpha)
+        {
+            if (float.IsNaN(minAlpha) || float.IsInfinity(minAlpha)) minAlpha = PromptNearFadeMinAlpha;
+            minAlpha = Mathf.Clamp01(minAlpha);
+            if (float.IsNaN(minDistance) || float.IsInfinity(minDistance)) minDistance = PromptNearFadeMinMeters;
+            if (float.IsNaN(fullDistance) || float.IsInfinity(fullDistance)) fullDistance = PromptNearFadeFullMeters;
+            if (float.IsNaN(distance) || float.IsPositiveInfinity(distance)) return 1f;
+            if (fullDistance <= minDistance) return distance >= fullDistance ? 1f : minAlpha;
+            if (distance >= fullDistance) return 1f;
+            if (distance <= minDistance) return minAlpha;
+            float t = (distance - minDistance) / (fullDistance - minDistance);
+            return minAlpha + (1f - minAlpha) * (t * t * (3f - 2f * t));
         }
 
         // ===================================================================================== builders

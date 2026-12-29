@@ -1,6 +1,7 @@
 // Lux T-061 harness: WorldLabelStyle / WorldTitleTag / WorldLabelWidget / WorldLabelDirector against
 // hand-written UnityEngine stubs. Pure logic + component behaviour; nothing here runs in real Unity.
 using System;
+using System.IO;
 using System.Reflection;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -89,6 +90,35 @@ internal static class Program
     {
         FieldInfo f = target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
         return (T)f.GetValue(target);
+    }
+
+    private static void SetField(object target, string name, object value)
+    {
+        FieldInfo f = target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        f.SetValue(target, value);
+    }
+
+    /// <summary>Resolves a repo-relative file by walking up from the build output and the working directory.</summary>
+    private static string FindRepoFile(string relative)
+    {
+        string[] roots = { AppContext.BaseDirectory, Environment.CurrentDirectory };
+        for (int r = 0; r < roots.Length; r++)
+        {
+            if (string.IsNullOrEmpty(roots[r])) continue;
+            DirectoryInfo d = new DirectoryInfo(roots[r]);
+            for (int i = 0; i < 9 && d != null; i++, d = d.Parent)
+            {
+                string candidate = Path.Combine(d.FullName, relative);
+                if (File.Exists(candidate)) return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static string ReadRepoText(string relative)
+    {
+        string path = FindRepoFile(relative);
+        return path == null ? null : File.ReadAllText(path);
     }
 
     private static GameObject Go(string name, Transform parent = null, float x = 0f, float y = 0f, float z = 0f)
@@ -1362,6 +1392,10 @@ internal static class Program
         EqStr(w.PromptLine, "", "reattach: PromptLine cleared");
 
         // Attach with a tag and null texts: title/subtitle empty, tag kept
+        // AAA Wave 5: prompt-only labels now fade when the viewer camera looks away from them or stands on top of
+        // them — stand in front of the label (camera forward = +Z, label at z = -2, viewer at z = -4.5 -> 2.5 m,
+        // facing dot 1, fully opaque) instead of leaving the camera 0.1 m past it from the previous check.
+        cam.transform.position = new Vector3(0f, 1.2f, -4.5f);
         WorldLabelWidget w2 = MakeWidget(Go("Other", null, 0f, 1.2f, -2f), null, null, inter, tag);
         EqStr(w2.Title, "", "attach: null title -> empty");
         EqStr(w2.Subtitle, "", "attach: null subtitle -> empty");
@@ -2895,6 +2929,531 @@ internal static class Program
         Check(!w.HasAltHint && w.AltHintLine == "" && !w.IsAltHintVisible, "alt null bind: cleared");
     }
 
+
+    // ==================================================================================== AAA Wave 5: prompt-only doorway readability polish
+    private static void TestPromptOnlyReadability()
+    {
+        // ---- pure: constants ----
+        Near(WorldLabelStyle.PromptViewFadeFullDot, 0.25f, 1e-6f, "wave5 pure: view fade full dot 0.25");
+        Near(WorldLabelStyle.PromptViewFadeZeroDot, 0.05f, 1e-6f, "wave5 pure: view fade zero dot 0.05");
+        Near(WorldLabelStyle.PromptNearFadeFullMeters, 1.1f, 1e-6f, "wave5 pure: near fade full 1.1 m");
+        Near(WorldLabelStyle.PromptNearFadeMinMeters, 0.5f, 1e-6f, "wave5 pure: near fade min 0.5 m");
+        Near(WorldLabelStyle.PromptNearFadeMinAlpha, 0.35f, 1e-6f, "wave5 pure: near fade floor 0.35");
+        Check(WorldLabelStyle.PromptViewFadeZeroDot < WorldLabelStyle.PromptViewFadeFullDot, "wave5 pure: view fade zero dot < full dot");
+        Check(WorldLabelStyle.PromptNearFadeMinMeters < WorldLabelStyle.PromptNearFadeFullMeters, "wave5 pure: near fade min < full");
+        Check(WorldLabelStyle.PromptNearFadeFullMeters < WorldLabelStyle.DefaultPromptRangeMeters, "wave5 pure: near fade band sits inside the prompt range");
+        Check(WorldLabelStyle.PromptNearFadeMinAlpha > 0f && WorldLabelStyle.PromptNearFadeMinAlpha < 1f, "wave5 pure: near fade floor is a partial dim");
+
+        // ---- pure: IsPromptOnlyLabel ----
+        Check(WorldLabelStyle.IsPromptOnlyLabel("", ""), "wave5 pure: empty title + empty subtitle -> prompt-only");
+        Check(WorldLabelStyle.IsPromptOnlyLabel(null, null), "wave5 pure: null title + null subtitle -> prompt-only");
+        Check(WorldLabelStyle.IsPromptOnlyLabel("", null), "wave5 pure: '' title + null subtitle -> prompt-only");
+        Check(!WorldLabelStyle.IsPromptOnlyLabel("Darlene", ""), "wave5 pure: any title -> not prompt-only");
+        Check(!WorldLabelStyle.IsPromptOnlyLabel("", "Back Room"), "wave5 pure: any subtitle -> not prompt-only");
+        Check(!WorldLabelStyle.IsPromptOnlyLabel("Darlene", "Back Room"), "wave5 pure: title + subtitle -> not prompt-only");
+
+        // ---- pure: ViewFade (0..1 smoothstep over the facing dot) ----
+        Near(WorldLabelStyle.ViewFade(1f, 0.25f, 0.05f), 1f, 1e-6f, "wave5 view: dot 1 -> 1");
+        Near(WorldLabelStyle.ViewFade(0.25f, 0.25f, 0.05f), 1f, 1e-6f, "wave5 view: dot at fullAt -> 1");
+        Near(WorldLabelStyle.ViewFade(0.3f, 0.25f, 0.05f), 1f, 1e-6f, "wave5 view: dot above fullAt -> 1");
+        Near(WorldLabelStyle.ViewFade(0.15f, 0.25f, 0.05f), 0.5f, 1e-6f, "wave5 view: dot 0.15 (midpoint) -> 0.5");
+        Near(WorldLabelStyle.ViewFade(0.05f, 0.25f, 0.05f), 0f, 1e-6f, "wave5 view: dot at zeroAt -> 0");
+        Near(WorldLabelStyle.ViewFade(0f, 0.25f, 0.05f), 0f, 1e-6f, "wave5 view: dot 0 (screen edge) -> 0");
+        Near(WorldLabelStyle.ViewFade(-1f, 0.25f, 0.05f), 0f, 1e-6f, "wave5 view: dot -1 (behind) -> 0");
+        Near(WorldLabelStyle.ViewFade(0.175f, 0.25f, 0.05f), 0.68359375f, 1e-6f, "wave5 view: dot 0.175 (t=0.625) smoothstep 0.68359375");
+        Near(WorldLabelStyle.ViewFade(0.20f, 0.25f, 0.05f), 0.84375f, 1e-6f, "wave5 view: dot 0.20 (t=0.75) smoothstep 0.84375");
+        Near(WorldLabelStyle.ViewFade(0.10f, 0.25f, 0.05f), 0.15625f, 1e-6f, "wave5 view: dot 0.10 (t=0.25) smoothstep 0.15625");
+        Near(WorldLabelStyle.ViewFade(float.NaN, 0.25f, 0.05f), 1f, 1e-6f, "wave5 view: NaN dot -> 1 (no fade)");
+        Near(WorldLabelStyle.ViewFade(float.PositiveInfinity, 0.25f, 0.05f), 1f, 1e-6f, "wave5 view: +inf dot -> 1");
+        Near(WorldLabelStyle.ViewFade(float.NegativeInfinity, 0.25f, 0.05f), 0f, 1e-6f, "wave5 view: -inf dot -> 0");
+        Near(WorldLabelStyle.ViewFade(0.15f, float.NaN, float.NaN), 0.5f, 1e-6f, "wave5 view: NaN thresholds -> defaults (0.5 at dot 0.15)");
+        Near(WorldLabelStyle.ViewFade(0.15f, float.PositiveInfinity, float.NegativeInfinity), 0.5f, 1e-6f, "wave5 view: inf thresholds -> defaults");
+        Near(WorldLabelStyle.ViewFade(0.25f, 0.25f, 0.25f), 1f, 1e-6f, "wave5 view: degenerate fullAt == zeroAt -> step 1 at dot 0.25");
+        Near(WorldLabelStyle.ViewFade(0.24f, 0.25f, 0.25f), 0f, 1e-6f, "wave5 view: degenerate fullAt == zeroAt -> 0 just below");
+        Near(WorldLabelStyle.ViewFade(0.05f, 0.05f, 0.25f), 1f, 1e-6f, "wave5 view: inverted thresholds -> hard step at fullAt (1)");
+        Near(WorldLabelStyle.ViewFade(0.04f, 0.05f, 0.25f), 0f, 1e-6f, "wave5 view: inverted thresholds -> 0 below fullAt");
+        Near(WorldLabelStyle.ViewFade(0.25f, 0.5f, 0f), 0.5f, 1e-6f, "wave5 view: custom thresholds 0..0.5 -> 0.5 at dot 0.25");
+        Near(WorldLabelStyle.ViewFade(0.5f, 0.5f, 0f), 1f, 1e-6f, "wave5 view: custom thresholds -> 1 at dot 0.5");
+        Near(WorldLabelStyle.ViewFade(0f, 0.5f, 0f), 0f, 1e-6f, "wave5 view: custom thresholds -> 0 at dot 0");
+        float prevV = -1f;
+        bool monoV = true, boundV = true;
+        for (float dot = -1f; dot <= 1.0001f; dot += 0.01f)
+        {
+            float v = WorldLabelStyle.ViewFade(dot, 0.25f, 0.05f);
+            if (v < prevV - 1e-6f) monoV = false;
+            if (v < 0f || v > 1f) boundV = false;
+            prevV = v;
+        }
+        Check(monoV, "wave5 view: monotonic non-decreasing across dot -1..1");
+        Check(boundV, "wave5 view: bounded 0..1 across dot -1..1");
+
+        // ---- pure: NearFade (0.35..1 smoothstep over the distance) ----
+        Near(WorldLabelStyle.NearFade(0.5f, 0.5f, 1.1f, 0.35f), 0.35f, 1e-6f, "wave5 near pure: 0.5 m -> floor 0.35");
+        Near(WorldLabelStyle.NearFade(0.3f, 0.5f, 1.1f, 0.35f), 0.35f, 1e-6f, "wave5 near pure: 0.3 m clamped to floor 0.35");
+        Near(WorldLabelStyle.NearFade(0f, 0.5f, 1.1f, 0.35f), 0.35f, 1e-6f, "wave5 near pure: 0 m -> floor 0.35");
+        Near(WorldLabelStyle.NearFade(-2f, 0.5f, 1.1f, 0.35f), 0.35f, 1e-6f, "wave5 near pure: negative distance -> floor 0.35");
+        Near(WorldLabelStyle.NearFade(float.NegativeInfinity, 0.5f, 1.1f, 0.35f), 0.35f, 1e-6f, "wave5 near pure: -inf distance -> floor 0.35");
+        Near(WorldLabelStyle.NearFade(0.8f, 0.5f, 1.1f, 0.35f), 0.675f, 1e-6f, "wave5 near pure: 0.8 m (t=0.5) -> 0.675");
+        Near(WorldLabelStyle.NearFade(0.65f, 0.5f, 1.1f, 0.35f), 0.35f + 0.65f * 0.15625f, 1e-6f, "wave5 near pure: 0.65 m (t=0.25) smoothstep");
+        Near(WorldLabelStyle.NearFade(1.1f, 0.5f, 1.1f, 0.35f), 1f, 1e-6f, "wave5 near pure: 1.1 m -> 1");
+        Near(WorldLabelStyle.NearFade(1.5f, 0.5f, 1.1f, 0.35f), 1f, 1e-6f, "wave5 near pure: 1.5 m -> 1");
+        Near(WorldLabelStyle.NearFade(3.4f, 0.5f, 1.1f, 0.35f), 1f, 1e-6f, "wave5 near pure: 3.4 m -> 1");
+        Near(WorldLabelStyle.NearFade(float.NaN, 0.5f, 1.1f, 0.35f), 1f, 1e-6f, "wave5 near pure: NaN distance -> 1 (no fade)");
+        Near(WorldLabelStyle.NearFade(float.PositiveInfinity, 0.5f, 1.1f, 0.35f), 1f, 1e-6f, "wave5 near pure: +inf distance -> 1");
+        Near(WorldLabelStyle.NearFade(0.8f, float.NaN, float.NaN, float.NaN), 0.675f, 1e-6f, "wave5 near pure: NaN tunables -> defaults (0.675 at 0.8 m)");
+        Near(WorldLabelStyle.NearFade(0.8f, float.PositiveInfinity, float.NegativeInfinity, float.PositiveInfinity), 0.675f, 1e-6f, "wave5 near pure: inf tunables -> defaults");
+        Near(WorldLabelStyle.NearFade(0.5f, 0.5f, 1.1f, 2f), 1f, 1e-6f, "wave5 near pure: minAlpha 2 clamps to 1");
+        Near(WorldLabelStyle.NearFade(0.5f, 0.5f, 1.1f, -1f), 0f, 1e-6f, "wave5 near pure: minAlpha -1 clamps to 0");
+        Near(WorldLabelStyle.NearFade(0.8f, 0.5f, 1.1f, 0f), 0.5f, 1e-6f, "wave5 near pure: minAlpha 0 -> 0.5 at the midpoint");
+        Near(WorldLabelStyle.NearFade(1f, 1f, 1f, 0.35f), 1f, 1e-6f, "wave5 near pure: degenerate min == full -> 1 at full");
+        Near(WorldLabelStyle.NearFade(0.99f, 1f, 1f, 0.35f), 0.35f, 1e-6f, "wave5 near pure: degenerate min == full -> floor below");
+        Near(WorldLabelStyle.NearFade(0.5f, 1.5f, 0.5f, 0.4f), 1f, 1e-6f, "wave5 near pure: inverted tunables -> hard step 1 at full");
+        Near(WorldLabelStyle.NearFade(0.49f, 1.5f, 0.5f, 0.4f), 0.4f, 1e-6f, "wave5 near pure: inverted tunables -> floor below");
+        Near(WorldLabelStyle.NearFade(1.5f, 1f, 2f, 0.5f), 0.75f, 1e-6f, "wave5 near pure: custom band 1..2 m, floor 0.5 -> 0.75 at 1.5 m");
+        float prevN = -1f;
+        bool monoN = true, boundN = true;
+        for (float d = -0.5f; d <= 3.5f; d += 0.05f)
+        {
+            float n = WorldLabelStyle.NearFade(d, 0.5f, 1.1f, 0.35f);
+            if (n < prevN - 1e-6f) monoN = false;
+            if (n < 0.35f - 1e-6f || n > 1f + 1e-6f) boundN = false;
+            prevN = n;
+        }
+        Check(monoN, "wave5 near pure: monotonic non-decreasing across -0.5..3.5 m");
+        Check(boundN, "wave5 near pure: bounded 0.35..1 across -0.5..3.5 m");
+
+        // ---- widget: prompt-only door label facing the camera is fully opaque ----
+        ResetWorld();
+        Camera cam = MakeCamera(0f, 1.6f, -2.5f);
+        GameObject door = Go("Door", null, 0f, 0f, 0f);
+        TestInteractable doorInter = door.AddComponent<TestInteractable>();
+        doorInter.PromptText = "Enter Rusty Spur";
+        WorldTitleTag doorTag = door.AddComponent<WorldTitleTag>();
+        doorTag.Configure("", "");
+        WorldLabelWidget w = MakeWidget(door, "", "", doorInter, doorTag);
+        Check(w.PromptOnly, "wave5 widget: empty title + subtitle -> PromptOnly");
+        EqStr(w.PromptLine, "[E] Enter Rusty Spur", "wave5 widget: prompt line unchanged");
+        Check(w.IsPromptVisible && !w.TitleVisible && !w.SubtitleVisible && w.IsVisible, "wave5 widget: pill alone drawn, facing camera at 2.97 m");
+        Near(w.ViewFade, 1f, 1e-5f, "wave5 widget: facing camera -> ViewFade 1");
+        Near(w.NearFade, 1f, 1e-5f, "wave5 widget: 2.97 m -> NearFade 1");
+        Near(w.Opacity, 1f, 1e-5f, "wave5 widget: opacity 1 facing camera");
+        Near(Tm(w, "Prompt").color.a, 1f, 1e-5f, "wave5 widget: prompt alpha 1");
+        Check(Rn(w, "Pill").enabled && Rn(w, "Prompt").enabled && Rn(w, "PromptOutline").enabled, "wave5 widget: pill + prompt renderers on");
+
+        // oblique: 30 deg and 75 deg are still inside the full-opacity cone (dot >= 0.25)
+        cam.transform.rotation = Quaternion.Euler(0f, 30f, 0f);
+        w.RefreshNow();
+        Near(w.ViewFade, 1f, 1e-4f, "wave5 widget: 30 deg off-axis -> ViewFade 1");
+        Near(w.Opacity, 1f, 1e-4f, "wave5 widget: 30 deg off-axis -> opacity 1");
+        cam.transform.rotation = Quaternion.Euler(0f, 75f, 0f);
+        w.RefreshNow();
+        Near(w.ViewFade, 1f, 2e-3f, "wave5 widget: 75 deg off-axis (dot 0.259) -> ViewFade 1");
+        Near(w.Opacity, 1f, 2e-3f, "wave5 widget: 75 deg off-axis -> opacity 1");
+
+        // 80 deg (dot 0.174): partial fade, matching the pure helper
+        cam.transform.rotation = Quaternion.Euler(0f, 80f, 0f);
+        w.RefreshNow();
+        float want80 = WorldLabelStyle.ViewFade((float)Math.Cos(80.0 * Math.PI / 180.0), 0.25f, 0.05f);
+        Check(want80 > 0.5f && want80 < 0.9f, "wave5 widget: 80 deg lands in the partial-fade band");
+        Near(w.ViewFade, want80, 2e-3f, "wave5 widget: 80 deg ViewFade matches pure ViewFade");
+        Near(w.Opacity, want80, 2e-3f, "wave5 widget: 80 deg opacity = view fade");
+        Near(Tm(w, "Prompt").color.a, want80, 2e-3f, "wave5 widget: 80 deg prompt colour alpha follows the view fade");
+        Near(Tm(w, "PromptOutline").color.a, want80, 2e-3f, "wave5 widget: 80 deg prompt outline alpha follows the view fade");
+        Check(w.IsVisible && w.IsPromptVisible && Rn(w, "Pill").enabled && Rn(w, "Prompt").enabled, "wave5 widget: still drawn during a partial fade");
+
+        // 90 deg (dot 0, screen edge): faded out completely -> hidden, renderers off
+        cam.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+        w.RefreshNow();
+        Near(w.ViewFade, 0f, 1e-4f, "wave5 widget: side-on (dot 0) -> ViewFade 0");
+        Near(w.Opacity, 0f, 1e-6f, "wave5 widget: side-on -> opacity 0");
+        Check(!w.IsVisible && !w.IsPromptVisible, "wave5 widget: hidden side-on");
+        Check(!Rn(w, "Pill").enabled && !Rn(w, "Prompt").enabled && !Rn(w, "PromptOutline").enabled, "wave5 widget: prompt renderers off side-on");
+
+        // behind the viewer (180 deg): hidden
+        cam.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+        w.RefreshNow();
+        Near(w.ViewFade, 0f, 1e-4f, "wave5 widget: behind (dot -1) -> ViewFade 0");
+        Check(!w.IsVisible && !w.IsPromptVisible && !Rn(w, "Pill").enabled && !Rn(w, "Prompt").enabled, "wave5 widget: hidden from behind");
+
+        // facing again: everything restored
+        cam.transform.rotation = Quaternion.identity;
+        w.RefreshNow();
+        Near(w.ViewFade, 1f, 1e-5f, "wave5 widget: facing again -> ViewFade 1");
+        Near(w.Opacity, 1f, 1e-5f, "wave5 widget: facing again -> opacity 1");
+        Check(w.IsVisible && w.IsPromptVisible && Rn(w, "Pill").enabled && Rn(w, "Prompt").enabled && Rn(w, "PromptOutline").enabled, "wave5 widget: shown again facing the camera");
+        Near(Tm(w, "Prompt").color.a, 1f, 1e-5f, "wave5 widget: prompt alpha restored to 1");
+        Near(w.LabelScale, 1f, 1e-6f, "wave5 widget: view fade never changes the scale");
+
+        // ---- widget: title / subtitle labels are NOT affected by either fade ----
+        ResetWorld();
+        Camera tcam = MakeCamera(0f, 1.6f, -3f);
+        GameObject npc = Go("Darlene", null, 0f, 0f, 0f);
+        TestInteractable talk = npc.AddComponent<TestInteractable>();
+        talk.PromptText = "Talk to Darlene";
+        WorldTitleTag nTag = npc.AddComponent<WorldTitleTag>();
+        nTag.Configure("Darlene", "Back Room");
+        WorldLabelWidget tw = MakeWidget(npc, "Darlene", "Back Room", talk, nTag);
+        Check(!tw.PromptOnly, "wave5 titled: Darlene is not prompt-only");
+        tcam.transform.rotation = Quaternion.Euler(0f, 180f, 0f);   // looking away from the NPC
+        tw.RefreshNow();
+        Near(tw.ViewFade, 1f, 1e-6f, "wave5 titled: ViewFade stays 1 looking away");
+        Near(tw.NearFade, 1f, 1e-6f, "wave5 titled: NearFade stays 1 looking away");
+        Near(tw.Opacity, 1f, 1e-6f, "wave5 titled: opacity stays 1 looking away");
+        Check(tw.TitleVisible && tw.SubtitleVisible && tw.IsPromptVisible && tw.IsVisible, "wave5 titled: title + subtitle + pill still shown looking away");
+        Near(Tm(tw, "Title").color.a, 1f, 1e-5f, "wave5 titled: title alpha 1 looking away");
+        Near(Tm(tw, "Subtitle").color.a, 1f, 1e-5f, "wave5 titled: subtitle alpha 1 looking away");
+        Near(Tm(tw, "Prompt").color.a, 1f, 1e-5f, "wave5 titled: prompt alpha 1 looking away");
+        // close approach: a titled label stays full at 0.3 m (near fade is prompt-only)
+        tcam.transform.rotation = Quaternion.identity;
+        tcam.transform.position = new Vector3(0f, 0f, -0.3f);
+        tw.RefreshNow();
+        Near(tw.NearFade, 1f, 1e-6f, "wave5 titled: NearFade stays 1 at 0.3 m");
+        Near(tw.Opacity, 1f, 1e-6f, "wave5 titled: opacity stays 1 at 0.3 m");
+        Near(Tm(tw, "Title").color.a, 1f, 1e-5f, "wave5 titled: title alpha 1 at 0.3 m");
+
+        // subtitle-only and title-only labels are not prompt-only either
+        ResetWorld();
+        Camera sc = MakeCamera(0f, 0f, -1f);   // 1.0 m: inside the prompt-only near-fade band
+        GameObject subRoot = Go("SubOnly", null, 0f, 0f, 0f);
+        TestInteractable subInter = subRoot.AddComponent<TestInteractable>();
+        subInter.PromptText = "Inspect";
+        WorldLabelWidget subW = MakeWidget(subRoot, "", "Back Room", subInter);
+        sc.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+        subW.RefreshNow();
+        Check(!subW.PromptOnly, "wave5 titled: subtitle-only label is not prompt-only");
+        Near(subW.ViewFade, 1f, 1e-6f, "wave5 titled: subtitle-only ViewFade 1 looking away");
+        Near(subW.NearFade, 1f, 1e-6f, "wave5 titled: subtitle-only NearFade 1 at 1 m");
+        Near(subW.Opacity, 1f, 1e-6f, "wave5 titled: subtitle-only opacity 1 looking away at 1 m");
+        Near(Tm(subW, "Subtitle").color.a, 1f, 1e-5f, "wave5 titled: subtitle-only subtitle alpha 1");
+        Near(Tm(subW, "Prompt").color.a, 1f, 1e-5f, "wave5 titled: subtitle-only prompt alpha 1");
+
+        GameObject titleRoot = Go("TitleOnly", null, 0f, 0f, 2f);   // 3 m ahead of the camera
+        WorldLabelWidget titleW = MakeWidget(titleRoot, "Hardware", "", null);
+        sc.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+        titleW.RefreshNow();
+        Check(!titleW.PromptOnly, "wave5 titled: title-only label is not prompt-only");
+        Near(titleW.ViewFade, 1f, 1e-6f, "wave5 titled: title-only ViewFade 1 side-on");
+        Near(titleW.Opacity, 1f, 1e-6f, "wave5 titled: title-only opacity 1 side-on");
+        Near(Tm(titleW, "Title").color.a, 1f, 1e-5f, "wave5 titled: title-only title alpha 1 side-on");
+
+        // ---- widget: near-range fade (prompt-only) ----
+        ResetWorld();
+        Camera ncam = MakeCamera(0f, 0f, -0.5f);
+        GameObject bolt = Go("DoorBolt", null, 0f, 0f, 0f);
+        TestInteractable bInter = bolt.AddComponent<TestInteractable>();
+        bInter.PromptText = "Enter Motel Room";
+        WorldTitleTag bTag = bolt.AddComponent<WorldTitleTag>();
+        bTag.Configure("", "");
+        WorldLabelWidget nw = MakeWidget(bolt, "", "", bInter, bTag);
+        Check(nw.PromptOnly && nw.IsPromptVisible && nw.IsVisible, "wave5 near: pill still shown at 0.5 m");
+        Near(nw.ViewFade, 1f, 1e-5f, "wave5 near: facing -> ViewFade 1 at 0.5 m");
+        Near(nw.NearFade, 0.35f, 1e-4f, "wave5 near: 0.5 m -> NearFade floor 0.35");
+        Near(nw.Opacity, 0.35f, 1e-4f, "wave5 near: 0.5 m -> opacity floor 0.35");
+        Near(Tm(nw, "Prompt").color.a, 0.35f, 1e-4f, "wave5 near: prompt alpha 0.35 at 0.5 m");
+        Near(Tm(nw, "PromptOutline").color.a, 0.35f, 1e-4f, "wave5 near: prompt outline alpha 0.35 at 0.5 m");
+        Color pillCol;
+        bool hasPillCol = Field<Material>(nw, "_pillMaterial").colors.TryGetValue("_BaseColor", out pillCol);
+        Check(hasPillCol, "wave5 near: pill material has _BaseColor");
+        if (hasPillCol) Near(pillCol.a, 0.35f, 1e-4f, "wave5 near: pill backdrop alpha 0.35 at 0.5 m");
+        Near(nw.LabelScale, 1f, 1e-6f, "wave5 near: near fade never changes the scale");
+
+        ncam.transform.position = new Vector3(0f, 0f, -0.3f);
+        nw.RefreshNow();
+        Near(nw.NearFade, 0.35f, 1e-6f, "wave5 near: 0.3 m clamped to the 0.35 floor");
+        Near(nw.Opacity, 0.35f, 1e-6f, "wave5 near: opacity floor at 0.3 m");
+        Check(nw.IsVisible && nw.IsPromptVisible, "wave5 near: still legible (visible) at the floor");
+
+        ncam.transform.position = new Vector3(0f, 0f, -0.8f);
+        nw.RefreshNow();
+        float want08 = WorldLabelStyle.NearFade(0.8f, 0.5f, 1.1f, 0.35f);
+        Near(want08, 0.675f, 1e-5f, "wave5 near: pure 0.8 m = 0.675");
+        Near(nw.NearFade, want08, 1e-4f, "wave5 near: 0.8 m NearFade matches pure helper");
+        Near(nw.Opacity, want08, 1e-4f, "wave5 near: 0.8 m opacity 0.675");
+        Near(Tm(nw, "Prompt").color.a, want08, 1e-4f, "wave5 near: 0.8 m prompt alpha 0.675");
+
+        ncam.transform.position = new Vector3(0f, 0f, -1.1f);
+        nw.RefreshNow();
+        Near(nw.NearFade, 1f, 1e-5f, "wave5 near: 1.1 m -> NearFade 1");
+        Near(nw.Opacity, 1f, 1e-5f, "wave5 near: 1.1 m -> opacity 1");
+        ncam.transform.position = new Vector3(0f, 0f, -1.5f);
+        nw.RefreshNow();
+        Near(nw.NearFade, 1f, 1e-6f, "wave5 near: 1.5 m -> NearFade 1");
+        Near(nw.Opacity, 1f, 1e-6f, "wave5 near: 1.5 m -> opacity 1");
+        Near(Tm(nw, "Prompt").color.a, 1f, 1e-5f, "wave5 near: 1.5 m prompt alpha 1");
+        ncam.transform.position = new Vector3(0f, 0f, -2.5f);
+        nw.RefreshNow();
+        Near(nw.NearFade, 1f, 1e-6f, "wave5 near: 2.5 m -> NearFade 1");
+        Near(nw.Opacity, 1f, 1e-6f, "wave5 near: 2.5 m -> opacity 1");
+
+        // monotonic sweep 0.2 -> 3.0 m, matching the pure helper at every step
+        float prevOp = -1f;
+        bool monoSweep = true, boundsSweep = true, matchSweep = true;
+        for (float d = 0.2f; d <= 3.01f; d += 0.1f)
+        {
+            ncam.transform.position = new Vector3(0f, 0f, -d);
+            nw.RefreshNow();
+            float op = nw.Opacity;
+            if (op < prevOp - 1e-6f) monoSweep = false;
+            if (op < 0.35f - 1e-4f || op > 1f + 1e-6f) boundsSweep = false;
+            float expected = WorldLabelStyle.NearFade(nw.DistanceToViewer, 0.5f, 1.1f, 0.35f);
+            if (Math.Abs(op - expected) > 1e-3f) matchSweep = false;
+            prevOp = op;
+        }
+        Check(monoSweep, "wave5 near: opacity monotonic non-decreasing as the viewer backs off 0.2 -> 3 m");
+        Check(boundsSweep, "wave5 near: opacity stays within [0.35, 1] across the sweep");
+        Check(matchSweep, "wave5 near: opacity equals pure NearFade(distance) at every step");
+
+        // prompt-only label past the prompt range: the title-range eased fade still applies (nothing is drawn)
+        ncam.transform.position = new Vector3(0f, 0f, -7f);
+        nw.RefreshNow();
+        float s7 = 0.92f + 0.08f * NameplateStyle.SmoothStep01((0.5f - 0.35f) / 0.65f);
+        Near(nw.NearFade, 1f, 1e-6f, "wave5 near: 7 m -> NearFade 1");
+        Near(nw.Opacity, 0.5f, 1e-4f, "wave5 near: 7 m prompt-only label still follows the eased title-range fade (0.5)");
+        Near(nw.LabelScale, s7, 1e-4f, "wave5 near: 7 m prompt-only label keeps the eased scale");
+        Check(!nw.IsPromptVisible, "wave5 near: 7 m -> pill out of range");
+
+        // composition: close + diagonal -> both factors engaged and multiply
+        ncam.transform.position = new Vector3(1.0f, 0f, -0.2f);
+        ncam.transform.rotation = Quaternion.identity;
+        nw.RefreshNow();
+        float distC = nw.DistanceToViewer;
+        float dotC = 0.2f / distC;
+        float wantVC = WorldLabelStyle.ViewFade(dotC, 0.25f, 0.05f);
+        float wantNC = WorldLabelStyle.NearFade(distC, 0.5f, 1.1f, 0.35f);
+        Check(wantVC > 0.1f && wantVC < 1f && wantNC < 1f, "wave5 combo: both factors partially engaged");
+        Near(nw.ViewFade, wantVC, 1e-3f, "wave5 combo: ViewFade matches pure ViewFade at the diagonal");
+        Near(nw.NearFade, wantNC, 1e-3f, "wave5 combo: NearFade matches pure NearFade at the diagonal");
+        Near(nw.Opacity, wantVC * wantNC, 1e-3f, "wave5 combo: opacity = view fade x near fade");
+        Near(Tm(nw, "Prompt").color.a, wantVC * wantNC, 1e-3f, "wave5 combo: prompt alpha = view fade x near fade");
+
+        // guards: camera looking straight down (zero-length XZ forward) -> no view fade
+        ncam.transform.position = new Vector3(0f, 3f, 0f);
+        ncam.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+        nw.RefreshNow();
+        Near(nw.ViewFade, 1f, 1e-5f, "wave5 guard: camera looking straight down (zero XZ forward) -> ViewFade 1");
+        Near(nw.NearFade, 1f, 1e-5f, "wave5 guard: 3 m straight above -> NearFade 1");
+        Near(nw.Opacity, 1f, 1e-5f, "wave5 guard: 3 m straight above -> opacity 1");
+        Check(nw.IsPromptVisible, "wave5 guard: prompt still visible looking straight down at the door");
+
+        // guards: viewer exactly on the anchor (zero-length anchor direction) -> view fade 1, near floor
+        ncam.transform.position = new Vector3(0f, 0f, 0f);
+        ncam.transform.rotation = Quaternion.identity;
+        nw.RefreshNow();
+        Near(nw.ViewFade, 1f, 1e-5f, "wave5 guard: viewer on the anchor (zero XZ direction) -> ViewFade 1");
+        Near(nw.NearFade, 0.35f, 1e-5f, "wave5 guard: viewer on the anchor -> NearFade floor 0.35");
+        Near(nw.Opacity, 0.35f, 1e-5f, "wave5 guard: viewer on the anchor -> opacity floor");
+
+        // ---- widget: playerOverride with no viewer camera -> no view fade (old behaviour) ----
+        ResetWorld();
+        Transform playerEye = Go("PlayerEye", null, 0f, 0f, -2f).transform;
+        GameObject ocrate = Go("Crate", null, 0f, 0f, 0f);
+        TestInteractable oInter = ocrate.AddComponent<TestInteractable>();
+        oInter.PromptText = "Open";
+        WorldLabelWidget ow = MakeWidget(ocrate, "", "", oInter);
+        ow.PlayerOverride = playerEye;
+        ow.RefreshNow();
+        Check(ow.PromptOnly && ow.IsPromptVisible, "wave5 override: prompt-only label visible via playerOverride");
+        Near(ow.ViewFade, 1f, 1e-6f, "wave5 override: no viewer camera -> ViewFade 1");
+        Near(ow.NearFade, 1f, 1e-6f, "wave5 override: 2 m -> NearFade 1");
+        Near(ow.Opacity, 1f, 1e-6f, "wave5 override: 2 m -> opacity 1");
+
+        // NaN tunables fall back to the defaults
+        SetField(ow, "promptNearFadeMinAlpha", float.NaN);
+        SetField(ow, "promptNearFadeMinMeters", float.NaN);
+        SetField(ow, "promptNearFadeFullMeters", float.NaN);
+        SetField(ow, "promptViewFadeFullDot", float.NaN);
+        SetField(ow, "promptViewFadeZeroDot", float.NaN);
+        playerEye.position = new Vector3(0f, 0f, -0.5f);
+        ow.RefreshNow();
+        Near(ow.NearFade, 0.35f, 1e-5f, "wave5 tunables: NaN min alpha / distances -> defaults (0.35 at 0.5 m)");
+        Near(ow.Opacity, 0.35f, 1e-5f, "wave5 tunables: NaN tunables -> default floor");
+
+        // custom serialized near-fade tunables
+        SetField(ow, "promptNearFadeMinMeters", 1f);
+        SetField(ow, "promptNearFadeFullMeters", 2f);
+        SetField(ow, "promptNearFadeMinAlpha", 0.5f);
+        playerEye.position = new Vector3(0f, 0f, -1.5f);
+        ow.RefreshNow();
+        Near(ow.NearFade, 0.75f, 1e-4f, "wave5 tunables: serialized near band 1..2 m / floor 0.5 -> 0.75 at 1.5 m");
+        Near(ow.Opacity, 0.75f, 1e-4f, "wave5 tunables: opacity follows the serialized near tunables");
+
+        // custom serialized view-fade tunables with an explicit viewer camera
+        ResetWorld();
+        Camera vcam = MakeCamera(0f, 1.6f, -2.5f);
+        GameObject vdoor = Go("TunedDoor", null, 0f, 0f, 0f);
+        TestInteractable vInter = vdoor.AddComponent<TestInteractable>();
+        vInter.PromptText = "Open";
+        WorldLabelWidget vw = MakeWidget(vdoor, "", "", vInter);
+        SetField(vw, "promptViewFadeFullDot", 0.6f);
+        SetField(vw, "promptViewFadeZeroDot", 0.2f);
+        vcam.transform.rotation = Quaternion.Euler(0f, 50f, 0f);   // cos 50 = 0.643 >= 0.6 -> full
+        vw.RefreshNow();
+        Near(vw.ViewFade, 1f, 1e-4f, "wave5 tunables: serialized view band 0.2..0.6 -> full at 50 deg (dot 0.643)");
+        Near(vw.Opacity, 1f, 1e-4f, "wave5 tunables: opacity 1 at 50 deg");
+        vcam.transform.rotation = Quaternion.Euler(0f, 65f, 0f);   // cos 65 = 0.4226 -> partial
+        vw.RefreshNow();
+        float want65 = WorldLabelStyle.ViewFade((float)Math.Cos(65.0 * Math.PI / 180.0), 0.6f, 0.2f);
+        Check(want65 > 0.2f && want65 < 0.9f, "wave5 tunables: 65 deg is a partial fade in the 0.2..0.6 band");
+        Near(vw.ViewFade, want65, 2e-3f, "wave5 tunables: serialized view band partial fade matches pure ViewFade");
+        Near(vw.Opacity, want65, 2e-3f, "wave5 tunables: opacity follows the serialized view tunables");
+        vcam.transform.rotation = Quaternion.Euler(0f, 80f, 0f);   // cos 80 = 0.174 <= 0.2 -> 0
+        vw.RefreshNow();
+        Near(vw.ViewFade, 0f, 1e-4f, "wave5 tunables: serialized view band -> hidden at 80 deg (dot 0.174)");
+        Check(!vw.IsVisible && !vw.IsPromptVisible, "wave5 tunables: label hidden outside the serialized view band");
+
+        // ---- widget: steady state, write guards and allocations (prompt-only label) ----
+        ResetWorld();
+        Camera scam = MakeCamera(0f, 1.6f, -2.5f);
+        GameObject sdoor = Go("SteadyDoor", null, 0f, 0f, 0f);
+        TestInteractable sInter = sdoor.AddComponent<TestInteractable>();
+        sInter.PromptText = "Enter Rusty Spur";
+        WorldTitleTag sTag = sdoor.AddComponent<WorldTitleTag>();
+        sTag.Configure("", "");
+        // A PlayerInteractor exists in the scene (no current target) so the widget stops re-scanning for one every
+        // 0.5 s — the stub lookup allocates an array, and that is pre-existing widget behaviour, not the fade.
+        PlayerInteractor steadyInteractor = Go("Player").AddComponent<PlayerInteractor>();
+        steadyInteractor.CurrentTarget = null;
+        WorldLabelWidget sw = MakeWidget(sdoor, "", "", sInter, sTag);
+        for (int i = 0; i < 20; i++) Tick(sw, 0.016f);   // settle
+
+        Transform sbb = FindT(sw.transform, "Billboard");
+        int cPrompt = Tm(sw, "Prompt").ColorWriteCount, cPromptO = Tm(sw, "PromptOutline").ColorWriteCount;
+        int cPill = Field<Material>(sw, "_pillMaterial").colors.Count;
+        int cPos = sbb.PositionWriteCount, cRot = sbb.RotationWriteCount, cScl = sbb.LocalScaleWriteCount;
+        for (int i = 0; i < 30; i++) Tick(sw, 0.016f);
+        EqInt(Tm(sw, "Prompt").ColorWriteCount, cPrompt, "wave5 steady: no prompt colour writes over 30 steady frames");
+        EqInt(Tm(sw, "PromptOutline").ColorWriteCount, cPromptO, "wave5 steady: no prompt outline writes over 30 steady frames");
+        EqInt(sbb.PositionWriteCount, cPos, "wave5 steady: no billboard position writes");
+        EqInt(sbb.RotationWriteCount, cRot, "wave5 steady: no billboard rotation writes");
+        EqInt(sbb.LocalScaleWriteCount, cScl, "wave5 steady: no billboard scale writes");
+
+        // turning the camera inside the full-opacity cone (dot >= 0.25) changes nothing -> no colour writes
+        scam.transform.rotation = Quaternion.Euler(0f, 30f, 0f);
+        Tick(sw, 0.016f);
+        scam.transform.rotation = Quaternion.Euler(0f, 60f, 0f);
+        Tick(sw, 0.016f);
+        EqInt(Tm(sw, "Prompt").ColorWriteCount, cPrompt, "wave5 steady: turning within the full-fade cone writes no colour");
+
+        // oblique partial fade settles and then stops writing
+        scam.transform.rotation = Quaternion.Euler(0f, 86f, 0f);
+        for (int i = 0; i < 6; i++) Tick(sw, 0.016f);
+        int cOblique = Tm(sw, "Prompt").ColorWriteCount;
+        Check(cOblique > cPrompt, "wave5 steady: entering the fade band writes the prompt colour");
+        for (int i = 0; i < 30; i++) Tick(sw, 0.016f);
+        EqInt(Tm(sw, "Prompt").ColorWriteCount, cOblique, "wave5 steady: settled partial view fade writes no more colour");
+        Near(sw.Opacity, WorldLabelStyle.ViewFade((float)Math.Cos(86.0 * Math.PI / 180.0), 0.25f, 0.05f), 2e-3f, "wave5 steady: oblique opacity matches pure ViewFade");
+
+        // allocations: static, rotating through the fade, and hidden
+        scam.transform.rotation = Quaternion.identity;
+        for (int i = 0; i < 1000; i++) Tick(sw, 0.016f);   // warm-up (JIT)
+        long b0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) Tick(sw, 0.016f);
+        long b1 = GC.GetAllocatedBytesForCurrentThread();
+        EqInt((int)(b1 - b0), 0, "wave5 alloc: 0 bytes over 1000 steady frames (prompt-only, camera fixed)");
+
+        for (int i = 0; i < 1000; i++) Tick(sw, 0.016f);   // warm-up for the rotating path
+        b0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+        {
+            scam.transform.rotation = Quaternion.Euler(0f, 60f + 60f * (float)Math.Sin(i * 0.05f), 0f);   // 0..120 deg: fades in/out every cycle
+            Tick(sw, 0.016f);
+        }
+        b1 = GC.GetAllocatedBytesForCurrentThread();
+        EqInt((int)(b1 - b0), 0, "wave5 alloc: 0 bytes over 1000 frames rotating the camera through the view fade");
+
+        scam.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+        for (int i = 0; i < 200; i++) Tick(sw, 0.016f);   // warm-up for the hidden-away path
+        Check(!sw.IsVisible, "wave5 hidden: prompt-only label hidden looking away");
+        b0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) Tick(sw, 0.016f);
+        b1 = GC.GetAllocatedBytesForCurrentThread();
+        EqInt((int)(b1 - b0), 0, "wave5 alloc: 0 bytes over 1000 hidden frames looking away");
+
+        // ---- source guards (read the real files on disk) ----
+        string widgetPath = "Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelWidget.cs";
+        string stylePath = "Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelStyle.cs";
+        string shaderPath = "Assets/_Project/Shaders/WorldLabelOverlay.shader";
+        string widgetSrc = ReadRepoText(widgetPath);
+        string styleSrc = ReadRepoText(stylePath);
+        string shaderSrc = ReadRepoText(shaderPath);
+        Check(widgetSrc != null, "wave5 source: WorldLabelWidget.cs found on disk");
+        Check(styleSrc != null, "wave5 source: WorldLabelStyle.cs found on disk");
+        Check(shaderSrc != null, "wave5 source: WorldLabelOverlay.shader found on disk");
+
+        if (widgetSrc != null)
+        {
+            Check(widgetSrc.Contains("WorldLabelStyle.IsPromptOnlyLabel(_title, _subtitle)"), "wave5 source: polish gated on prompt-only labels");
+            Check(widgetSrc.Contains("WorldLabelStyle.ViewFade(FacingDot(dx, dz), promptViewFadeFullDot, promptViewFadeZeroDot)"), "wave5 source: Evaluate calls pure ViewFade with the serialized thresholds");
+            Check(widgetSrc.Contains("WorldLabelStyle.NearFade(distance, promptNearFadeMinMeters, promptNearFadeFullMeters, promptNearFadeMinAlpha)"), "wave5 source: Evaluate calls pure NearFade with the serialized tunables");
+            Check(widgetSrc.Contains("alpha *= viewFade * nearFade;"), "wave5 source: both factors multiply the label alpha");
+
+            int fd = widgetSrc.IndexOf("private float FacingDot(float dx, float dz)", StringComparison.Ordinal);
+            Check(fd >= 0, "wave5 source: FacingDot helper present");
+            if (fd >= 0)
+            {
+                int fdEnd = widgetSrc.IndexOf("private void PlaceAndBillboard", fd, StringComparison.Ordinal);
+                string body = fdEnd > fd ? widgetSrc.Substring(fd, fdEnd - fd) : string.Empty;
+                Check(body.Contains("if (_viewerCamera == null) return 1f;"), "wave5 source: FacingDot falls back to 1 without a viewer camera (playerOverride)");
+                Check(body.Contains("_viewerCamera.transform"), "wave5 source: FacingDot uses the cached viewer camera");
+                Check(body.Contains("vt.forward"), "wave5 source: FacingDot reads the camera forward");
+                Check(body.Contains("Math.Sqrt(fl * al)"), "wave5 source: FacingDot normalises both flattened vectors");
+                Check(!body.Contains("Camera.main"), "wave5 source: FacingDot never touches Camera.main");
+                Check(!body.Contains("new "), "wave5 source: FacingDot has no allocations");
+            }
+
+            int ev = widgetSrc.IndexOf("private void Evaluate()", StringComparison.Ordinal);
+            int evEnd = ev >= 0 ? widgetSrc.IndexOf("private void SetPromptLine", ev, StringComparison.Ordinal) : -1;
+            Check(ev >= 0 && evEnd > ev, "wave5 source: Evaluate method located");
+            if (ev >= 0 && evEnd > ev)
+            {
+                string body = widgetSrc.Substring(ev, evEnd - ev);
+                Check(!body.Contains("Camera.main"), "wave5 source: no Camera.main in Evaluate");
+                Check(!body.Contains("FindObjectOfType"), "wave5 source: no FindObjectOfType in Evaluate");
+                Check(!body.Contains("new "), "wave5 source: no allocations in Evaluate");
+                Check(!body.Contains(".ToString("), "wave5 source: no string building in Evaluate");
+            }
+
+            int lu = widgetSrc.IndexOf("private void LateUpdate()", StringComparison.Ordinal);
+            int luEnd = lu >= 0 ? widgetSrc.IndexOf("// ===================================================================================== build", lu, StringComparison.Ordinal) : -1;
+            Check(lu >= 0 && luEnd > lu, "wave5 source: LateUpdate method located");
+            if (lu >= 0 && luEnd > lu)
+            {
+                string body = widgetSrc.Substring(lu, luEnd - lu);
+                Check(!body.Contains("Camera.main"), "wave5 source: no Camera.main in LateUpdate");
+                Check(!body.Contains("new "), "wave5 source: no allocations in LateUpdate");
+            }
+            Check(!widgetSrc.Contains("FindObjectOfType"), "wave5 source: no FindObjectOfType in WorldLabelWidget");
+            Check(!widgetSrc.Contains("FindFirstObjectByType"), "wave5 source: no deprecated FindFirstObjectByType in WorldLabelWidget");
+
+            string[] tunables = { "promptViewFadeFullDot", "promptViewFadeZeroDot", "promptNearFadeMinMeters", "promptNearFadeFullMeters", "promptNearFadeMinAlpha" };
+            bool allSerialized = true;
+            for (int i = 0; i < tunables.Length; i++)
+            {
+                if (!widgetSrc.Contains("[SerializeField] private float " + tunables[i] + " = WorldLabelStyle.")) allSerialized = false;
+            }
+            Check(allSerialized, "wave5 source: all five prompt-only tunables are serialized floats defaulted from WorldLabelStyle");
+            Check(widgetSrc.Contains("[Header(\"Prompt-only labels (no title, no subtitle) — AAA Wave 5 readability polish\")]"), "wave5 source: tunables grouped under their own inspector header");
+        }
+
+        if (styleSrc != null)
+        {
+            Check(styleSrc.Contains("public const float PromptViewFadeFullDot = 0.25f;"), "wave5 source: style constant PromptViewFadeFullDot = 0.25");
+            Check(styleSrc.Contains("public const float PromptViewFadeZeroDot = 0.05f;"), "wave5 source: style constant PromptViewFadeZeroDot = 0.05");
+            Check(styleSrc.Contains("public const float PromptNearFadeFullMeters = 1.1f;"), "wave5 source: style constant PromptNearFadeFullMeters = 1.1");
+            Check(styleSrc.Contains("public const float PromptNearFadeMinMeters = 0.5f;"), "wave5 source: style constant PromptNearFadeMinMeters = 0.5");
+            Check(styleSrc.Contains("public const float PromptNearFadeMinAlpha = 0.35f;"), "wave5 source: style constant PromptNearFadeMinAlpha = 0.35");
+            Check(styleSrc.Contains("public static float ViewFade(float facingDot, float fullAt, float zeroAt)"), "wave5 source: pure ViewFade signature");
+            Check(styleSrc.Contains("public static float NearFade(float distance, float minDistance, float fullDistance, float minAlpha)"), "wave5 source: pure NearFade signature");
+            Check(styleSrc.Contains("public static bool IsPromptOnlyLabel(string title, string subtitle)"), "wave5 source: pure IsPromptOnlyLabel signature");
+        }
+
+        if (shaderSrc != null)
+        {
+            Check(shaderSrc.Contains("ZTest Always"), "wave5 shader: WorldLabelOverlay stays deliberately ZTest Always");
+            Check(shaderSrc.Contains("ZWrite Off"), "wave5 shader: WorldLabelOverlay stays ZWrite Off");
+        }
+    }
+
     // ==================================================================================== main
 
     private static int Main()
@@ -2942,6 +3501,7 @@ internal static class Program
         TestL8Prompts();
         TestHandsPresets();
         TestRoleAccentAndEasing();
+        TestPromptOnlyReadability();
         Console.WriteLine("TOTAL PASSED " + _pass + " FAILED " + _fail);
         return _fail == 0 ? 0 : 1;
     }

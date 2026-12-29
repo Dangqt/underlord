@@ -13,6 +13,10 @@
 // glass racks, wall bottle shelves, coat hook rail, pendant lamps with emissive bulbs, back-room barrel rack + bottle
 // crates, jukebox stool, wall pictures (Rusty Spur / Blue Lantern). Every build runs KeepZones + CheckKeepOuts (walk lanes,
 // doorways, counters) and a new-clutter-vs-existing-furniture overlap check; counts are logged.
+// Wave 5 (2026-12-29): Ashford grow room supply dressing (group Ashford_GrowRoom_Furniture: wall nutrient shelf, soil
+// bags, west supply rack, ceiling/wall-corner ducts + riser, east wall fan, timer / clipboard / thermometer plates,
+// coiled tubing) + both hardware stores (pegboard tool wall, rope coil, counter paint display + parts bins, shelf
+// price-tag cards). Bar interiors (hero stool / table zone) untouched this wave.
 // Furniture is non-static (realtime lights + ambient light it; no lightmap rebake needed).
 using System.Collections.Generic;
 using UnityEditor;
@@ -42,7 +46,7 @@ namespace Underlord.EditorTools
         private static readonly List<Bounds> _colliders = new List<Bounds>();
         private static readonly List<NamedBox> _keep = new List<NamedBox>();
         private static bool _clutterPhase;
-        private static int _oldColliderCount, _oldPartCount, _clutterParts;
+        private static int _oldColliderCount, _oldPartCount, _clutterParts, _growParts;
 
         [MenuItem("Underlord/Add Store Furniture")]
         public static void Build()
@@ -60,7 +64,7 @@ namespace Underlord.EditorTools
         {
             Mats.Clear();
             _allParts.Clear(); _colliders.Clear(); _keep.Clear();
-            _clutterPhase = false; _oldColliderCount = 0; _oldPartCount = 0; _clutterParts = 0;
+            _clutterPhase = false; _oldColliderCount = 0; _oldPartCount = 0; _clutterParts = 0; _growParts = 0;
             KeepZones(cityB);
             _lit = Shader.Find("Universal Render Pipeline/Lit");
             var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
@@ -73,6 +77,7 @@ namespace Underlord.EditorTools
             {
                 AshfordHardware(root);
                 AshfordSpur(root);
+                AshfordGrowRoom(root);   // wave 5: grow room supply dressing (NE lot GrowRoom)
             }
             else
             {
@@ -84,7 +89,7 @@ namespace Underlord.EditorTools
             EditorSceneManager.MarkSceneDirty(scene);
             bool ok = EditorSceneManager.SaveScene(scene, scenePath);
             int n = root.GetComponentsInChildren<Transform>(true).Length - 1;
-            Debug.Log("[StoreFurniture] " + System.IO.Path.GetFileNameWithoutExtension(scenePath) + ": " + n + " furniture parts under " + RootName + ", " + _colliders.Count + " colliders (saved " + ok + "); depth-pass clutter added " + _clutterParts + " parts");
+            Debug.Log("[StoreFurniture] " + System.IO.Path.GetFileNameWithoutExtension(scenePath) + ": " + n + " furniture parts under " + RootName + ", " + _colliders.Count + " colliders (saved " + ok + "); clutter parts " + _clutterParts + " (grow room " + _growParts + ")");
         }
 
         // Walk lanes / doorways / counters / anchors that must stay clear of floor-standing colliders (checked every run).
@@ -106,6 +111,13 @@ namespace Underlord.EditorTools
                 Keep("Spur pool walk west", 6.6f, 7.5f, 15.2f, 16.5f);
                 Keep("Spur back-room lane", 23.6f, 25.9f, 6.3f, 10.9f);
                 Keep("Spur back-room shelves lane", 9.5f, 22.0f, 3.4f, 4.8f);
+                // wave 5: grow room (NE lot GrowRoom interior x 44.70..47.90, z 53.00..57.60) - door lane, centre aisle and
+                // the existing rack / bench / tent footprints
+                Keep("Grow door lane", 45.8f, 46.8f, 53.0f, 54.5f);
+                Keep("Grow centre aisle", 45.1f, 47.1f, 54.6f, 56.05f);
+                Keep("Grow drying rack", 45.05f, 46.2f, 53.8f, 54.75f);
+                Keep("Grow tent", 45.3f, 47.3f, 56.05f, 57.35f);
+                Keep("Grow side bench", 46.5f, 47.3f, 57.05f, 57.55f);
             }
             else
             {
@@ -231,6 +243,17 @@ namespace Underlord.EditorTools
             CeilingSign(g, "HW_HangSign_A", 46.0f, 3.75f, 12.2f, 5.10f, 1.30f, 0.38f, "Furniture_Chalk", "Ashford_Accent_Rust", 2);
             CeilingSign(g, "HW_HangSign_B", 46.0f, 3.75f, 17.6f, 5.10f, 1.30f, 0.38f, "Furniture_Chalk", "Furniture_Blue", 2);
             CeilingSign(g, "HW_HangSign_C", 38.6f, 3.95f, 19.6f, 5.10f, 1.10f, 0.34f, "Furniture_Chalk", "Furniture_Red", 2);
+            // ---- wave 5: west-wall pegboard above the ingredient barrels (z 16.95..19.15, y 1.14..2.40), rope coil in the
+            // barrel gap (z 13.50), paint-can stack + swatch fan + parts bins on the free east half of the counter, price
+            // tags clipped to the east shelves. (Rusty Spur / bar interior untouched this wave: hero stool/table zone.)
+            PegboardToolWall(g, "HW_Pegboard_West", 34.25f, 16.95f, 19.15f, 1.14f, 2.40f, true, 3);
+            RopeCoil(g, "HW_RopeCoil_W", 34.25f, 1.90f, 13.50f, true, 0.46f);
+            // counter top y = 1.22 (Hardware_Counter_Top): paint display at 44.35 (clear of CounterDetails 41.1..43.4 and
+            // the bottle-case prefab at 47.6), parts bins at 50.32 (east of the Wave-4 hero cash register at 49.12..49.62)
+            CounterPaintDisplay(g, "HW_CounterPaint", 44.35f, 10.52f, 1.22f, "Ashford_Accent_Rust");
+            CounterPartsBins(g, "HW_CounterBins", 50.32f, 10.52f, 1.22f, 3);
+            ShelfPriceTags(g, "HW_ShelfTags_EastC", 57.09f, -1f, 17.45f, 20.35f, new[] { 1.1975f, 1.7075f }, 3, 91);
+            ShelfPriceTags(g, "HW_ShelfTags_EastB", 57.09f, -1f, 9.60f, 12.20f, new[] { 0.6875f, 1.1975f }, 2, 92);
         }
 
         // Ashford Rusty Spur: front bar x 6.25..29.75, z 11.1..21.75 (counter x 10..22 z 14.2..15.0, stools x 11.4/13.4/15.4/18.6
@@ -312,6 +335,378 @@ namespace Underlord.EditorTools
             WallPicture(g, "Spur_Picture_BackB", 16.2f, 2.95f, 2.25f, 0f, 1.10f, 0.75f, 1, "Kit_Wood_Dark", "Ashford_Accent_Rust");
         }
 
+        // =====================================================================================================
+        //  Wave 5: grow room supply dressing (Ashford NE lot GrowRoom, GrowRoomBuilder.cs)
+        //  Interior x 44.70..47.90, z 53.00..57.60, floor y 0.02, ceiling 2.82; door x 45.80..46.80 (h 2.10) on the front
+        //  wall z 53.0. Existing: tray bench x 47.22..47.82 z 54.60..56.20, jar shelf x 47.64..47.86 z 53.45..54.37 (top
+        //  y 1.30), drying rack x 45.0..46.1 z 53.83..54.67, grow tent x 45.32..47.27 z 56.08..57.32, side bench
+        //  x 46.55..47.25 z 57.10..57.50. New pieces stay out of the door lane, the centre aisle and those footprints.
+        //  Wall / ceiling pieces: no colliders. Floor pieces: colliders on the main body only.
+        // =====================================================================================================
+        private const float G = 0.02f;   // grow room floor top
+
+        private static void AshfordGrowRoom(Transform root)
+        {
+            Transform g = Group(root, "Ashford_GrowRoom_Furniture");
+            int before = _clutterParts;
+            // front wall west of the door: 2-board nutrient shelf with bottles + a jar; soil bags on the floor below it
+            GrowWallShelf(g, "Grow_NutrientShelf_FrontW", 44.82f, 45.72f, 53.00f, 1.16f, 1.62f, 71);
+            GrowSoilBags(g, "Grow_SoilBags_A", 45.12f, 53.34f, 6f, true);
+            GrowSoilBags(g, "Grow_SoilBags_B", 47.22f, 53.27f, -8f, false);
+            // west wall: narrow supply rack (4 shelves + folded tarps on top) between the drying rack and the tent
+            GrowSupplyRack(g, "Grow_SupplyRack_West", 44.73f, 44.99f, 54.80f, 56.00f, 1.82f, 73);
+            // ceiling / wall-corner ducts + corner riser; east wall fan + coiled tubing; thermometer / timer plates
+            GrowDucts(g);
+            GrowWallFan(g, "Grow_WallFan_East", 47.90f, 2.20f, 53.90f);
+            GrowThermoPlates(g);
+            HoseCoil(g, "Grow_TubingCoil_East", 47.90f, 2.02f, 56.78f, false, "Furniture_Hose");
+            _growParts = _clutterParts - before;
+        }
+
+        // Nutrient bottle: body cylinder + cap.
+        private static void GrowBottle(Transform g, string name, float x, float yBase, float z, float h, float dia, string body, string cap)
+        {
+            Part(g, name + "_Body", PrimitiveType.Cylinder, x, yBase + h * 0.5f, z, dia, h * 0.5f, dia, body, false, true);
+            Part(g, name + "_Cap", PrimitiveType.Cylinder, x, yBase + h + 0.018f, z, dia * 0.46f, 0.02f, dia * 0.46f, cap, false, true);
+        }
+
+        // Wide-mouth jar: pale glass cylinder + paper label band + brass lid.
+        private static void GrowJar(Transform g, string name, float x, float yBase, float z, float dia, float h, string lidMat)
+        {
+            Part(g, name + "_Glass", PrimitiveType.Cylinder, x, yBase + h * 0.5f, z, dia, h * 0.5f, dia, "Furniture_Glass", false, true);
+            Part(g, name + "_Band", PrimitiveType.Cylinder, x, yBase + h * 0.46f, z, dia * 1.03f, h * 0.16f, dia * 1.03f, "Furniture_Chalk", false, true);
+            Part(g, name + "_Lid", PrimitiveType.Cylinder, x, yBase + h + 0.014f, z, dia * 1.06f, 0.014f, dia * 1.06f, lidMat, false, true);
+        }
+
+        // Wall-mounted 2-board supply shelf on a +Z facing wall (wallZ = interior wall face).
+        private static void GrowWallShelf(Transform parent, string name, float x0, float x1, float wallZ, float yA, float yB, int seed)
+        {
+            Transform g = Group(parent, name, new Vector3((x0 + x1) * 0.5f, G, wallZ));
+            float cx = (x0 + x1) * 0.5f, w = x1 - x0;
+            float[] ys = { yA, yB };
+            for (int s = 0; s < 2; s++)
+            {
+                float y = ys[s];
+                Part(g, name + "_Board" + (s + 1), PrimitiveType.Cube, cx, y, wallZ + 0.115f, w, 0.035f, 0.23f, "Kit_Wood_Dark", false);
+                Part(g, name + "_Bracket" + (s + 1) + "A", PrimitiveType.Cube, x0 + 0.10f, y - 0.085f, wallZ + 0.075f, 0.035f, 0.14f, 0.15f, "Kit_Trim_Dark", false);
+                Part(g, name + "_Bracket" + (s + 1) + "B", PrimitiveType.Cube, x1 - 0.10f, y - 0.085f, wallZ + 0.075f, 0.035f, 0.14f, 0.15f, "Kit_Trim_Dark", false);
+            }
+            var rnd = new System.Random(seed);
+            string[] bodies = { "Furniture_Chalk", "Furniture_Blue", "Kit_Glass_Dark", "M_Bottle_Amber", "Furniture_Teal", "Furniture_Green" };
+            string[] caps = { "Furniture_Blue", "Furniture_Red", "Furniture_Chalk", "Furniture_Green", "Furniture_Brass" };
+            for (int s = 0; s < 2; s++)
+            {
+                float yTop = ys[s] + 0.0175f;
+                for (int i = 0; i < 5; i++)
+                {
+                    float bx = x0 + 0.11f + i * (w - 0.22f) / 4f;
+                    if (s == 1 && i == 2) { GrowJar(g, name + "_Jar", bx, yTop, wallZ + 0.115f, 0.10f, 0.14f, "Furniture_Brass"); continue; }
+                    float bh = (s == 0 ? 0.20f : 0.16f) + (float)rnd.NextDouble() * 0.10f;
+                    GrowBottle(g, name + "_Bottle" + s + "_" + i, bx, yTop, wallZ + 0.112f + ((float)rnd.NextDouble() - 0.5f) * 0.05f,
+                        bh, 0.068f + (float)rnd.NextDouble() * 0.025f, bodies[(i + s * 2) % bodies.Length], caps[(i + s) % caps.Length]);
+                }
+            }
+            Part(g, name + "_LabelStrip", PrimitiveType.Cube, cx, yA - 0.032f, wallZ + 0.236f, w - 0.12f, 0.045f, 0.008f, "Furniture_Chalk", false);
+        }
+
+        // Stacked soil bags on the floor (rounded bags: sphere + label patch). Collider on the bottom bag only.
+        private static void GrowSoilBags(Transform parent, string name, float x, float z, float yaw, bool big)
+        {
+            Transform g = Group(parent, name, new Vector3(x, G, z));
+            float cs = Mathf.Cos(yaw * Mathf.Deg2Rad), sn = Mathf.Sin(yaw * Mathf.Deg2Rad);
+            Part(g, name + "_BagA", PrimitiveType.Sphere, x, G + 0.12f, z, 0.50f, 0.24f, 0.34f, "D_Sack", true, false, 0f, yaw);
+            Part(g, name + "_LabelA", PrimitiveType.Cube, x + sn * 0.168f, G + 0.125f, z + cs * 0.168f, 0.20f, 0.085f, 0.014f, "Furniture_Green", false, false, 0f, yaw);
+            if (!big) return;
+            Part(g, name + "_BagB", PrimitiveType.Sphere, x + 0.03f * cs, G + 0.335f, z - 0.03f * sn, 0.46f, 0.22f, 0.32f, "Furniture_Tan", false, false, 0f, yaw + 7f);
+            Part(g, name + "_LabelB", PrimitiveType.Cube, x + 0.03f * cs + sn * 0.155f, G + 0.34f, z - 0.03f * sn + cs * 0.155f, 0.18f, 0.075f, 0.014f, "Furniture_Chalk", false, false, 0f, yaw + 7f);
+        }
+
+        // Watering can: body + rim + rising spout + rose head + top handle (local +Z = spout side, yaw rotates it).
+        private static void WateringCan(Transform parent, string name, float x, float yBase, float z, float yaw, string bodyMat)
+        {
+            Transform g = Group(parent, name, new Vector3(x, yBase, z));
+            float sn = Mathf.Sin(yaw * Mathf.Deg2Rad), cs = Mathf.Cos(yaw * Mathf.Deg2Rad);
+            Part(g, name + "_Body", PrimitiveType.Cylinder, x, yBase + 0.11f, z, 0.16f, 0.11f, 0.16f, bodyMat, false, true);
+            Part(g, name + "_Rim", PrimitiveType.Cylinder, x, yBase + 0.225f, z, 0.17f, 0.012f, 0.17f, "Kit_Trim_Dark", false, true);
+            Part(g, name + "_Spout", PrimitiveType.Cylinder, x + sn * 0.16f, yBase + 0.155f, z + cs * 0.16f, 0.036f, 0.105f, 0.036f, bodyMat, false, true, 42f, yaw, 0f);
+            Part(g, name + "_Rose", PrimitiveType.Cylinder, x + sn * 0.235f, yBase + 0.238f, z + cs * 0.235f, 0.075f, 0.014f, 0.075f, "D_Galvanized", false, true, 42f, yaw, 0f);
+            Part(g, name + "_HandleTop", PrimitiveType.Cube, x - sn * 0.05f, yBase + 0.255f, z - cs * 0.05f, 0.028f, 0.028f, 0.17f, bodyMat, false, false, 0f, yaw);
+            Part(g, name + "_HandlePost", PrimitiveType.Cube, x - sn * 0.115f, yBase + 0.185f, z - cs * 0.115f, 0.028f, 0.14f, 0.028f, bodyMat, false);
+        }
+
+        // Narrow freestanding supply rack against the west wall (open toward +X). 5 boards at 0.12 / 0.56 / 1.00 / 1.44 /
+        // 1.80 above the grow floor; bottles, jars, a watering can and folded tarps. Collider on the lowest board only.
+        private static void GrowSupplyRack(Transform parent, string name, float x0, float x1, float z0, float z1, float height, int seed)
+        {
+            Transform g = Group(parent, name, new Vector3((x0 + x1) * 0.5f, G, (z0 + z1) * 0.5f));
+            float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f, w = x1 - x0, len = z1 - z0;
+            foreach (float px in new[] { x0 + 0.02f, x1 - 0.02f })
+                foreach (float pz in new[] { z0 + 0.02f, z1 - 0.02f })
+                    Deco(g, name + "_Post", PrimitiveType.Cube, px, G + height * 0.5f, pz, 0.04f, height, 0.04f, "Kit_Wood_Dark");
+            float[] by = { 0.12f, 0.56f, 1.00f, 1.44f, 1.80f };
+            var rnd = new System.Random(seed);
+            string[] bodies = { "Furniture_Chalk", "M_Bottle_Amber", "Furniture_Blue", "Kit_Glass_Dark", "Furniture_Green", "Furniture_Teal" };
+            string[] caps = { "Furniture_Red", "Furniture_Chalk", "Furniture_Blue", "Furniture_Brass" };
+            for (int b = 0; b < by.Length; b++)
+            {
+                float yBoard = G + by[b] + 0.0175f;
+                Part(g, name + "_Board" + b, PrimitiveType.Cube, cx, yBoard, cz, w - 0.02f, 0.035f, len - 0.02f, "Kit_Wood_Dark", b == 0);
+                float top = yBoard + 0.0175f;
+                if (b == 0)
+                {
+                    // 2 big nutrient jugs + wide jar
+                    GrowBottle(g, name + "_JugA", cx, top, z0 + 0.20f, 0.30f, 0.11f, "Furniture_Chalk", "Furniture_Blue");
+                    GrowBottle(g, name + "_JugB", cx, top, z0 + 0.42f, 0.27f, 0.11f, "M_Bottle_Amber", "Furniture_Red");
+                    GrowJar(g, name + "_JarA", cx, top, z0 + 0.68f, 0.11f, 0.15f, "Furniture_Brass");
+                    GrowBottle(g, name + "_BottleA", cx, top, z0 + 0.90f, 0.24f, 0.08f, "Furniture_Blue", "Furniture_Chalk");
+                }
+                else if (b == 1)
+                {
+                    // watering can + 4 bottles
+                    WateringCan(g, name + "_WateringCan", cx, top, z0 + 0.24f, 0f, "Furniture_Green");
+                    for (int i = 0; i < 4; i++)
+                        GrowBottle(g, name + "_BottleB" + i, cx, top, z0 + 0.60f + i * 0.13f, 0.20f + (float)rnd.NextDouble() * 0.07f, 0.075f, bodies[i % bodies.Length], caps[i % caps.Length]);
+                }
+                else if (b == 2)
+                {
+                    // 3 bottles + 2 jars
+                    GrowBottle(g, name + "_BottleC0", cx, top, z0 + 0.18f, 0.26f, 0.085f, "Furniture_Chalk", "Furniture_Red");
+                    GrowJar(g, name + "_JarB", cx, top, z0 + 0.38f, 0.11f, 0.15f, "Furniture_Brass");
+                    GrowJar(g, name + "_JarC", cx, top, z0 + 0.58f, 0.10f, 0.13f, "Furniture_Chalk");
+                    GrowBottle(g, name + "_BottleC1", cx, top, z0 + 0.78f, 0.23f, 0.085f, "M_Bottle_Amber", "Furniture_Chalk");
+                    GrowBottle(g, name + "_BottleC2", cx, top, z0 + 0.98f, 0.25f, 0.08f, "Furniture_Green", "Furniture_Blue");
+                }
+                else if (b == 3)
+                {
+                    for (int i = 0; i < 5; i++)
+                        GrowBottle(g, name + "_BottleD" + i, cx, top, z0 + 0.63f + i * 0.115f, 0.18f + (float)rnd.NextDouble() * 0.08f, 0.07f + (float)rnd.NextDouble() * 0.015f, bodies[(i + 2) % bodies.Length], caps[(i + 1) % caps.Length]);
+                }
+                else
+                {
+                    // folded tarps on the top board
+                    Part(g, name + "_TarpFold0", PrimitiveType.Cube, cx, top + 0.026f, z0 + 0.36f, 0.22f, 0.05f, 0.44f, "Furniture_Tarp", false, false, 0f, 3f, 0f);
+                    Part(g, name + "_TarpFold1", PrimitiveType.Cube, cx - 0.005f, top + 0.074f, z0 + 0.37f, 0.20f, 0.045f, 0.40f, "Furniture_Tan", false, false, 0f, -4f, 0f);
+                    Part(g, name + "_TarpStrap", PrimitiveType.Cube, cx, top + 0.099f, z0 + 0.37f, 0.21f, 0.012f, 0.035f, "Kit_Trim_Dark", false);
+                }
+            }
+        }
+
+        // Ceiling / wall-corner ducts (west + back), 2 supply grilles, cross-section bands and a floor-to-duct riser in the
+        // back-west corner. Only the riser has a collider.
+        private static void GrowDucts(Transform parent)
+        {
+            Transform g = Group(parent, "Grow_Ducts", new Vector3(44.87f, 0f, 55.28f));
+            Part(g, "Grow_Duct_West", PrimitiveType.Cube, 44.87f, 2.69f, 55.28f, 0.30f, 0.26f, 4.44f, "D_Galvanized", false);
+            for (int i = 0; i < 4; i++)
+                Part(g, "Grow_Duct_WestBand" + i, PrimitiveType.Cube, 44.87f, 2.69f, 53.60f + i * 1.10f, 0.315f, 0.275f, 0.05f, "Kit_Trim_Dark", false);
+            for (int i = 0; i < 2; i++)
+            {
+                float gz = 54.35f + i * 1.45f;
+                Part(g, "Grow_Duct_Grille" + i, PrimitiveType.Cube, 45.03f, 2.69f, gz, 0.02f, 0.17f, 0.40f, "Kit_Trim_Dark", false);
+                for (int s = 0; s < 3; s++)
+                    Part(g, "Grow_Duct_Slat" + i + "_" + s, PrimitiveType.Cube, 45.042f, 2.64f + s * 0.05f, gz, 0.012f, 0.025f, 0.36f, "Furniture_Chalk", false);
+            }
+            Part(g, "Grow_Duct_Back", PrimitiveType.Cube, 46.43f, 2.71f, 57.47f, 2.82f, 0.22f, 0.22f, "D_Galvanized", false);
+            for (int i = 0; i < 3; i++)
+                Part(g, "Grow_Duct_BackBand" + i, PrimitiveType.Cube, 45.75f + i * 0.70f, 2.71f, 57.47f, 0.05f, 0.235f, 0.235f, "Kit_Trim_Dark", false);
+            Part(g, "Grow_Vent_Riser", PrimitiveType.Cylinder, 44.86f, 1.30f, 57.42f, 0.16f, 1.28f, 0.16f, "D_Galvanized", true, true);
+            Part(g, "Grow_Vent_Flange", PrimitiveType.Cylinder, 44.86f, G + 0.015f, 57.42f, 0.28f, 0.015f, 0.28f, "Kit_Trim_Dark", false, true);
+            Part(g, "Grow_Vent_CollarA", PrimitiveType.Cylinder, 44.86f, 0.72f, 57.42f, 0.19f, 0.035f, 0.19f, "Kit_Trim_Dark", false, true);
+            Part(g, "Grow_Vent_CollarB", PrimitiveType.Cylinder, 44.86f, 1.62f, 57.42f, 0.19f, 0.035f, 0.19f, "Kit_Trim_Dark", false, true);
+        }
+
+        // Square wall fan box on the east wall (faces -X): frame, back plate, hub, 4 blades, guard wires, bracket, conduit.
+        private static void GrowWallFan(Transform parent, string name, float wallX, float y, float z)
+        {
+            Transform g = Group(parent, name, new Vector3(wallX, 0f, z));
+            Part(g, name + "_Frame", PrimitiveType.Cube, wallX - 0.045f, y, z, 0.09f, 0.46f, 0.46f, "Kit_Trim_Dark", false);
+            Part(g, name + "_Back", PrimitiveType.Cube, wallX - 0.07f, y, z, 0.06f, 0.38f, 0.38f, "D_Galvanized", false);
+            Part(g, name + "_Hub", PrimitiveType.Cylinder, wallX - 0.115f, y, z, 0.09f, 0.035f, 0.09f, "Kit_Trim_Dark", false, true, 0f, 0f, 90f);
+            for (int i = 0; i < 4; i++)
+                Part(g, name + "_Blade" + i, PrimitiveType.Cube, wallX - 0.10f, y, z, 0.012f, 0.30f, 0.075f, "Furniture_Rubber", false, false, i * 90f, 0f, 0f);
+            Part(g, name + "_GuardH", PrimitiveType.Cube, wallX - 0.14f, y, z, 0.012f, 0.02f, 0.42f, "Kit_Trim_Dark", false);
+            Part(g, name + "_GuardV", PrimitiveType.Cube, wallX - 0.14f, y, z, 0.012f, 0.42f, 0.02f, "Kit_Trim_Dark", false);
+            Part(g, name + "_Mount", PrimitiveType.Cube, wallX - 0.02f, y + 0.27f, z, 0.04f, 0.08f, 0.10f, "Kit_Trim_Dark", false);
+            Part(g, name + "_Conduit", PrimitiveType.Cube, wallX - 0.016f, 1.42f, z - 0.28f, 0.03f, 1.12f, 0.03f, "D_Galvanized", false);
+            Part(g, name + "_Socket", PrimitiveType.Cube, wallX - 0.02f, 0.92f, z - 0.28f, 0.045f, 0.12f, 0.08f, "Furniture_Chalk", false);
+        }
+
+        // Hanging plates: round timer dial + clipboard over the door lintel (front wall z 53.0), vertical thermometer on the
+        // west wall (x 44.70) in the front corner.
+        private static void GrowThermoPlates(Transform parent)
+        {
+            Transform g = Group(parent, "Grow_ThermoPlates", new Vector3(46.30f, 0f, 53.0f));
+            // round timer plate above the door (lintel x 45.80..46.80, y 2.12..2.82)
+            Part(g, "Grow_Timer_Rim", PrimitiveType.Cylinder, 46.36f, 2.44f, 53.025f, 0.27f, 0.0225f, 0.27f, "Kit_Trim_Dark", false, true, 90f);
+            Part(g, "Grow_Timer_Face", PrimitiveType.Cylinder, 46.36f, 2.44f, 53.046f, 0.22f, 0.008f, 0.22f, "Furniture_Chalk", false, true, 90f);
+            Part(g, "Grow_Timer_HandH", PrimitiveType.Cube, 46.36f, 2.475f, 53.056f, 0.022f, 0.085f, 0.01f, "Kit_Trim_Dark", false);
+            Part(g, "Grow_Timer_HandM", PrimitiveType.Cube, 46.395f, 2.44f, 53.056f, 0.07f, 0.02f, 0.01f, "Furniture_Red", false);
+            Part(g, "Grow_Timer_Hook", PrimitiveType.Cube, 46.36f, 2.60f, 53.022f, 0.06f, 0.05f, 0.02f, "D_Galvanized", false);
+            // clipboard checklist
+            Part(g, "Grow_Clipboard_Board", PrimitiveType.Cube, 46.02f, 2.42f, 53.012f, 0.20f, 0.26f, 0.02f, "Furniture_Wood", false);
+            Part(g, "Grow_Clipboard_Paper", PrimitiveType.Cube, 46.02f, 2.41f, 53.025f, 0.16f, 0.20f, 0.008f, "Furniture_Chalk", false);
+            for (int i = 0; i < 3; i++)
+                Part(g, "Grow_Clipboard_Line" + i, PrimitiveType.Cube, 46.02f, 2.46f - i * 0.045f, 53.031f, 0.11f - i * 0.02f, 0.016f, 0.006f, "Kit_Trim_Dark", false);
+            Part(g, "Grow_Clipboard_Clip", PrimitiveType.Cube, 46.02f, 2.535f, 53.028f, 0.07f, 0.035f, 0.016f, "D_Galvanized", false);
+            // vertical thermometer on the west wall (faces +X) at z 53.44, clear of the drying rack (z >= 53.83)
+            Part(g, "Grow_Thermo_Frame", PrimitiveType.Cube, 44.712f, 2.06f, 53.44f, 0.024f, 0.62f, 0.17f, "Kit_Wood_Dark", false);
+            Part(g, "Grow_Thermo_Face", PrimitiveType.Cube, 44.726f, 2.06f, 53.44f, 0.018f, 0.54f, 0.12f, "Furniture_Chalk", false);
+            Part(g, "Grow_Thermo_Tube", PrimitiveType.Cube, 44.737f, 2.05f, 53.425f, 0.010f, 0.30f, 0.024f, "Furniture_Red", false);
+            Part(g, "Grow_Thermo_Bulb", PrimitiveType.Sphere, 44.737f, 1.86f, 53.425f, 0.046f, 0.046f, 0.046f, "Furniture_Red", false);
+            for (int i = 0; i < 4; i++)
+                Part(g, "Grow_Thermo_Tick" + i, PrimitiveType.Cube, 44.737f, 1.92f + i * 0.08f, 53.475f, 0.008f, 0.014f, 0.05f, "Kit_Trim_Dark", false);
+        }
+
+        // =====================================================================================================
+        //  Wave 5: hardware-store extras (both stores) - pegboard tool wall, rope coil, counter paint display + parts
+        //  bins, shelf price-tag cards. All wall / counter pieces: no colliders (no keep-out impact).
+        // =====================================================================================================
+        // Decoration primitive without a collider (Part with collider = false, cylinderScale = false).
+        private static GameObject Deco(Transform parent, string name, PrimitiveType type, float cx, float cy, float cz, float sx, float sy, float sz, string matName, float rotX = 0f, float rotY = 0f, float rotZ = 0f)
+        {
+            return Part(parent, name, type, cx, cy, cz, sx, sy, sz, matName, false, false, rotX, rotY, rotZ);
+        }
+
+        private static void PegboardToolWall(Transform parent, string name, float wallX, float z0, float z1, float y0, float y1, bool facesEast, int seed)
+        {
+            Transform g = Group(parent, name, new Vector3(wallX, F, (z0 + z1) * 0.5f));
+            float dir = facesEast ? 1f : -1f;      // +1: wall on the west side (tools face +X); -1: wall on the east side
+            float zc = (z0 + z1) * 0.5f, zl = z1 - z0, yc = (y0 + y1) * 0.5f, yl = y1 - y0;
+            float fx = wallX + dir * 0.055f;       // tool plane in front of the 4 cm board
+            Deco(g, name + "_Board", PrimitiveType.Cube, wallX + dir * 0.02f, yc, zc, 0.04f, yl, zl, "D_Wood_Pale");
+            for (int i = 0; i < 2; i++)
+                Deco(g, name + "_FrameH" + i, PrimitiveType.Cube, wallX + dir * 0.03f, i == 0 ? y1 + 0.025f : y0 - 0.025f, zc, 0.06f, 0.05f, zl + 0.10f, "Kit_Wood_Dark");
+            for (int i = 0; i < 2; i++)
+                Deco(g, name + "_FrameV" + i, PrimitiveType.Cube, wallX + dir * 0.03f, yc, i == 0 ? z0 - 0.025f : z1 + 0.025f, 0.06f, yl + 0.02f, 0.05f, "Kit_Wood_Dark");
+            Deco(g, name + "_ToolRail", PrimitiveType.Cube, fx + dir * 0.012f, y1 - 0.11f, zc, 0.024f, 0.05f, zl - 0.14f, "Kit_Trim_Dark");
+            float cA = z0 + zl * 0.14f, cB = z0 + zl * 0.38f, cC = z0 + zl * 0.62f, cD = z0 + zl * 0.86f;
+            float yT = y1 - 0.36f, yB = y0 + 0.30f;
+            // ---- top row: claw hammer (A), pipe wrench (B), handsaw (C), mallet (D)
+            Deco(g, name + "_HammerHandle", PrimitiveType.Cube, fx, yT - 0.02f, cA, 0.032f, 0.34f, 0.045f, "Kit_Wood_Dark");
+            Deco(g, name + "_HammerHead", PrimitiveType.Cube, fx, yT + 0.15f, cA + 0.02f, 0.055f, 0.10f, 0.21f, "Kit_Metal_Rust");
+            Deco(g, name + "_PipeWrenchBar", PrimitiveType.Cube, fx, yT, cB, 0.032f, 0.42f, 0.05f, "Furniture_Red");
+            Deco(g, name + "_PipeWrenchJawA", PrimitiveType.Cube, fx, yT + 0.17f, cB + 0.03f, 0.055f, 0.11f, 0.13f, "Kit_Metal_Rust");
+            Deco(g, name + "_PipeWrenchJawB", PrimitiveType.Cube, fx, yT + 0.09f, cB + 0.03f, 0.05f, 0.06f, 0.11f, "Kit_Metal_Rust");
+            Deco(g, name + "_SawBlade", PrimitiveType.Cube, fx, yT, cC + 0.08f, 0.018f, 0.20f, 0.44f, "D_Galvanized");
+            Deco(g, name + "_SawTeeth", PrimitiveType.Cube, fx, yT - 0.113f, cC + 0.08f, 0.02f, 0.028f, 0.44f, "Kit_Trim_Dark");
+            Deco(g, name + "_SawHandle", PrimitiveType.Cube, fx, yT + 0.02f, cC - 0.16f, 0.04f, 0.15f, 0.12f, "Furniture_Blue");
+            Deco(g, name + "_MalletHandle", PrimitiveType.Cube, fx, yT - 0.04f, cD, 0.035f, 0.32f, 0.045f, "Kit_Wood_Dark");
+            Deco(g, name + "_MalletHead", PrimitiveType.Cube, fx, yT + 0.11f, cD, 0.08f, 0.14f, 0.19f, "Furniture_Tan");
+            // ---- bottom row: adjustable wrench (A), screwdriver rail (B), pliers (C), hacksaw (D)
+            Deco(g, name + "_WrenchBar", PrimitiveType.Cube, fx, yB - 0.01f, cA, 0.03f, 0.26f, 0.055f, "D_Galvanized");
+            Deco(g, name + "_WrenchJawA", PrimitiveType.Cube, fx, yB + 0.14f, cA + 0.02f, 0.04f, 0.08f, 0.14f, "D_Galvanized");
+            Deco(g, name + "_WrenchJawB", PrimitiveType.Cube, fx, yB - 0.155f, cA, 0.04f, 0.05f, 0.09f, "D_Galvanized");
+            Deco(g, name + "_DriverRail", PrimitiveType.Cube, fx + dir * 0.012f, yB + 0.09f, cB, 0.03f, 0.055f, 0.34f, "Kit_Wood_Dark");
+            for (int i = 0; i < 3; i++)
+            {
+                float dz = cB - 0.11f + i * 0.11f;
+                Deco(g, name + "_DriverHandle" + i, PrimitiveType.Cube, fx + dir * 0.02f, yB + 0.02f, dz, 0.035f, 0.13f, 0.045f, i == 0 ? "Furniture_Red" : (i == 1 ? "Furniture_Blue" : "Furniture_Yellow"));
+                Deco(g, name + "_DriverShaft" + i, PrimitiveType.Cube, fx + dir * 0.02f, yB - 0.11f, dz, 0.016f, 0.15f, 0.016f, "D_Galvanized");
+            }
+            Deco(g, name + "_PliersA", PrimitiveType.Cube, fx + dir * 0.012f, yB - 0.01f, cC - 0.02f, 0.03f, 0.26f, 0.035f, "Furniture_Red", 0f, 0f, 13f);
+            Deco(g, name + "_PliersB", PrimitiveType.Cube, fx + dir * 0.012f, yB - 0.01f, cC + 0.02f, 0.03f, 0.26f, 0.035f, "Furniture_Red", 0f, 0f, -13f);
+            Deco(g, name + "_HackFrame", PrimitiveType.Cube, fx, yB + 0.03f, cD - 0.01f, 0.03f, 0.055f, 0.40f, "Furniture_Red");
+            Deco(g, name + "_HackBlade", PrimitiveType.Cube, fx, yB - 0.035f, cD - 0.01f, 0.018f, 0.045f, 0.38f, "D_Galvanized");
+            Deco(g, name + "_HackGrip", PrimitiveType.Cube, fx, yB - 0.06f, cD - 0.22f, 0.045f, 0.12f, 0.07f, "Furniture_Blue");
+            // ---- hooks + hanging price-tag cards under the bottom row
+            var rnd = new System.Random(seed * 331 + 5);
+            float[] hz = { (cA + cB) * 0.5f, (cB + cC) * 0.5f, (cC + cD) * 0.5f, cD };
+            for (int i = 0; i < hz.Length; i++)
+            {
+                float hy = yB - 0.20f + ((float)rnd.NextDouble() - 0.5f) * 0.02f;
+                Deco(g, name + "_Hook" + i, PrimitiveType.Cube, fx + dir * 0.01f, hy + 0.03f, hz[i], 0.04f, 0.03f, 0.03f, "D_Galvanized");
+                Deco(g, name + "_Tag" + i, PrimitiveType.Cube, fx + dir * 0.008f, hy - 0.03f, hz[i], 0.012f, 0.09f, 0.06f, "Furniture_Chalk");
+                Deco(g, name + "_TagBar" + i, PrimitiveType.Cube, fx + dir * 0.012f, hy - 0.015f, hz[i], 0.008f, 0.022f, 0.042f, "Furniture_Red");
+            }
+        }
+
+        private static void RopeCoil(Transform parent, string name, float wallX, float y, float z, bool facesEast, float dia)
+        {
+            Transform g = Group(parent, name, new Vector3(wallX, 0f, z));
+            float dir = facesEast ? 1f : -1f;
+            Deco(g, name + "_Board", PrimitiveType.Cube, wallX + dir * 0.015f, y, z, 0.03f, 0.16f, 0.16f, "Kit_Wood_Dark");
+            Deco(g, name + "_Peg", PrimitiveType.Cylinder, wallX + dir * 0.06f, y, z, 0.05f, 0.03f, 0.05f, "Kit_Trim_Dark", 0f, 0f, 90f);
+            float[] f = { 1f, 0.80f, 0.60f, 0.40f };
+            for (int i = 0; i < f.Length; i++)
+                Deco(g, name + "_Coil" + i, PrimitiveType.Cylinder, wallX + dir * (0.085f + i * 0.02f), y, z, dia * f[i], 0.022f, dia * f[i],
+                    i % 2 == 0 ? "Furniture_Tan" : "Furniture_Straw", 0f, 0f, 90f);
+            Deco(g, name + "_Tail", PrimitiveType.Cube, wallX + dir * 0.10f, y - dia * 0.5f - 0.05f, z + 0.02f, 0.035f, 0.14f, 0.035f, "Furniture_Tan");
+        }
+
+        // Small no-collider paint can for counter tops.
+        private static void CounterCan(Transform parent, string name, float x, float z, float yBase, string lidMat)
+        {
+            Part(parent, name + "_Tin", PrimitiveType.Cylinder, x, yBase + 0.11f, z, 0.20f, 0.11f, 0.20f, "Kit_Metal_Rust", false, true);
+            Part(parent, name + "_Label", PrimitiveType.Cylinder, x, yBase + 0.115f, z, 0.204f, 0.05f, 0.204f, lidMat, false, true);
+            Part(parent, name + "_Lid", PrimitiveType.Cylinder, x, yBase + 0.232f, z, 0.212f, 0.012f, 0.212f, lidMat, false, true);
+        }
+
+        // Counter-top paint display: 3 cans (2 + 1 stacked), loose lids, fanned colour swatch cards on a wood base,
+        // leaning price-tag cards. ~0.95 m wide, centred on x (counter z ~10.52).
+        private static void CounterPaintDisplay(Transform parent, string name, float x, float z, float yTop, string accentMat)
+        {
+            Transform g = Group(parent, name, new Vector3(x, F, z));
+            CounterCan(g, name + "_CanA", x - 0.26f, z + 0.02f, yTop, "Furniture_Red");
+            CounterCan(g, name + "_CanB", x - 0.02f, z - 0.02f, yTop, "Furniture_Blue");
+            CounterCan(g, name + "_CanC", x - 0.14f, z, yTop + 0.244f, "Furniture_Green");
+            Part(g, name + "_LidFlat", PrimitiveType.Cylinder, x + 0.05f, yTop + 0.012f, z + 0.22f, 0.21f, 0.012f, 0.21f, accentMat, false, true);
+            Part(g, name + "_LidLean", PrimitiveType.Cylinder, x - 0.39f, yTop + 0.10f, z + 0.05f, 0.21f, 0.012f, 0.21f, "Furniture_Yellow", false, true, 0f, 0f, 68f);
+            // swatch fan stand
+            float sx = x + 0.30f;
+            Part(g, name + "_SwatchBase", PrimitiveType.Cube, sx, yTop + 0.03f, z, 0.34f, 0.06f, 0.24f, "Kit_Wood_Dark", false);
+            string[] cols = { "Furniture_Red", "Furniture_Yellow", "Furniture_Blue", "Furniture_Green", "D_Paint_White", "Furniture_Teal" };
+            for (int i = 0; i < 6; i++)
+                Part(g, name + "_Swatch" + i, PrimitiveType.Cube, sx - 0.13f + i * 0.052f, yTop + 0.17f, z - 0.02f + i * 0.008f, 0.016f, 0.22f, 0.15f, cols[i], false, false, 0f, -28f + i * 11f, 0f);
+            // leaning price cards along the counter front
+            for (int i = 0; i < 4; i++)
+            {
+                Part(g, name + "_Tag" + i, PrimitiveType.Cube, x - 0.28f + i * 0.16f, yTop + 0.035f, z + 0.19f, 0.11f, 0.07f, 0.012f, "Furniture_Chalk", false, false, -24f, (i - 1.5f) * 12f, 0f);
+                Part(g, name + "_TagBar" + i, PrimitiveType.Cube, x - 0.28f + i * 0.16f, yTop + 0.05f, z + 0.203f, 0.075f, 0.022f, 0.012f, i % 2 == 0 ? "Furniture_Red" : "Kit_Trim_Dark", false, false, -24f, (i - 1.5f) * 12f, 0f);
+            }
+        }
+
+        // Row of open-front parts bins on a counter top (0.30 m pitch: count * 0.30 wide), hardware bits poking out,
+        // label cards and a standing price card in the last bin.
+        private static void CounterPartsBins(Transform parent, string name, float x, float z, float yTop, int count)
+        {
+            Transform g = Group(parent, name, new Vector3(x, F, z));
+            string[] cols = { "Furniture_Blue", "Furniture_Red", "Furniture_Teal", "Furniture_Green" };
+            for (int i = 0; i < count; i++)
+            {
+                float bx = x + (i - (count - 1) * 0.5f) * 0.30f;
+                string c = cols[i % cols.Length];
+                Part(g, name + "_Bin" + i + "_Bottom", PrimitiveType.Cube, bx, yTop + 0.012f, z, 0.28f, 0.024f, 0.38f, c, false);
+                Part(g, name + "_Bin" + i + "_Back", PrimitiveType.Cube, bx, yTop + 0.12f, z - 0.18f, 0.28f, 0.24f, 0.02f, c, false);
+                Part(g, name + "_Bin" + i + "_Front", PrimitiveType.Cube, bx, yTop + 0.055f, z + 0.18f, 0.28f, 0.11f, 0.02f, c, false);
+                Part(g, name + "_Bin" + i + "_SideL", PrimitiveType.Cube, bx - 0.13f, yTop + 0.10f, z, 0.02f, 0.20f, 0.36f, c, false);
+                Part(g, name + "_Bin" + i + "_SideR", PrimitiveType.Cube, bx + 0.13f, yTop + 0.10f, z, 0.02f, 0.20f, 0.36f, c, false);
+                Part(g, name + "_Bin" + i + "_Inside", PrimitiveType.Cube, bx, yTop + 0.10f, z - 0.015f, 0.235f, 0.15f, 0.31f, "Kit_Trim_Dark", false);
+                Part(g, name + "_Bin" + i + "_ItemA", PrimitiveType.Cylinder, bx - 0.05f + i * 0.02f, yTop + 0.155f, z + 0.04f, 0.05f, 0.035f, 0.05f, "D_Galvanized", false, true);
+                Part(g, name + "_Bin" + i + "_ItemB", PrimitiveType.Cube, bx + 0.06f, yTop + 0.15f, z - 0.04f, 0.07f, 0.05f, 0.09f, i % 2 == 0 ? "Furniture_Brass" : "Kit_Metal_Rust", false, false, 0f, 20f + i * 15f, 0f);
+                Part(g, name + "_Bin" + i + "_Label", PrimitiveType.Cube, bx, yTop + 0.055f, z + 0.192f, 0.18f, 0.085f, 0.012f, "Furniture_Chalk", false);
+                Part(g, name + "_Bin" + i + "_LabelBar", PrimitiveType.Cube, bx, yTop + 0.062f, z + 0.197f, 0.12f, 0.022f, 0.012f, "Furniture_Red", false);
+            }
+            float px = x + (count - 1) * 0.15f;
+            Part(g, name + "_PriceCard", PrimitiveType.Cube, px, yTop + 0.225f, z + 0.06f, 0.10f, 0.11f, 0.012f, "Furniture_Chalk", false, false, -12f, 8f, 0f);
+            Part(g, name + "_PriceBar", PrimitiveType.Cube, px + 0.008f, yTop + 0.225f, z + 0.068f, 0.07f, 0.03f, 0.012f, "Furniture_Red", false, false, -12f, 8f, 0f);
+        }
+
+        // Price-tag cards clipped over shelf-board front edges (faceX = board front face, dir = outward X sign).
+        private static void ShelfPriceTags(Transform parent, string name, float faceX, float dir, float z0, float z1, float[] shelfTops, int perRow, int seed)
+        {
+            Transform g = Group(parent, name, new Vector3(faceX, 0f, (z0 + z1) * 0.5f));
+            var rnd = new System.Random(seed * 173 + 9);
+            for (int r = 0; r < shelfTops.Length; r++)
+                for (int i = 0; i < perRow; i++)
+                {
+                    float t = perRow <= 1 ? 0.5f : i / (float)(perRow - 1);
+                    float z = z0 + 0.15f + t * (z1 - z0 - 0.30f) + ((float)rnd.NextDouble() - 0.5f) * 0.10f;
+                    float y = shelfTops[r] + ((float)rnd.NextDouble() - 0.5f) * 0.016f;
+                    Part(g, name + "_Card" + r + "_" + i, PrimitiveType.Cube, faceX + dir * 0.006f, y, z, 0.010f, 0.075f, 0.11f, "Furniture_Chalk", false, false, 0f, 0f, ((float)rnd.NextDouble() - 0.5f) * 6f);
+                    Part(g, name + "_CardBar" + r + "_" + i, PrimitiveType.Cube, faceX + dir * 0.010f, y + 0.016f, z, 0.008f, 0.024f, 0.075f, i % 2 == 0 ? "Furniture_Red" : "Kit_Trim_Dark", false);
+                }
+        }
+
         // City_B Hardware Store: interior x 38.25..61.75, z 4.25..21.75. Existing: back shelves x 39.2..56, z 4.35..4.95,
         // barrels x 61.15 z 14.4/17.4, counter x 45..55 z 10.2..10.9, display x 41.6..43.2 z 15..16.6, door x 48.75..51.25.
         private static void CityBHardware(Transform root)
@@ -351,6 +746,17 @@ namespace Underlord.EditorTools
             CeilingSign(g, "CBHW_HangSign_A", 50.0f, 3.75f, 12.2f, 5.10f, 1.30f, 0.38f, "Furniture_Chalk", "CityB_Accent_A", 2);
             CeilingSign(g, "CBHW_HangSign_B", 50.0f, 3.75f, 17.6f, 5.10f, 1.30f, 0.38f, "Furniture_Chalk", "CityB_Accent_B", 2);
             CeilingSign(g, "CBHW_HangSign_C", 41.6f, 3.95f, 19.5f, 5.10f, 1.10f, 0.34f, "Furniture_Chalk", "Furniture_Blue", 2);
+            // ---- wave 5: east-wall pegboard above the barrels (z 15.20..17.02, y 1.16..2.42), rope coil in the west-wall
+            // gap (z 16.55), paint-can stack + swatch fan + parts bins on the free east half of the counter, price tags on
+            // the west shelves. (Blue Lantern bar interior untouched this wave: hero stool/table zone.)
+            // pegboard z 16.00..17.82: the existing CBHW_HoseCoil hangs at z 15.55 (15.33..15.77) and the tool wall starts 18.50
+            PegboardToolWall(g, "CBHW_Pegboard_East", 61.75f, 16.00f, 17.82f, 1.16f, 2.42f, false, 5);
+            RopeCoil(g, "CBHW_RopeCoil_W", 38.25f, 1.88f, 16.55f, true, 0.44f);
+            // counter top y = 1.22: paint display at 50.75, parts bins at 52.15 (west of the Wave-4 hero cash register at
+            // 53.12..53.62, east of CounterDetails 45.1..47.4)
+            CounterPaintDisplay(g, "CBHW_CounterPaint", 50.75f, 10.52f, 1.22f, "CityB_Accent_A");
+            CounterPartsBins(g, "CBHW_CounterBins", 52.15f, 10.52f, 1.22f, 3);
+            ShelfPriceTags(g, "CBHW_ShelfTags_WestB", 38.91f, 1f, 9.85f, 12.55f, new[] { 0.6875f, 1.1975f }, 3, 93);
         }
 
         // City_B Bar "The Blue Lantern": front bar x 66.25..89.75, z 11.1..21.75. Existing: counter x 74..86 z 14.2..15.0,

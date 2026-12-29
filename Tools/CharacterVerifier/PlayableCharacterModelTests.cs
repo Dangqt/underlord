@@ -332,7 +332,19 @@ namespace Underlord.CharacterVerifier
             Check.Equal(baseSet.Count, new HashSet<string>(keys.GetRange(0, 8)).Count, "ExpectedKeys first 8 are exactly the 8 base keys");
             for (int i = 0; i < PlayableIds.Length; i++) Check.Equal(Key(PlayableIds[i]), keys[8 + i], "ExpectedKeys playable " + i);
             for (int i = 0; i < BondIds.Length; i++) Check.Equal(Key(BondIds[i]), keys[28 + i], "ExpectedKeys bond " + i);
-            Check.True(text.Contains("imported 44 models, 589 materials, 582 remaps"), "CharacterImportBuilder comments carry the expected 44-model summary line");
+            // Wave 5 (docs/design/character-material-consolidation.md §5c): the summary line's material count changes
+            // with consolidation (589 per-role materials on main today -> 87 distinct shared materials in Plan B′).
+            // The role/slot counts above stay 589 / 582 (manifest roles / FBX slots, unaffected by consolidation); the
+            // builder header comment must carry "imported 44 models, <N> materials, 582 remaps; warnings=0" on one line.
+            Regex summaryLine = new Regex(@"imported 44 models, \d+ materials, 582 remaps;\s*warnings=0");
+            string[] summaryLines = text.Replace("\r\n", "\n").Split('\n');
+            string matchedSummary = null;
+            for (int i = 0; i < summaryLines.Length; i++)
+            {
+                if (summaryLine.IsMatch(summaryLines[i])) { matchedSummary = summaryLines[i].Trim(); break; }
+            }
+            Check.True(matchedSummary != null, "CharacterImportBuilder comments carry the expected 44-model summary line (imported 44 models, <N> materials, 582 remaps; warnings=0 — 589 before consolidation, 87 after Plan B′)");
+            Console.WriteLine("  [CharacterImportBuilder] header summary: " + matchedSummary);
         }
 
         // ---------------------------------------------------------------------------------------------

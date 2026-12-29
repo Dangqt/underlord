@@ -71,6 +71,25 @@ namespace Underlord.Gameplay
     /// (airborne &gt;= LandingMinAirborneSeconds 0.12 s and downward speed &gt;= LandingMinSpeed 2.5 m/s);
     /// LandingDip(verticalSpeed) maps the touchdown speed to 0.02..0.065 m (2.5 -> 9 m/s, clamped).
     /// PlayerController queues it NEGATED on Vertical as a Pulse over LandingDipDuration (0.22 s).
+    ///
+    /// Sprint breath settle (Wave 5): stopping from a sprint (sprint no longer held or Move released
+    /// while planar speed was still at/above SprintSettleMinSpeed 3.9 m/s) triggers a tiny damped
+    /// settle over SprintSettleDuration 0.35 s. SprintSettleAmplitude(speed, wasSprinting, elapsed)
+    /// is one decaying sine cycle: positive (forward nudge) in the first half, negative (settle back)
+    /// in the second, scaled by speed (SprintSettleMinSpeed..SprintSettleFullSpeed, clamped) and the
+    /// squared (1 - x) envelope. The scale constant is SprintSettleMaxAmplitude 0.025 m and the
+    /// actual peak is ~0.61 of it (~0.015 m at full sprint). PlayerController adds it to the camera
+    /// localPosition on top of base + bob (forward = +settle, vertical = -settle * VerticalShare),
+    /// on scaled dt, skipped/cleared when AccessibilityState.CameraBob (or head bob) is off and on
+    /// disable/restore. It never touches movement.
+    ///
+    /// Door cue (Wave 5): an interactor whose target implements IDoorInteractable (PlayerInteractor)
+    /// queues a gentler forward pulse (DoorPulseAmplitude 0.015 m, DoorPulseDuration 0.14 s) instead
+    /// of the generic 0.025 m / 0.12 s interact dip — one pulse, never both. DoorPulse(age) samples it.
+    ///
+    /// DoorFeel (same namespace, pure BCL) holds the hinge swing tween maths for future door scripts:
+    /// cubic ease-out over SwingDuration 0.20 s to SwingOpenDegrees 72 deg, reversible from the
+    /// current angle (SwingAngle / EaseOut / IsSettled).
     /// </summary>
     public static class CameraFeel
     {
@@ -101,6 +120,24 @@ namespace Underlord.Gameplay
         public const float LandingDipDuration = 0.22f;
         /// <summary>Minimum time airborne (seconds) before a grounded frame counts as a landing (hysteresis: no dip on slopes / stairs / single-frame ground flickers).</summary>
         public const float LandingMinAirborneSeconds = 0.12f;
+
+        // Sprint breath settle (stopping from a sprint -> tiny decaying forward/vertical settle).
+        /// <summary>Scale bound (metres) of the sprint breath settle; the actual peak is ~0.61 of this (~0.015 m at full sprint).</summary>
+        public const float SprintSettleMaxAmplitude = 0.025f;
+        /// <summary>Sprint breath settle duration (seconds): one decaying sine cycle (positive forward, then back/settle).</summary>
+        public const float SprintSettleDuration = 0.35f;
+        /// <summary>Planar speed (m/s) at the stop below which no settle plays (only a real stop from sprint).</summary>
+        public const float SprintSettleMinSpeed = 3.9f;
+        /// <summary>Planar speed (m/s) at which the settle reaches full strength (default walk 3.9 * sprint 1.6 = 6.24).</summary>
+        public const float SprintSettleFullSpeed = 6.24f;
+        /// <summary>Vertical share of the settle: camera local Y = -settle * this (a slight dip as the body settles).</summary>
+        public const float SprintSettleVerticalShare = 0.45f;
+
+        // Door interact cue (a softer forward pulse than the generic interact dip; replaces it for door targets).
+        /// <summary>Door cue forward pulse peak (metres): gentler than InteractPulseAmplitude 0.025 m.</summary>
+        public const float DoorPulseAmplitude = 0.015f;
+        /// <summary>Door cue duration (seconds).</summary>
+        public const float DoorPulseDuration = 0.14f;
 
         /// <summary>
         /// Decaying sine offset (metres): amplitude * sin(2*pi*f*age) * (1 - age/duration)^2.
@@ -191,6 +228,42 @@ namespace Underlord.Gameplay
         }
 
         /// <summary>
+        /// Sprint breath settle offset in metres at `elapsed` seconds after stopping from a sprint.
+        /// 0 when !wasSprinting, elapsed outside [0, SprintSettleDuration), non-finite inputs, or
+        /// `speed` below SprintSettleMinSpeed (3.9 m/s). Strength ramps linearly from 0 at
+        /// SprintSettleMinSpeed to 1 at SprintSettleFullSpeed (6.24 m/s, clamped). Waveform is one
+        /// decaying sine cycle: SprintSettleMaxAmplitude * strength * sin(2*pi*x) * (1 - x)^2 with
+        /// x = elapsed / SprintSettleDuration. Positive (forward nudge) over the first half,
+        /// negative (settle back) over the second, 0 at both ends; |result| &lt;= SprintSettleMaxAmplitude.
+        /// </summary>
+        public static float SprintSettleAmplitude(float speed, bool wasSprinting, float elapsed)
+        {
+            if (!wasSprinting) return 0f;
+            if (float.IsNaN(speed) || float.IsNaN(elapsed) || float.IsInfinity(speed) || float.IsInfinity(elapsed)) return 0f;
+            if (elapsed <= 0f || elapsed >= SprintSettleDuration) return 0f;
+            if (speed < SprintSettleMinSpeed) return 0f;
+            float strength;
+            if (speed >= SprintSettleFullSpeed) strength = 1f;
+            else strength = (speed - SprintSettleMinSpeed) / (SprintSettleFullSpeed - SprintSettleMinSpeed);
+            if (strength < 0f) strength = 0f;
+            else if (strength > 1f) strength = 1f;
+            double x = elapsed / SprintSettleDuration;
+            double envelope = (1.0 - x) * (1.0 - x);
+            double wave = Math.Sin(2.0 * Math.PI * x);
+            return (float)(SprintSettleMaxAmplitude * strength * wave * envelope);
+        }
+
+        /// <summary>
+        /// Samples the door interact cue: a forward half-sine pulse of DoorPulseAmplitude (0.015 m)
+        /// over DoorPulseDuration (0.14 s) — 0 at both ends, peak at the midpoint, 0 outside /
+        /// non-finite. Same Pulse shape as the generic interact dip, just gentler and slightly longer.
+        /// </summary>
+        public static float DoorPulse(float age)
+        {
+            return Pulse(age, DoorPulseAmplitude, DoorPulseDuration);
+        }
+
+        /// <summary>
         /// Sprint FOV kick factor 0..1 from the player's planar speed and sprint state: 0 when not
         /// sprinting (or Sprint is held without movement), smoothstep((speed - walk) / (walk * sprintMultiplier - walk))
         /// while sprinting, so it reaches 1 only at full sprint speed. sprintMultiplier &lt;= 1 means the
@@ -209,6 +282,64 @@ namespace Underlord.Gameplay
             if (planarSpeed >= top) return 1f;
             float x = (planarSpeed - walk) / (top - walk);
             return x * x * (3f - 2f * x);
+        }
+    }
+
+    /// <summary>
+    /// Pure door feel maths (BCL only, no UnityEngine): a hinge swing tween for a future door
+    /// script that rotates a hinge transform between its cached closed rotation and an open
+    /// rotation. Gameplay state / collider switches must keep happening IMMEDIATELY at interact;
+    /// this only describes how the hinge visually catches up: cubic ease-out over SwingDuration
+    /// (0.20 s, spec 0.18..0.24 s) through SwingOpenDegrees (72 deg, spec 65..80 deg), starting
+    /// from whatever angle the hinge currently shows so a reverse interact mid-swing turns
+    /// around smoothly from the current angle. Unit-tested offline (CameraFeelTests +
+    /// rocco_camera_feel_verify). The camera side of a door interact is CameraFeel.DoorPulse.
+    /// </summary>
+    public static class DoorFeel
+    {
+        /// <summary>Seconds for a full closed -> open (or open -> closed) hinge swing (spec 0.18..0.24 s).</summary>
+        public const float SwingDuration = 0.20f;
+        /// <summary>Hinge swing angle in degrees from closed to open (spec 65..80 deg).</summary>
+        public const float SwingOpenDegrees = 72f;
+        /// <summary>An angle within this many degrees of the target counts as settled (snap / stop tweening).</summary>
+        public const float SwingSettleEpsilonDegrees = 0.05f;
+
+        /// <summary>
+        /// Cubic ease-out on a 0..1 progress: 1 - (1 - t)^3 (fast start, soft landing).
+        /// t &lt;= 0 -> 0; t &gt;= 1 or NaN -> 1 (treat a bad progress as finished, never overshoot).
+        /// Monotonic, range 0..1.
+        /// </summary>
+        public static float EaseOut(float t)
+        {
+            if (float.IsNaN(t)) return 1f;
+            if (t <= 0f) return 0f;
+            if (t >= 1f) return 1f;
+            double inv = 1.0 - t;
+            return (float)(1.0 - inv * inv * inv);
+        }
+
+        /// <summary>
+        /// Hinge angle in degrees during a swing: moves from `fromDegrees` (the angle the hinge
+        /// currently shows) toward openDegrees when `opening` or closedDegrees when closing, eased
+        /// with EaseOut over SwingDuration. elapsed &lt;= 0 or NaN -> fromDegrees (holds); elapsed
+        /// &gt;= SwingDuration -> the target angle. A reverse interact passes the current angle as
+        /// `fromDegrees` and the opposite target, so it reverses smoothly with no snap.
+        /// </summary>
+        public static float SwingAngle(float fromDegrees, float closedDegrees, float openDegrees, bool opening, float elapsedSeconds)
+        {
+            float target = opening ? openDegrees : closedDegrees;
+            if (float.IsNaN(fromDegrees)) return target;
+            if (float.IsNaN(elapsedSeconds) || elapsedSeconds <= 0f) return fromDegrees;
+            if (elapsedSeconds >= SwingDuration) return target;
+            return fromDegrees + (target - fromDegrees) * EaseOut(elapsedSeconds / SwingDuration);
+        }
+
+        /// <summary>True when `angleDegrees` is within SwingSettleEpsilonDegrees of the target angle for the state (NaN counts as settled).</summary>
+        public static bool IsSettled(float angleDegrees, bool opening, float closedDegrees, float openDegrees)
+        {
+            float target = opening ? openDegrees : closedDegrees;
+            if (float.IsNaN(angleDegrees)) return true;
+            return Math.Abs(angleDegrees - target) <= SwingSettleEpsilonDegrees;
         }
     }
 }

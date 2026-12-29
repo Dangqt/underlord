@@ -300,5 +300,137 @@ namespace Underlord.HandsVerifier
             Check.True(Underlord.Gameplay.AmbientPumpjackRules.IsBeamName("Pumpjack_Beam"), "Pumpjack_Beam token");
             Check.False(Underlord.Gameplay.AmbientPumpjackRules.IsBeamName("Pumpjack_Counterweight"), "counterweight is not a beam");
         }
+
+        // ================================================================== Wave 5 Rocco
+
+        public static void RegisterWave5Rocco(List<KeyValuePair<string, Action>> l)
+        {
+            l.Add(T("Wave5Rocco_SprintSettle_CameraFeel_PlayerController_SourceGuard", Wave5Rocco_SprintSettle_CameraFeel_PlayerController_SourceGuard));
+            l.Add(T("Wave5Rocco_DoorFeel_DoorCue_PlayerInteractor_SourceGuard", Wave5Rocco_DoorFeel_DoorCue_PlayerInteractor_SourceGuard));
+            l.Add(T("Wave5Rocco_PumpjackHeroName_Hero_Pumpjack_WalkingBeam_SourceGuard", Wave5Rocco_PumpjackHeroName_Hero_Pumpjack_WalkingBeam_SourceGuard));
+        }
+
+        private static void Wave5Rocco_SprintSettle_CameraFeel_PlayerController_SourceGuard()
+        {
+            string cameraFeel = ReadSource("Gameplay/Player/CameraFeel.cs");
+            string feel = HudCodeOnly(cameraFeel);
+            string pc = ReadSource("Gameplay/Player/PlayerController.cs");
+            string code = HudCodeOnly(pc);
+
+            // pure helpers in CameraFeel (BCL only)
+            Check.False(cameraFeel.Contains("using UnityEngine"), "CameraFeel stays engine-free (pure BCL)");
+            Check.True(feel.Contains("public const float SprintSettleMaxAmplitude = 0.025f;"), "sprint settle scale bounded at 0.025 m");
+            Check.True(feel.Contains("public const float SprintSettleDuration = 0.35f;"), "sprint settle 0.35 s");
+            Check.True(feel.Contains("public const float SprintSettleMinSpeed = 3.9f;"), "settle requires a real stop speed (3.9 m/s)");
+            Check.True(feel.Contains("public const float SprintSettleFullSpeed = 6.24f;"), "full strength at 6.24 m/s");
+            Check.True(feel.Contains("public const float SprintSettleVerticalShare = 0.45f;"), "vertical share 0.45");
+            Check.True(feel.Contains("public static float SprintSettleAmplitude(float speed, bool wasSprinting, float elapsed)"), "SprintSettleAmplitude(speed, wasSprinting, elapsed)");
+            Check.True(feel.Contains("if (!wasSprinting) return 0f;"), "settle only after a sprint stop");
+            Check.True(feel.Contains("if (elapsed <= 0f || elapsed >= SprintSettleDuration) return 0f;"), "0 outside the settle window");
+            Check.True(feel.Contains("double envelope = (1.0 - x) * (1.0 - x);") && feel.Contains("double wave = Math.Sin(2.0 * Math.PI * x);"), "decaying sine waveform (closed form)");
+            Check.True(feel.Contains("return (float)(SprintSettleMaxAmplitude * strength * wave * envelope);"), "scale * speed strength * wave * envelope");
+
+            // PlayerController wiring
+            Check.True(code.Contains("private bool _wasSprinting;"), "previous-frame sprint state tracked");
+            Check.True(code.Contains("private bool _sprintSettleActive;") && code.Contains("private float _sprintSettleAge;") && code.Contains("private float _sprintSettleOffset;"), "settle view state fields");
+            Check.True(code.Contains("UpdateSprintSettle(planarSpeedBefore, sprinting, hasInput);"), "settle trigger called each StepMovement");
+            int isSprintIdx = code.IndexOf("IsSprinting = sprinting;");
+            int settleCallIdx = code.IndexOf("UpdateSprintSettle(planarSpeedBefore, sprinting, hasInput);");
+            int moveIdx = code.IndexOf("_controller.Move((_planarVelocity + Vector3.up * _verticalVelocity) * dt);");
+            Check.True(isSprintIdx > 0 && settleCallIdx > isSprintIdx && moveIdx > settleCallIdx, "order: IsSprinting -> UpdateSprintSettle -> Move (settle never alters the move)");
+            Check.True(code.Contains("float planarSpeedBefore = _planarVelocity.magnitude;"), "pre-deceleration speed captured before MoveTowards");
+            string trigger = HudCodeOnly(HudMethodBody(code, "private void UpdateSprintSettle(float planarSpeedBefore, bool sprinting, bool hasInput)"));
+            Check.True(trigger.Length > 80, "UpdateSprintSettle body found");
+            Check.True(trigger.Contains("if (!wasSprinting || sprinting || hasInput) return;"), "only a true stop from sprint triggers (not release-to-walk)");
+            Check.True(trigger.Contains("if (planarSpeedBefore < CameraFeel.SprintSettleMinSpeed) return;"), "speed threshold gate");
+            Check.False(trigger.Contains("_planarVelocity") || trigger.Contains("Move(") || trigger.Contains("AddImpulse") || trigger.Contains("AddCameraPulse"), "trigger never changes movement or queues an impulse");
+            string clear = HudCodeOnly(HudMethodBody(code, "private void ClearSprintSettle()"));
+            Check.True(clear.Contains("_sprintSettleActive = false;") && clear.Contains("_sprintSettleAge = 0f;") && clear.Contains("_sprintSettleOffset = 0f;"), "ClearSprintSettle resets active/age/offset");
+            Check.True(HudCountOf(code, "ClearSprintSettle();") >= 5, "settle cleared in OnEnable / OnDisable / OnAccessibilityChanged / RestoreCameraBase / CameraBob-off polish");
+            Check.True(HudCountOf(code, "_wasSprinting = false;") >= 3, "_wasSprinting reset on enable/disable/restore");
+
+            string polish = HudCodeOnly(HudMethodBody(code, "private void UpdateCameraPolish(float dt)"));
+            Check.True(polish.Contains("if (bobAllowed && _sprintSettleActive)"), "settle gated on bobAllowed (head bob + CameraBob)");
+            Check.True(polish.Contains("settle = CameraFeel.SprintSettleAmplitude(_sprintSettleSpeed, true, _sprintSettleAge);"), "settle sampled through the pure helper");
+            Check.True(polish.Contains("_sprintSettleAge += dt;"), "settle clock advances on scaled dt (pauses at timeScale 0)");
+            Check.True(polish.Contains("if (_sprintSettleAge >= CameraFeel.SprintSettleDuration)"), "settle ends after the duration");
+            Check.True(polish.Contains("else if (!bobAllowed && _sprintSettleActive)"), "CameraBob/head-bob off clears an active settle");
+            Check.True(polish.Contains("_sprintSettleOffset = settle;"), "SprintSettleOffset read-out updated");
+            Check.True(polish.Contains("offset += Vector3.forward * settle + Vector3.up * (-settle * CameraFeel.SprintSettleVerticalShare);"), "settle composed onto the bob offset (forward + slight down)");
+            Check.True(polish.Contains("cameraTransform.localPosition = _cameraBaseLocalPosition + offset + impulse;"), "sole-writer camera contract intact (base + bob/settle + impulses)");
+            Check.True(code.Contains("public bool SprintSettleActive { get { return _sprintSettleActive; } }") && code.Contains("public float SprintSettleOffset { get { return _sprintSettleOffset; } }"), "settle read-outs");
+            Check.True(code.Contains("if (!AccessibilityState.CameraBob) return false;"), "CameraBob off still drops impulses");
+            Check.True(code.Contains("public void SetFovOffset(float degrees)") && code.Contains("cameraTransform.localPosition = _cameraBaseLocalPosition;"), "RestoreCameraBase + SetFovOffset contracts kept");
+            Check.False(polish.Contains("new "), "no allocation in UpdateCameraPolish");
+        }
+
+        private static void Wave5Rocco_DoorFeel_DoorCue_PlayerInteractor_SourceGuard()
+        {
+            string cameraFeel = ReadSource("Gameplay/Player/CameraFeel.cs");
+            string feel = HudCodeOnly(cameraFeel);
+            string interactor = ReadSource("Gameplay/Player/PlayerInteractor.cs");
+            string it = HudCodeOnly(interactor);
+            string pc = ReadSource("Gameplay/Player/PlayerController.cs");
+            string code = HudCodeOnly(pc);
+
+            // pure door cue + hinge tween maths live in CameraFeel.cs (BCL only, compiled by every verifier)
+            Check.True(feel.Contains("public const float DoorPulseAmplitude = 0.015f;"), "door cue 0.015 m");
+            Check.True(feel.Contains("public const float DoorPulseDuration = 0.14f;"), "door cue 0.14 s");
+            Check.True(feel.Contains("public static float DoorPulse(float age)"), "DoorPulse(age) helper");
+            Check.True(feel.Contains("return Pulse(age, DoorPulseAmplitude, DoorPulseDuration);"), "door cue is a half-sine pulse");
+            Check.True(feel.Contains("public static class DoorFeel"), "DoorFeel pure tween class");
+            Check.True(feel.Contains("public const float SwingDuration = 0.20f;"), "swing 0.20 s (0.18..0.24)");
+            Check.True(feel.Contains("public const float SwingOpenDegrees = 72f;"), "swing 72 deg (65..80)");
+            Check.True(feel.Contains("public static float EaseOut(float t)"), "cubic ease-out helper");
+            Check.True(feel.Contains("public static float SwingAngle(float fromDegrees, float closedDegrees, float openDegrees, bool opening, float elapsedSeconds)"), "SwingAngle reverses from the current angle");
+            Check.True(feel.Contains("public static bool IsSettled(float angleDegrees, bool opening, float closedDegrees, float openDegrees)"), "IsSettled helper");
+
+            // marker interface + interactor pulse selection (one pulse per interact, never both)
+            Check.True(it.Contains("public interface IDoorInteractable : IInteractable"), "IDoorInteractable marker interface");
+            Check.True(it.Contains("PulseCameraOnInteract(target);"), "interactor passes the interacted target to the pulse");
+            Check.True(it.Contains("if (target is IDoorInteractable)"), "door targets detected by marker interface");
+            string pulse = HudCodeOnly(HudMethodBody(it, "private void PulseCameraOnInteract(IInteractable target)"));
+            Check.True(pulse.Length > 200, "PulseCameraOnInteract body found");
+            Check.True(pulse.Contains("if (target is IDoorInteractable)"), "door branch");
+            Check.True(pulse.Contains("controller.AddCameraPulse(CameraFeel.DoorPulseAmplitude, CameraFeel.DoorPulseDuration, CameraImpulseAxis.Forward);"), "door branch queues the 0.015 m / 0.14 s forward pulse");
+            Check.True(pulse.Contains("controller.AddCameraPulse(CameraFeel.InteractPulseAmplitude, CameraFeel.InteractPulseDuration, CameraImpulseAxis.Forward);"), "non-door branch keeps the 0.025 m / 0.12 s interact dip");
+            Check.Equal(2, HudCountOf(pulse, "AddCameraPulse("), "exactly one AddCameraPulse executes per interact (if/else, no double pulse)");
+            Check.True(pulse.Contains("}") && pulse.Contains("else"), "door / generic branches are mutually exclusive");
+            int interactCall = it.IndexOf("target.Interact();");
+            int pulseCall = it.IndexOf("PulseCameraOnInteract(target);");
+            Check.True(interactCall > 0 && pulseCall > interactCall, "pulse only after the target's Interact() returns");
+            Check.True(it.Contains("if (MinigameDirector.IsActive) return;") && it.Contains("if (UIScreenRules.WorldInputBlocked) return;") && it.Contains("if (!IsAlive(target)) return;"), "interact gates unchanged");
+            Check.True(code.Contains("if (!AccessibilityState.CameraBob) return false;"), "door cue respects CameraBob via PlayerController.AddImpulse");
+            Check.False(it.Contains("new "), "no allocation in PlayerInteractor");
+        }
+
+        private static void Wave5Rocco_PumpjackHeroName_Hero_Pumpjack_WalkingBeam_SourceGuard()
+        {
+            Check.True(Underlord.Gameplay.AmbientPumpjackRules.IsPumpjackName("Hero_Pumpjack"), "Hero_Pumpjack discovered");
+            Check.True(Underlord.Gameplay.AmbientPumpjackRules.IsHeroRootName("Hero_Pumpjack"), "Hero_Pumpjack is a hero root");
+            Check.True(Underlord.Gameplay.AmbientPumpjackRules.IsHeroRootName("Prop_Hero_Pumpjack"), "Prop_Hero_Pumpjack is a hero root");
+            Check.False(Underlord.Gameplay.AmbientPumpjackRules.IsPrimitiveRootName("Hero_Pumpjack"), "Hero_Pumpjack is not primitive");
+            Check.False(Underlord.Gameplay.AmbientPumpjackRules.IsPrimitiveRootName("Prop_Hero_Pumpjack"), "Prop_Hero_Pumpjack is not primitive");
+            Check.True(Underlord.Gameplay.AmbientPumpjackRules.IsBeamName("WalkingBeam"), "WalkingBeam is the beam child");
+            Check.True(Underlord.Gameplay.AmbientPumpjackRules.IsBeamName("Hero_Pumpjack_Beam"), "Hero_Pumpjack_Beam is a beam child");
+            Check.True(Underlord.Gameplay.AmbientPumpjackRules.IsBeamName("Beam"), "Beam is a beam child");
+            Check.Equal(2, Underlord.Gameplay.AmbientPumpjackRules.PickBeamChild(new[] { "Base", "Tower", "WalkingBeam" }), "WalkingBeam picked from hero children");
+            Check.True(Underlord.Gameplay.AmbientPumpjackRules.RockAxisFor("Hero_Pumpjack", "WalkingBeam") == Underlord.Gameplay.PumpjackRockAxis.Right, "Hero_Pumpjack / WalkingBeam rocks about X");
+            Check.True(Underlord.Gameplay.AmbientPumpjackRules.RockAxisFor("Prop_Hero_Pumpjack", "WalkingBeam") == Underlord.Gameplay.PumpjackRockAxis.Right, "Prop_Hero_Pumpjack / WalkingBeam rocks about X");
+            Check.True(Underlord.Gameplay.AmbientPumpjackRules.RockAxisFor("Hero_Pumpjack", "Hero_Pumpjack_Beam") == Underlord.Gameplay.PumpjackRockAxis.Right, "Hero_Pumpjack / Hero_Pumpjack_Beam rocks about X");
+            Check.True(Underlord.Gameplay.AmbientPumpjackRules.RockAxisFor("Hero_Pumpjack", "Beam") == Underlord.Gameplay.PumpjackRockAxis.Right, "Hero_Pumpjack / Beam rocks about X");
+
+            string motion = ReadSource("Gameplay/Presentation/AmbientPumpjackMotion.cs");
+            string code = HudCodeOnly(motion);
+            string rescan = HudCodeOnly(HudMethodBody(code, "public void Rescan()"));
+            Check.True(rescan.Contains("if (!AmbientPumpjackRules.IsHeroRootName(SafeName(candidate))) continue;"), "hero discovery by IsHeroRootName");
+            Check.True(rescan.Contains("if (FindBeamChild(candidate) == null) continue;"), "hero root must have a beam child");
+            Check.True(rescan.Contains("if (heroPresent && AmbientPumpjackRules.IsPrimitiveRootName(SafeName(record.Root)))"), "primitive record restored + dropped when hero exists");
+            Check.True(rescan.Contains("if (heroPresent && AmbientPumpjackRules.IsPrimitiveRootName(rootName)) continue;"), "primitive Pumpjack_Prop skipped when hero exists");
+            Check.True(rescan.Contains("record.Axis = AmbientPumpjackRules.RockAxisFor(rootName, SafeName(beam));"), "axis per record from the pure rules");
+            Check.True(code.Contains("Vector3 axis = record.Axis == PumpjackRockAxis.Forward ? Vector3.forward : Vector3.right;"), "Right -> Vector3.right (hero pitch)");
+            Check.True(code.Contains("record.Beam.localRotation = record.BaseRotation * Quaternion.AngleAxis(angle, axis);"), "beam child only");
+            Check.False(code.Contains("Cloth") || code.Contains("contributeGI") || code.Contains("staticEditorFlags"), "motion does not care about mesh static / ContributeGI flags");
+        }
     }
 }
