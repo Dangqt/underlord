@@ -458,6 +458,14 @@ namespace Underlord.Gameplay
                 position = checkpointSpots[best].position;
                 yaw = checkpointSpots[best].eulerAngles.y;
             }
+
+            // Never trap the player right outside the Hardware Store front door (x 41..52, z 19..27):
+            // shift any doorway-blocking checkpoint into the middle of Main Street so the player can
+            // visibly spot the troopers and bypass them via the sidewalk or back alley.
+            if (position.x >= 40f && position.x <= 53f && position.z >= 18f && position.z <= 27.5f)
+            {
+                position = new Vector3(35.5f, position.y, 30.2f);
+            }
         }
 
         // ------------------------------------------------------------------ helpers
@@ -475,7 +483,7 @@ namespace Underlord.Gameplay
             _flow.CheckSeconds = checkSeconds;
             _flow.DespawnSeconds = despawnSeconds;
             _flow.CooldownSeconds = cooldownSeconds;
-            _flow.SearchRange = searchRange;
+            _flow.SearchRange = Mathf.Min(searchRange, 3.8f);
             _flow.StreetChancePerMille = checkpointChancePerCheckPerMille;
         }
 

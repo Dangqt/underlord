@@ -67,12 +67,18 @@ namespace Underlord.Gameplay
                 return "";
             }
 
+            int onBar = salePoint != null ? salePoint.CounterStockCount : 0;
             MixedBatch next = NextCarriedBatch(manager);
-            if (next == null) return "Bring a bottle to stock";
+            if (next == null)
+            {
+                return onBar > 0
+                    ? "Bar stocked (" + onBar.ToString(CultureInfo.InvariantCulture) + " on counter)"
+                    : "Bring a bottle to put on counter";
+            }
 
             MixResult mix = MixCalculator.EvaluateAtTick(next, manager.Config, manager.Catalog, manager.State.tickIndex);
-            if (!mix.valid) return "Bring a bottle to stock";
-            return "Stock bottle for sale — $" + mix.price.ToString(CultureInfo.InvariantCulture);
+            if (!mix.valid) return "Bring a bottle to put on counter";
+            return "Put bottle on counter (" + onBar.ToString(CultureInfo.InvariantCulture) + ") — $" + mix.price.ToString(CultureInfo.InvariantCulture);
         }
 
         public void Interact()
@@ -95,8 +101,18 @@ namespace Underlord.Gameplay
                 return;
             }
 
-            // SalePoint owns the sale: it takes the front carried bottle (TryTakeBottle), prices
-            // it, calls GameManager.Sell on success or puts the bottle back when declined.
+            // Place 1 carried bottle onto the bar counter (visible 3D bottle on bar top).
+            // Customers buy directly from the counter stock (immediately if one is already waiting).
+            string stockErr;
+            if (!salePoint.StockOneFromPlayer(out stockErr))
+            {
+                LastError = string.IsNullOrEmpty(stockErr) ? "could not stock counter" : stockErr;
+                GameEvents.RaiseInteractionPrompt(LastError);
+                return;
+            }
+
+            GameEvents.RaiseInteractionPrompt("Placed bottle on bar counter (" + salePoint.CounterStockCount.ToString(CultureInfo.InvariantCulture) + " stocked)");
+
             SaleResult sale = salePoint.ServeNext();
             LastStatus = salePoint.LastStatus;
             if (sale != null && sale.success)
@@ -105,12 +121,7 @@ namespace Underlord.Gameplay
                 LastSoldPrice = sale.price;
                 return;
             }
-            if (sale != null)
-            {
-                LastError = string.IsNullOrEmpty(sale.error) ? "sale failed" : sale.error;
-                return;
-            }
-            LastError = StatusMessage(LastStatus);
+            LastError = "";
         }
 
         // ------------------------------------------------------------------ SalePoint.Sold (optional audio)

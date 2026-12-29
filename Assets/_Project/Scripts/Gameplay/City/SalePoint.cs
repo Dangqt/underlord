@@ -372,6 +372,96 @@ namespace Underlord.Gameplay
         /// false, price set) when the price is above the customer's budget, the batch is invalid
         /// or Sell refused it; null when nothing could be attempted (see LastStatus).
         /// </summary>
+        [Header("Counter stock (bar display)")]
+        [Tooltip("True: customers only buy bottles placed onto the bar counter via StockOneFromPlayer(). False: legacy direct-from-hotbar serving.")]
+        [SerializeField] private bool requireCounterStock = true;
+        [Tooltip("Optional counter surface anchor where stocked 3D bottles line up. Empty = servePoint or this transform.")]
+        [SerializeField] private Transform counterBottleAnchor;
+        [Tooltip("Max visible bottles that can sit on the bar counter at once.")]
+        [SerializeField] private int maxCounterBottles = 12;
+
+        private readonly List<BottleStock> _counterStock = new List<BottleStock>();
+        private readonly List<GameObject> _counterBottleProps = new List<GameObject>();
+
+        /// <summary>Number of bottles currently sitting on the bar counter ready for customers to buy.</summary>
+        public int CounterStockCount { get { return _counterStock.Count; } }
+
+        /// <summary>
+        /// Moves 1 bottle from the player's carried Hotbar onto the bar counter and spawns a
+        /// visible 3D bottle prop on the bar top so customers can buy from the counter.
+        /// </summary>
+        public bool StockOneFromPlayer(out string error)
+        {
+            error = "";
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.State.player == null)
+            {
+                error = "no active game";
+                return false;
+            }
+            if (_counterStock.Count >= maxCounterBottles)
+            {
+                error = "counter is full (" + maxCounterBottles + " bottles)";
+                return false;
+            }
+            BottleStock taken;
+            CoreResult res = gm.TryTakeBottle(out taken);
+            if (!res.success || taken == null)
+            {
+                error = "no bottles in inventory";
+                return false;
+            }
+            _counterStock.Add(taken);
+            SpawnCounterBottleProp(_counterStock.Count - 1);
+            return true;
+        }
+
+        private void SpawnCounterBottleProp(int slotIndex)
+        {
+            Transform anchor = counterBottleAnchor != null ? counterBottleAnchor : transform;
+            Vector3 basePos = anchor.position;
+            // Line bottles neatly along the bar top (X axis, centered around anchor, Y slightly above bar top).
+            float offsetX = ((slotIndex % 6) - 2.5f) * 0.24f;
+            float offsetZ = (slotIndex / 6) * 0.22f;
+            Vector3 worldPos = basePos + new Vector3(offsetX, 0.02f, offsetZ);
+
+            GameObject prefab = Resources.Load<GameObject>("Props/Bar/Prop_Bottle_Bourbon");
+            GameObject go;
+            if (prefab != null)
+            {
+                go = Instantiate(prefab, worldPos, Quaternion.Euler(0f, (slotIndex * 37f) % 360f, 0f));
+            }
+            else
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                Collider col = go.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                go.transform.position = worldPos + new Vector3(0f, 0.14f, 0f);
+                go.transform.localScale = new Vector3(0.08f, 0.14f, 0.08f);
+            }
+            go.name = "BarCounter_Bottle_" + slotIndex;
+            go.transform.SetParent(transform, true);
+            _counterBottleProps.Add(go);
+        }
+
+        private void RemoveFrontCounterBottleProp()
+        {
+            if (_counterBottleProps.Count == 0) return;
+            GameObject go = _counterBottleProps[0];
+            _counterBottleProps.RemoveAt(0);
+            if (go != null) Destroy(go);
+        }
+
+        public void ClearCounterStock()
+        {
+            _counterStock.Clear();
+            for (int i = 0; i < _counterBottleProps.Count; i++)
+            {
+                if (_counterBottleProps[i] != null) Destroy(_counterBottleProps[i]);
+            }
+            _counterBottleProps.Clear();
+        }
+
         public SaleResult ServeNext()
         {
             PruneQueue();
@@ -395,9 +485,25 @@ namespace Underlord.Gameplay
                 return null;
             }
 
-            // Read-only state access: tick + catalog + config, evaluated by Core's MixCalculator.
-            BottleStock bottle;
-            if (!gm.TryTakeBottle(out bottle).success || bottle == null)
+            // Take a bottle from the stocked bar counter (or legacy hotbar fallback if requireCounterStock is off).
+            BottleStock bottle = null;
+            bool fromCounter = false;
+            if (_counterStock.Count > 0)
+            {
+                bottle = _counterStock[0];
+                _counterStock.RemoveAt(0);
+                RemoveFrontCounterBottleProp();
+                fromCounter = true;
+            }
+            else if (!requireCounterStock)
+            {
+                if (!gm.TryTakeBottle(out bottle).success || bottle == null)
+                {
+                    LastStatus = ServeStatus.NoStock;
+                    return null;
+                }
+            }
+            else
             {
                 LastStatus = ServeStatus.NoStock;
                 return null;
@@ -409,7 +515,8 @@ namespace Underlord.Gameplay
             {
                 // Defensive: Core validates bottles on AddBottle, so only a stale/corrupt save
                 // reaches this branch. Try to put the bottle back; drop it if Core refuses.
-                PutBottleBack(gm, bottle);
+                if (fromCounter) { _counterStock.Insert(0, bottle); SpawnCounterBottleProp(_counterStock.Count - 1); }
+                else PutBottleBack(gm, bottle);
                 LastStatus = ServeStatus.InvalidBatch;
                 return FailedSale(gm, mix.error, 0, mix.quality, mix.dominantIngredientId, mix.dominantEffectId);
             }
@@ -419,8 +526,9 @@ namespace Underlord.Gameplay
 
             if (!CustomerDecision.CanAfford(price, budget))
             {
-                // Price above budget: the bottle returns to the carried inventory, the customer walks off.
-                PutBottleBack(gm, bottle);
+                // Price above budget: the bottle stays on the counter / inventory, the customer walks off.
+                if (fromCounter) { _counterStock.Insert(0, bottle); SpawnCounterBottleProp(_counterStock.Count - 1); }
+                else PutBottleBack(gm, bottle);
                 DequeueFront(customer);
                 LastStatus = ServeStatus.Unaffordable;
                 customer.OnSaleDeclined(price);
@@ -432,7 +540,8 @@ namespace Underlord.Gameplay
             if (sale == null || !sale.success)
             {
                 // Core refused the sale: return the bottle, the customer walks off.
-                PutBottleBack(gm, bottle);
+                if (fromCounter) { _counterStock.Insert(0, bottle); SpawnCounterBottleProp(_counterStock.Count - 1); }
+                else PutBottleBack(gm, bottle);
                 DequeueFront(customer);
                 LastStatus = ServeStatus.SaleFailed;
                 customer.OnSaleDeclined(price);
