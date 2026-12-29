@@ -742,11 +742,11 @@
 		</data>
 		<key>Resources/Data/boot.config</key>
 		<data>
-		4IVamDsIVP6d/1V+SZVbeHqnMD8=
+		6/woSNqHZSRbLttHw7+LYqMnYIU=
 		</data>
 		<key>Resources/Data/globalgamemanagers</key>
 		<data>
-		NEaqFl0vnJMTYhNmEGFibtQqlZY=
+		BbfbuJQAtKzN8mAwGLWYD5alRkc=
 		</data>
 		<key>Resources/Data/globalgamemanagers.assets</key>
 		<data>
@@ -758,15 +758,15 @@
 		</data>
 		<key>Resources/Data/level0</key>
 		<data>
-		1fB0oncA+sRv5F4Z4Q90QiLEcRA=
+		cflTuf3uyFgnNNI4+dcJD1S/av4=
 		</data>
 		<key>Resources/Data/level1</key>
 		<data>
-		1K4/XF65u19lCaSjVCfxM42Rw9o=
+		BKDr1HqmG7mCTYCDIGvgl7SB74o=
 		</data>
 		<key>Resources/Data/resources.assets</key>
 		<data>
-		OWqB9yHVPbhDj3p/LA+jzCN+56c=
+		Kd/hhnHYt/9CH4Tm82QcsAhjA1Y=
 		</data>
 		<key>Resources/Data/resources.assets.resS</key>
 		<data>
@@ -774,7 +774,7 @@
 		</data>
 		<key>Resources/Data/sharedassets0.assets</key>
 		<data>
-		6x29+qZVAGeLGpJg3FpJA6YqNxM=
+		tGYeBDrIGzbvSOUP0TYatWeW5mo=
 		</data>
 		<key>Resources/Data/sharedassets0.assets.resS</key>
 		<data>
@@ -786,7 +786,7 @@
 		</data>
 		<key>Resources/Data/sharedassets1.assets</key>
 		<data>
-		bQwR7yQtuvB34GPcLdPtTKDWDH8=
+		+ft//6FHy6nAE9X5R510A5skDU4=
 		</data>
 		<key>Resources/Data/sharedassets1.assets.resS</key>
 		<data>
@@ -2283,14 +2283,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			EGUCRfEIsVUUpHuqiDTWjECx/aChy7dB/NsgmgC9Q5I=
+			8X9aeQbtNQ3qCyngvp4Ar3vzv018b1BBzNb0fxcKtD0=
 			</data>
 		</dict>
 		<key>Resources/Data/globalgamemanagers</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			mFv4LZ711na5XTMBFWYieTTfHS2Ef8Co8WcjNuVl33o=
+			7MCM0B8aSx7CM1e1ENlzSz5dJ7UpYYC+G/v88bu/vx0=
 			</data>
 		</dict>
 		<key>Resources/Data/globalgamemanagers.assets</key>
@@ -2311,21 +2311,21 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			+gmZ4yPGxUyBAvvHkJ7jTz3rJEEmo/5A5aBbE3pEzzw=
+			QfjOp0IwDiy0YoxT6PNS68p/hH7scoTQBRYwVHh5tjU=
 			</data>
 		</dict>
 		<key>Resources/Data/level1</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			iCZ3UspcMzsHR8ntBKUAeJtu9JuxNdVDSko6/bqyD3E=
+			2U/Zk3kvX8T/6qVal5MD6uLVQEDVfpn9ChfnGctXjTo=
 			</data>
 		</dict>
 		<key>Resources/Data/resources.assets</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			hHSJCOKK840XukRXbADZQcmLhtxBnNwWqZ/mKavhKfI=
+			HpJRZUxmX/ktMP3+idUTro2yFkjUbQXArgS5U7u3M6w=
 			</data>
 		</dict>
 		<key>Resources/Data/resources.assets.resS</key>
@@ -2339,7 +2339,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			vMd/6Id03DTHyXbnhpR4xJCpZNaSbVvXIc6ujxLGGOQ=
+			ACl/4Nn3TpbxOWgX5tzz8m0YHUPmZeHb94sYhDPsf7A=
 			</data>
 		</dict>
 		<key>Resources/Data/sharedassets0.assets.resS</key>
@@ -2360,7 +2360,7 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			qcrlBlbqs0uS2DXMChbPZTjyDTerZZuRLMEJ9tZRzFQ=
+			VxZeNt/vmk6pokjLmtH2NfO4TF6ohnws34KusqJery0=
 			</data>
 		</dict>
 		<key>Resources/Data/sharedassets1.assets.resS</key>
