@@ -169,11 +169,13 @@ namespace Underlord.EditorTools
         public const string MaterialFolder = "Assets/_Project/Art/Materials/Characters";
         public const string SharedMaterialFolder = MaterialFolder + "/Shared";
 
-        // Wave 3 gated 2-character consolidation proof: CustomerA + CustomerB can share role materials under
-        // Art/Materials/Characters/Shared/M_CharShared_<role>.mat (30 -> 16 mats, verified PlayMode 10/10,
-        // CharacterVerifier 132/132, CaptureWithCharacters OK). Kept default-off until OpenCode updates the
-        // EditMode naming assertion in Tests/EditMode/CharacterModelTests.cs (ImportedMaterialAssets_AreMappedTo_M_Key_Role).
-        public static bool EnableSharedCustomerProof = false;
+        // Shared-material consolidation (Wave 3 proof, ACTIVATED on main in Wave 4): CustomerA + CustomerB share
+        // role materials under Art/Materials/Characters/Shared/M_CharShared_<role>.mat (30 -> 16 mats, verified
+        // PlayMode 10/10, CharacterVerifier 137/137, EditMode 1479/1479 incl. CharacterModelTests M_CharShared_
+        // allowance, CaptureWithCharacters before/after MSE ~0). Default ON so a plain Build() / pipeline run keeps
+        // the shared set (CleanupSupersededSharedProofMaterials removes superseded per-character customer mats);
+        // see docs/design/character-material-consolidation.md for the next phase.
+        public static bool EnableSharedCustomerProof = true;
         private static readonly HashSet<string> SharedProofKeys = new HashSet<string>(StringComparer.Ordinal) { "CustomerA", "CustomerB" };
 
         [MenuItem("Underlord/Run CustomerA-B Shared Mat Proof", false, 61)]
@@ -376,6 +378,9 @@ namespace Underlord.EditorTools
             if (spec.Textures.TryGetValue(role, out texFile) && texFile != null) textures.TryGetValue(texFile, out tex);
 
             mat.SetColor("_BaseColor", tex != null ? Color.white : color);
+            // Keep the legacy _Color mirror equal to _BaseColor (newly created mats otherwise left _Color at white;
+            // the audit / proof gates expect _BaseColor == _Color, like the older per-character materials).
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", mat.GetColor("_BaseColor"));
             if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", SmoothnessFor(role));
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", MetallicFor(role));

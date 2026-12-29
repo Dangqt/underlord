@@ -29,8 +29,10 @@ namespace Underlord.EditorTools
         public const string LitShaderName = "Universal Render Pipeline/Lit";
         public const string EmissiveShaderName = "Underlord/EmissiveGlow";
 
+        // Omit ContributeGI so adding/updating hero meshes under Visual_HeroUpgrades never shifts
+        // City_Ashford's baked LightingData lightmap indices; hero models sample the LightProbeGroup + realtime sun/practicals cleanly.
         private const StaticEditorFlags HeroStaticFlags =
-            StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic | StaticEditorFlags.ReflectionProbeStatic;
+            StaticEditorFlags.BatchingStatic | StaticEditorFlags.ReflectionProbeStatic;
 
         private static readonly string[] SupersededStillPrimitives =
         {
@@ -43,6 +45,20 @@ namespace Underlord.EditorTools
             "WaterTower_Leg_1", "WaterTower_Leg_2", "WaterTower_Leg_3", "WaterTower_Leg_4",
             "WaterTower_Brace_X", "WaterTower_Brace_Z", "WaterTower_Tank", "WaterTower_Cap"
         };
+
+        private static readonly string[] SupersededPumpjackPrimitives =
+        {
+            "Pumpjack_Skid", "Pumpjack_Frame_L", "Pumpjack_Frame_R", "Pumpjack_Saddle",
+            "Pumpjack_Beam", "Pumpjack_HorseHead", "Pumpjack_Counterweight", "Pumpjack_Wellhead", "Pumpjack_Rod"
+        };
+
+        private static readonly string[] SupersededBillboardPrimitives =
+        {
+            "Billboard_Post_L", "Billboard_Post_R", "Billboard_Board", "Billboard_Stripe_1", "Billboard_Stripe_2"
+        };
+
+        private static readonly string[] SupersededAshfordJukeboxPrimitives = { "Spur_Jukebox", "Spur_Jukebox_Glow" };
+        private static readonly string[] SupersededCityBJukeboxPrimitives = { "Bar_Jukebox", "Bar_Jukebox_Glow" };
 
         [MenuItem("Underlord/Apply Hero 3D Upgrades", false, 84)]
         public static void Apply()
@@ -81,6 +97,19 @@ namespace Underlord.EditorTools
             // 3. Wave 3: Hero Cross-Braced Water Tower (exact WaterTower_Prop origin: 108, 0, 51)
             placed += PlaceModel(scene, root.transform, "Prop_Hero_WaterTower.obj", "Hero_WaterTower", new Vector3(108f, 0f, 51f), 0f, 1f, mats);
             int hiddenTower = HideSupersededGroupRenderers(scene, "Zone_Dressing/WaterTower_Prop", SupersededWaterTowerPrimitives);
+
+            // 3b. Wave 4: Hero Oil Pumpjack (104, 0, 10) + Roadside Billboard (70, 0, 46)
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_Pumpjack.obj", "Hero_Pumpjack", new Vector3(104f, 0f, 10f), 0f, 1f, mats);
+            int hiddenPump = HideSupersededGroupRenderers(scene, "Zone_Dressing/Pumpjack_Prop", SupersededPumpjackPrimitives);
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_Billboard.obj", "Hero_Billboard", new Vector3(70f, 0f, 46f), 0f, 1f, mats);
+            int hiddenBill = HideSupersededGroupRenderers(scene, "Zone_Dressing/Billboard_Prop", SupersededBillboardPrimitives);
+
+            // 3c. Wave 4: Hero Interior Showcase Props (Backlit Jukebox, Brass Tap Tower, Vintage Cash Registers)
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_Jukebox.obj", "Hero_SpurJukebox", new Vector3(6.70f, 0.10f, 19.95f), 90f, 1f, mats);
+            int hiddenJuke = HideSupersededGroupRenderers(scene, "Zone_RustySpur", SupersededAshfordJukeboxPrimitives);
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_BarTapTower.obj", "Hero_SpurTapTower", new Vector3(14.5f, 1.28f, 14.55f), 0f, 1f, mats);
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_CashRegister.obj", "Hero_SpurRegister", new Vector3(17.8f, 1.28f, 14.55f), 0f, 1f, mats);
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_CashRegister.obj", "Hero_HardwareRegister", new Vector3(49.4f, 1.22f, 10.55f), 0f, 1f, mats);
 
             // 4. Wave 3: Motel Neon Sign Pylon (west edge of motel court facing Main Street)
             placed += PlaceModel(scene, root.transform, "Prop_Hero_MotelPylon.obj", "Hero_MotelPylon", new Vector3(5.6f, 0.10f, 40.2f), 12f, 1f, mats);
@@ -144,7 +173,8 @@ namespace Underlord.EditorTools
             bool saved = EditorSceneManager.SaveScene(scene, AshfordScenePath);
             VisualPipelineTools.EnsureAshfordForceTextAndRoots();
             Debug.Log("[HeroVisual] Ashford: placed " + placed + " hero objects/decals under " + RootName
-                + ", hid stillPrims=" + hiddenStill + " waterTowerPrims=" + hiddenTower + " lampPrims=" + hiddenLamps + "; saved=" + saved);
+                + ", hid still=" + hiddenStill + " tower=" + hiddenTower + " pump=" + hiddenPump + " bill=" + hiddenBill
+                + " juke=" + hiddenJuke + " lamps=" + hiddenLamps + "; saved=" + saved);
         }
 
         [MenuItem("Underlord/Apply City B Hero 3D Upgrades", false, 85)]
@@ -177,9 +207,20 @@ namespace Underlord.EditorTools
             placed += PlaceModel(scene, root.transform, "Prop_Hero_AlleyStill.obj", "Hero_AlleyStill", new Vector3(37.2f, 0.10f, 12.0f), 0f, 1f, mats);
             int hiddenStill = HideSupersededGroupRenderers(scene, "Zone_AlleyStill/Still_Prop", SupersededStillPrimitives);
 
-            // 3. Hero Water Tower at City_B NW WaterTower_Prop (16, 0, 51)
+            // 3. Hero Water Tower at City_B NW WaterTower_Prop (16, 0, 51) + Wave 4 Pumpjack (104, 0, 10) + Billboard (44, 0, 46)
             placed += PlaceModel(scene, root.transform, "Prop_Hero_WaterTower.obj", "Hero_WaterTower", new Vector3(16f, 0f, 51f), 0f, 1f, mats);
             int hiddenTower = HideSupersededGroupRenderers(scene, "Zone_Dressing/WaterTower_Prop", SupersededWaterTowerPrimitives);
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_Pumpjack.obj", "Hero_Pumpjack", new Vector3(104f, 0f, 10f), 0f, 1f, mats);
+            int hiddenPump = HideSupersededGroupRenderers(scene, "Zone_Dressing/Pumpjack_Prop", SupersededPumpjackPrimitives);
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_Billboard.obj", "Hero_Billboard", new Vector3(44f, 0f, 46f), 0f, 1f, mats);
+            int hiddenBill = HideSupersededGroupRenderers(scene, "Zone_Dressing/Billboard_Prop", SupersededBillboardPrimitives);
+
+            // 3b. Wave 4 City_B Interior Showcase Props (Blue Lantern Jukebox, Tap Tower, Hardware & Bar Registers)
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_Jukebox.obj", "Hero_BarJukebox", new Vector3(89.35f, 0.10f, 19.95f), -90f, 1f, mats);
+            int hiddenJuke = HideSupersededGroupRenderers(scene, "Zone_Bar", SupersededCityBJukeboxPrimitives);
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_BarTapTower.obj", "Hero_BarTapTower", new Vector3(78.5f, 1.28f, 14.55f), 0f, 1f, mats);
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_CashRegister.obj", "Hero_BarRegister", new Vector3(82.0f, 1.28f, 14.55f), 0f, 1f, mats);
+            placed += PlaceModel(scene, root.transform, "Prop_Hero_CashRegister.obj", "Hero_HardwareRegister", new Vector3(53.4f, 1.22f, 10.55f), 0f, 1f, mats);
 
             // 4. Red Mesa Motel Neon Pylon (motel is north-east X 70..110) + Blue Lantern Roof Sign (bar X 66..90) + Oak Barrels
             placed += PlaceModel(scene, root.transform, "Prop_Hero_MotelPylon.obj", "Hero_MotelPylon", new Vector3(71.5f, 0.10f, 40.2f), -10f, 1f, mats);
@@ -203,7 +244,7 @@ namespace Underlord.EditorTools
             EditorSceneManager.MarkSceneDirty(scene);
             bool saved = EditorSceneManager.SaveScene(scene, CityBScenePath);
             Debug.Log("[HeroVisual] City_B (Red Mesa): placed " + placed + " hero objects/decals under " + RootName
-                + ", hid stillPrims=" + hiddenStill + " waterTowerPrims=" + hiddenTower + "; saved=" + saved);
+                + ", hid still=" + hiddenStill + " tower=" + hiddenTower + " pump=" + hiddenPump + " bill=" + hiddenBill + " juke=" + hiddenJuke + "; saved=" + saved);
         }
 
         private static GameObject RecreateHeroRoot(Scene scene)
@@ -369,6 +410,11 @@ namespace Underlord.EditorTools
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_SpurRoofSign.obj", mats, 35f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_OakBarrel.obj", mats, 55f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_GooseneckLamp.obj", mats, 55f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_Pumpjack.obj", mats, 40f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_Billboard.obj", mats, 35f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_Jukebox.obj", mats, 45f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_BarTapTower.obj", mats, 55f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_CashRegister.obj", mats, 40f);
         }
 
         private static Dictionary<string, Material> BuildDecalMaterials()

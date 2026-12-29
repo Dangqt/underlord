@@ -346,7 +346,8 @@ namespace Underlord.EditorTools
                 foreach (string file in Directory.GetFiles(dir, "ReflectionProbe-*.exr"))
                 {
                     var fi = new FileInfo(file);
-                    if (fi.Length <= 0 || fi.Length > 64 * 1024) continue; // only keep small (sane) cubemaps
+                    // Only keep small calibrated cubemaps (Ashford good cubemap is ~8 KB; saturated batch bakes are 26-244 KB)
+                    if (fi.Length <= 0 || fi.Length > 16 * 1024) continue;
                     backup[file.Replace('\\', '/')] = File.ReadAllBytes(file);
                 }
             }
@@ -365,12 +366,14 @@ namespace Underlord.EditorTools
                 {
                     long sizeBefore = kv.Value.LongLength;
                     long sizeAfter = File.Exists(kv.Key) ? new FileInfo(kv.Key).Length : 0;
-                    if (sizeAfter > sizeBefore * 4)
+                    bool batchOrInflated = Application.isBatchMode || sizeAfter > (sizeBefore * 3) / 2 || sizeAfter == 0;
+                    if (batchOrInflated)
                     {
                         File.WriteAllBytes(kv.Key, kv.Value);
                         AssetDatabase.ImportAsset(kv.Key, ImportAssetOptions.ForceUpdate);
                         restored++;
-                        notes.Add(Path.GetFileName(kv.Key) + " " + sizeBefore + " -> " + sizeAfter + " B (saturated bake output) restored");
+                        notes.Add(Path.GetFileName(kv.Key) + " " + sizeBefore + " -> " + sizeAfter + " B ("
+                            + (Application.isBatchMode ? "batchmode/nographics cubemap guard" : ">1.5x saturated bake output") + ") restored");
                     }
                     else { kept++; notes.Add(Path.GetFileName(kv.Key) + " " + sizeAfter + " B kept"); }
                 }

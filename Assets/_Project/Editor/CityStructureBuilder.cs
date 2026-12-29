@@ -251,11 +251,27 @@ namespace Underlord.EditorTools
                 Box("BlockPad_" + i.ToString("0000"), blocksT, r.XMin, r.XMax, 0f, BlockPadTop, r.ZMin, r.ZMax, matSidewalk);
             }
 
-            // ---- lamps ----
+            // ---- lamps (Wave 4: sculpted Prop_Hero_GooseneckLamp replacing primitive cube poles) ----
             Transform lampsT = Group("Lamps", rootT);
+            GameObject lampAsset = AssetDatabase.LoadAssetAtPath<GameObject>(HeroVisualBuilder.ModelsFolder + "/Prop_Hero_GooseneckLamp.obj");
             for (int i = 0; i < layout.Lamps.Count; i++)
             {
                 LayoutLamp l = layout.Lamps[i];
+                if (lampAsset != null)
+                {
+                    GameObject lgo = PrefabUtility.InstantiatePrefab(lampAsset, scene) as GameObject;
+                    if (lgo != null)
+                    {
+                        lgo.name = "Lamp_" + i.ToString("000") + "_Gooseneck";
+                        lgo.transform.SetParent(lampsT, false);
+                        lgo.transform.position = new Vector3(l.X, 0.01f, l.Z);
+                        lgo.transform.rotation = Quaternion.Euler(0f, l.YawDeg, 0f);
+                        lgo.layer = 0;
+                        foreach (Transform t in lgo.GetComponentsInChildren<Transform>(true))
+                            GameObjectUtility.SetStaticEditorFlags(t.gameObject, ProcStaticFlags);
+                        continue;
+                    }
+                }
                 string n = "Lamp_" + i.ToString("000") + "_";
                 Box(n + "Pole", lampsT, l.X - 0.08f, l.X + 0.08f, 0f, 5.4f, l.Z - 0.08f, l.Z + 0.08f, matTrim);
                 GameObject head = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -267,6 +283,49 @@ namespace Underlord.EditorTools
                 head.transform.rotation = Quaternion.Euler(0f, l.YawDeg, 0f);
                 head.transform.localScale = new Vector3(0.44f, 0.12f, 1.0f);
                 FinishPrimitive(head, matTrim);
+            }
+
+            // ---- Wave 4: Hero skyline landmarks (Water Tower + perimeter Heartland Trees) ----
+            Transform landmarksT = Group("Hero_Landmarks", rootT);
+            GameObject towerAsset = AssetDatabase.LoadAssetAtPath<GameObject>(HeroVisualBuilder.ModelsFolder + "/Prop_Hero_WaterTower.obj");
+            if (towerAsset != null)
+            {
+                GameObject wt = PrefabUtility.InstantiatePrefab(towerAsset, scene) as GameObject;
+                if (wt != null)
+                {
+                    wt.name = "City_WaterTower";
+                    wt.transform.SetParent(landmarksT, false);
+                    wt.transform.position = new Vector3(layout.WidthM + 3.5f, 0f, layout.HeightM - 12f);
+                    wt.layer = 0;
+                    foreach (Transform t in wt.GetComponentsInChildren<Transform>(true))
+                        GameObjectUtility.SetStaticEditorFlags(t.gameObject, ProcStaticFlags);
+                }
+            }
+            GameObject treeAsset = AssetDatabase.LoadAssetAtPath<GameObject>(HeroVisualBuilder.ModelsFolder + "/Prop_Hero_HeartlandTree.obj");
+            if (treeAsset != null)
+            {
+                int treeCount = 16;
+                for (int ti = 0; ti < treeCount; ti++)
+                {
+                    int side = ti % 4;
+                    float frac = ((ti / 4) + 0.5f) / 4f;
+                    float tx, tz;
+                    if (side == 0) { tx = frac * layout.WidthM; tz = -9.5f; }
+                    else if (side == 1) { tx = layout.WidthM + 9.5f; tz = frac * layout.HeightM; }
+                    else if (side == 2) { tx = frac * layout.WidthM; tz = layout.HeightM + 9.5f; }
+                    else { tx = -9.5f; tz = frac * layout.HeightM; }
+                    GameObject tr = PrefabUtility.InstantiatePrefab(treeAsset, scene) as GameObject;
+                    if (tr == null) continue;
+                    tr.name = "Perimeter_Tree_" + (ti + 1).ToString("00");
+                    tr.transform.SetParent(landmarksT, false);
+                    tr.transform.position = new Vector3(tx, -0.05f, tz);
+                    tr.transform.rotation = Quaternion.Euler(0f, (ti * 57) % 360, 0f);
+                    float sc = 1.05f + (ti % 4) * 0.12f;
+                    tr.transform.localScale = Vector3.one * sc;
+                    tr.layer = 0;
+                    foreach (Transform t in tr.GetComponentsInChildren<Transform>(true))
+                        GameObjectUtility.SetStaticEditorFlags(t.gameObject, ProcStaticFlags);
+                }
             }
 
             // ---- houses ----
