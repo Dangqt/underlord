@@ -305,7 +305,7 @@ namespace Underlord.Gameplay
                 long cost = -(long)option.cashDelta;
                 if (state.player.dirtyCash < cost)
                 {
-                    lockReason = "Requires $" + cost.ToString(CultureInfo.InvariantCulture) + " cash";
+                    lockReason = "Requires $" + cost.ToString(CultureInfo.InvariantCulture) + " dirty cash (have $" + state.player.dirtyCash.ToString(CultureInfo.InvariantCulture) + ")";
                     return false;
                 }
             }

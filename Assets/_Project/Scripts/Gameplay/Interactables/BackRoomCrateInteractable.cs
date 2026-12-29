@@ -122,6 +122,7 @@ namespace Underlord.Gameplay
                 return;
             }
             LastError = "";
+            GameEvents.RaiseInteractionPrompt("Stocked up: collected " + moved.ToString(CultureInfo.InvariantCulture) + (moved == 1 ? " bottle" : " bottles") + "!");
         }
 
         /// <summary>

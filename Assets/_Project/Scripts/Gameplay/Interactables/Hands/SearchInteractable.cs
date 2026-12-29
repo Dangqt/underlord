@@ -189,6 +189,65 @@ namespace Underlord.Gameplay
             return RunFrisk(true);
         }
 
+        /// <summary>Cash required to bribe the checkpoint trooper ($50 base + city Heat, clamped $50..$150).</summary>
+        public int BribeCost
+        {
+            get
+            {
+                GameManager gm = ActiveGame();
+                int heat = 0;
+                if (gm != null && gm.State != null && gm.State.player != null)
+                {
+                    CityState city = gm.State.FindCity(gm.State.player.currentCityId);
+                    if (city != null && city.heat > 0) heat = city.heat;
+                }
+                int cost = 50 + heat;
+                return cost > 150 ? 150 : cost;
+            }
+        }
+
+        /// <summary>Bribe the officer ([V]): pay BribeCost to avoid the search cleanly and wave through the checkpoint.</summary>
+        public bool Bribe()
+        {
+            LastResult = default(CoreResult);
+            if (!IsAvailable || MinigameDirector.IsActive)
+            {
+                LastError = MinigameDirector.IsActive ? "minigame active" : "search unavailable";
+                LastResult = CoreResult.Fail(LastError);
+                return false;
+            }
+            GameManager gm = ActiveGame();
+            if (gm == null)
+            {
+                LastError = "no active game";
+                LastResult = CoreResult.Fail(LastError);
+                return false;
+            }
+            int cost = BribeCost;
+            string msg;
+            if (!gm.TryBribeOfficer(cost, out msg))
+            {
+                LastError = msg;
+                LastLine = msg;
+                LastResult = CoreResult.Fail(msg);
+                GameEvents.RaiseInteractionPrompt(msg);
+                return false;
+            }
+            LastError = "";
+            LastLine = msg;
+            LastResult = CoreResult.Ok();
+            LastFrisk = new FriskResult
+            {
+                success = true,
+                outcome = LawPromptFormat.OutcomePassed,
+                newState = gm.InvestigationState
+            };
+            GameEvents.RaiseInteractionPrompt(msg);
+            Action<FriskResult> handler = Resolved;
+            if (handler != null) handler(LastFrisk);
+            return true;
+        }
+
         /// <summary>Assault the officer: lethal false = shove (wanted), true = lethal (wanted_dead_or_alive) through GameManager.TryAssaultOfficer.</summary>
         public bool Assault(bool lethal)
         {

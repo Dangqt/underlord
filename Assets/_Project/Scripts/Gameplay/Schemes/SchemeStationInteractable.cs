@@ -329,6 +329,7 @@ namespace Underlord.Gameplay
             {
                 // Stay Ready with the pending reward kept; Core's message explains why.
                 LastError = string.IsNullOrEmpty(added.error) ? "could not add units" : added.error;
+                GameEvents.RaiseInteractionPrompt("Inventory full — store items in a shelf/locker, then press [E] to collect!");
                 return;
             }
 
@@ -342,6 +343,9 @@ namespace Underlord.Gameplay
             State = SchemeStationState.Empty;
             LastError = "";
             if (cooldownSeconds > 0f) _cooldownUntil = Time.unscaledTime + cooldownSeconds;
+
+            int qp = Mathf.RoundToInt(quality * 100f);
+            GameEvents.RaiseInteractionPrompt("Scheme payout: +" + bonusUnits.ToString(CultureInfo.InvariantCulture) + "x " + productId + " (Q" + qp.ToString(CultureInfo.InvariantCulture) + ") — sell at the till!");
 
             Action<int, float> handler = Completed;
             if (handler != null) handler(bonusUnits, quality);

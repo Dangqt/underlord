@@ -92,6 +92,10 @@ namespace Underlord.Gameplay
         [SerializeField] private bool handleAlternativeKeys = true;
         [Tooltip("Key that runs the checkpoint (SearchInteractable.Resist -> GameManager.ResolveFrisk(true)).")]
         [SerializeField] private KeyCode resistKey = KeyCode.R;
+        [Tooltip("Key that bribes the trooper to avoid the search (SearchInteractable.Bribe -> GameManager.TryBribeOfficer).")]
+        [SerializeField] private KeyCode bribeKey = KeyCode.V;
+        [Tooltip("Planar distance (m) the player must sprint away after running ([R]) to shake the troopers and despawn the checkpoint.")]
+        [SerializeField] private float escapeDistance = 28f;
         [Tooltip("Key that shoves the trooper (SearchInteractable.Assault(false) -> TryAssaultOfficer(false)).")]
         [SerializeField] private KeyCode shoveKey = KeyCode.F;
         [Tooltip("Key that strikes lethally (SearchInteractable.Assault(true) -> TryAssaultOfficer(true)).")]
@@ -233,7 +237,18 @@ namespace Underlord.Gameplay
                 return;
             }
 
-            if (_root != null) ApplyActiveFlags(step.promptActive, step.chase);
+            if (_root != null)
+            {
+                // If the player chose [R] Run and sprinted out of escapeDistance, they shake the troopers!
+                if (_search != null && string.Equals(_search.LastOutcome, Underlord.UI.LawPromptFormat.OutcomeResisted, StringComparison.Ordinal)
+                    && player != null && PlanarDistance(_root.transform.position, player.position) >= escapeDistance)
+                {
+                    DespawnActive();
+                    GameEvents.RaiseInteractionPrompt("Shook the troopers — search avoided!");
+                    return;
+                }
+                ApplyActiveFlags(step.promptActive, step.chase);
+            }
         }
 
         // ------------------------------------------------------------------ active flags / keys
@@ -248,14 +263,20 @@ namespace Underlord.Gameplay
             }
         }
 
-        /// <summary>Alternative keys while the search prompt is in range: [R] run (Resist), [F] shove, [G] lethal strike.</summary>
+        /// <summary>Alternative keys while the search prompt is in range: [V] bribe, [R] run (Resist), [F] shove, [G] lethal strike.</summary>
         private void PollAlternativeKeys()
         {
             if (!handleAlternativeKeys) return;
             if (_search == null || !_search.IsAvailable || MinigameDirector.IsActive) return;
+            if (Input.GetKeyDown(bribeKey))
+            {
+                _search.Bribe();
+                return;
+            }
             if (Input.GetKeyDown(resistKey))
             {
                 _search.Resist();
+                GameEvents.RaiseInteractionPrompt("Run! Sprint " + Mathf.RoundToInt(escapeDistance) + "m away to shake the troopers!");
                 return;
             }
             if (Input.GetKeyDown(shoveKey))
@@ -267,6 +288,24 @@ namespace Underlord.Gameplay
             {
                 _search.Assault(true);
             }
+        }
+
+        private void OnGUI()
+        {
+            if (_search == null || !_search.IsAvailable || MinigameDirector.IsActive) return;
+            float w = Mathf.Min(760f, Screen.width - 40f);
+            float x = (Screen.width - w) * 0.5f;
+            float y = Screen.height - 150f;
+            int bribeCost = _search.BribeCost;
+            GUI.color = new Color(0.08f, 0.06f, 0.05f, 0.90f);
+            GUI.Box(new Rect(x, y, w, 56f), "");
+            GUI.color = new Color(1f, 0.84f, 0.48f, 1f);
+            GUI.Label(new Rect(x + 14f, y + 6f, w - 28f, 22f),
+                "POLICE CHECKPOINT — Contraband: " + _search.ContrabandUnits + " unit(s)");
+            GUI.color = new Color(0.92f, 0.90f, 0.84f, 1f);
+            GUI.Label(new Rect(x + 14f, y + 28f, w - 28f, 22f),
+                "[E] Cooperate   ·   [V] Bribe ($" + bribeCost + ")   ·   [R] Run (sprint " + Mathf.RoundToInt(escapeDistance) + "m to escape)   ·   [F] Shove");
+            GUI.color = Color.white;
         }
 
         // ------------------------------------------------------------------ spawning

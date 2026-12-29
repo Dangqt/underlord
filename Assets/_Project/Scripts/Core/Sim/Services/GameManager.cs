@@ -4407,6 +4407,55 @@ namespace Underlord.Core
             GameEvents.RaiseBottlesChanged(TotalCarriedBottles(), TotalCrateBottles());
         }
 
+        /// <summary>
+        /// Bribes a checkpoint/patrol officer to wave the player through without a frisk.
+        /// Spends `amount` (dirty cash first, then clean cash via TrySpend), lowers suspicion by 15,
+        /// clears a non-lethal warrant (wanted -> clear/investigating), records lastFriskTick, and
+        /// logs a world event. Refuses when under_arrest, wanted_dead_or_alive, or short on cash.
+        /// </summary>
+        public bool TryBribeOfficer(int amount, out string message)
+        {
+            EnsureState();
+            int cost = amount > 0 ? amount : 50;
+            PlayerProgress p = State.player;
+            string curState = (p.investigationState ?? "").Trim();
+            if (string.Equals(curState, InvestigationStates.WantedDeadOrAlive, StringComparison.Ordinal))
+            {
+                message = "Too hot to bribe — run!";
+                return false;
+            }
+            if (string.Equals(curState, InvestigationStates.UnderArrest, StringComparison.Ordinal))
+            {
+                message = "Already under arrest.";
+                return false;
+            }
+            long wallet = (long)p.dirtyCash + p.cleanCash;
+            if (wallet < cost)
+            {
+                message = "Need $" + cost.ToString(CultureInfo.InvariantCulture) + " to bribe (have $" + wallet.ToString(CultureInfo.InvariantCulture) + ").";
+                return false;
+            }
+            if (!TrySpend(cost))
+            {
+                message = "Not enough cash to bribe.";
+                return false;
+            }
+            p.lastFriskTick = State.tickIndex;
+            p.investigationHeat = p.investigationHeat > 15 ? p.investigationHeat - 15 : 0;
+            if (string.Equals(curState, InvestigationStates.Wanted, StringComparison.Ordinal))
+            {
+                p.wantedUntilTick = 0;
+                p.investigationState = p.investigationHeat >= Config.investigatingThreshold
+                    ? InvestigationStates.Investigating
+                    : InvestigationStates.Clear;
+            }
+            string cityId = p.currentCityId ?? "";
+            SimLog.Add(State, Config, State.tickIndex, cityId, WorldEventTypes.FriskPassed, "cop", OwnerIds.Player,
+                "Bribed trooper ($" + cost.ToString(CultureInfo.InvariantCulture) + ") — waved through.");
+            message = "Bribed trooper ($" + cost.ToString(CultureInfo.InvariantCulture) + ") — waved through.";
+            return true;
+        }
+
         // ===================================================================== interior grid & placeable furniture
 
         private void EnsureFurnitureLists()
