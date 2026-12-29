@@ -73,6 +73,10 @@ namespace Underlord.Gameplay
             BuildGrowRoomInterior();
             BuildPackShopKiosk();
             BuildVapeLoungeKiosk();
+            BuildChopShopBay();
+            BuildShroomCellarBooth();
+            BuildKitchenLabBooth();
+            BuildPressRoomBooth();
         }
 
         private void OnDestroy()
@@ -187,6 +191,10 @@ namespace Underlord.Gameplay
             BuildNeonPlaque(root, "Grow_NeonPlaque", new Vector3(46.25f, 2.15f, 57.42f), Quaternion.Euler(0f, 180f, 0f), 1.30f, 0.44f, _glowGreen, _glowPurple);
             Box(root, "Grow_MonitorFrame", new Vector3(47.88f, 1.62f, 54.55f), new Vector3(0.04f, 0.34f, 0.46f), _obsidian);
             Box(root, "Grow_MonitorScreen", new Vector3(47.85f, 1.62f, 54.55f), new Vector3(0.02f, 0.24f, 0.36f), _glowGreen);
+
+            // Dedicated Weed Dispensary Store Counter + Trim & Infuse Process Bench
+            BuildSchemeStoreCounter(root, "Grow_StoreCounter", new Vector3(45.28f, floorY, 54.85f), "Grow Op Dispensary", "herb", "ashford_grow", _woodDark, _glowGreen);
+            BuildSchemeProcessBench(root, "Grow_ProcessBench", new Vector3(46.45f, floorY, 56.10f), "Weed Trim & Infuse Bench", "herb", _obsidian, _glowPurple);
         }
 
         private void BuildPottedHerbPlant(Transform parent, string name, Vector3 basePos, float scale)
@@ -266,6 +274,10 @@ namespace Underlord.Gameplay
             // Framed vintage card poster plaques on left & right interior wing walls
             BuildNeonPlaque(root, "PackShop_PosterL", new Vector3(cx - 1.48f, floorY + 1.85f, 19.05f), Quaternion.Euler(0f, -90f, 0f), 0.92f, 0.62f, _glowGold, _crimson);
             BuildNeonPlaque(root, "PackShop_PosterR", new Vector3(cx + 1.48f, floorY + 1.85f, 19.05f), Quaternion.Euler(0f, 90f, 0f), 0.92f, 0.62f, _glowCyan, _glowGold);
+
+            // Dedicated Pack Shop Supply/Trade Counter + Heat-Seal Process Bench
+            BuildSchemeStoreCounter(root, "PackShop_StoreCounter", new Vector3(cx - 0.95f, floorY, 19.85f), "Pack & Card Counter", "packs", "ashford_pack_shop", _woodDark, _glowGold);
+            BuildSchemeProcessBench(root, "PackShop_ProcessBench", new Vector3(cx + 0.95f, floorY, 19.85f), "Pack Seal & Holo Bench", "packs", _crimson, _glowCyan);
         }
 
         // ------------------------------------------------------------------ 3. VAPE LOUNGE KIOSK (VAPES)
@@ -328,6 +340,192 @@ namespace Underlord.Gameplay
                     }
                 }
             }
+
+            // Dedicated Vape Lounge Counter + Syringe Fill & Steep Bench
+            BuildSchemeStoreCounter(root, "Vape_StoreCounter", new Vector3(cx - 0.88f, floorY, 20.10f), "Cloud Lounge Counter", "pods", "ashford_vape_kiosk", _obsidian, _glowCyan);
+            BuildSchemeProcessBench(root, "Vape_ProcessBench", new Vector3(cx + 0.88f, floorY, 20.10f), "Vape Pod Fill Bench", "pods", _obsidian, _glowMagenta);
+        }
+
+        // ------------------------------------------------------------------ 4. CHOP SHOP GARAGE BAY (PARTS)
+
+        private void BuildChopShopBay()
+        {
+            GameObject group = new GameObject("Dressing_ChopShop");
+            group.transform.SetParent(transform, false);
+            Transform root = group.transform;
+
+            const float cx = 97.00f;
+            const float floorY = 0.02f;
+            const float backZ = 18.00f;
+
+            Box(root, "Chop_Deck", new Vector3(cx, floorY + 0.03f, 19.50f), new Vector3(3.40f, 0.06f, 3.10f), _obsidian);
+            GameObject backWall = Box(root, "Chop_BackWall", new Vector3(cx, floorY + 1.50f, backZ), new Vector3(3.40f, 3.00f, 0.14f), _obsidian);
+            backWall.AddComponent<BoxCollider>();
+            Cyl(root, "Chop_PostL", new Vector3(cx - 1.60f, floorY + 1.50f, 20.90f), new Vector3(0.10f, 1.50f, 0.10f), _chrome);
+            Cyl(root, "Chop_PostR", new Vector3(cx + 1.60f, floorY + 1.50f, 20.90f), new Vector3(0.10f, 1.50f, 0.10f), _chrome);
+            Box(root, "Chop_Canopy", new Vector3(cx, floorY + 2.96f, 19.50f), new Vector3(3.60f, 0.14f, 3.20f), _obsidian);
+            Box(root, "Chop_HazardStripe", new Vector3(cx, floorY + 2.86f, 21.12f), new Vector3(3.52f, 0.08f, 0.04f), _glowGold);
+
+            BuildNeonPlaque(root, "Chop_NeonHeader", new Vector3(cx, floorY + 3.30f, 21.02f), Quaternion.Euler(0f, 180f, 0f), 2.40f, 0.50f, _glowGold, _crimson);
+            AddPointLight(root, "Chop_WorkLight", new Vector3(cx, floorY + 2.65f, 19.60f), new Color(1f, 0.78f, 0.36f), 2.8f, 7.8f);
+
+            // Red mechanic tool chest & stacked tires grounded on floor
+            Box(root, "Chop_ToolChest", new Vector3(cx - 1.10f, floorY + 0.52f, backZ + 0.36f), new Vector3(0.95f, 1.00f, 0.50f), _crimson);
+            for (int t = 0; t < 3; t++)
+                Cyl(root, "Chop_Tire_" + t, new Vector3(cx + 1.18f, floorY + 0.14f + t * 0.24f, backZ + 0.42f), new Vector3(0.62f, 0.11f, 0.62f), _potBlack);
+
+            BuildSchemeStoreCounter(root, "Chop_StoreCounter", new Vector3(cx - 0.90f, floorY, 20.15f), "Chop Shop Parts Fence", "parts", "ashford_chop_shop", _crimson, _glowGold);
+            BuildSchemeProcessBench(root, "Chop_ProcessBench", new Vector3(cx + 0.90f, floorY, 20.15f), "Torch & Strip Bench", "parts", _obsidian, _glowGold);
+        }
+
+        // ------------------------------------------------------------------ 5. SHROOM CELLAR BOOTH (CAPS)
+
+        private void BuildShroomCellarBooth()
+        {
+            GameObject group = new GameObject("Dressing_ShroomCellar");
+            group.transform.SetParent(transform, false);
+            Transform root = group.transform;
+
+            const float cx = 35.00f;
+            const float floorY = 0.02f;
+            const float backZ = 53.80f;
+
+            Box(root, "Shroom_Deck", new Vector3(cx, floorY + 0.03f, 52.35f), new Vector3(3.30f, 0.06f, 3.00f), _woodDark);
+            GameObject backWall = Box(root, "Shroom_BackWall", new Vector3(cx, floorY + 1.46f, backZ), new Vector3(3.30f, 2.92f, 0.14f), _woodDark);
+            backWall.AddComponent<BoxCollider>();
+            Box(root, "Shroom_Canopy", new Vector3(cx, floorY + 2.88f, 52.35f), new Vector3(3.45f, 0.14f, 3.05f), _obsidian);
+            Box(root, "Shroom_SporeRim", new Vector3(cx, floorY + 2.80f, 50.82f), new Vector3(3.36f, 0.05f, 0.04f), _glowCyan);
+
+            BuildNeonPlaque(root, "Shroom_NeonHeader", new Vector3(cx, floorY + 3.22f, 50.88f), Quaternion.identity, 2.25f, 0.48f, _glowPurple, _glowCyan);
+            AddPointLight(root, "Shroom_BioLightA", new Vector3(cx - 0.55f, floorY + 2.40f, 52.20f), new Color(0.28f, 0.92f, 0.88f), 2.5f, 7.2f);
+            AddPointLight(root, "Shroom_BioLightB", new Vector3(cx + 0.55f, floorY + 2.40f, 52.20f), new Color(0.76f, 0.38f, 1f), 2.1f, 6.8f);
+
+            // Fruiting spore jars on 2 backlit shelves
+            for (int r = 0; r < 2; r++)
+            {
+                float sy = floorY + 1.25f + r * 0.55f;
+                Box(root, "Shroom_Shelf_" + r, new Vector3(cx, sy, backZ - 0.22f), new Vector3(2.70f, 0.045f, 0.26f), _glassShelf);
+                for (int c = 0; c < 6; c++)
+                {
+                    float jx = cx - 1.05f + c * 0.42f;
+                    Cyl(root, "SporeJar_" + r + "_" + c, new Vector3(jx, sy + 0.12f, backZ - 0.22f), new Vector3(0.14f, 0.11f, 0.14f), _glassShelf);
+                    Sph(root, "SporeCap_" + r + "_" + c, new Vector3(jx, sy + 0.15f, backZ - 0.22f), new Vector3(0.11f, 0.08f, 0.11f), (c % 2 == 0) ? _glowCyan : _glowPurple);
+                }
+            }
+
+            BuildSchemeStoreCounter(root, "Shroom_StoreCounter", new Vector3(cx - 0.90f, floorY, 51.65f), "Shroom Cellar Counter", "caps", "ashford_shroom_cellar", _woodDark, _glowCyan);
+            BuildSchemeProcessBench(root, "Shroom_ProcessBench", new Vector3(cx + 0.90f, floorY, 51.65f), "Mycology Fruiting Bench", "caps", _obsidian, _glowPurple);
+        }
+
+        // ------------------------------------------------------------------ 6. KITCHEN ELIXIR LAB BOOTH (ELIXIR)
+
+        private void BuildKitchenLabBooth()
+        {
+            GameObject group = new GameObject("Dressing_KitchenLab");
+            group.transform.SetParent(transform, false);
+            Transform root = group.transform;
+
+            const float cx = 101.80f;
+            const float floorY = 0.02f;
+            const float backZ = 18.00f;
+
+            Box(root, "Lab_Deck", new Vector3(cx, floorY + 0.03f, 19.50f), new Vector3(3.40f, 0.06f, 3.10f), _obsidian);
+            GameObject backWall = Box(root, "Lab_BackWall", new Vector3(cx, floorY + 1.50f, backZ), new Vector3(3.40f, 3.00f, 0.14f), _chrome);
+            backWall.AddComponent<BoxCollider>();
+            Box(root, "Lab_ExhaustHood", new Vector3(cx, floorY + 2.94f, 19.50f), new Vector3(3.55f, 0.16f, 3.15f), _chrome);
+            Box(root, "Lab_NeonTrim", new Vector3(cx, floorY + 2.84f, 21.08f), new Vector3(3.44f, 0.05f, 0.04f), _glowCyan);
+
+            BuildNeonPlaque(root, "Lab_NeonHeader", new Vector3(cx, floorY + 3.28f, 21.00f), Quaternion.Euler(0f, 180f, 0f), 2.35f, 0.50f, _glowCyan, _glowWarm);
+            AddPointLight(root, "Lab_LightBlue", new Vector3(cx, floorY + 2.55f, 19.55f), new Color(0.36f, 0.82f, 1f), 2.7f, 7.6f);
+
+            // Illuminated glassware shelf with boiling flasks
+            Box(root, "Lab_Shelf", new Vector3(cx, floorY + 1.48f, backZ + 0.24f), new Vector3(2.85f, 0.05f, 0.30f), _glassShelf);
+            for (int f = 0; f < 6; f++)
+            {
+                float fx = cx - 1.10f + f * 0.44f;
+                Sph(root, "LabFlask_" + f, new Vector3(fx, floorY + 1.62f, backZ + 0.24f), new Vector3(0.18f, 0.18f, 0.18f), (f % 2 == 0) ? _glowCyan : _glowGold);
+                Cyl(root, "LabNeck_" + f, new Vector3(fx, floorY + 1.76f, backZ + 0.24f), new Vector3(0.05f, 0.09f, 0.05f), _glassShelf);
+            }
+
+            BuildSchemeStoreCounter(root, "Lab_StoreCounter", new Vector3(cx - 0.90f, floorY, 20.15f), "Kitchen Lab Reagent Counter", "elixir", "ashford_kitchen_lab", _obsidian, _glowCyan);
+            BuildSchemeProcessBench(root, "Lab_ProcessBench", new Vector3(cx + 0.90f, floorY, 20.15f), "Elixir Distill & Boil Bench", "elixir", _chrome, _glowGold);
+        }
+
+        // ------------------------------------------------------------------ 7. BRICK PRESS ROOM BOOTH (BLOCKS)
+
+        private void BuildPressRoomBooth()
+        {
+            GameObject group = new GameObject("Dressing_PressRoom");
+            group.transform.SetParent(transform, false);
+            Transform root = group.transform;
+
+            const float cx = 106.60f;
+            const float floorY = 0.02f;
+            const float backZ = 18.00f;
+
+            Box(root, "Press_Deck", new Vector3(cx, floorY + 0.03f, 19.50f), new Vector3(3.40f, 0.06f, 3.10f), _obsidian);
+            GameObject backWall = Box(root, "Press_BackWall", new Vector3(cx, floorY + 1.50f, backZ), new Vector3(3.40f, 3.00f, 0.14f), _obsidian);
+            backWall.AddComponent<BoxCollider>();
+            Box(root, "Press_Canopy", new Vector3(cx, floorY + 2.94f, 19.50f), new Vector3(3.55f, 0.16f, 3.15f), _obsidian);
+            Box(root, "Press_HazardBar", new Vector3(cx, floorY + 2.84f, 21.08f), new Vector3(3.44f, 0.06f, 0.04f), _glowGold);
+
+            BuildNeonPlaque(root, "Press_NeonHeader", new Vector3(cx, floorY + 3.28f, 21.00f), Quaternion.Euler(0f, 180f, 0f), 2.35f, 0.50f, _glowGold, _glowWarm);
+            AddPointLight(root, "Press_LightAmber", new Vector3(cx, floorY + 2.55f, 19.55f), new Color(1f, 0.80f, 0.42f), 2.6f, 7.6f);
+
+            // Stacked wrapped wholesale bricks on wooden pallet grounded on floor
+            Box(root, "Press_Pallet", new Vector3(cx, floorY + 0.12f, backZ + 0.46f), new Vector3(1.65f, 0.14f, 0.72f), _woodDark);
+            for (int b = 0; b < 6; b++)
+            {
+                float bx = cx - 0.55f + (b % 3) * 0.55f;
+                float by = floorY + 0.28f + (b / 3) * 0.20f;
+                Box(root, "Press_Brick_" + b, new Vector3(bx, by, backZ + 0.46f), new Vector3(0.42f, 0.16f, 0.30f), _cream);
+            }
+
+            BuildSchemeStoreCounter(root, "Press_StoreCounter", new Vector3(cx - 0.90f, floorY, 20.15f), "Press Room Wholesale Counter", "blocks", "ashford_press_room", _woodDark, _glowGold);
+            BuildSchemeProcessBench(root, "Press_ProcessBench", new Vector3(cx + 0.90f, floorY, 20.15f), "Hydraulic Brick Press Bench", "blocks", _obsidian, _glowWarm);
+        }
+
+        // ------------------------------------------------------------------ Interactive Store & Process Stations
+
+        private void BuildSchemeStoreCounter(Transform parent, string name, Vector3 floorPos, string shopTitle, string productId, string siteId, Material bodyMat, Material accentGlow)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = floorPos;
+            go.layer = 8; // Interactable layer
+
+            Box(go.transform, "Desk", new Vector3(0f, 0.48f, 0f), new Vector3(1.05f, 0.96f, 0.56f), bodyMat);
+            Box(go.transform, "Top", new Vector3(0f, 0.98f, 0f), new Vector3(1.12f, 0.06f, 0.62f), _chrome);
+            Box(go.transform, "GlowStrip", new Vector3(0f, 0.86f, 0.29f), new Vector3(0.96f, 0.05f, 0.03f), accentGlow);
+            Box(go.transform, "Register", new Vector3(0.22f, 1.12f, 0f), new Vector3(0.32f, 0.22f, 0.26f), _obsidian);
+            Box(go.transform, "Screen", new Vector3(0.22f, 1.14f, 0.135f), new Vector3(0.24f, 0.12f, 0.02f), accentGlow);
+
+            BoxCollider col = go.AddComponent<BoxCollider>();
+            col.center = new Vector3(0f, 0.58f, 0f);
+            col.size = new Vector3(1.16f, 1.16f, 0.68f);
+
+            SchemeStoreCounterInteractable store = go.AddComponent<SchemeStoreCounterInteractable>();
+            store.Configure(shopTitle, productId, siteId);
+        }
+
+        private void BuildSchemeProcessBench(Transform parent, string name, Vector3 floorPos, string benchTitle, string productId, Material bodyMat, Material accentGlow)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = floorPos;
+            go.layer = 8; // Interactable layer
+
+            Box(go.transform, "BenchBase", new Vector3(0f, 0.46f, 0f), new Vector3(1.00f, 0.92f, 0.56f), bodyMat);
+            Box(go.transform, "WorkTop", new Vector3(0f, 0.95f, 0f), new Vector3(1.08f, 0.06f, 0.62f), _chrome);
+            Box(go.transform, "Apparatus", new Vector3(0f, 1.18f, 0f), new Vector3(0.46f, 0.40f, 0.34f), _obsidian);
+            Box(go.transform, "StatusLED", new Vector3(0f, 1.24f, 0.18f), new Vector3(0.34f, 0.10f, 0.02f), accentGlow);
+
+            BoxCollider col = go.AddComponent<BoxCollider>();
+            col.center = new Vector3(0f, 0.62f, 0f);
+            col.size = new Vector3(1.12f, 1.24f, 0.68f);
+
+            SchemeProcessBenchInteractable bench = go.AddComponent<SchemeProcessBenchInteractable>();
+            bench.Configure(benchTitle, productId);
         }
 
         // ------------------------------------------------------------------ primitives & materials

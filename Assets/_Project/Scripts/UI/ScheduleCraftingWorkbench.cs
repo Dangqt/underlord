@@ -898,6 +898,30 @@ namespace Underlord.UI
                     outputUnits = 2
                 };
             }
+            if (id.Contains("part"))
+            {
+                return new ProductRecipeSteps
+                {
+                    prepareLabel = "Jack & Loosen",
+                    makeLabel = "Torch & Strip",
+                    makeVerb = "Hold [Space] to torch the bolts cleanly inside the green heat zone.",
+                    mixLabel = "Polish & Fence",
+                    makeMode = MakeMode.HoldFill,
+                    outputUnits = 2
+                };
+            }
+            if (id.Contains("cap") || id.Contains("shroom"))
+            {
+                return new ProductRecipeSteps
+                {
+                    prepareLabel = "Sterilize Jar",
+                    makeLabel = "Mist & Fruit",
+                    makeVerb = "Tap the lit fruiting trays [1–4] to mist & harvest your caps cleanly.",
+                    mixLabel = "Dry & Infuse",
+                    makeMode = MakeMode.PrecisionSort,
+                    outputUnits = 2
+                };
+            }
             // Default: Bourbon / Spirits
             return new ProductRecipeSteps
             {
