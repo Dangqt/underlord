@@ -34,6 +34,8 @@ Material:
     - _CausticsSpeed: 0.25
     - _CausticsStrength: 0.55
     - _DistortStrength: 0.012
+    - _EdgeSoftness: 0.35
+    - _FogAmount: 1
     - _FresnelBoost: 1.2
     - _FresnelPower: 2.5
     - _RippleSpeed: 0.35
