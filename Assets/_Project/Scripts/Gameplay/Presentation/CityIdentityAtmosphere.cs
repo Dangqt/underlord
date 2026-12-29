@@ -169,19 +169,19 @@ namespace Underlord.Gameplay
             if (city == null) return;
 
             // For cities 3..8 that don't have their own dedicated .unity scene in BuildSettings,
-            // load the alternate playable city scene so travelling feels like arriving in a new town!
+            // generate a real F1-noise procedural city scaled to the city's tier and teleport there!
             bool hasOwnLoadableScene = !string.IsNullOrEmpty(city.sceneName)
                 && Application.CanStreamedLevelBeLoaded(CityTravelService.SceneKey(city.sceneName));
-            if (!hasOwnLoadableScene && Application.isPlaying && !_loadingAlternate)
+            if (!hasOwnLoadableScene && Application.isPlaying)
             {
-                string currentScene = SceneManager.GetActiveScene().name ?? "";
-                string targetScene = currentScene.Equals("City_B", StringComparison.OrdinalIgnoreCase) ? "City_Ashford" : "City_B";
-                if (Application.CanStreamedLevelBeLoaded(targetScene))
+                if (ProceduralCityBuilder.Instance != null)
                 {
-                    _loadingAlternate = true;
-                    SceneManager.LoadSceneAsync(targetScene);
-                    return;
+                    ProceduralCityBuilder.Instance.BuildAndTeleport(cityId, city.unlockLevel);
                 }
+            }
+            else if (hasOwnLoadableScene && ProceduralCityBuilder.Instance != null && ProceduralCityBuilder.Instance.IsInProceduralCity)
+            {
+                ProceduralCityBuilder.Instance.ClearProceduralCity(true);
             }
 
             ApplyCurrentCityIdentity(true);

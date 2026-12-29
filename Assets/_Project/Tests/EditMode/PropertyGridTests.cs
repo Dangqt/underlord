@@ -130,5 +130,29 @@ namespace Underlord.Tests.EditMode
             Assert.AreEqual(RunOutcomes.InProgress, gm.State.player.runOutcome);
             Assert.AreEqual(1700, TributeRules.Quota(gm.State, cfg, cat));
         }
+
+        [Test]
+        public void F1CityGenerator_ProducesDeterministic_DifferentSizedCities()
+        {
+            float a1 = F1CityGenerator.SampleF1(12.5f, -34.2f, 40f, 12345);
+            float a2 = F1CityGenerator.SampleF1(12.5f, -34.2f, 40f, 12345);
+            Assert.AreEqual(a1, a2, 0.0001f);
+            Assert.IsTrue(a1 >= 0f && a1 < 1.5f);
+
+            GeneratedCityLayout small = F1CityGenerator.Generate("millport", 3);
+            GeneratedCityLayout medium = F1CityGenerator.Generate("cedar_crest", 6);
+            GeneratedCityLayout metro = F1CityGenerator.Generate("new_york", 8);
+
+            Assert.IsTrue(small.buildings.Count > 20);
+            Assert.IsTrue(medium.buildings.Count > small.buildings.Count);
+            Assert.IsTrue(metro.buildings.Count > medium.buildings.Count);
+            Assert.IsTrue(metro.totalWidth > small.totalWidth);
+            Assert.IsTrue(metro.sizeSpec.maxStories > small.sizeSpec.maxStories);
+
+            // Determinism check
+            GeneratedCityLayout metro2 = F1CityGenerator.Generate("new_york", 8);
+            Assert.AreEqual(metro.buildings.Count, metro2.buildings.Count);
+            Assert.AreEqual(metro.buildings[0].height, metro2.buildings[0].height, 0.0001f);
+        }
     }
 }
