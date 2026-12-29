@@ -8,63 +8,80 @@ using UnityEngine.UI;
 namespace Underlord.UI
 {
     /// <summary>
-    /// Always-on HUD minimap (user request "also add minimap with the stores marked"): a runtime-built
-    /// uGUI panel under the transform it sits on (HUD_Canvas — zero serialized fields, like HotbarHudUI)
-    /// showing the local street/building plan, the store/business markers with their icons and the
-    /// player's live position + facing. One component on the always-active HUD_Canvas root next to
-    /// HudController / WorldCycleHud / HotbarHudUI (SceneWiringBuilder: Add&lt;MinimapHudUI&gt;(hud, ctx)).
+    /// Always-on HUD minimap (user request "also add minimap with the stores marked", reworked bigger +
+    /// readable town plan: "bigger and more readable — you should see the buildings and the streets and
+    /// roads"). A runtime-built uGUI panel under the transform it sits on (HUD_Canvas — zero serialized
+    /// fields, like HotbarHudUI) showing the local street/building plan, the store/business markers
+    /// with their icons, the player's live position + facing and a colour-coded legend. One component on
+    /// the always-active HUD_Canvas root (SceneWiringBuilder: Add&lt;MinimapHudUI&gt;(hud, ctx)).
     /// When the component has no Canvas ancestor it builds its own ScreenSpaceOverlay canvas child
     /// (sort 100, 1920×1080, match 0.5), exactly like HotbarHudUI.
     ///
     /// Placement (1920×1080 reference) — top-right column, clear of every HUD chip:
-    ///   HUD_DayClock   (-24,  -24) 600×64  -> y  -24..-88
-    ///   HUD_Cycle      (-24, -100) 600×44  -> y -100..-144
-    ///   HUD_PhaseChip  (-24, -156) 120×30  -> y -156..-186
-    ///   HUD_LawChip    (-24, -200) 420×40  -> y -200..-240   (LawStatusHudUI)
-    ///   HUD_Minimap    (-24, -252) 214×208 -> y -252..-460   x 1682..1896  (12 px below HUD_LawChip)
-    /// (the suggested -164 collided with HUD_PhaseChip and HUD_LawChip, so the panel starts below both).
+    ///   HUD_DayClock   (-24,  -24) 600×64   -> y  -24..-88
+    ///   HUD_Cycle      (-24, -100) 600×44   -> y -100..-144
+    ///   HUD_PhaseChip  (-24, -156) 120×30   -> y -156..-186
+    ///   HUD_LawChip    (-24, -200) 420×40   -> y -200..-240   (LawStatusHudUI)
+    ///   HUD_Minimap    (-24, -252) 368×314  -> y -252..-566, x 1528..1896  (12 px below HUD_LawChip)
+    ///   HUD_Toast top-centre ends x 1410; HUD_Hotbar is bottom-centre 584 wide (x 668..1252, bottom
+    ///   124..226) — the next 290+ px of the right column are free, so the panel never overlaps them.
     ///
-    ///   HUD_Minimap                 top-right anchor/pivot (-24, -252), 214 × 208, direct child of HUD_Canvas
+    ///   HUD_Minimap                 top-right anchor/pivot (-24, -252), 368 × 314, direct child of HUD_Canvas
     ///     HUD_Minimap_Panel         ui_round_16 #14110F α0.93 (stretch)
     ///     HUD_Minimap_Outline       ui_outline_16 #3A322C α0.9 (stretch)
-    ///     HUD_Minimap_Accent        amber #FFD27A strip 198 × 3 at (8, -6)
-    ///     HUD_Minimap_Title         13 Bold amber, left, "ASHFORD" / "RED MESA" (10, -12, 80 × 18)
-    ///     HUD_Minimap_Count         10 Bold muted, right, "9 places · 8 stores" (-10, -14, 112 × 14)
-    ///     HUD_Minimap_Map           ui_round_8 #0F0D0C α0.95, 198 × 118 at (8, -34); every block/marker/
-    ///                               player point is clamped inside MapPad (12 px) so nothing leaves the body
-    ///       HUD_Minimap_Block_0..N  plain rects from MinimapFormat layout (lots, roads, sidewalks, buildings)
-    ///       HUD_Minimap_Marker_<id> 20 × 20 chip at the landmark's map point (de-overlapped by the pure
-    ///                               PlaceMarkers helper), top-left anchored on the map:
-    ///         _Ring                 ui_disc 20 × 20 amber (store) / muted (non-store, Motel HQ)
-    ///         _Back                 ui_disc 16 × 16 #1C1815
-    ///         _Icon                 IconSprites.Get(landmark.IconId) 11 × 11 (amber / muted), hidden when missing
-    ///         _Glyph                first letter of the label (10 Bold), shown only when the icon sprite is missing
-    ///       HUD_Minimap_Player      ui_disc amber dot 9 × 9 + 2 × 10 heading tick (pivot bottom-centre, rotated by
-    ///                               MinimapFormat.HeadingDegrees(Player.eulerAngles.y)) + 15 × 15 dark halo; the
-    ///                               root sits at PlayerPoint(...) and is hidden when there is no "Player" object
-    ///       HUD_Minimap_Map_Outline ui_outline_16 #3A322C α0.9 frame painted last
-    ///     HUD_Minimap_Legend        strip at (8, -158), 198 × 38, 2 rows (pitch 20):
-    ///       HUD_Minimap_Legend_Chip_1..n   icon (11 × 11) + label (10 Bold cream store / muted non-store), placed
-    ///                                      from MinimapFormat.LegendChips(layout, 2) — only what fits
+    ///     HUD_Minimap_Accent        amber #FFD27A strip 348 × 4 at (10, -8)
+    ///     HUD_Minimap_Title         16 Bold amber, left, "ASHFORD" / "RED MESA" (12, -16, 170 × 24)
+    ///     HUD_Minimap_Count         12 Bold muted, right, "9 places · 8 stores" (-12, -19, 150 × 18)
+    ///     HUD_Minimap_Map           ui_round_8 #0F0D0C α0.95, 352 × 190 at (8, -46); MapPad 14 → the
+    ///                               120×60 m world fills the 324×162 px inner box exactly at 2.70 px/m
+    ///       HUD_Minimap_Block_i_Edge  (buildings + kiosks) 2 px darker outline rect behind the footprint
+    ///       HUD_Minimap_Block_i       one plain rect per layout block (grass, lots, roads, sidewalks,
+    ///                                 alleys, kiosks, buildings) in the readable town palette (see
+    ///                                 MinimapFormat doc): road #6A625A, sidewalk #4A423A, alley #3F3B34,
+    ///                                 kiosk #A98457, building #8A6F52, lot #3A332B, grass #2A2E22
+    ///       HUD_Minimap_RoadDash_n    cream α0.32 centre-line dashes along every road (2 px thick)
+    ///       HUD_Minimap_RoadLabel_n   "MAIN ST" / "LANE A" / "LANE B" 9 Bold ink #1B1713 along the road
+    ///                                 when MinimapFormat.RoadLabelFits says it fits
+    ///       HUD_Minimap_Marker_<id>   26 × 26 chip at the landmark's de-overlapped map point:
+    ///         _Ring                 ui_disc 26 in the category colour (bar amber #FFD27A, food coral
+    ///                               #FF9E6B, retail cream #F5F1E6, motel sky #8FC8F5; α 0.72 non-store)
+    ///         _Back                 ui_disc 20 #1C1815
+    ///         _Icon                 IconSprites.Get(landmark.IconId) 15 × 15 in the category colour
+    ///         _Glyph                first letter (12 Bold, category colour) when the sprite is missing
+    ///       HUD_Minimap_Player        20 × 20 root at the clamped player point:
+    ///         _Halo                 ui_disc 24 #14110F α0.85
+    ///         _Glow                 ui_disc 20 amber #FFD27A α0.30 (soft halo so the dot pops over blocks)
+    ///         _Tick                 3 × 13 amber plain rect, pivot bottom-centre, rotated by
+    ///                               MinimapFormat.HeadingDegrees(Player.eulerAngles.y)
+    ///         _Dot                  ui_disc 11 amber
+    ///       HUD_Minimap_Map_Outline   ui_outline_16 #3A322C α0.9 frame painted above the map content
+    ///       HUD_Minimap_Compass       "N" 10 Bold muted at the map's top-left corner (north-up tick)
+    ///     HUD_Minimap_Legend        strip at (8, -244), 352 × 56, 2 rows (30 px pitch, 24 px chips):
+    ///       HUD_Minimap_Legend_Chip_1..n   icon (18 × 18, tinted with the marker category colour so the
+    ///                                      legend matches the map) + label (12 Bold cream store / muted
+    ///                                      non-store), placed from MinimapFormat.LegendChips(layout, 2)
     ///         _Icon / _Glyph / _Label
-    ///       HUD_Minimap_Legend_More        "+N" (10 Bold muted, right-aligned) for places that did not fit
+    ///       HUD_Minimap_Legend_More        "+N" (12 Bold muted, right-aligned, 26 px) for places that
+    ///                                      did not fit (Ashford 6 chips + "+3", Red Mesa 7 chips + "+2")
     ///
     /// Data source: GameManager.Instance.State.player.currentCityId + the active scene name, resolved by
     /// MinimapFormat.Resolve(cityId, sceneName): City_Ashford -> Ashford, City_B -> Red Mesa, any other
     /// scene -> hidden (root inactive), known state city with no scene name -> Minimaps.LayoutFor(cityId).
-    /// The layout (blocks, markers, legend, title, count) is rebuilt only when the resolved layout changes;
-    /// the player marker moves every LateUpdate (no allocation: cached Player transform, re-found at most
-    /// once a second if missing). Visibility: hidden while there is no GameManager / state / player, or the
-    /// scene is not a playable street. HUD_Minimap is a direct "HUD_*" child of HUD_Canvas, so HudTitleGate
-    /// switches it off with the rest of the live-run HUD on the Title / Character Select screens.
-    /// Root localScale follows AccessibilityState.HudScale (0.8..1.2, default 1) like HotbarHudUI; the
-    /// top-right pivot keeps the right edge pinned. Read-only: never writes WorldState, takes no input,
+    /// The layout (blocks, dashes, labels, markers, legend, title, count) is rebuilt only when the
+    /// resolved layout changes; the player marker moves every LateUpdate (no allocation: cached Player
+    /// transform, re-found at most once a second if missing). Visibility: hidden while there is no
+    /// GameManager / state / player, or the scene is not a playable street. HUD_Minimap is a direct
+    /// "HUD_*" child of HUD_Canvas, so HudTitleGate switches it off with the rest of the live-run HUD on
+    /// the Title / Character Select screens. Root localScale follows AccessibilityState.HudScale
+    /// (0.8..1.2, default 1) like HotbarHudUI. Read-only: never writes WorldState, takes no input,
     /// never touches Time.timeScale, never registers with UIScreenStack / WorldTicker (pure Layer 0 HUD).
     ///
-    /// UNITY-UNVERIFIED (no Editor here): real rendered layout / font metrics (header count line, legend fits),
-    /// 9-slice slicing of ui_round_8 / ui_round_16 / ui_outline_16 / ui_disc at these sizes, the real Player
-    /// transform in the built scenes, City_B scene name / city id pairing, HUD-scale interplay and the
-    /// HudTitleGate frames. Validated offline by the pure MinimapFormatTests + the stub harness + real-DLL csc.
+    /// UNITY-UNVERIFIED (no Editor here): real rendered layout / legacy font metrics (count line 12 Bold
+    /// in 150 px, road labels 9 Bold, legend fit 6.8 px/char, "+N" clearance), 9-slice slicing of
+    /// ui_round_8 / ui_round_16 / ui_outline_16 / ui_disc at these sizes (26 px marker chips, 11 px dot),
+    /// the real Player transform in the built scenes, City_B scene name / city id pairing, HUD-scale
+    /// interplay and the HudTitleGate frames. Validated offline by the pure MinimapFormatTests + the
+    /// stub harness + real-DLL csc.
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("Underlord/Minimap HUD")]
@@ -72,46 +89,52 @@ namespace Underlord.UI
     {
         // ------------------------------------------------------------------ layout constants (px, 1920×1080 reference)
 
-        public const float PanelWidth = 214f;
-        public const float PanelHeight = 208f;
+        public const float PanelWidth = 368f;
+        public const float PanelHeight = 314f;
         public const float MarginRight = 24f;
         /// <summary>Top edge of HUD_Minimap: 12 px below HUD_LawChip (which ends at y -240); clears HUD_PhaseChip (-156..-186), HUD_Cycle (-100..-144) and HUD_DayClock (-24..-88).</summary>
         public const float PanelTopY = -252f;
-        public const float AccentHeight = 3f;
-        public const float AccentInset = 8f;
-        public const float AccentTopY = -6f;
-        public const float TitleX = 10f;
-        public const float TitleTopY = 12f;
-        public const float TitleWidth = 80f;
-        public const float TitleHeight = 18f;
-        public const int TitleFontSize = 13;
-        public const float CountWidth = 112f;
-        public const float CountTopY = 14f;
-        public const float CountHeight = 14f;
-        public const int CountFontSize = 10;
+        public const float AccentInset = 10f;
+        public const float AccentTopY = -8f;
+        public const float AccentHeight = 4f;
+        public const float TitleX = 12f;
+        public const float TitleTopY = 16f;
+        public const float TitleWidth = 170f;
+        public const float TitleHeight = 24f;
+        public const int TitleFontSize = 16;
+        public const float CountWidth = 150f;
+        public const float CountTopY = 19f;
+        public const float CountHeight = 18f;
+        public const int CountFontSize = 12;
         public const float MapX = 8f;
-        public const float MapTopY = 34f;
-        public const float MapWidth = 198f;
-        public const float MapHeight = 118f;
+        public const float MapTopY = 46f;
+        public const float MapWidth = 352f;
+        public const float MapHeight = 190f;
         public const float LegendX = 8f;
-        public const float LegendTopY = 158f;
+        public const float LegendTopY = 244f;
         public const int LegendRows = MinimapFormat.LegendRowsDefault;
-        public const float LegendHeight = LegendRows * MinimapFormat.LegendRowPitch - 2f;   // 38
-        public const float MarkerSize = MinimapFormat.MarkerSize;                            // 20
-        public const float MarkerBackSize = 16f;
-        public const float MarkerIconSize = 11f;
-        public const int MarkerGlyphFontSize = 10;
-        public const float PlayerRootSize = 16f;
-        public const float PlayerHaloSize = 15f;
-        public const float PlayerDotSize = 9f;
-        public const float PlayerTickWidth = 2f;
-        public const float PlayerTickLength = 10f;
+        public const float LegendHeight = 56f;
+        public const float MarkerSize = MinimapFormat.MarkerSize;                    // 26
+        public const float MarkerRingSize = MarkerSize;                              // 26
+        public const float MarkerBackSize = MinimapFormat.MarkerBackSize;            // 20
+        public const float MarkerIconSize = MinimapFormat.MarkerIconSize;            // 15
+        public const int MarkerGlyphFontSize = MinimapFormat.MarkerGlyphFontSize;   // 12
+        public const float PlayerRootSize = 20f;
+        public const float PlayerHaloSize = 24f;
+        public const float PlayerGlowSize = 20f;
+        public const float PlayerDotSize = 11f;
+        public const float PlayerTickWidth = 3f;
+        public const float PlayerTickLength = 13f;
+        public const float PlayerGlowAlpha = 0.30f;
         public const float PanelAlpha = 0.93f;
         public const float MapAlpha = 0.95f;
         public const float OutlineAlpha = 0.9f;
         public const float RefreshInterval = 0.25f;
         public const float PlayerResolveInterval = 1f;
+        public const int CompassFontSize = 10;
         public const string PlayerObjectName = "Player";
+        public const string CompassLabel = "N";
+        public const float RoadLabelMaxWidth = 140f;
 
         // node names (main / Mika / Nadia can Find() them under HUD_Canvas)
         public const string RootName = "HUD_Minimap";
@@ -123,6 +146,9 @@ namespace Underlord.UI
         public const string MapName = "HUD_Minimap_Map";
         public const string MapOutlineName = "HUD_Minimap_Map_Outline";
         public const string BlockPrefix = "HUD_Minimap_Block_";          // + index 0..N-1 (layout.Blocks order)
+        public const string EdgeSuffix = "_Edge";                        // building / kiosk outline behind Block_i
+        public const string RoadDashPrefix = "HUD_Minimap_RoadDash_";    // + 0..n road centre-line dashes
+        public const string RoadLabelPrefix = "HUD_Minimap_RoadLabel_";  // + 1..n road name labels
         public const string MarkerPrefix = "HUD_Minimap_Marker_";        // + landmark id
         public const string RingSuffix = "_Ring";
         public const string BackSuffix = "_Back";
@@ -130,8 +156,10 @@ namespace Underlord.UI
         public const string GlyphSuffix = "_Glyph";
         public const string PlayerName = "HUD_Minimap_Player";
         public const string PlayerHaloName = "HUD_Minimap_Player_Halo";
+        public const string PlayerGlowName = "HUD_Minimap_Player_Glow";
         public const string PlayerDotName = "HUD_Minimap_Player_Dot";
         public const string PlayerTickName = "HUD_Minimap_Player_Tick";
+        public const string CompassName = "HUD_Minimap_Compass";
         public const string LegendName = "HUD_Minimap_Legend";
         public const string LegendChipPrefix = "HUD_Minimap_Legend_Chip_"; // + 1..N
         public const string LabelSuffix = "_Label";
@@ -149,6 +177,8 @@ namespace Underlord.UI
             public Image Icon;
             public Text Glyph;
             public string IconId = "";
+            public string Category = "";
+            public Color Tint = Color.white;
             public MinimapPoint Point;
         }
 
@@ -172,13 +202,18 @@ namespace Underlord.UI
         private RectTransform _legendRoot;
         private Text _legendMore;
         private readonly List<Image> _blockImages = new List<Image>();
+        private readonly List<Image> _edgeImages = new List<Image>();
+        private readonly List<Image> _dashImages = new List<Image>();
+        private readonly List<Text> _roadLabels = new List<Text>();
         private readonly List<MarkerNodes> _markers = new List<MarkerNodes>();
         private readonly List<LegendNodes> _legendChips = new List<LegendNodes>();
         private RectTransform _playerRoot;
         private Image _playerHalo;
+        private Image _playerGlow;
         private Image _playerDot;
         private Image _playerTick;
         private Image _mapOutline;
+        private Text _compass;
 
         // state (view only — never gameplay state)
         private Transform _parentOverride;
@@ -217,6 +252,12 @@ namespace Underlord.UI
         public int LandmarkCount { get { return _layout != null ? _layout.Landmarks.Count : 0; } }
         public int StoreCount { get { return _layout != null ? _layout.StoreCount : 0; } }
         public int BlockCount { get { return _blockImages.Count; } }
+        /// <summary>Number of 2 px building / kiosk outline rects behind the footprints (HUD_Minimap_Block_i_Edge).</summary>
+        public int EdgeCount { get { return _edgeImages.Count; } }
+        /// <summary>Number of road centre-line dash rects (HUD_Minimap_RoadDash_n).</summary>
+        public int RoadDashCount { get { return _dashImages.Count; } }
+        /// <summary>Number of road name labels drawn (HUD_Minimap_RoadLabel_n).</summary>
+        public int RoadLabelCount { get { return _roadLabels.Count; } }
         public int MarkerCount { get { return _markers.Count; } }
         public int LegendCount { get { return _legendChips.Count; } }
         public int LegendOverflow { get { return _legendOverflow; } }
@@ -275,6 +316,20 @@ namespace Underlord.UI
             return m != null ? new Vector2(m.Point.X, m.Point.Y) : new Vector2(-1f, -1f);
         }
 
+        /// <summary>Category colour tint of a marker chip ring / icon (bar amber, food coral, retail cream, motel sky).</summary>
+        public Color MarkerTint(string id)
+        {
+            MarkerNodes m = FindMarker(id);
+            return m != null ? m.Tint : Color.white;
+        }
+
+        /// <summary>Category of a marker chip ("bar" | "food" | "retail" | "motel"); "" for unknown ids.</summary>
+        public string MarkerCategory(string id)
+        {
+            MarkerNodes m = FindMarker(id);
+            return m != null ? m.Category : "";
+        }
+
         /// <summary>Legend chip label text (index 0..LegendCount-1); "" out of range.</summary>
         public string LegendLabel(int index)
         {
@@ -308,6 +363,8 @@ namespace Underlord.UI
         public Image PlayerTick { get { return _playerTick; } }
         /// <summary>The active player marker dot Image (HUD_Minimap_Player_Dot; null while hidden).</summary>
         public Image PlayerDot { get { return _playerDot; } }
+        /// <summary>The active player marker soft glow Image (HUD_Minimap_Player_Glow; null while hidden).</summary>
+        public Image PlayerGlow { get { return _playerGlow; } }
         /// <summary>The panel Image (HUD_Minimap_Panel).</summary>
         public Image PanelImage { get { return _panel; } }
         /// <summary>The map body Image (HUD_Minimap_Map).</summary>
@@ -318,12 +375,33 @@ namespace Underlord.UI
             if (index < 0 || index >= _blockImages.Count) return null;
             return _blockImages[index];
         }
+        /// <summary>Building / kiosk outline Image at index (_edgeImages order); null out of range.</summary>
+        public Image EdgeImage(int index)
+        {
+            if (index < 0 || index >= _edgeImages.Count) return null;
+            return _edgeImages[index];
+        }
+        /// <summary>Road centre-line dash Image at index; null out of range.</summary>
+        public Image RoadDashImage(int index)
+        {
+            if (index < 0 || index >= _dashImages.Count) return null;
+            return _dashImages[index];
+        }
+        /// <summary>Road label Text at index; null out of range.</summary>
+        public Text RoadLabelNode(int index)
+        {
+            if (index < 0 || index >= _roadLabels.Count) return null;
+            return _roadLabels[index];
+        }
         /// <summary>Legend chip icon Image at index (null when the chip draws the glyph fallback / out of range).</summary>
         public Image LegendChipIconImage(int index)
         {
             if (index < 0 || index >= _legendChips.Count) return null;
             return _legendChips[index].IconImage;
         }
+
+        /// <summary>Compass "N" text node on the map (HUD_Minimap_Compass).</summary>
+        public Text CompassNode { get { return _compass; } }
 
         // ------------------------------------------------------------------ lifecycle
 
@@ -389,9 +467,9 @@ namespace Underlord.UI
         }
 
         /// <summary>
-        /// Re-resolves the scene/city layout, rebuilds blocks/markers/legend/title when the layout changed,
-        /// refreshes the player marker and collapses when there is no active game / non-playable scene.
-        /// Never throws; resets the 0.25 s throttle timer.
+        /// Re-resolves the scene/city layout, rebuilds blocks/dashes/labels/markers/legend/title when the
+        /// layout changed, refreshes the player marker and collapses when there is no active game /
+        /// non-playable scene. Never throws; resets the 0.25 s throttle timer.
         /// </summary>
         public void RefreshNow()
         {
@@ -507,6 +585,9 @@ namespace Underlord.UI
             ClearMapChildren();
             ClearLegendChildren();
             _blockImages.Clear();
+            _edgeImages.Clear();
+            _dashImages.Clear();
+            _roadLabels.Clear();
             _markers.Clear();
             _layout = null;
             _titleText = "";
@@ -525,12 +606,17 @@ namespace Underlord.UI
         {
             if (_map != null) DestroyChildren(_map.transform);
             _blockImages.Clear();
+            _edgeImages.Clear();
+            _dashImages.Clear();
+            _roadLabels.Clear();
             _markers.Clear();
             _playerRoot = null;
             _playerHalo = null;
+            _playerGlow = null;
             _playerDot = null;
             _playerTick = null;
             _mapOutline = null;
+            _compass = null;
         }
 
         private void ClearLegendChildren()
@@ -600,7 +686,7 @@ namespace Underlord.UI
             _title = UiKit.MakeText(_root, TitleName, "", TitleFontSize, UiKit.Amber, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, TitleX, -TitleTopY, TitleWidth, TitleHeight);
             _count = UiKit.MakeText(_root, CountName, "", CountFontSize, UiKit.Muted, true, TextAnchor.MiddleRight,
-                1f, 1f, 1f, 1f, -10f, -CountTopY, CountWidth, CountHeight);
+                1f, 1f, 1f, 1f, -12f, -CountTopY, CountWidth, CountHeight);
 
             _map = UiKit.MakeSizedImage(_root, MapName, UiKit.Round8(), HexColor(MinimapFormat.ColorMapBack, MapAlpha),
                 0f, 1f, 0f, 1f, MapX, -MapTopY, MapWidth, MapHeight, false);
@@ -622,14 +708,36 @@ namespace Underlord.UI
             if (_count != null) _count.text = _countText;
 
             BuildBlocks(layout);
+            BuildRoadDashes(layout);
+            BuildRoadLabels(layout);
             BuildMarkers(layout);
             BuildPlayerMarker();
             _mapOutline = UiKit.MakeStretchedImage(_map.transform, MapOutlineName, UiKit.Outline16(), WithAlpha(UiKit.Line, OutlineAlpha));
+            BuildCompass();
             BuildLegend(layout);
         }
 
         private void BuildBlocks(MinimapLayout layout)
         {
+            // Pass 1: 2 px darker outline rects behind the building / kiosk footprints (all edges first
+            // so no building fill paints over a neighbour's outline).
+            float edge = MinimapFormat.BlockOutlineWidth;
+            for (int i = 0; i < layout.Blocks.Count; i++)
+            {
+                MinimapBlock b = layout.Blocks[i];
+                if (b == null) continue;
+                string outline = MinimapFormat.BlockOutline(b.Kind);
+                if (outline.Length == 0) continue;
+                float x0, y0, x1, y1;
+                layout.ProjectBlock(b, MapWidth, MapHeight, MinimapFormat.MapPad, out x0, out y0, out x1, out y1);
+                x0 -= edge; y0 -= edge; x1 += edge; y1 += edge;
+                ClampRectToMap(ref x0, ref y0, ref x1, ref y1);
+                Image e = UiKit.MakeSizedImage(_map.transform, BlockPrefix + i + EdgeSuffix, null, HexColor(outline, 1f),
+                    0f, 1f, 0f, 1f, x0, -y0, x1 - x0, y1 - y0, false);
+                _edgeImages.Add(e);
+            }
+
+            // Pass 2: block fills in layout order (grass, lots, roads, sidewalks, alleys, kiosks, buildings).
             for (int i = 0; i < layout.Blocks.Count; i++)
             {
                 MinimapBlock b = layout.Blocks[i];
@@ -652,6 +760,62 @@ namespace Underlord.UI
             }
         }
 
+        private void ClampRectToMap(ref float x0, ref float y0, ref float x1, ref float y1)
+        {
+            if (x0 < 0f) x0 = 0f;
+            if (y0 < 0f) y0 = 0f;
+            if (x1 > MapWidth) x1 = MapWidth;
+            if (y1 > MapHeight) y1 = MapHeight;
+            if (x1 - x0 < 1f) x1 = x0 + 1f;
+            if (y1 - y0 < 1f) y1 = y0 + 1f;
+        }
+
+        private void BuildRoadDashes(MinimapLayout layout)
+        {
+            Color dash = HexColor(MinimapFormat.ColorRoadDash, MinimapFormat.RoadDashAlpha);
+            int n = 0;
+            for (int i = 0; i < layout.Blocks.Count; i++)
+            {
+                MinimapBlock b = layout.Blocks[i];
+                if (b == null || b.Kind != MinimapFormat.KindRoad) continue;
+                List<MinimapRect> rects = MinimapFormat.RoadDashes(layout, b, MapWidth, MapHeight, MinimapFormat.MapPad);
+                for (int k = 0; k < rects.Count; k++)
+                {
+                    MinimapRect r = rects[k];
+                    Image img = UiKit.MakeSizedImage(_map.transform, RoadDashPrefix + n, null, dash,
+                        0f, 1f, 0f, 1f, r.X, -r.Y, r.W, r.H, false);
+                    _dashImages.Add(img);
+                    n++;
+                }
+            }
+        }
+
+        private void BuildRoadLabels(MinimapLayout layout)
+        {
+            Color ink = HexColor(MinimapFormat.ColorRoadLabel, 1f);
+            int n = 0;
+            for (int i = 0; i < layout.Blocks.Count; i++)
+            {
+                MinimapBlock b = layout.Blocks[i];
+                if (b == null || b.Kind != MinimapFormat.KindRoad || string.IsNullOrEmpty(b.Label)) continue;
+                if (!MinimapFormat.RoadLabelFits(layout, b, MapWidth, MapHeight, MinimapFormat.MapPad)) continue;
+                float x0, y0, x1, y1;
+                layout.ProjectBlock(b, MapWidth, MapHeight, MinimapFormat.MapPad, out x0, out y0, out x1, out y1);
+                float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+                float w = Math.Min(RoadLabelMaxWidth, Math.Max(24f, (x1 - x0) - 8f));
+                Text t = UiKit.MakeText(_map.transform, RoadLabelPrefix + (n + 1), b.Label, MinimapFormat.RoadLabelFontSize, ink, true,
+                    TextAnchor.MiddleCenter, 0f, 1f, 0.5f, 0.5f, cx, -cy, w, 12f);
+                _roadLabels.Add(t);
+                n++;
+            }
+        }
+
+        private void BuildCompass()
+        {
+            _compass = UiKit.MakeText(_map.transform, CompassName, CompassLabel, CompassFontSize, HexColor(MinimapFormat.ColorCompass, 0.95f), true,
+                TextAnchor.MiddleCenter, 0f, 1f, 0f, 1f, 4f, -3f, 16f, 14f);
+        }
+
         private void BuildMarkers(MinimapLayout layout)
         {
             List<MinimapPoint> pts = MinimapFormat.PlaceMarkers(layout, MapWidth, MapHeight, MinimapFormat.MapPad, MinimapFormat.MarkerMinSeparation);
@@ -661,17 +825,18 @@ namespace Underlord.UI
                 if (lm == null) continue;
                 MinimapPoint mp = i < pts.Count ? pts[i] : layout.Project(lm.WorldX, lm.WorldZ, MapWidth, MapHeight, MinimapFormat.MapPad);
                 string node = MarkerPrefix + lm.Id;
-                Color tint = lm.IsStore ? UiKit.Amber : UiKit.Muted;
-                float ringAlpha = lm.IsStore ? 0.95f : 0.7f;
+                string category = string.IsNullOrEmpty(lm.Category) ? MinimapFormat.CategoryFor(lm.Kind) : lm.Category;
+                Color tint = HexColor(MinimapFormat.CategoryColor(category), 1f);
+                float ringAlpha = lm.IsStore ? 0.95f : 0.72f;
 
                 RectTransform root = UiKit.RectOf(UiKit.NewUiObject(node, _map.transform));
                 UiKit.Place(root, 0f, 1f, 0.5f, 0.5f, mp.X, -mp.Y, MarkerSize, MarkerSize);
 
                 Image ring = UiKit.MakeSizedImage(root, node + RingSuffix, UiKit.Disc(), WithAlpha(tint, ringAlpha),
-                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, MarkerSize, MarkerSize, false);
+                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, MarkerRingSize, MarkerRingSize, false);
                 Image back = UiKit.MakeSizedImage(root, node + BackSuffix, UiKit.Disc(), HexColor(MinimapFormat.ColorChipBack, 1f),
                     0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, MarkerBackSize, MarkerBackSize, false);
-                Image icon = UiKit.MakeSizedImage(root, node + IconSuffix, null, WithAlpha(tint, 1f),
+                Image icon = UiKit.MakeSizedImage(root, node + IconSuffix, null, tint,
                     0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, MarkerIconSize, MarkerIconSize, false);
                 Text glyph = UiKit.MakeText(root, node + GlyphSuffix, MinimapFormat.FallbackGlyph(lm.Label), MarkerGlyphFontSize,
                     tint, true, TextAnchor.MiddleCenter, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, MarkerSize, MarkerSize);
@@ -685,7 +850,7 @@ namespace Underlord.UI
                     icon.type = Image.Type.Simple;
                     icon.preserveAspect = true;
                     icon.raycastTarget = false;
-                    icon.color = WithAlpha(tint, 1f);
+                    icon.color = tint;
                     icon.gameObject.SetActive(true);
                     iconId = lm.IconId;
                 }
@@ -705,6 +870,8 @@ namespace Underlord.UI
                     Icon = icon,
                     Glyph = glyph,
                     IconId = iconId,
+                    Category = category,
+                    Tint = tint,
                     Point = mp
                 };
                 _markers.Add(m);
@@ -715,8 +882,10 @@ namespace Underlord.UI
         {
             _playerRoot = UiKit.RectOf(UiKit.NewUiObject(PlayerName, _map.transform));
             UiKit.Place(_playerRoot, 0f, 1f, 0.5f, 0.5f, 0f, 0f, PlayerRootSize, PlayerRootSize);
-            _playerHalo = UiKit.MakeSizedImage(_playerRoot, PlayerHaloName, UiKit.Disc(), HexColor(MinimapFormat.ColorMapBack, 0.9f),
+            _playerHalo = UiKit.MakeSizedImage(_playerRoot, PlayerHaloName, UiKit.Disc(), HexColor(MinimapFormat.ColorPlayerHalo, 0.85f),
                 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, PlayerHaloSize, PlayerHaloSize, false);
+            _playerGlow = UiKit.MakeSizedImage(_playerRoot, PlayerGlowName, UiKit.Disc(), HexColor(MinimapFormat.ColorPlayer, PlayerGlowAlpha),
+                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, PlayerGlowSize, PlayerGlowSize, false);
             _playerTick = UiKit.MakeSizedImage(_playerRoot, PlayerTickName, null, UiKit.Amber,
                 0.5f, 0.5f, 0.5f, 0f, 0f, 0f, PlayerTickWidth, PlayerTickLength, false);
             _playerDot = UiKit.MakeSizedImage(_playerRoot, PlayerDotName, UiKit.Disc(), UiKit.Amber,
@@ -737,7 +906,7 @@ namespace Underlord.UI
                 RectTransform root = UiKit.RectOf(UiKit.NewUiObject(node, _legendRoot));
                 UiKit.Place(root, 0f, 1f, 0f, 1f, chip.X, -(chip.Row * MinimapFormat.LegendRowPitch), chip.Width, MinimapFormat.LegendChipHeight);
 
-                Color tint = chip.IsStore ? UiKit.Amber : UiKit.Muted;
+                Color tint = HexColor(string.IsNullOrEmpty(chip.ColorHex) ? MinimapFormat.ColorOther : chip.ColorHex, 1f);
                 Color labelCol = chip.IsStore ? UiKit.Cream : UiKit.Muted;
                 float labelX = MinimapFormat.LegendIconSize + MinimapFormat.LegendIconGap;
                 float labelW = chip.Width - labelX; if (labelW < 1f) labelW = 1f;
@@ -745,9 +914,9 @@ namespace Underlord.UI
                 Image icon = UiKit.MakeSizedImage(root, node + IconSuffix, null, tint,
                     0f, 0.5f, 0f, 0.5f, 0f, 0f, MinimapFormat.LegendIconSize, MinimapFormat.LegendIconSize, false);
                 Text glyph = UiKit.MakeText(root, node + GlyphSuffix, MinimapFormat.FallbackGlyph(chip.Label), MinimapFormat.LegendFontSize,
-                    tint, true, TextAnchor.MiddleCenter, 0f, 0.5f, 0f, 0.5f, 0f, 0f, MinimapFormat.LegendIconSize, 14f);
+                    tint, true, TextAnchor.MiddleCenter, 0f, 0.5f, 0f, 0.5f, 0f, 0f, MinimapFormat.LegendIconSize, 18f);
                 Text label = UiKit.MakeText(root, node + LabelSuffix, chip.Label, MinimapFormat.LegendFontSize,
-                    labelCol, true, TextAnchor.MiddleLeft, 0f, 0.5f, 0f, 0.5f, labelX, 0f, labelW, 14f);
+                    labelCol, true, TextAnchor.MiddleLeft, 0f, 0.5f, 0f, 0.5f, labelX, 0f, labelW, 18f);
                 glyph.gameObject.SetActive(false);
 
                 bool hasIcon = false;

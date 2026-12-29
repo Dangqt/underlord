@@ -5,12 +5,16 @@ namespace Underlord.UI
 {
     /// <summary>
     /// Pure view-model piece of the always-on HUD minimap (HUD_Minimap, Scripts/UI/MinimapHudUI.cs):
-    /// one rectangle of the local street/building plan, world XZ metres. Kinds: "road" | "sidewalk" |
-    /// "building" | "lot" | "grass" (alley slabs are "sidewalk", parking courts / open scheme lots are "lot").
+    /// one rectangle of the local street/building plan, world XZ metres. Kinds: "grass" (base ground),
+    /// "lot" (parking courts / open scheme lots), "road" (streets, optional short Label e.g. "MAIN ST"),
+    /// "sidewalk" (pavements, motel walkways), "alley" (paved service alleys), "kiosk" (small scheme
+    /// shacks), "building" (the big footprints: bar, store, motel, houses).
     /// </summary>
     public sealed class MinimapBlock
     {
         public string Kind = MinimapFormat.KindLot;
+        /// <summary>Optional short road label ("MAIN ST", "LANE A", "LANE B"); "" for non-road blocks.</summary>
+        public string Label = "";
         public float X0, Z0, X1, Z1;
 
         public float Width { get { return X1 - X0; } }
@@ -18,9 +22,10 @@ namespace Underlord.UI
 
         public MinimapBlock() { }
 
-        public MinimapBlock(string kind, float x0, float z0, float x1, float z1)
+        public MinimapBlock(string kind, float x0, float z0, float x1, float z1, string label = "")
         {
             Kind = kind ?? MinimapFormat.KindLot;
+            Label = label ?? "";
             X0 = Math.Min(x0, x1);
             Z0 = Math.Min(z0, z1);
             X1 = Math.Max(x0, x1);
@@ -32,7 +37,8 @@ namespace Underlord.UI
     /// One marked place on the minimap: a business site / landmark (world XZ metres = the Site_&lt;id&gt;
     /// position from SceneWiringBuilder.BuildSites, or the anchor it sits on). IsStore is true for the
     /// purchasable / runnable storefront businesses (every site except the player's own Motel HQ).
-    /// IconId is one of the existing ui_icon_&lt;id&gt; art ids (IconSprites.Get).
+    /// IconId is one of the existing ui_icon_&lt;id&gt; art ids (IconSprites.Get). Category colour-codes
+    /// the marker ring / icon and the legend chip: "bar" | "food" | "retail" | "motel".
     /// </summary>
     public sealed class MinimapLandmark
     {
@@ -41,18 +47,21 @@ namespace Underlord.UI
         public string FullName = "";
         public string Kind = "";
         public string IconId = "";
+        /// <summary>Marker / legend colour category: MinimapFormat.CatBar / CatFood / CatRetail / CatMotel.</summary>
+        public string Category = "";
         public float WorldX, WorldZ;
         public bool IsStore;
 
         public MinimapLandmark() { }
 
-        public MinimapLandmark(string id, string label, string fullName, string kind, string iconId, float worldX, float worldZ, bool isStore)
+        public MinimapLandmark(string id, string label, string fullName, string kind, string iconId, float worldX, float worldZ, bool isStore, string category = null)
         {
             Id = id ?? "";
             Label = label ?? "";
             FullName = fullName ?? "";
             Kind = kind ?? "";
             IconId = iconId ?? "";
+            Category = string.IsNullOrEmpty(category) ? MinimapFormat.CategoryFor(Kind) : category;
             WorldX = worldX;
             WorldZ = worldZ;
             IsStore = isStore;
@@ -60,8 +69,8 @@ namespace Underlord.UI
     }
 
     /// <summary>
-    /// One city's minimap: world bounds (metres), the block plan (lots first, then roads / sidewalks,
-    /// then buildings so the plan paints bottom-up) and the marked places.
+    /// One city's minimap: world bounds (metres), the block plan (ground / lots first, then roads,
+    /// sidewalks, alleys, kiosks, buildings so the plan paints bottom-up) and the marked places.
     /// </summary>
     public sealed class MinimapLayout
     {
@@ -148,13 +157,24 @@ namespace Underlord.UI
         public MinimapPoint(float x, float y) { X = x; Y = y; }
     }
 
-    /// <summary>One legend chip: icon id + short label, placed on a legend row at map-panel x / width (px).</summary>
+    /// <summary>Map-local rectangle in px (origin top-left, X right, Y down) — road centre-line dashes and similar.</summary>
+    public struct MinimapRect
+    {
+        public float X, Y, W, H;
+
+        public MinimapRect(float x, float y, float w, float h) { X = x; Y = y; W = w; H = h; }
+    }
+
+    /// <summary>One legend chip: icon id + short label, placed on a legend row at panel x / width (px).</summary>
     public sealed class MinimapLegendChip
     {
         public string Id = "";
         public string Label = "";
         public string IconId = "";
         public bool IsStore;
+        /// <summary>Colour category of the landmark (minimap marker ring / icon and legend icon share CategoryColor).</summary>
+        public string Category = "";
+        public string ColorHex = "";
         public int Row;
         public float X;
         public float Width;
@@ -250,27 +270,30 @@ namespace Underlord.UI
                 WorldMinX = 0f, WorldMaxX = 120f, WorldMinZ = 0f, WorldMaxZ = 60f
             };
 
-            // ---- lots / open ground (painted first) ----
+            // ---- ground, lots / open ground (painted first) ----
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindGrass, 0f, 0f, 120f, 60f));            // whole block ground
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindLot, 4f, 38f, 44f, 47.4f));            // Motel parking court (Asphalt)
 
-            // ---- roads ----
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindRoad, 0f, 24f, 120f, 36f));            // Main Street
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindRoad, 44.4f, 48.5f, 105.4f, 51.5f));   // Residential_Lane (Lane A)
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindRoad, 90.4f, 13.2f, 119.4f, 16.2f));   // Residential_Lane_East (Lane B)
+            // ---- roads (with short labels) ----
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindRoad, 0f, 24f, 120f, 36f, "MAIN ST"));            // Main Street
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindRoad, 44.4f, 48.5f, 105.4f, 51.5f, "LANE A"));   // Residential_Lane (Lane A)
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindRoad, 90.4f, 13.2f, 119.4f, 16.2f, "LANE B"));   // Residential_Lane_East (Lane B)
 
-            // ---- sidewalks / paved alleys ----
+            // ---- sidewalks / paved walkways ----
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 0f, 22f, 120f, 24f));        // Sidewalk_South
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 0f, 36f, 120f, 38f));        // Sidewalk_North
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 4f, 47.4f, 44f, 50f));       // Motel covered walkway
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 30f, 6f, 34f, 22f));         // Alley still (x 30..34)
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindAlley, 30f, 6f, 34f, 22f));            // Alley still (x 30..34)
+
+            // ---- kiosks (small scheme shacks) ----
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindKiosk, 58f, 15.5f, 62f, 22f));         // Pack & Card Shop kiosk (gap x 58..62)
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindKiosk, 92f, 18.6f, 95f, 21.6f));       // Vape kiosk (open strip x 92..95)
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindKiosk, 96f, 18f, 99f, 21.6f));         // Chop shop (strip x 96..99)
 
             // ---- buildings ----
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 6f, 2f, 30f, 22f));          // The Rusty Spur
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 34f, 4f, 58f, 22f));         // Hardware store
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 62f, 8f, 90f, 22f));         // Car wash facade
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 58f, 15.5f, 62f, 22f));      // Pack & Card Shop kiosk (gap x 58..62)
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 92f, 18.6f, 95f, 21.6f));    // Vape kiosk (open strip x 92..95)
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 96f, 18f, 99f, 21.6f));      // Chop shop (strip x 96..99)
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 4f, 50f, 44f, 56f));         // Motel (8 rooms)
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 44.55f, 52.85f, 48.05f, 57.75f)); // Back-room grow (GrowRoomBuilder outer shell)
             // House district rows (HouseDistrictBuilder): Lane A south-west / south-east / north, Lane B south-west / south-east
@@ -281,16 +304,15 @@ namespace Underlord.UI
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 108.6f, 9.6f, 119.4f, 13.2f));
 
             // ---- landmarks (SceneWiringBuilder.BuildSites Ashford order, real display names + icons) ----
-            l.Landmarks.Add(new MinimapLandmark("ashford_motel_hq", "Motel HQ", "Motel HQ", "motel_hq", "home", 41.6f, 52.0f, false));
-            l.Landmarks.Add(new MinimapLandmark("ashford_spur", "Rusty Spur", "The Rusty Spur", "bar", "bourbon", 21.0f, 16.3f, true));
-            // Diner: site position on Main Street (SceneWiringBuilder: no Ashford block geometry — marker only)
-            l.Landmarks.Add(new MinimapLandmark("ashford_diner", "Diner", "Diner", "diner", "donuts", 60.0f, 30.0f, true));
-            l.Landmarks.Add(new MinimapLandmark("ashford_hardware", "Hardware", "Corner Store", "store", "crate", 46.0f, 10.55f, true));
-            l.Landmarks.Add(new MinimapLandmark("ashford_carwash", "Car Wash", "Car Wash", "carwash", "gasoline", 76.0f, 23.4f, true));
-            l.Landmarks.Add(new MinimapLandmark("ashford_grow", "Grow Op", "Back-Room Grow", "grow", "grow_tent", 46.3f, 55.3f, true));
-            l.Landmarks.Add(new MinimapLandmark("ashford_pack_shop", "Pack Shop", "Pack & Card Shop", "shop", "packs", 60.0f, 17.6f, true));
-            l.Landmarks.Add(new MinimapLandmark("ashford_vape_kiosk", "Vape Kiosk", "Vape Kiosk", "shop", "pods", 93.2f, 19.2f, true));
-            l.Landmarks.Add(new MinimapLandmark("ashford_chop_shop", "Chop Shop", "Chop Shop", "garage", "parts", 97.0f, 19.0f, true));
+            l.Landmarks.Add(new MinimapLandmark("ashford_motel_hq", "Motel HQ", "Motel HQ", "motel_hq", "home", 41.6f, 52.0f, false, MinimapFormat.CatMotel));
+            l.Landmarks.Add(new MinimapLandmark("ashford_spur", "Rusty Spur", "The Rusty Spur", "bar", "bourbon", 21.0f, 16.3f, true, MinimapFormat.CatBar));
+            l.Landmarks.Add(new MinimapLandmark("ashford_diner", "Diner", "Diner", "diner", "donuts", 60.0f, 30.0f, true, MinimapFormat.CatFood));
+            l.Landmarks.Add(new MinimapLandmark("ashford_hardware", "Hardware", "Corner Store", "store", "crate", 46.0f, 10.55f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_carwash", "Car Wash", "Car Wash", "carwash", "gasoline", 76.0f, 23.4f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_grow", "Grow Op", "Back-Room Grow", "grow", "grow_tent", 46.3f, 55.3f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_pack_shop", "Pack Shop", "Pack & Card Shop", "shop", "packs", 60.0f, 17.6f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_vape_kiosk", "Vape Kiosk", "Vape Kiosk", "shop", "pods", 93.2f, 19.2f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_chop_shop", "Chop Shop", "Chop Shop", "garage", "parts", 97.0f, 19.0f, true, MinimapFormat.CatRetail));
             return l;
         }
 
@@ -305,116 +327,258 @@ namespace Underlord.UI
                 WorldMinX = 0f, WorldMaxX = 120f, WorldMinZ = 0f, WorldMaxZ = 60f
             };
 
-            // ---- lots / open ground (painted first) ----
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindLot, 70f, 38f, 110f, 47.4f));          // Motel parking court
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindLot, 62f, 2f, 66f, 22f));             // Scheme gap between Hardware and the bar
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindLot, 90f, 18.2f, 98.6f, 21.35f));      // SE lot east of the bar (Club + Vape Kiosk)
+            // ---- ground, lots / open ground (painted first) ----
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindGrass, 0f, 0f, 120f, 60f));              // whole block ground
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindLot, 70f, 38f, 110f, 47.4f));           // Motel parking court
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindLot, 62f, 2f, 66f, 22f));               // Scheme gap between Hardware and the bar
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindLot, 90f, 18.2f, 98.6f, 21.35f));       // SE lot east of the bar (Club + Vape Kiosk)
 
-            // ---- roads ----
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindRoad, 0f, 24f, 120f, 36f));            // Main Street
+            // ---- roads (with short labels) ----
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindRoad, 0f, 24f, 120f, 36f, "MAIN ST"));  // Main Street
 
-            // ---- sidewalks / paved alleys ----
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 0f, 22f, 120f, 24f));        // Sidewalk_South
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 0f, 36f, 120f, 38f));        // Sidewalk_North
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 70f, 47.4f, 110f, 50f));     // Motel covered walkway (x 70..110)
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 34f, 6f, 38f, 22f));         // Alley still (x 34..38)
+            // ---- sidewalks / paved walkways ----
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 0f, 22f, 120f, 24f));         // Sidewalk_South
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 0f, 36f, 120f, 38f));         // Sidewalk_North
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindSidewalk, 70f, 47.4f, 110f, 50f));      // Motel covered walkway (x 70..110)
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindAlley, 34f, 6f, 38f, 22f));             // Alley still (x 34..38)
 
             // ---- buildings ----
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 6f, 8f, 34f, 22f));          // Storefront facade (non-enterable)
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 38f, 4f, 62f, 22f));         // Hardware store
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 66f, 2f, 90f, 22f));         // The Blue Lantern bar
-            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 70f, 50f, 110f, 56f));       // Motel (8 rooms, Room 1 = player)
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 6f, 8f, 34f, 22f));           // Storefront facade (non-enterable)
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 38f, 4f, 62f, 22f));          // Hardware store
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 66f, 2f, 90f, 22f));          // The Blue Lantern bar
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 70f, 50f, 110f, 56f));        // Motel (8 rooms, Room 1 = player)
 
             // ---- landmarks (SceneWiringBuilder.BuildSites City_B order, real display names + icons) ----
-            l.Landmarks.Add(new MinimapLandmark("cityb_hq", "Motel HQ", "Motel HQ", "motel_hq", "home", 72.5f, 52.0f, false));
-            l.Landmarks.Add(new MinimapLandmark("cityb_bar", "Blue Lantern", "The Blue Lantern", "bar", "bourbon", 80.0f, 16.0f, true));
-            l.Landmarks.Add(new MinimapLandmark("cityb_store", "Hardware", "Corner Store", "store", "crate", 50.0f, 12.1f, true));
-            l.Landmarks.Add(new MinimapLandmark("cityb_motel", "Motel", "Motel", "motel", "room_stash", 90.0f, 48.8f, true));
-            l.Landmarks.Add(new MinimapLandmark("redmesa_card_room", "Card Room", "Back-Room Card Room", "cards", "chips", 63.5f, 19.0f, true));
-            l.Landmarks.Add(new MinimapLandmark("redmesa_club", "Club", "VIP Lounge", "club", "elixir", 97.4f, 19.2f, true));
-            l.Landmarks.Add(new MinimapLandmark("redmesa_protection", "Protection", "Protection Racket", "racket", "envelopes", 63.5f, 10.6f, true));
-            l.Landmarks.Add(new MinimapLandmark("redmesa_vape_kiosk", "Vape Kiosk", "Vape Kiosk", "shop", "pods", 93.6f, 19.2f, true));
-            l.Landmarks.Add(new MinimapLandmark("redmesa_chop_shop", "Chop Shop", "Chop Shop", "garage", "parts", 63.5f, 14.6f, true));
+            l.Landmarks.Add(new MinimapLandmark("cityb_hq", "Motel HQ", "Motel HQ", "motel_hq", "home", 72.5f, 52.0f, false, MinimapFormat.CatMotel));
+            l.Landmarks.Add(new MinimapLandmark("cityb_bar", "Blue Lantern", "The Blue Lantern", "bar", "bourbon", 80.0f, 16.0f, true, MinimapFormat.CatBar));
+            l.Landmarks.Add(new MinimapLandmark("cityb_store", "Hardware", "Corner Store", "store", "crate", 50.0f, 12.1f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("cityb_motel", "Motel", "Motel", "motel", "room_stash", 90.0f, 48.8f, true, MinimapFormat.CatMotel));
+            l.Landmarks.Add(new MinimapLandmark("redmesa_card_room", "Card Room", "Back-Room Card Room", "cards", "chips", 63.5f, 19.0f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("redmesa_club", "Club", "VIP Lounge", "club", "elixir", 97.4f, 19.2f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("redmesa_protection", "Protection", "Protection Racket", "racket", "envelopes", 63.5f, 10.6f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("redmesa_vape_kiosk", "Vape Kiosk", "Vape Kiosk", "shop", "pods", 93.6f, 19.2f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("redmesa_chop_shop", "Chop Shop", "Chop Shop", "garage", "parts", 63.5f, 14.6f, true, MinimapFormat.CatRetail));
             return l;
         }
     }
 
     /// <summary>
     /// Pure BCL helpers for the HUD minimap (namespace Underlord.UI, UL.Gameplay assembly; engine-free,
-    /// no Core types): projection, heading rotation, marker placement with de-overlap, legend rows and
-    /// the text helpers (city label, count line, "+N"). Painted by Scripts/UI/MinimapHudUI.cs.
+    /// no Core types): readable town palette, category colours, projection, heading rotation, marker
+    /// placement with de-overlap, road centre-line dashes + label fit, legend rows and the text helpers
+    /// (city label, count line, "+N"). Painted by Scripts/UI/MinimapHudUI.cs.
+    ///
+    /// Palette (bigger readable minimap; dark map body #0F0D0C):
+    ///   grass    #2A2E22  dark olive ground (whole-block base fill, first block)
+    ///   lot      #3A332B  asphalt courts / open scheme lots
+    ///   alley    #3F3B34  paved service alleys
+    ///   sidewalk #4A423A  pavements / motel walkways
+    ///   road     #6A625A  warm light grey street fill + cream dashed centre line (#F5F1E6 alpha 0.32)
+    ///   kiosk    #A98457  small scheme shacks (2 px #4A3828 edge behind)
+    ///   building #8A6F52  warm brick/wood footprints (2 px #44342A edge behind)
+    ///   road labels "MAIN ST" / "LANE A" / "LANE B" in ink #1B1713 9 Bold along the road when they fit
+    ///   markers  bar #FFD27A amber · food #FF9E6B coral · retail #F5F1E6 cream · motel #8FC8F5 sky
+    ///   player   amber dot #FFD27A with soft amber glow, dark halo, heading tick
     /// </summary>
     public static class MinimapFormat
     {
         // ------------------------------------------------------------------ map geometry / layout constants (1920x1080 ref)
 
         /// <summary>Uniform padding (px) inside the map body used for blocks, markers and the player dot.
-        /// 12 px = half of the 20 px marker chip + 2, so every dot stays inside the clipped map body.</summary>
-        public const float MapPad = 12f;
-        public const float MarkerSize = 20f;
+        /// 14 px = half of the 26 px marker chip + 1, so every dot stays inside the map body. With the HUD's
+        /// 352 x 190 map and pad 14 the 324 x 162 inner box is exactly 2:1 (120 x 60 m at 2.70 px/m).</summary>
+        public const float MapPad = 14f;
+        public const float MarkerSize = 26f;
+        public const float MarkerBackSize = 20f;
+        public const float MarkerIconSize = 15f;
+        public const int MarkerGlyphFontSize = 12;
         /// <summary>Minimum centre-to-centre distance (px) between two marker chips (PlaceMarkers nudges colliding ones).</summary>
-        public const float MarkerMinSeparation = 20f;
-        /// <summary>Player marker clamp pad (px). Project() already clamps to MapPad (12 > 10), so 12 is the
-        /// effective bound; the 10 px heading tick emerging from a dot at the pad edge still stays inside.</summary>
-        public const float PlayerPad = 10f;
+        public const float MarkerMinSeparation = 27f;
+        /// <summary>Player marker clamp pad (px): the 13 px heading tick stays inside the MapPad box.</summary>
+        public const float PlayerPad = 13f;
 
-        // block kinds + palette tokens (hex strings so the pure layer stays engine-free)
+        /// <summary>2 px darker edge drawn behind every building / kiosk footprint (reads as a roof outline).</summary>
+        public const float BlockOutlineWidth = 2f;
+
+        // block kinds
+        public const string KindGrass = "grass";
+        public const string KindLot = "lot";
         public const string KindRoad = "road";
         public const string KindSidewalk = "sidewalk";
+        public const string KindAlley = "alley";
+        public const string KindKiosk = "kiosk";
         public const string KindBuilding = "building";
-        public const string KindLot = "lot";
-        public const string KindGrass = "grass";
 
-        public const string ColorRoad = "#2A2622";
-        public const string ColorSidewalk = "#3A322C";
-        public const string ColorBuilding = "#4A3F35";
-        public const string ColorLot = "#1C1815";
-        public const string ColorGrass = "#1E2A1C";
-        public const string ColorStore = "#FFD27A";      // amber ring/icon for store markers + player dot
-        public const string ColorOther = "#BEC8D8";      // muted ring/icon for non-store markers (Motel HQ)
+        // readable town palette (hex strings so the pure layer stays engine-free)
+        public const string ColorGrass = "#2A2E22";
+        public const string ColorLot = "#3A332B";
+        public const string ColorAlley = "#3F3B34";
+        public const string ColorSidewalk = "#4A423A";
+        public const string ColorRoad = "#6A625A";
+        public const string ColorRoadDash = "#F5F1E6";
+        public const string ColorRoadLabel = "#1B1713";
+        public const string ColorKiosk = "#A98457";
+        public const string ColorKioskEdge = "#4A3828";
+        public const string ColorBuilding = "#8A6F52";
+        public const string ColorBuildingEdge = "#44342A";
+
+        // marker / legend categories
+        public const string CatBar = "bar";
+        public const string CatFood = "food";
+        public const string CatRetail = "retail";
+        public const string CatMotel = "motel";
+        public const string ColorCatBar = "#FFD27A";     // amber (Rusty Spur / Blue Lantern)
+        public const string ColorCatFood = "#FF9E6B";    // coral (Diner)
+        public const string ColorCatRetail = "#F5F1E6";  // cream (shops, garage, grow, ...)
+        public const string ColorCatMotel = "#8FC8F5";   // sky (Motel HQ / Motel)
+        public const string ColorOther = "#BEC8D8";      // unknown category fallback
+
+        // shared chrome tokens
+        public const string ColorStore = ColorCatBar;    // legacy alias: store markers used amber
+        public const string ColorPlayer = "#FFD27A";
+        public const string ColorPlayerHalo = "#14110F";
+        public const string ColorCompass = "#BEC8D8";
         public const string ColorChipBack = "#1C1815";   // marker chip body
         public const string ColorMapBack = "#0F0D0C";    // map body
         public const string ColorPanel = "#14110F";      // panel fill
         public const string ColorOutline = "#3A322C";    // panel outline
 
-        /// <summary>Alpha applied to a block kind's colour (sidewalk slabs sit softer than buildings).</summary>
+        /// <summary>Alpha applied to a block kind's colour: every block fill is opaque now so the town reads at a glance.</summary>
         public static float BlockAlpha(string kind)
         {
-            switch (kind)
-            {
-                case KindSidewalk: return 0.6f;
-                case KindBuilding: return 0.95f;
-                case KindGrass: return 0.85f;
-                case KindRoad: return 1f;
-                default: return 1f;   // lot
-            }
+            return 1f;
         }
 
         public static string BlockColor(string kind)
         {
             switch (kind)
             {
-                case KindRoad: return ColorRoad;
-                case KindSidewalk: return ColorSidewalk;
-                case KindBuilding: return ColorBuilding;
                 case KindGrass: return ColorGrass;
                 case KindLot: return ColorLot;
+                case KindAlley: return ColorAlley;
+                case KindSidewalk: return ColorSidewalk;
+                case KindRoad: return ColorRoad;
+                case KindKiosk: return ColorKiosk;
+                case KindBuilding: return ColorBuilding;
                 default: return ColorLot;
             }
         }
 
+        /// <summary>Darker edge colour drawn behind a building / kiosk footprint ("" = no outline for this kind).</summary>
+        public static string BlockOutline(string kind)
+        {
+            if (kind == KindBuilding) return ColorBuildingEdge;
+            if (kind == KindKiosk) return ColorKioskEdge;
+            return "";
+        }
+
+        /// <summary>Colour category for a landmark kind: bar -> bar; diner -> food; motel / motel_hq -> motel; everything else retail.</summary>
+        public static string CategoryFor(string kind)
+        {
+            switch (kind)
+            {
+                case "bar": return CatBar;
+                case "diner": return CatFood;
+                case "motel":
+                case "motel_hq": return CatMotel;
+                default: return CatRetail;
+            }
+        }
+
+        /// <summary>Marker ring / icon / legend icon colour for a category (unknown -> muted #BEC8D8).</summary>
+        public static string CategoryColor(string category)
+        {
+            switch (category)
+            {
+                case CatBar: return ColorCatBar;
+                case CatFood: return ColorCatFood;
+                case CatRetail: return ColorCatRetail;
+                case CatMotel: return ColorCatMotel;
+                default: return ColorOther;
+            }
+        }
+
+        // road centre-line dashes + label fit
+        public const float DashThickness = 2f;
+        public const float DashLength = 9f;
+        public const float DashGap = 7f;
+        public const float DashMinSpan = 40f;
+        public const float RoadDashAlpha = 0.32f;
+        public const int RoadLabelFontSize = 9;
+        /// <summary>Estimated glyph advance (px) of the built-in legacy font at RoadLabelFontSize (9 Bold).</summary>
+        public const float RoadLabelCharWidth = 5.6f;
+        public const float RoadLabelMinShortAxis = 8f;   // lanes are 3 m = 8.1 px wide
+        public const float RoadLabelPadding = 12f;
+
+        /// <summary>
+        /// Dashed centre-line rectangles (map px, origin top-left) for a road block: thin horizontal
+        /// dashes along the middle of a horizontal road (Main Street, lanes), vertical dashes for a
+        /// vertical one. Dash length 9 px, gap 7 px, thickness 2 px, clipped to the block minus one gap;
+        /// empty for non-road blocks, unknown layout, or a long axis shorter than DashMinSpan (40 px).
+        /// </summary>
+        public static List<MinimapRect> RoadDashes(MinimapLayout layout, MinimapBlock block, float mapW, float mapH, float padPx,
+            float thickness = DashThickness, float dashLength = DashLength, float gap = DashGap)
+        {
+            List<MinimapRect> dashes = new List<MinimapRect>();
+            if (layout == null || block == null || block.Kind != KindRoad) return dashes;
+            if (thickness <= 0f || dashLength <= 0f || gap < 0f) return dashes;
+            float x0, y0, x1, y1;
+            layout.ProjectBlock(block, mapW, mapH, padPx, out x0, out y0, out x1, out y1);
+            float w = x1 - x0, h = y1 - y0;
+            float step = dashLength + gap;
+            if (step <= 0f) return dashes;
+            if (w >= h)
+            {
+                if (w < DashMinSpan) return dashes;
+                float y = (y0 + y1) * 0.5f - thickness * 0.5f;
+                for (float x = x0 + gap * 0.5f; x + dashLength <= x1 - gap * 0.5f + 0.001f; x += step)
+                {
+                    dashes.Add(new MinimapRect(x, y, dashLength, thickness));
+                    if (dashes.Count > 64) break;
+                }
+            }
+            else
+            {
+                if (h < DashMinSpan) return dashes;
+                float x = (x0 + x1) * 0.5f - thickness * 0.5f;
+                for (float y = y0 + gap * 0.5f; y + dashLength <= y1 - gap * 0.5f + 0.001f; y += step)
+                {
+                    dashes.Add(new MinimapRect(x, y, thickness, dashLength));
+                    if (dashes.Count > 64) break;
+                }
+            }
+            return dashes;
+        }
+
+        /// <summary>
+        /// True when a road block's short Label ("MAIN ST", "LANE A", ...) fits along the road's long axis
+        /// at RoadLabelFontSize: long axis >= label length * RoadLabelCharWidth + RoadLabelPadding and the
+        /// short axis is at least RoadLabelMinShortAxis px.
+        /// </summary>
+        public static bool RoadLabelFits(MinimapLayout layout, MinimapBlock block, float mapW, float mapH, float padPx)
+        {
+            if (layout == null || block == null || string.IsNullOrEmpty(block.Label) || block.Kind != KindRoad) return false;
+            float x0, y0, x1, y1;
+            layout.ProjectBlock(block, mapW, mapH, padPx, out x0, out y0, out x1, out y1);
+            float w = x1 - x0, h = y1 - y0;
+            float longAxis = Math.Max(w, h);
+            float shortAxis = Math.Min(w, h);
+            float needed = block.Label.Length * RoadLabelCharWidth + RoadLabelPadding;
+            return longAxis >= needed && shortAxis >= RoadLabelMinShortAxis;
+        }
+
         // legend strip (2 rows of icon + short name; only what fits, the rest collapses into "+N")
-        public const float LegendWidth = 198f;
-        public const float LegendChipHeight = 18f;
-        public const float LegendRowPitch = 20f;
-        public const float LegendIconSize = 11f;
-        public const float LegendIconGap = 2f;
-        public const float LegendChipGap = 6f;
-        public const int LegendFontSize = 10;
-        /// <summary>Estimated glyph advance (px) of the built-in legacy font at LegendFontSize, Bold (approx; Editor-unverified).</summary>
-        public const float LegendCharWidth = 5.3f;
+        public const float LegendWidth = 352f;
+        public const float LegendChipHeight = 24f;
+        public const float LegendRowPitch = 30f;
+        public const float LegendIconSize = 18f;
+        public const float LegendIconGap = 4f;
+        public const float LegendChipGap = 12f;
+        public const int LegendFontSize = 12;
+        /// <summary>Estimated glyph advance (px) of the built-in legacy font at LegendFontSize 12 Bold (approx; Editor-unverified).</summary>
+        public const float LegendCharWidth = 6.8f;
         /// <summary>Width reserved at the right end of the last legend row for the "+N" overflow text.</summary>
-        public const float LegendOverflowWidth = 22f;
+        public const float LegendOverflowWidth = 26f;
         public const int LegendRowsDefault = 2;
         public const int LegendMaxLabelChars = 20;
 
@@ -456,7 +620,7 @@ namespace Underlord.UI
         }
 
         /// <summary>Player dot position on the map: Project (clamped to the MapPad box) then clamped to the
-        /// PlayerPad box — with PlayerPad &lt; MapPad the MapPad box governs, so the dot and its tick stay inside.</summary>
+        /// PlayerPad box — with PlayerPad &lt;= MapPad the MapPad box governs, so the dot and its tick stay inside.</summary>
         public static MinimapPoint PlayerPoint(MinimapLayout layout, float worldX, float worldZ, float mapW, float mapH, float padPx = PlayerPad)
         {
             if (layout == null) return new MinimapPoint(mapW * 0.5f, mapH * 0.5f);
@@ -510,7 +674,7 @@ namespace Underlord.UI
                 if (sep > 0f && placed.Count > 0 && TooClose(placed, home, sep))
                 {
                     bool found = false;
-                    for (int ring = 1; ring <= 6 && !found; ring++)
+                    for (int ring = 1; ring <= 8 && !found; ring++)
                     {
                         float r = sep * ring * 0.75f + (ring - 1) * 2f;
                         for (int k = 0; k < 16 && !found; k++)
@@ -548,10 +712,11 @@ namespace Underlord.UI
         }
 
         /// <summary>
-        /// Lays out up to <paramref name="maxRows"/> legend rows (default 2, 198 px wide) of "icon + short
-        /// name" chips in layout order, greedily filling each row by estimated text width. When not every
-        /// landmark fits, LegendOverflowWidth is reserved at the right end of the last used row for "+N"
-        /// and the remaining places collapse into Overflow. Null layout / maxRows &lt;= 0 -> empty plan.
+        /// Lays out up to <paramref name="maxRows"/> legend rows (default 2, 352 px wide, 30 px pitch) of
+        /// "icon + short name" chips in layout order, greedily filling each row by estimated text width
+        /// (icon 18 + 4 gap + label). When not every landmark fits, LegendOverflowWidth (26 px) is reserved
+        /// at the right end of the last used row for "+N" and the remaining places collapse into Overflow.
+        /// Each chip carries the landmark's Category + ColorHex so legend icons match the map markers.
         /// Chip X / Width are px from the legend strip's left edge (row y = Row * LegendRowPitch).
         /// </summary>
         public static MinimapLegendPlan LegendChips(MinimapLayout layout, int maxRows = LegendRowsDefault)
@@ -589,6 +754,8 @@ namespace Underlord.UI
                     Label = ClipLabel(lm.Label),
                     IconId = lm.IconId,
                     IsStore = lm.IsStore,
+                    Category = string.IsNullOrEmpty(lm.Category) ? CategoryFor(lm.Kind) : lm.Category,
+                    ColorHex = CategoryColor(string.IsNullOrEmpty(lm.Category) ? CategoryFor(lm.Kind) : lm.Category),
                     Row = row,
                     X = x,
                     Width = w
