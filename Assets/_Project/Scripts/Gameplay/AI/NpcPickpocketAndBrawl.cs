@@ -150,7 +150,8 @@ namespace Underlord.Gameplay
                 return;
             }
 
-            bool uiBlocked = (Underlord.UI.UIScreenStackCore.Shared != null && Underlord.UI.UIScreenStackCore.Shared.CurrentLayer >= Underlord.UI.UILayer.LiveOverlay)
+            bool uiBlocked = MinigameDirector.IsActive
+                || (Underlord.UI.UIScreenStackCore.Shared != null && Underlord.UI.UIScreenStackCore.Shared.CurrentLayer >= Underlord.UI.UILayer.LiveOverlay)
                 || (PropertyGridController.Instance != null && PropertyGridController.Instance.IsBuildMode);
             if (uiBlocked)
             {

@@ -290,7 +290,7 @@ namespace Underlord.UI
         private void Update()
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
-            if (_visible && UIScreenStack.CurrentLayer == UILayer.WorldHud && !UIScreenStack.ClosedThisFrame)
+            if (_visible && UIScreenStack.CurrentLayer == UILayer.WorldHud && !UIScreenStack.ClosedThisFrame && !Underlord.Gameplay.MinigameDirector.IsActive)
             {
                 if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) SetSelected(0);
                 else if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) SetSelected(1);

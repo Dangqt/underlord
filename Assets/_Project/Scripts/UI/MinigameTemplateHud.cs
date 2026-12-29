@@ -4,6 +4,7 @@ using System.Globalization;
 using Underlord.Core.Minigames;
 using Underlord.Gameplay;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 namespace Underlord.UI
@@ -85,6 +86,7 @@ namespace Underlord.UI
 
         // ---- statics (reset by ResetStaticsForTests) ----
         private static MinigameTemplateHud s_installed;
+        private static bool s_sceneHooked;
         private static Font s_font;
         private static bool s_warnedNoFont;
 
@@ -152,16 +154,43 @@ namespace Underlord.UI
         public static void Install()
         {
             if (!Application.isPlaying) return;
+            if (!s_sceneHooked)
+            {
+                s_sceneHooked = true;
+                SceneManager.sceneLoaded -= OnSceneLoaded;
+                SceneManager.sceneLoaded += OnSceneLoaded;
+            }
             if (s_installed != null) return;
             MinigameTemplateHud existing = null;
             try { existing = FindAnyObjectByType<MinigameTemplateHud>(FindObjectsInactive.Exclude); } catch (Exception) { existing = null; }
             if (existing != null)
             {
                 s_installed = existing;
+                if (existing.transform.parent == null)
+                {
+                    try { DontDestroyOnLoad(existing.gameObject); } catch (Exception) { }
+                }
                 return;
             }
             GameObject go = new GameObject(ObjectName);
+            try { DontDestroyOnLoad(go); } catch (Exception) { }
             s_installed = go.AddComponent<MinigameTemplateHud>();
+        }
+
+        private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            if (!Application.isPlaying) return;
+            if (s_installed == null)
+            {
+                Install();
+                return;
+            }
+            // If a minigame was somehow open when the scene unloaded, its panel's Canvas was destroyed;
+            // cancel cleanly so MinigameDirector is never left stuck active across scene loads.
+            if (s_installed.IsPresenting && s_installed._panel == null)
+            {
+                s_installed.CancelActive();
+            }
         }
 
         /// <summary>Test seam: restores the TellLabel hook + font cache and removes the Install()-spawned object.</summary>
@@ -170,6 +199,11 @@ namespace Underlord.UI
             TellLabel = DefaultTellLabel;
             s_font = null;
             s_warnedNoFont = false;
+            if (s_sceneHooked)
+            {
+                s_sceneHooked = false;
+                SceneManager.sceneLoaded -= OnSceneLoaded;
+            }
             if (s_installed != null)
             {
                 MinigameTemplateHud hud = s_installed;
@@ -374,15 +408,29 @@ namespace Underlord.UI
             catch (Exception) { canvases = null; }
             if (canvases != null)
             {
+                // Prefer the active HUD_Canvas root overlay so DEF_Panel always draws on top of the
+                // HUD and inherits its GraphicRaycaster for ClickSort / SpotTheTell buttons.
                 for (int i = 0; i < canvases.Length; i++)
                 {
                     Canvas c = canvases[i];
-                    if (c != null && c.renderMode == RenderMode.ScreenSpaceOverlay && c.isRootCanvas) return c;
+                    if (c != null && c.isActiveAndEnabled && c.renderMode == RenderMode.ScreenSpaceOverlay && c.isRootCanvas
+                        && string.Equals(c.name, "HUD_Canvas", StringComparison.OrdinalIgnoreCase))
+                        return c;
                 }
+                Canvas best = null;
                 for (int i = 0; i < canvases.Length; i++)
                 {
                     Canvas c = canvases[i];
-                    if (c != null && c.renderMode == RenderMode.ScreenSpaceOverlay) return c;
+                    if (c != null && c.isActiveAndEnabled && c.renderMode == RenderMode.ScreenSpaceOverlay && c.isRootCanvas)
+                    {
+                        if (best == null || c.sortingOrder >= best.sortingOrder) best = c;
+                    }
+                }
+                if (best != null) return best;
+                for (int i = 0; i < canvases.Length; i++)
+                {
+                    Canvas c = canvases[i];
+                    if (c != null && c.isActiveAndEnabled && c.renderMode == RenderMode.ScreenSpaceOverlay) return c;
                 }
             }
             Canvas single = null;
@@ -594,7 +642,8 @@ namespace Underlord.UI
                 int itemCount = game.Snapshot.ItemCount;
                 for (int i = 0; i < MinigameTemplateFormat.MaxKeySlots; i++)
                 {
-                    if (itemCount > i && i < MinigameTemplateFormat.MaxSlots && Input.GetKeyDown(NumberKey(i)))
+                    if (itemCount > i && i < MinigameTemplateFormat.MaxSlots
+                        && (Input.GetKeyDown(NumberKey(i)) || Input.GetKeyDown(KeypadKey(i))))
                     {
                         game.Select(i);
                     }
@@ -617,6 +666,19 @@ namespace Underlord.UI
                 case 3: return KeyCode.Alpha4;
                 case 4: return KeyCode.Alpha5;
                 default: return KeyCode.Alpha6;
+            }
+        }
+
+        private static KeyCode KeypadKey(int index0)
+        {
+            switch (index0)
+            {
+                case 0: return KeyCode.Keypad1;
+                case 1: return KeyCode.Keypad2;
+                case 2: return KeyCode.Keypad3;
+                case 3: return KeyCode.Keypad4;
+                case 4: return KeyCode.Keypad5;
+                default: return KeyCode.Keypad6;
             }
         }
 #endif

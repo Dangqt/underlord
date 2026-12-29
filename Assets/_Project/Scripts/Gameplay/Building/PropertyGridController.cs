@@ -190,6 +190,11 @@ namespace Underlord.Gameplay
             }
 
 #if ENABLE_LEGACY_INPUT_MANAGER
+            if (MinigameDirector.IsActive)
+            {
+                if (IsBuildMode) ExitBuildMode();
+                return;
+            }
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.State == null || gm.State.player == null) return;
 

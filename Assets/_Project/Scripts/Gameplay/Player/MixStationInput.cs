@@ -69,12 +69,18 @@ namespace Underlord.Gameplay
         private void Update()
         {
             if (station == null || _pourAction == null) return;
+            if (MinigameDirector.IsActive)
+            {
+                station.SetPourHeld(false);
+                return;
+            }
             bool held = _pourAction.IsPressed() && AtStation();
             station.SetPourHeld(held);
         }
 
         private void OnShakePerformed(InputAction.CallbackContext context)
         {
+            if (MinigameDirector.IsActive) return;
             if (station == null || !AtStation()) return;
             if (station.State == MixStationState.Shaking)
             {
