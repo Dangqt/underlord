@@ -60,6 +60,28 @@ namespace Underlord.EditorTools
         private static readonly string[] SupersededAshfordJukeboxPrimitives = { "Spur_Jukebox", "Spur_Jukebox_Glow" };
         private static readonly string[] SupersededCityBJukeboxPrimitives = { "Bar_Jukebox", "Bar_Jukebox_Glow" };
 
+        private static readonly string[] SupersededMotelPrimitives =
+        {
+            "Motel_Bed_Base", "Motel_Bed_Mattress", "Motel_Bed_Pillow",
+            "Motel_Nightstand", "Motel_Lamp_Base", "Motel_Lamp_Shade",
+            "Motel_Dresser", "Motel_TV", "Motel_Chair"
+        };
+
+        private static readonly string[] SupersededAshfordBarSeatingPrimitives =
+        {
+            "Spur_Stool_1", "Spur_Stool_2", "Spur_Stool_3", "Spur_Stool_4",
+            "Spur_Table_1_Top", "Spur_Table_1_Post", "Spur_Table_1_ChairA", "Spur_Table_1_ChairB",
+            "Spur_Table_2_Top", "Spur_Table_2_Post", "Spur_Table_2_ChairA", "Spur_Table_2_ChairB",
+            "Spur_Table_3_Top", "Spur_Table_3_Post", "Spur_Table_3_ChairA", "Spur_Table_3_ChairB"
+        };
+
+        private static readonly string[] SupersededCityBBarSeatingPrimitives =
+        {
+            "Bar_Stool_1", "Bar_Stool_2", "Bar_Stool_3",
+            "Bar_Table_1_Top", "Bar_Table_1_Post", "Bar_Table_1_ChairA", "Bar_Table_1_ChairB",
+            "Bar_Table_2_Top", "Bar_Table_2_Post", "Bar_Table_2_ChairA", "Bar_Table_2_ChairB"
+        };
+
         [MenuItem("Underlord/Apply Hero 3D Upgrades", false, 84)]
         public static void Apply()
         {
@@ -98,18 +120,45 @@ namespace Underlord.EditorTools
             placed += PlaceModel(scene, root.transform, "Prop_Hero_WaterTower.obj", "Hero_WaterTower", new Vector3(108f, 0f, 51f), 0f, 1f, mats);
             int hiddenTower = HideSupersededGroupRenderers(scene, "Zone_Dressing/WaterTower_Prop", SupersededWaterTowerPrimitives);
 
-            // 3b. Wave 4: Hero Oil Pumpjack (104, 0, 10) + Roadside Billboard (70, 0, 46)
-            placed += PlaceModel(scene, root.transform, "Prop_Hero_Pumpjack.obj", "Hero_Pumpjack", new Vector3(104f, 0f, 10f), 0f, 1f, mats);
+            // 3b. Wave 4 + Wave 5: Articulated Hero Oil Pumpjack (104, 0, 10) with live WalkingBeam child + Roadside Billboard (70, 0, 46)
+            placed += PlacePumpjackWithBeam(scene, root.transform, "Hero_Pumpjack", new Vector3(104f, 0f, 10f), 0f, mats);
             int hiddenPump = HideSupersededGroupRenderers(scene, "Zone_Dressing/Pumpjack_Prop", SupersededPumpjackPrimitives);
             placed += PlaceModel(scene, root.transform, "Prop_Hero_Billboard.obj", "Hero_Billboard", new Vector3(70f, 0f, 46f), 0f, 1f, mats);
             int hiddenBill = HideSupersededGroupRenderers(scene, "Zone_Dressing/Billboard_Prop", SupersededBillboardPrimitives);
 
-            // 3c. Wave 4: Hero Interior Showcase Props (Backlit Jukebox, Brass Tap Tower, Vintage Cash Registers)
+            // 3c. Wave 4 + Wave 5: Hero Interior Showcase Props (Jukebox, Tap Tower, Registers, Motel Room & Spur Seating)
             placed += PlaceModel(scene, root.transform, "Prop_Hero_Jukebox.obj", "Hero_SpurJukebox", new Vector3(6.70f, 0.10f, 19.95f), 90f, 1f, mats);
             int hiddenJuke = HideSupersededGroupRenderers(scene, "Zone_RustySpur", SupersededAshfordJukeboxPrimitives);
             placed += PlaceModel(scene, root.transform, "Prop_Hero_BarTapTower.obj", "Hero_SpurTapTower", new Vector3(14.5f, 1.28f, 14.55f), 0f, 1f, mats);
             placed += PlaceModel(scene, root.transform, "Prop_Hero_CashRegister.obj", "Hero_SpurRegister", new Vector3(17.8f, 1.28f, 14.55f), 0f, 1f, mats);
             placed += PlaceModel(scene, root.transform, "Prop_Hero_CashRegister.obj", "Hero_HardwareRegister", new Vector3(49.4f, 1.22f, 10.55f), 0f, 1f, mats);
+
+            // Wave 5: Ashford Room 8 Motel Interior Hero Furniture (colliders & Motel_Bed anchor intact)
+            Transform motelGrp = new GameObject("Hero_MotelInterior").transform;
+            motelGrp.SetParent(root.transform, false);
+            placed += PlaceModel(scene, motelGrp, "Prop_Hero_MotelBed.obj", "Hero_MotelBed", new Vector3(39.80f, 0.10f, 54.40f), 0f, 1f, mats);
+            placed += PlaceModel(scene, motelGrp, "Prop_Hero_NightstandLamp.obj", "Hero_MotelNightstandLamp", new Vector3(39.60f, 0.10f, 52.80f), 0f, 1f, mats);
+            placed += PlaceModel(scene, motelGrp, "Prop_Hero_MotelDresser.obj", "Hero_MotelDresser", new Vector3(43.45f, 0.10f, 52.70f), -90f, 1f, mats);
+            placed += PlaceModel(scene, motelGrp, "Prop_Hero_PubChair.obj", "Hero_MotelChair", new Vector3(42.825f, 0.10f, 51.725f), -135f, 1f, mats);
+            placed += PlaceModel(scene, motelGrp, "Prop_Hero_MotelRug.obj", "Hero_MotelRug", new Vector3(41.55f, 0.105f, 53.70f), 0f, 1f, mats);
+            placed += PlaceModel(scene, motelGrp, "Prop_Hero_WallFrame.obj", "Hero_MotelWallArt", new Vector3(41.55f, 1.72f, 55.74f), 0f, 1f, mats);
+            int hiddenMotel = HideSupersededGroupRenderers(scene, "Zone_Motel", SupersededMotelPrimitives);
+
+            // Wave 5: Rusty Spur Chrome Bar Stools + Pedestal Pub Tables & Slat-Back Chairs (colliders intact)
+            Transform spurSeatGrp = new GameObject("Hero_SpurSeating").transform;
+            spurSeatGrp.SetParent(root.transform, false);
+            float[] spurStoolX = { 11.4f, 13.4f, 15.4f, 18.6f };
+            for (int i = 0; i < spurStoolX.Length; i++)
+                placed += PlaceModel(scene, spurSeatGrp, "Prop_Hero_BarStool.obj", "Hero_SpurStool_" + (i + 1), new Vector3(spurStoolX[i], 0.10f, 15.45f), i * 25f, 1f, mats);
+            float[] spurTableX = { 11.0f, 15.5f, 20.0f };
+            float[] spurTableZ = { 19.4f, 19.6f, 19.4f };
+            for (int i = 0; i < spurTableX.Length; i++)
+            {
+                placed += PlaceModel(scene, spurSeatGrp, "Prop_Hero_PubTable.obj", "Hero_SpurTable_" + (i + 1), new Vector3(spurTableX[i], 0.10f, spurTableZ[i]), 0f, 1f, mats);
+                placed += PlaceModel(scene, spurSeatGrp, "Prop_Hero_PubChair.obj", "Hero_SpurTable_" + (i + 1) + "_ChairA", new Vector3(spurTableX[i] - 0.80f, 0.10f, spurTableZ[i]), 90f, 1f, mats);
+                placed += PlaceModel(scene, spurSeatGrp, "Prop_Hero_PubChair.obj", "Hero_SpurTable_" + (i + 1) + "_ChairB", new Vector3(spurTableX[i] + 0.80f, 0.10f, spurTableZ[i]), -90f, 1f, mats);
+            }
+            int hiddenBarSeat = HideSupersededGroupRenderers(scene, "Zone_RustySpur", SupersededAshfordBarSeatingPrimitives);
 
             // 4. Wave 3: Motel Neon Sign Pylon (west edge of motel court facing Main Street)
             placed += PlaceModel(scene, root.transform, "Prop_Hero_MotelPylon.obj", "Hero_MotelPylon", new Vector3(5.6f, 0.10f, 40.2f), 12f, 1f, mats);
@@ -174,7 +223,7 @@ namespace Underlord.EditorTools
             VisualPipelineTools.EnsureAshfordForceTextAndRoots();
             Debug.Log("[HeroVisual] Ashford: placed " + placed + " hero objects/decals under " + RootName
                 + ", hid still=" + hiddenStill + " tower=" + hiddenTower + " pump=" + hiddenPump + " bill=" + hiddenBill
-                + " juke=" + hiddenJuke + " lamps=" + hiddenLamps + "; saved=" + saved);
+                + " juke=" + hiddenJuke + " motel=" + hiddenMotel + " barSeat=" + hiddenBarSeat + " lamps=" + hiddenLamps + "; saved=" + saved);
         }
 
         [MenuItem("Underlord/Apply City B Hero 3D Upgrades", false, 85)]
@@ -207,20 +256,45 @@ namespace Underlord.EditorTools
             placed += PlaceModel(scene, root.transform, "Prop_Hero_AlleyStill.obj", "Hero_AlleyStill", new Vector3(37.2f, 0.10f, 12.0f), 0f, 1f, mats);
             int hiddenStill = HideSupersededGroupRenderers(scene, "Zone_AlleyStill/Still_Prop", SupersededStillPrimitives);
 
-            // 3. Hero Water Tower at City_B NW WaterTower_Prop (16, 0, 51) + Wave 4 Pumpjack (104, 0, 10) + Billboard (44, 0, 46)
+            // 3. Hero Water Tower at City_B NW WaterTower_Prop (16, 0, 51) + Wave 4/5 Articulated Pumpjack (104, 0, 10) + Billboard (44, 0, 46)
             placed += PlaceModel(scene, root.transform, "Prop_Hero_WaterTower.obj", "Hero_WaterTower", new Vector3(16f, 0f, 51f), 0f, 1f, mats);
             int hiddenTower = HideSupersededGroupRenderers(scene, "Zone_Dressing/WaterTower_Prop", SupersededWaterTowerPrimitives);
-            placed += PlaceModel(scene, root.transform, "Prop_Hero_Pumpjack.obj", "Hero_Pumpjack", new Vector3(104f, 0f, 10f), 0f, 1f, mats);
+            placed += PlacePumpjackWithBeam(scene, root.transform, "Hero_Pumpjack", new Vector3(104f, 0f, 10f), 0f, mats);
             int hiddenPump = HideSupersededGroupRenderers(scene, "Zone_Dressing/Pumpjack_Prop", SupersededPumpjackPrimitives);
             placed += PlaceModel(scene, root.transform, "Prop_Hero_Billboard.obj", "Hero_Billboard", new Vector3(44f, 0f, 46f), 0f, 1f, mats);
             int hiddenBill = HideSupersededGroupRenderers(scene, "Zone_Dressing/Billboard_Prop", SupersededBillboardPrimitives);
 
-            // 3b. Wave 4 City_B Interior Showcase Props (Blue Lantern Jukebox, Tap Tower, Hardware & Bar Registers)
+            // 3b. Wave 4/5 City_B Interior Showcase Props (Blue Lantern Jukebox, Tap Tower, Registers, Motel & Bar Seating)
             placed += PlaceModel(scene, root.transform, "Prop_Hero_Jukebox.obj", "Hero_BarJukebox", new Vector3(89.35f, 0.10f, 19.95f), -90f, 1f, mats);
             int hiddenJuke = HideSupersededGroupRenderers(scene, "Zone_Bar", SupersededCityBJukeboxPrimitives);
             placed += PlaceModel(scene, root.transform, "Prop_Hero_BarTapTower.obj", "Hero_BarTapTower", new Vector3(78.5f, 1.28f, 14.55f), 0f, 1f, mats);
             placed += PlaceModel(scene, root.transform, "Prop_Hero_CashRegister.obj", "Hero_BarRegister", new Vector3(82.0f, 1.28f, 14.55f), 0f, 1f, mats);
             placed += PlaceModel(scene, root.transform, "Prop_Hero_CashRegister.obj", "Hero_HardwareRegister", new Vector3(53.4f, 1.22f, 10.55f), 0f, 1f, mats);
+
+            // Wave 5: City_B Room 1 Motel Interior Hero Furniture
+            Transform motelGrpB = new GameObject("Hero_MotelInterior").transform;
+            motelGrpB.SetParent(root.transform, false);
+            placed += PlaceModel(scene, motelGrpB, "Prop_Hero_MotelBed.obj", "Hero_MotelBed", new Vector3(74.20f, 0.10f, 54.40f), 0f, 1f, mats);
+            placed += PlaceModel(scene, motelGrpB, "Prop_Hero_NightstandLamp.obj", "Hero_MotelNightstandLamp", new Vector3(74.40f, 0.10f, 52.80f), 180f, 1f, mats);
+            placed += PlaceModel(scene, motelGrpB, "Prop_Hero_MotelDresser.obj", "Hero_MotelDresser", new Vector3(70.60f, 0.10f, 52.70f), 90f, 1f, mats);
+            placed += PlaceModel(scene, motelGrpB, "Prop_Hero_MotelRug.obj", "Hero_MotelRug", new Vector3(72.45f, 0.105f, 53.70f), 0f, 1f, mats);
+            placed += PlaceModel(scene, motelGrpB, "Prop_Hero_WallFrame.obj", "Hero_MotelWallArt", new Vector3(72.45f, 1.72f, 55.74f), 0f, 1f, mats);
+            int hiddenMotelB = HideSupersededGroupRenderers(scene, "Zone_Motel", SupersededMotelPrimitives);
+
+            // Wave 5: Blue Lantern Bar Stools + Pedestal Pub Tables & Chairs
+            Transform barSeatGrpB = new GameObject("Hero_BarSeating").transform;
+            barSeatGrpB.SetParent(root.transform, false);
+            float[] barStoolX = { 75.4f, 77.4f, 79.4f };
+            for (int i = 0; i < barStoolX.Length; i++)
+                placed += PlaceModel(scene, barSeatGrpB, "Prop_Hero_BarStool.obj", "Hero_BarStool_" + (i + 1), new Vector3(barStoolX[i], 0.10f, 15.45f), i * 30f, 1f, mats);
+            float[] barTableX = { 70.5f, 87.5f };
+            for (int i = 0; i < barTableX.Length; i++)
+            {
+                placed += PlaceModel(scene, barSeatGrpB, "Prop_Hero_PubTable.obj", "Hero_BarTable_" + (i + 1), new Vector3(barTableX[i], 0.10f, 19.4f), 0f, 1f, mats);
+                placed += PlaceModel(scene, barSeatGrpB, "Prop_Hero_PubChair.obj", "Hero_BarTable_" + (i + 1) + "_ChairA", new Vector3(barTableX[i] - 0.80f, 0.10f, 19.4f), 90f, 1f, mats);
+                placed += PlaceModel(scene, barSeatGrpB, "Prop_Hero_PubChair.obj", "Hero_BarTable_" + (i + 1) + "_ChairB", new Vector3(barTableX[i] + 0.80f, 0.10f, 19.4f), -90f, 1f, mats);
+            }
+            int hiddenBarSeatB = HideSupersededGroupRenderers(scene, "Zone_Bar", SupersededCityBBarSeatingPrimitives);
 
             // 4. Red Mesa Motel Neon Pylon (motel is north-east X 70..110) + Blue Lantern Roof Sign (bar X 66..90) + Oak Barrels
             placed += PlaceModel(scene, root.transform, "Prop_Hero_MotelPylon.obj", "Hero_MotelPylon", new Vector3(71.5f, 0.10f, 40.2f), -10f, 1f, mats);
@@ -244,7 +318,8 @@ namespace Underlord.EditorTools
             EditorSceneManager.MarkSceneDirty(scene);
             bool saved = EditorSceneManager.SaveScene(scene, CityBScenePath);
             Debug.Log("[HeroVisual] City_B (Red Mesa): placed " + placed + " hero objects/decals under " + RootName
-                + ", hid still=" + hiddenStill + " tower=" + hiddenTower + " pump=" + hiddenPump + " bill=" + hiddenBill + " juke=" + hiddenJuke + "; saved=" + saved);
+                + ", hid still=" + hiddenStill + " tower=" + hiddenTower + " pump=" + hiddenPump + " bill=" + hiddenBill
+                + " juke=" + hiddenJuke + " motel=" + hiddenMotelB + " barSeat=" + hiddenBarSeatB + "; saved=" + saved);
         }
 
         private static GameObject RecreateHeroRoot(Scene scene)
@@ -278,6 +353,41 @@ namespace Underlord.EditorTools
             go.transform.localScale = Vector3.one * scale;
             AssignMaterialsByGroupName(go, mats);
             StripCollidersAndMarkStatic(go, HeroStaticFlags);
+            return 1;
+        }
+
+        private static int PlacePumpjackWithBeam(Scene scene, Transform parent, string name, Vector3 pos, float yaw, Dictionary<string, Material> mats)
+        {
+            GameObject baseAsset = AssetDatabase.LoadAssetAtPath<GameObject>(ModelsFolder + "/Prop_Hero_Pumpjack.obj");
+            if (baseAsset == null) return 0;
+            GameObject rootGo = PrefabUtility.InstantiatePrefab(baseAsset, scene) as GameObject;
+            if (rootGo == null) return 0;
+            rootGo.name = name;
+            rootGo.transform.SetParent(parent, false);
+            rootGo.transform.position = pos;
+            rootGo.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            rootGo.transform.localScale = Vector3.one;
+            AssignMaterialsByGroupName(rootGo, mats);
+            StripCollidersAndMarkStatic(rootGo, HeroStaticFlags);
+
+            // Direct child "WalkingBeam" pivoted at Samson-post saddle (0.45, 5.45, 0), oriented with local +Z toward
+            // wellhead (-X) so AmbientPumpjackMotion's Quaternion.AngleAxis(angle, Vector3.right) pitches the horsehead
+            // up and down smoothly. Must NOT be BatchingStatic so runtime localRotation animates cleanly!
+            GameObject beamAsset = AssetDatabase.LoadAssetAtPath<GameObject>(ModelsFolder + "/Prop_Hero_Pumpjack_Beam.obj");
+            if (beamAsset != null)
+            {
+                GameObject beamGo = PrefabUtility.InstantiatePrefab(beamAsset, scene) as GameObject;
+                if (beamGo != null)
+                {
+                    beamGo.name = "WalkingBeam";
+                    beamGo.transform.SetParent(rootGo.transform, false);
+                    beamGo.transform.localPosition = new Vector3(0.45f, 5.45f, 0f);
+                    beamGo.transform.localRotation = Quaternion.Euler(7.0f, -90f, 0f);
+                    beamGo.transform.localScale = Vector3.one;
+                    AssignMaterialsByGroupName(beamGo, mats);
+                    StripCollidersAndMarkStatic(beamGo, 0);
+                }
+            }
             return 1;
         }
 
@@ -411,10 +521,19 @@ namespace Underlord.EditorTools
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_OakBarrel.obj", mats, 55f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_GooseneckLamp.obj", mats, 55f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_Pumpjack.obj", mats, 40f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_Pumpjack_Beam.obj", mats, 40f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_Billboard.obj", mats, 35f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_Jukebox.obj", mats, 45f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_BarTapTower.obj", mats, 55f);
             ConfigureHeroModel(ModelsFolder + "/Prop_Hero_CashRegister.obj", mats, 40f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_MotelBed.obj", mats, 40f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_NightstandLamp.obj", mats, 50f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_MotelDresser.obj", mats, 35f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_MotelRug.obj", mats, 25f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_WallFrame.obj", mats, 25f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_BarStool.obj", mats, 55f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_PubTable.obj", mats, 50f);
+            ConfigureHeroModel(ModelsFolder + "/Prop_Hero_PubChair.obj", mats, 35f);
         }
 
         private static Dictionary<string, Material> BuildDecalMaterials()
@@ -518,6 +637,21 @@ namespace Underlord.EditorTools
             d["M_Pole_Wood"]       = MakePbrMat("M_Pole_Wood",       lit, Hex("#614B38"), "Proc",  "Wood",    1.5f, 1.5f, 0.0f, 0.85f, 0.85f, useProc: true);
             d["M_Pole_Metal"]      = MakePbrMat("M_Pole_Metal",      lit, Hex("#5A5E64"), "Micro", "Metal",   2f,   2f,   0.7f, 0.45f, 0.60f, useProc: false);
             d["M_Pole_Ceramic"]    = MakePbrMat("M_Pole_Ceramic",    lit, Hex("#9FA8A6"), "Micro", "Surface", 2f,   2f,   0.0f, 0.15f, 0.72f, useProc: false);
+
+            // Wave 5: Hero Interior PBR Materials (Motel Room & Bar Seating)
+            d["M_Hero_Chrome"]     = MakePbrMat("M_Hero_Chrome",     lit, Hex("#D2D7DE"), "Micro", "Metal",   3f, 3f, 0.90f, 0.18f, 0.82f, useProc: false);
+            d["M_Hero_RedVinyl"]   = MakePbrMat("M_Hero_RedVinyl",   lit, Hex("#8E1E24"), "Micro", "Fabric",  3f, 3f, 0.02f, 0.42f, 0.56f, useProc: false);
+            d["M_Hero_LinenWhite"] = MakePbrMat("M_Hero_LinenWhite", lit, Hex("#E4DDD0"), "Micro", "Fabric",  4f, 4f, 0.00f, 0.48f, 0.18f, useProc: false);
+            d["M_Hero_Quilt"]      = MakePbrMat("M_Hero_Quilt",      lit, Hex("#6E2B25"), "Micro", "Fabric",  4f, 4f, 0.00f, 0.58f, 0.20f, useProc: false);
+            d["M_Hero_RugNavy"]    = MakePbrMat("M_Hero_RugNavy",    lit, Hex("#293A4C"), "Micro", "Fabric",  4f, 4f, 0.00f, 0.65f, 0.16f, useProc: false);
+            d["M_Hero_Walnut"]     = MakePbrMat("M_Hero_Walnut",     lit, Hex("#4C3120"), "Micro", "Wood",    2f, 2f, 0.00f, 0.55f, 0.36f, useProc: false);
+            d["M_Hero_CrtGlass"]   = MakePbrMat("M_Hero_CrtGlass",   lit, Hex("#161D20"), "Micro", "Surface", 2f, 2f, 0.15f, 0.08f, 0.85f, useProc: false);
+            d["M_Hero_ArtCanvas"]  = MakePbrMat("M_Hero_ArtCanvas",  lit, Hex("#BE6C3B"), "Micro", "Fabric",  3f, 3f, 0.00f, 0.35f, 0.22f, useProc: false);
+            Material shade = MakePbrMat("M_Hero_LampShade", lit, Hex("#F2E4C8"), "Micro", "Fabric", 3f, 3f, 0.00f, 0.28f, 0.20f, useProc: false);
+            shade.EnableKeyword("_EMISSION");
+            shade.SetColor("_EmissionColor", Hex("#FFCF82") * 0.65f);
+            EditorUtility.SetDirty(shade);
+            d["M_Hero_LampShade"] = shade;
 
             return d;
         }

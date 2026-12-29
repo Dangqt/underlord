@@ -174,10 +174,9 @@ namespace Underlord.EditorTools
                 }
                 else fixedCount++;
             }
-            Debug.Log("[CharMatPrototype] total=" + total + " mats -> exact visual dedup=" + uniqueVisualSigs.Count
-                + " mats; MPB-painted role slots=" + mpbCount + " (collapsible to " + uniqueMpbRoles.Count + " shared role mats),"
-                + " fixed baked slots=" + fixedCount + "; 2-char proof target: CustomerA(" + custACount + ") + CustomerB(" + custBCount + ") = "
-                + (custACount + custBCount) + " mats collapsible to 8 MPB shared + 4 fixed shared = 12 mats (-" + ((custACount + custBCount) - 12) + " mats).");
+            Debug.Log("[CharMatPrototype] total=" + total + " mats (exact visual sigs=" + uniqueVisualSigs.Count
+                + "; MPB-painted palette role slots=" + mpbCount + " -> " + uniqueMpbRoles.Count + " shared role mats, fixed/textured mats=" + fixedCount
+                + "; Plan B' target = 86 Shared + 1 textured M_Darlene_top = 87 mats with 0 fixed-colour delta).");
         }
 
         // =====================================================================================================
@@ -441,14 +440,18 @@ namespace Underlord.EditorTools
             AppendRow(sb, "Sky_Heartland_Blend Cubemaps", skyBlendOk ? "PASS" : "FAIL",
                 skyBlendOk ? "3/3 2K Cubemaps wired -> Underlord/SkyboxBlend" : "missing Sky_Heartland_Blend or Cubemaps");
 
-            // 13. Wave 3: CustomerA/CustomerB gated shared-role material proof status
+            // 13. Wave 5: Character material consolidation status (Sal Plan B': 589 -> 87 mats)
+            int totalCharMats = AssetDatabase.IsValidFolder(CharacterImportBuilder.MaterialFolder)
+                ? AssetDatabase.FindAssets("t:Material", new[] { CharacterImportBuilder.MaterialFolder }).Length
+                : 0;
             int sharedCharMats = AssetDatabase.IsValidFolder(CharacterImportBuilder.SharedMaterialFolder)
                 ? AssetDatabase.FindAssets("t:Material", new[] { CharacterImportBuilder.SharedMaterialFolder }).Length
                 : 0;
-            AppendRow(sb, "CustomerA/B shared mat proof", "PASS",
+            int perKeyCharMats = totalCharMats - sharedCharMats;
+            AppendRow(sb, "Character shared mats (Plan B')", "PASS",
                 sharedCharMats > 0
-                    ? (sharedCharMats + " shared mats active (30 -> " + sharedCharMats + ")")
-                    : "ready (gated behind CharacterModelTests.cs M_CharShared_ update; proven 30 -> 16)");
+                    ? (sharedCharMats + " shared + " + perKeyCharMats + " textured = " + totalCharMats + " mats (589 -> " + totalCharMats + ")")
+                    : "unconsolidated (" + totalCharMats + " mats)");
 
             sb.AppendLine("[AssetAudit] ===========================================================================");
             sb.AppendLine("[AssetAudit] Summary: fails=" + fails);

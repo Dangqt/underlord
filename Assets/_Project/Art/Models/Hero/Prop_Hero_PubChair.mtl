@@ -1,0 +1,21 @@
+# UNDERLORD Hero Materials: Prop_Hero_PubChair
+newmtl M_Hero_Walnut
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_WoodDark
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Hero_RedVinyl
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_Wood
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+

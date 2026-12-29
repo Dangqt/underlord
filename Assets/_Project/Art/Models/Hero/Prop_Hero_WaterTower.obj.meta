@@ -7,6 +7,51 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: M_Hero_ArtCanvas
+    second: {fileID: 2100000, guid: 2fb8f15c988eb4b9790812996a1b3b3e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_Chrome
+    second: {fileID: 2100000, guid: d0c1ba07db0c0487f86a87b6998b2c99, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_CrtGlass
+    second: {fileID: 2100000, guid: 0f5fb96ae29e34628a5cd76126bbda23, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_LampShade
+    second: {fileID: 2100000, guid: 36f015c966674462386ba6c36cf2d053, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_LinenWhite
+    second: {fileID: 2100000, guid: 9f2b7149e34604cf193a30968dcaab76, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_Quilt
+    second: {fileID: 2100000, guid: 0c821592bf31a420683095a75d7cac79, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_RedVinyl
+    second: {fileID: 2100000, guid: 4c22f82e768994c67a321b0e17d4dd44, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_RugNavy
+    second: {fileID: 2100000, guid: e8bc1939cead64fda802b5e66afdd53e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: M_Hero_Walnut
+    second: {fileID: 2100000, guid: 8d7c0f99a4b5e4ac689e584df4c65a09, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: M_Horizon_Mesa
     second: {fileID: 2100000, guid: c079bd9ab8c1f4f2da0008ca7812ee2f, type: 2}
   - first:

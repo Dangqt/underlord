@@ -1,0 +1,36 @@
+# UNDERLORD Hero Materials: Prop_Hero_MotelDresser
+newmtl M_Still_WoodDark
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Hero_Walnut
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_Wood
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Still_Brass
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Tower_Steel
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Hero_CrtGlass
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Hero_Chrome
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
