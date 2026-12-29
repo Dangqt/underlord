@@ -100,7 +100,7 @@ namespace Underlord.EditorTools
                 if (ti.wrapMode != TextureWrapMode.Clamp) { ti.wrapMode = TextureWrapMode.Clamp; dirty = true; }
                 if (ti.mipmapEnabled) { ti.mipmapEnabled = false; dirty = true; }
                 if (ti.maxTextureSize != MaxSize) { ti.maxTextureSize = MaxSize; dirty = true; }
-                if (ti.textureCompression != TextureImporterCompression.Uncompressed) { ti.textureCompression = TextureImporterCompression.Uncompressed; dirty = true; }
+                if (ti.textureCompression != TextureImporterCompression.Compressed) { ti.textureCompression = TextureImporterCompression.Compressed; dirty = true; }
                 if (ti.npotScale != TextureImporterNPOTScale.None) { ti.npotScale = TextureImporterNPOTScale.None; dirty = true; }
                 if (ti.spriteBorder != Vector4.zero) { ti.spriteBorder = Vector4.zero; dirty = true; }
                 if (dirty) { ti.SaveAndReimport(); reimported++; }
@@ -116,7 +116,7 @@ namespace Underlord.EditorTools
                 ok++;
             }
 
-            Debug.Log("[IconImporter] imported " + ok + " icon sprites (" + reimported + " reimported, " + skipped + " skipped)");
+            Debug.Log("[IconImporter] imported " + ok + " icon sprites at 128px Compressed (" + reimported + " reimported, " + skipped + " skipped); Resources/UI/Icons preserved for Resources.Load<Sprite>");
             return sprites;
         }
 

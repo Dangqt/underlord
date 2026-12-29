@@ -1,33 +1,9 @@
 // CityStructureBuilder.cs - UNDERLORD: procedural F1 (Worley/cellular) city structure for the 6 simulated-only cities.
+// Phase 2 upgrade (Antigravity): distinct per-city PBR palettes (ground/asphalt/sidewalk/trim/sky), per-city lighting
+// & fog presets, city-wide ReflectionProbe, per-city URP Post-Processing Volume, and surrounding horizon terrain skirt
+// so none of the 6 procedural cities float in void. Ashford (City_Ashford.unity) & Red Mesa (City_B.unity) are NEVER touched.
 //
 // Menu:  Underlord/Generate F1 Cities        (-executeMethod Underlord.EditorTools.CityStructureBuilder.Build)
-//        under hood: BuildAll() loops the 6 cities, BuildCity(id) builds one (millport, st_jude, timberline,
-//        cedar_crest, caldera, new_york).
-//
-// For each of the 6 cities (CityData.sceneName stays empty; Ashford = City_Ashford.unity and Red Mesa = City_B.unity are
-// NEVER touched):
-//   - layout from the pure core Editor/CityStructureLayout.cs (F1/F2 Worley raster, ring road + arterials, sidewalk
-//     dilation, blocks, districts, lots, houses from Resources/Buildings/houses.json, street graph edges, lamps)
-//   - scene Assets/_Project/Scenes/City_<PascalId>.unity:
-//       CityProc                         root
-//         Ground/Ground_Slab             one box, Ashford_Ground_Dirt.mat, top y = 0
-//         Roads/Road_####                coarse-merged street rects, boxes y 0..0.028, Kit_Asphalt.mat  (< 300 per city)
-//         Sidewalks/Walk_####            coarse-merged sidewalk rects, boxes y 0..0.012, Kit_Concrete_Sidewalk.mat
-//         Blocks/BlockPad_####           coarse-merged block pads, boxes y 0..0.018, Kit_Concrete_Sidewalk.mat
-//         Lamps/Lamp_####_Pole/_Head     box pole + head (Kit_Trim_Dark.mat), <= 24 per city
-//         Lighting/Sun                   one directional light + Ashford dusk RenderSettings (ambient / fog / Sky_Ashford_Dusk)
-//         District_<districtId>/House_####_<Key>
-//                                        PrefabUtility.InstantiatePrefab of Resources/Buildings/Houses/<Key>.fbx at the
-//                                        lot (x, 0.018, z), yaw facing the nearest street, uniform scale; imported
-//                                        materials kept; static flags ContributeGI | BatchingStatic | ReflectionProbeStatic;
-//                                        no colliders (structure pass only)
-//   - layout JSON Assets/_Project/Resources/CityLayouts/<cityId>.json (blocks / lots / houses / district centres + hulls /
-//     road rects / street graph / lamps) for later interactable wiring.
-//   - log per city: "[CityStructure] <id>: blocks N, districts D/M, lots L, houses H, road rects R, street coverage x%,
-//     deterministic hash 0x...; scene Assets/_Project/Scenes/City_<Name>.unity saved"
-//
-// Editor-only. NOT yet run in the Unity Editor (the offline harness Tools/CityLayoutVerifier verifies the pure layout
-// core + the 6-city stats; the two Editor files are compile-checked against the real Unity 6000.7.1f1 assemblies).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -35,6 +11,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 
 namespace Underlord.EditorTools
@@ -46,26 +23,95 @@ namespace Underlord.EditorTools
         public const string HousesJsonPath = "Assets/_Project/Resources/Buildings/houses.json";
         public const string CityAssetsFolder = "Assets/_Project/Data/Core/Cities";
         public const string LayoutsFolder = "Assets/_Project/Resources/CityLayouts";
+        public const string CityMatsRoot = "Assets/_Project/Art/Materials/Cities";
+        public const string LightingSettingsFolder = "Assets/_Project/Settings/Lighting";
+        public const string ProcFolder = "Assets/_Project/Art/Textures/Proc";
         public const string MatAsphalt = "Assets/_Project/Art/Materials/Kit_Asphalt.mat";
         public const string MatSidewalk = "Assets/_Project/Art/Materials/Kit_Concrete_Sidewalk.mat";
         public const string MatGround = "Assets/_Project/Art/Materials/Ashford_Ground_Dirt.mat";
         public const string MatGroundAlt = "Assets/_Project/Art/Materials/CityB_Ground_Dirt.mat";
         public const string MatTrimDark = "Assets/_Project/Art/Materials/Kit_Trim_Dark.mat";
         public const string MatSky = "Assets/_Project/Art/Materials/Sky_Ashford_Dusk.mat";
+        public const string SkyEquirectTex = "Assets/_Project/Art/Textures/T_Sky_Dusk_Equirect.png";
 
         public const float RoadTop = 0.028f;
         public const float SidewalkTop = 0.012f;
         public const float BlockPadTop = 0.018f;
         public const float HouseY = BlockPadTop;
         public const float GroundMargin = 6f;
+        public const float HorizonSkirtMargin = 220f;
         private const StaticEditorFlags ProcStaticFlags = StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic | StaticEditorFlags.ReflectionProbeStatic;
 
-        // Ashford dusk basics (AshfordGreyboxBuilder night preset constants).
-        const string NightSunHex = "#8C86D8";
-        const string AmbientSkyHex = "#3B2A6B", AmbientEquatorHex = "#7A3F62", AmbientGroundHex = "#2A1830", FogHex = "#4E2B57";
-        const float NightSunIntensity = 0.30f, NightSunEulerX = 24f, NightSunEulerY = 150f, NightFogDensity = 0.0080f;
+        private struct CityVisualTheme
+        {
+            public string GroundHex, AsphaltHex, SidewalkHex, TrimHex, SkyTintHex;
+            public string SunHex, AmbientSkyHex, AmbientEquatorHex, AmbientGroundHex, FogHex;
+            public float SunIntensity, SunEulerX, SunEulerY, FogDensity, SkyExposure;
+            public float PostTemp, PostContrast, PostSaturation;
+        }
 
-        static Material _asphalt, _sidewalk, _ground, _trim;
+        private static CityVisualTheme ThemeFor(string cityId)
+        {
+            switch (cityId)
+            {
+                case "timberline": // Pine / slate Pacific-NW misty dusk
+                    return new CityVisualTheme
+                    {
+                        GroundHex = "#4C5A4C", AsphaltHex = "#44484E", SidewalkHex = "#7A8284", TrimHex = "#2F3A36", SkyTintHex = "#6E8594",
+                        SunHex = "#A2B8D4", AmbientSkyHex = "#2A3F54", AmbientEquatorHex = "#4D636A", AmbientGroundHex = "#1E2825", FogHex = "#394F5E",
+                        SunIntensity = 0.42f, SunEulerX = 28f, SunEulerY = 125f, FogDensity = 0.0085f, SkyExposure = 0.92f,
+                        PostTemp = -14f, PostContrast = 8f, PostSaturation = -8f
+                    };
+                case "caldera": // Desert red-rock fiery sunset
+                    return new CityVisualTheme
+                    {
+                        GroundHex = "#9E5E42", AsphaltHex = "#5A524E", SidewalkHex = "#B49880", TrimHex = "#4B2D22", SkyTintHex = "#A86C52",
+                        SunHex = "#FFA262", AmbientSkyHex = "#5E3242", AmbientEquatorHex = "#A65A48", AmbientGroundHex = "#3E2118", FogHex = "#7A423A",
+                        SunIntensity = 0.58f, SunEulerX = 18f, SunEulerY = 215f, FogDensity = 0.0068f, SkyExposure = 1.05f,
+                        PostTemp = 16f, PostContrast = 10f, PostSaturation = 6f
+                    };
+                case "millport": // Industrial brick & steel sodium-vapor smog
+                    return new CityVisualTheme
+                    {
+                        GroundHex = "#5E564E", AsphaltHex = "#3E3D40", SidewalkHex = "#7D7872", TrimHex = "#362C28", SkyTintHex = "#7E6A5C",
+                        SunHex = "#D89E6A", AmbientSkyHex = "#33384A", AmbientEquatorHex = "#6A564A", AmbientGroundHex = "#241E1C", FogHex = "#4E423E",
+                        SunIntensity = 0.36f, SunEulerX = 22f, SunEulerY = 165f, FogDensity = 0.0092f, SkyExposure = 0.86f,
+                        PostTemp = 6f, PostContrast = 12f, PostSaturation = -12f
+                    };
+                case "cedar_crest": // Leafy college-town indigo-gold twilight
+                    return new CityVisualTheme
+                    {
+                        GroundHex = "#5B6A4A", AsphaltHex = "#4B4B52", SidewalkHex = "#9B988E", TrimHex = "#3D342E", SkyTintHex = "#766E98",
+                        SunHex = "#C2A8E2", AmbientSkyHex = "#3A326E", AmbientEquatorHex = "#7E5674", AmbientGroundHex = "#242A22", FogHex = "#50426C",
+                        SunIntensity = 0.44f, SunEulerX = 26f, SunEulerY = 140f, FogDensity = 0.0062f, SkyExposure = 0.98f,
+                        PostTemp = -4f, PostContrast = 7f, PostSaturation = 2f
+                    };
+                case "st_jude": // Bayou parish humid moss & purple-teal evening
+                    return new CityVisualTheme
+                    {
+                        GroundHex = "#525C48", AsphaltHex = "#424646", SidewalkHex = "#8C8A7C", TrimHex = "#34322B", SkyTintHex = "#6E6684",
+                        SunHex = "#B4A6D6", AmbientSkyHex = "#2E2B56", AmbientEquatorHex = "#5E4F6A", AmbientGroundHex = "#1E261E", FogHex = "#443F5A",
+                        SunIntensity = 0.32f, SunEulerX = 20f, SunEulerY = 185f, FogDensity = 0.0098f, SkyExposure = 0.88f,
+                        PostTemp = -8f, PostContrast = 6f, PostSaturation = -4f
+                    };
+                case "new_york": // Mid-rise brownstone canyon high-contrast dusk
+                    return new CityVisualTheme
+                    {
+                        GroundHex = "#4A484C", AsphaltHex = "#3A3A40", SidewalkHex = "#848488", TrimHex = "#2A282C", SkyTintHex = "#845E78",
+                        SunHex = "#D89A8C", AmbientSkyHex = "#2B2648", AmbientEquatorHex = "#6B4258", AmbientGroundHex = "#1C1A24", FogHex = "#463048",
+                        SunIntensity = 0.38f, SunEulerX = 25f, SunEulerY = 155f, FogDensity = 0.0074f, SkyExposure = 0.94f,
+                        PostTemp = -2f, PostContrast = 14f, PostSaturation = -2f
+                    };
+                default:
+                    return new CityVisualTheme
+                    {
+                        GroundHex = "#846C58", AsphaltHex = "#504F50", SidewalkHex = "#928B82", TrimHex = "#3A3430", SkyTintHex = "#808080",
+                        SunHex = "#8C86D8", AmbientSkyHex = "#3B2A6B", AmbientEquatorHex = "#7A3F62", AmbientGroundHex = "#2A1830", FogHex = "#4E2B57",
+                        SunIntensity = 0.30f, SunEulerX = 24f, SunEulerY = 150f, FogDensity = 0.0080f, SkyExposure = 1.0f,
+                        PostTemp = -6f, PostContrast = 6f, PostSaturation = -4f
+                    };
+            }
+        }
 
         [MenuItem("Underlord/Generate F1 Cities", false, 131)]
         public static void Build()
@@ -73,7 +119,7 @@ namespace Underlord.EditorTools
             BuildAll();
         }
 
-        /// <summary>Builds all 6 procedural cities: layout, scene, layout JSON, log line.</summary>
+        /// <summary>Builds all 6 procedural cities: layout, scene, per-city palettes/lighting/post, layout JSON.</summary>
         public static void BuildAll()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -105,13 +151,12 @@ namespace Underlord.EditorTools
                 if (city == null) { Debug.LogError("[CityStructure] no CityData found for id '" + id + "'"); continue; }
                 BuildCityInternal(city, catalog);
             }
-            if (usedBuiltIn) Debug.LogWarning("[CityStructure] some city assets were missing in " + CityAssetsFolder + " - used CityStructureLayout's BuiltIn() fallback (Data/Core/Cities/*.asset untouched).");
+            if (usedBuiltIn) Debug.LogWarning("[CityStructure] some city assets were missing in " + CityAssetsFolder + " - used BuiltIn() fallback.");
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[CityStructure] done: " + CityStructureParams.ProceduralCityIds.Length + " procedural scenes under " + SceneFolder + ", layouts under " + LayoutsFolder + " (City_Ashford / City_B untouched).");
+            Debug.Log("[CityStructure] done: " + CityStructureParams.ProceduralCityIds.Length + " themed procedural scenes under " + SceneFolder + " (City_Ashford / City_B untouched).");
         }
 
-        /// <summary>Builds one city by id (public entry for tooling).</summary>
         public static void BuildCity(string id)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -121,7 +166,7 @@ namespace Underlord.EditorTools
             }
             if (!CityStructureParams.IsProceduralCity(id))
             {
-                Debug.LogError("[CityStructure] '" + id + "' is not a procedural city (allowed: " + string.Join(", ", CityStructureParams.ProceduralCityIds) + "). Ashford and Red Mesa are hand-built and never touched.");
+                Debug.LogError("[CityStructure] '" + id + "' is not a procedural city. Ashford and Red Mesa are hand-built and never touched.");
                 return;
             }
             string housesJsonFull = FullPath(HousesJsonPath);
@@ -135,7 +180,7 @@ namespace Underlord.EditorTools
             if (city == null)
             {
                 List<CityInput> fallback = CityAssetReader.BuiltIn();
-                for (int i = 0; i < fallback.Count; i++) if (fallback[i].Id == id) city = fallback[i];
+                for (int f = 0; f < fallback.Count; f++) if (fallback[f].Id == id) city = fallback[f];
             }
             if (city == null) { Debug.LogError("[CityStructure] no CityData input for id '" + id + "'"); return; }
             BuildCityInternal(city, catalog);
@@ -143,9 +188,6 @@ namespace Underlord.EditorTools
             AssetDatabase.Refresh();
         }
 
-        // =====================================================================================================
-        //  ONE CITY
-        // =====================================================================================================
         private static void BuildCityInternal(CityInput city, HouseCatalog catalog)
         {
             LayoutParams p = CityStructureParams.ForCity(city);
@@ -153,7 +195,6 @@ namespace Underlord.EditorTools
             string sceneName = CityStructureParams.SceneNameFor(city.Id);
             string scenePath = SceneFolder + "/" + sceneName + ".unity";
 
-            // Safety: never overwrite the two hand-built scenes.
             if (scenePath == "Assets/_Project/Scenes/City_Ashford.unity" || scenePath == "Assets/_Project/Scenes/City_B.unity")
             {
                 Debug.LogError("[CityStructure] refusing to overwrite hand-built scene " + scenePath);
@@ -162,9 +203,14 @@ namespace Underlord.EditorTools
 
             EnsureFolder(LayoutsFolder);
             EnsureFolder(SceneFolder);
+            EnsureFolder(CityMatsRoot);
+            EnsureFolder(LightingSettingsFolder);
+
+            CityVisualTheme theme = ThemeFor(city.Id);
+            Material matGround, matAsphalt, matSidewalk, matTrim, matSky;
+            BuildCityMaterials(city.Id, theme, out matGround, out matAsphalt, out matSidewalk, out matTrim, out matSky);
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            LoadMaterials();
             int warnings = 0;
 
             GameObject root = new GameObject("CityProc");
@@ -173,11 +219,12 @@ namespace Underlord.EditorTools
             rootT.rotation = Quaternion.identity;
             rootT.localScale = Vector3.one;
 
-            // ---- ground slab ----
+            // ---- ground slab + wide surrounding horizon skirt (eliminates floating-slab void) ----
             Transform ground = Group("Ground", rootT);
-            Box("Ground_Slab", ground, -GroundMargin, layout.WidthM + GroundMargin, -0.5f, 0f, -GroundMargin, layout.HeightM + GroundMargin, _ground);
+            Box("Ground_Slab", ground, -GroundMargin, layout.WidthM + GroundMargin, -0.5f, 0f, -GroundMargin, layout.HeightM + GroundMargin, matGround);
+            Box("Horizon_Skirt", ground, -HorizonSkirtMargin, layout.WidthM + HorizonSkirtMargin, -0.60f, -0.10f, -HorizonSkirtMargin, layout.HeightM + HorizonSkirtMargin, matGround);
 
-            // ---- districts (roots exist even before houses) ----
+            // ---- districts ----
             Transform[] districtRoots = new Transform[layout.Districts.Count];
             for (int d = 0; d < layout.Districts.Count; d++)
             {
@@ -189,19 +236,19 @@ namespace Underlord.EditorTools
             for (int i = 0; i < layout.RoadRects.Count; i++)
             {
                 LayoutRect r = layout.RoadRects[i];
-                Box("Road_" + i.ToString("0000"), roads, r.XMin, r.XMax, 0f, RoadTop, r.ZMin, r.ZMax, _asphalt);
+                Box("Road_" + i.ToString("0000"), roads, r.XMin, r.XMax, 0f, RoadTop, r.ZMin, r.ZMax, matAsphalt);
             }
             Transform walks = Group("Sidewalks", rootT);
             for (int i = 0; i < layout.SidewalkRects.Count; i++)
             {
                 LayoutRect r = layout.SidewalkRects[i];
-                Box("Walk_" + i.ToString("0000"), walks, r.XMin, r.XMax, 0f, SidewalkTop, r.ZMin, r.ZMax, _sidewalk);
+                Box("Walk_" + i.ToString("0000"), walks, r.XMin, r.XMax, 0f, SidewalkTop, r.ZMin, r.ZMax, matSidewalk);
             }
             Transform blocksT = Group("Blocks", rootT);
             for (int i = 0; i < layout.BlockRects.Count; i++)
             {
                 LayoutRect r = layout.BlockRects[i];
-                Box("BlockPad_" + i.ToString("0000"), blocksT, r.XMin, r.XMax, 0f, BlockPadTop, r.ZMin, r.ZMax, _sidewalk);
+                Box("BlockPad_" + i.ToString("0000"), blocksT, r.XMin, r.XMax, 0f, BlockPadTop, r.ZMin, r.ZMax, matSidewalk);
             }
 
             // ---- lamps ----
@@ -210,9 +257,7 @@ namespace Underlord.EditorTools
             {
                 LayoutLamp l = layout.Lamps[i];
                 string n = "Lamp_" + i.ToString("000") + "_";
-                // pole
-                Box(n + "Pole", lampsT, l.X - 0.08f, l.X + 0.08f, 0f, 5.4f, l.Z - 0.08f, l.Z + 0.08f, _trim);
-                // head: 0.44 x 0.12 x 1.0 box reaching from the pole toward the block (local +Z = yaw)
+                Box(n + "Pole", lampsT, l.X - 0.08f, l.X + 0.08f, 0f, 5.4f, l.Z - 0.08f, l.Z + 0.08f, matTrim);
                 GameObject head = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 head.name = n + "Head";
                 head.transform.SetParent(lampsT, false);
@@ -221,10 +266,10 @@ namespace Underlord.EditorTools
                 head.transform.position = new Vector3(l.X + fx * 0.45f, 5.34f, l.Z + fz * 0.45f);
                 head.transform.rotation = Quaternion.Euler(0f, l.YawDeg, 0f);
                 head.transform.localScale = new Vector3(0.44f, 0.12f, 1.0f);
-                FinishPrimitive(head, _trim);
+                FinishPrimitive(head, matTrim);
             }
 
-            // ---- houses under District_<id> ----
+            // ---- houses ----
             int modelsMissing = 0;
             for (int i = 0; i < layout.Houses.Count; i++)
             {
@@ -235,7 +280,7 @@ namespace Underlord.EditorTools
                 if (model == null)
                 {
                     modelsMissing++;
-                    if (modelsMissing <= 3) Debug.LogWarning("[CityStructure] " + city.Id + ": house model missing " + modelPath + " (run Underlord/Import Houses) - skipped");
+                    if (modelsMissing <= 3) Debug.LogWarning("[CityStructure] " + city.Id + ": house model missing " + modelPath + " - skipped");
                     continue;
                 }
                 GameObject go = PrefabUtility.InstantiatePrefab(model, scene) as GameObject;
@@ -246,81 +291,158 @@ namespace Underlord.EditorTools
                 go.transform.localRotation = Quaternion.Euler(0f, h.YawDeg, 0f);
                 go.transform.localScale = new Vector3(h.Scale, h.Scale, h.Scale);
                 go.layer = 0;
-                GameObjectUtility.SetStaticEditorFlags(go, ProcStaticFlags); // no colliders: structure pass
+                GameObjectUtility.SetStaticEditorFlags(go, ProcStaticFlags);
             }
-            if (modelsMissing > 0) { warnings++; Debug.LogWarning("[CityStructure] " + city.Id + ": " + modelsMissing + " house model(s) missing - scene kept without them"); }
+            if (modelsMissing > 0) { warnings++; Debug.LogWarning("[CityStructure] " + city.Id + ": " + modelsMissing + " house model(s) missing"); }
 
-            // ---- lighting (Ashford dusk basics) ----
-            BuildLighting(rootT);
+            // ---- per-city lighting, reflection probe & post volume ----
+            BuildLighting(rootT, sceneName, layout, theme, matSky);
 
-            // ---- save scene ----
             EditorSceneManager.MarkSceneDirty(scene);
             bool saved = EditorSceneManager.SaveScene(scene, scenePath);
 
-            // ---- layout JSON ----
             string jsonPath = FullPath(LayoutsFolder + "/" + city.Id + ".json");
-            string json = CityLayoutJson.Serialize(layout);
-            File.WriteAllText(jsonPath, json);
+            File.WriteAllText(jsonPath, CityLayoutJson.Serialize(layout));
 
-            int districtsWithBlocks = 0, districtsWithHouses = 0;
-            for (int d = 0; d < layout.Districts.Count; d++)
-            {
-                if (layout.Districts[d].BlockCount > 0) districtsWithBlocks++;
-                if (layout.Districts[d].LotCount > 0) districtsWithHouses++;
-            }
-            Debug.Log("[CityStructure] " + city.Id + ": blocks " + layout.Blocks.Count + ", districts " + districtsWithBlocks + "/" + layout.Districts.Count
-                + ", lots " + layout.Lots.Count + ", houses " + layout.Houses.Count + ", road rects " + layout.RoadRects.Count
-                + ", street coverage " + (layout.StreetCoverage * 100f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%"
-                + ", deterministic hash 0x" + layout.Hash.ToString("X16", System.Globalization.CultureInfo.InvariantCulture)
-                + "; scene " + scenePath + (saved ? " saved" : " SAVE FAILED"));
-            Debug.Log("[CityStructure] " + city.Id + ": map " + layout.WidthM.ToString("0.#") + " x " + layout.HeightM.ToString("0.#") + " m, sidewalk rects " + layout.SidewalkRects.Count
-                + ", block pads " + layout.BlockRects.Count + ", lamps " + layout.Lamps.Count + ", edges " + layout.Edges.Count
-                + ", sidewalk coverage " + (layout.SidewalkCoverage * 100f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%, block coverage " + (layout.BlockCoverage * 100f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%"
-                + ", districts with houses " + districtsWithHouses + "/" + layout.Districts.Count + ", layout JSON " + LayoutsFolder + "/" + city.Id + ".json, warnings=" + warnings);
+            Debug.Log("[CityStructure] " + city.Id + ": themed palette (ground " + theme.GroundHex + ", fog " + theme.FogHex
+                + ", sun " + theme.SunHex + " @ " + theme.SunIntensity.ToString("F2") + "), blocks " + layout.Blocks.Count
+                + ", houses " + layout.Houses.Count + ", scene " + scenePath + (saved ? " saved" : " SAVE FAILED") + ", warnings=" + warnings);
             if (!saved) Debug.LogError("[CityStructure] SaveScene failed for " + scenePath);
         }
 
-        private static void BuildLighting(Transform root)
+        private static void BuildCityMaterials(string cityId, CityVisualTheme theme,
+            out Material matGround, out Material matAsphalt, out Material matSidewalk, out Material matTrim, out Material matSky)
+        {
+            string dir = CityMatsRoot + "/" + cityId;
+            EnsureFolder(dir);
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+            Shader pano = Shader.Find("Skybox/Panoramic");
+
+            matGround = MakeCityPbrMat(dir + "/M_" + cityId + "_Ground.mat", lit, theme.GroundHex, "DustGround", 24f, 24f, 0.80f, 1.0f);
+            matAsphalt = MakeCityPbrMat(dir + "/M_" + cityId + "_Asphalt.mat", lit, theme.AsphaltHex, "Asphalt", 8f, 8f, 1.05f, 1.0f);
+            matSidewalk = MakeCityPbrMat(dir + "/M_" + cityId + "_Sidewalk.mat", lit, theme.SidewalkHex, "Sidewalk", 8f, 8f, 0.90f, 0.90f);
+            matTrim = MakeCityPbrMat(dir + "/M_" + cityId + "_Trim.mat", lit, theme.TrimHex, "Wood", 2f, 2f, 0.75f, 0.85f);
+
+            string skyPath = dir + "/Sky_" + cityId + ".mat";
+            matSky = AssetDatabase.LoadAssetAtPath<Material>(skyPath);
+            if (pano != null)
+            {
+                if (matSky == null)
+                {
+                    matSky = new Material(pano);
+                    matSky.name = "Sky_" + cityId;
+                    AssetDatabase.CreateAsset(matSky, skyPath);
+                }
+                else if (matSky.shader != pano) matSky.shader = pano;
+                Texture2D skyTex = AssetDatabase.LoadAssetAtPath<Texture2D>(SkyEquirectTex);
+                if (skyTex != null) matSky.SetTexture("_MainTex", skyTex);
+                matSky.SetColor("_Tint", ParseHex(theme.SkyTintHex));
+                matSky.SetFloat("_Exposure", theme.SkyExposure);
+                EditorUtility.SetDirty(matSky);
+            }
+            if (matSky == null) matSky = AssetDatabase.LoadAssetAtPath<Material>(MatSky);
+        }
+
+        private static Material MakeCityPbrMat(string path, Shader lit, string hex, string surface, float tileX, float tileY, float bump, float occ)
+        {
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(lit);
+                mat.name = Path.GetFileNameWithoutExtension(path);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (mat.shader != lit) mat.shader = lit;
+
+            mat.SetColor("_BaseColor", ParseHex(hex));
+            Texture baseTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + surface + "_Base.png");
+            Texture nrmTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + surface + "_Normal.png");
+            Texture msTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + surface + "_MetSmooth.png");
+            Texture occTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + surface + "_Occ.png");
+
+            if (baseTex != null) { mat.SetTexture("_BaseMap", baseTex); mat.SetTextureScale("_BaseMap", new Vector2(tileX, tileY)); }
+            if (nrmTex != null) { mat.SetTexture("_BumpMap", nrmTex); mat.SetFloat("_BumpScale", bump); mat.EnableKeyword("_NORMALMAP"); }
+            if (occTex != null) { mat.SetTexture("_OcclusionMap", occTex); mat.SetFloat("_OcclusionStrength", occ); mat.EnableKeyword("_OCCLUSIONMAP"); }
+            if (msTex != null) { mat.SetTexture("_MetallicGlossMap", msTex); mat.EnableKeyword("_METALLICSPECGLOSSMAP"); mat.SetFloat("_SmoothnessTextureChannel", 0f); }
+            mat.SetFloat("_Metallic", 0f);
+            mat.SetFloat("_Smoothness", 1f);
+            mat.SetFloat("_WorkflowMode", 1f);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void BuildLighting(Transform root, string sceneName, CityLayout layout, CityVisualTheme theme, Material sky)
         {
             Transform lighting = Group("Lighting", root);
             GameObject sunGo = new GameObject("Sun");
             sunGo.transform.SetParent(lighting, false);
-            sunGo.transform.localRotation = Quaternion.Euler(NightSunEulerX, NightSunEulerY, 0f);
+            sunGo.transform.localRotation = Quaternion.Euler(theme.SunEulerX, theme.SunEulerY, 0f);
             Light sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = ParseHex(NightSunHex);
-            sun.intensity = NightSunIntensity;
+            sun.color = ParseHex(theme.SunHex);
+            sun.intensity = theme.SunIntensity;
             sun.shadows = LightShadows.Soft;
             RenderSettings.sun = sun;
-            Material sky = AssetDatabase.LoadAssetAtPath<Material>(MatSky);
+
             if (sky != null) RenderSettings.skybox = sky;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = ParseHex(AmbientSkyHex);
-            RenderSettings.ambientEquatorColor = ParseHex(AmbientEquatorHex);
-            RenderSettings.ambientGroundColor = ParseHex(AmbientGroundHex);
+            RenderSettings.ambientSkyColor = ParseHex(theme.AmbientSkyHex);
+            RenderSettings.ambientEquatorColor = ParseHex(theme.AmbientEquatorHex);
+            RenderSettings.ambientGroundColor = ParseHex(theme.AmbientGroundHex);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = ParseHex(FogHex);
-            RenderSettings.fogDensity = NightFogDensity;
-        }
+            RenderSettings.fogColor = ParseHex(theme.FogHex);
+            RenderSettings.fogDensity = theme.FogDensity;
 
-        // =====================================================================================================
-        //  HELPERS
-        // =====================================================================================================
-        private static void LoadMaterials()
-        {
-            _asphalt = LoadMat(MatAsphalt, "asphalt");
-            _sidewalk = LoadMat(MatSidewalk, "sidewalk");
-            _ground = LoadMat(MatGround, "ground");
-            if (_ground == null) _ground = LoadMat(MatGroundAlt, "ground alt");
-            _trim = LoadMat(MatTrimDark, "trim dark");
-        }
+            // City-wide realtime reflection probe (OnAwake)
+            GameObject probeGo = new GameObject("ReflectionProbe_City");
+            probeGo.transform.SetParent(lighting, false);
+            probeGo.transform.position = new Vector3(layout.WidthM * 0.5f, 8f, layout.HeightM * 0.5f);
+            ReflectionProbe rp = probeGo.AddComponent<ReflectionProbe>();
+            rp.mode = ReflectionProbeMode.Realtime;
+            rp.refreshMode = ReflectionProbeRefreshMode.OnAwake;
+            rp.resolution = 128;
+            rp.hdr = true;
+            rp.boxProjection = false;
+            rp.size = new Vector3(layout.WidthM + 40f, 40f, layout.HeightM + 40f);
 
-        private static Material LoadMat(string path, string label)
-        {
-            Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (m == null) Debug.LogWarning("[CityStructure] material missing: " + path + " (" + label + ") - primitives keep the default material");
-            return m;
+            // Per-city URP global post-processing Volume
+            string profilePath = LightingSettingsFolder + "/" + sceneName + "_PostProfile.asset";
+            VolumeProfile profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(profilePath);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, profilePath);
+            }
+            Tonemapping tone;
+            if (!profile.TryGet(out tone)) { tone = profile.Add<Tonemapping>(true); AssetDatabase.AddObjectToAsset(tone, profile); }
+            tone.mode.overrideState = true; tone.mode.value = TonemappingMode.ACES;
+
+            ColorAdjustments ca;
+            if (!profile.TryGet(out ca)) { ca = profile.Add<ColorAdjustments>(true); AssetDatabase.AddObjectToAsset(ca, profile); }
+            ca.contrast.overrideState = true; ca.contrast.value = theme.PostContrast;
+            ca.saturation.overrideState = true; ca.saturation.value = theme.PostSaturation;
+
+            WhiteBalance wb;
+            if (!profile.TryGet(out wb)) { wb = profile.Add<WhiteBalance>(true); AssetDatabase.AddObjectToAsset(wb, profile); }
+            wb.temperature.overrideState = true; wb.temperature.value = theme.PostTemp;
+
+            Bloom bloom;
+            if (!profile.TryGet(out bloom)) { bloom = profile.Add<Bloom>(true); AssetDatabase.AddObjectToAsset(bloom, profile); }
+            bloom.threshold.overrideState = true; bloom.threshold.value = 1.2f;
+            bloom.intensity.overrideState = true; bloom.intensity.value = 0.28f;
+
+            Vignette vig;
+            if (!profile.TryGet(out vig)) { vig = profile.Add<Vignette>(true); AssetDatabase.AddObjectToAsset(vig, profile); }
+            vig.intensity.overrideState = true; vig.intensity.value = 0.22f;
+            EditorUtility.SetDirty(profile);
+
+            GameObject volGo = new GameObject("PostVolume_City");
+            volGo.transform.SetParent(lighting, false);
+            Volume vol = volGo.AddComponent<Volume>();
+            vol.isGlobal = true;
+            vol.priority = 1f;
+            vol.sharedProfile = profile;
         }
 
         private static Transform Group(string name, Transform parent)

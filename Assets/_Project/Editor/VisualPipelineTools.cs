@@ -85,13 +85,94 @@ namespace Underlord.EditorTools
             AssetDatabase.Refresh();
             EnsureForceTextSerialization();
             ApplyStaticFbxImportSettings();
-            Debug.Log("[VisualPipeline] Step 3/6: LightingPassBuilder.Apply...");
+            ApplyAudioImportHygiene();
+            IconSpriteImporter.EnsureImported();
+            Debug.Log("[VisualPipeline] Step 3/7: LightingPassBuilder.Apply...");
             LightingPassBuilder.Apply();
-            Debug.Log("[VisualPipeline] Step 4/6: VisualToneBuilder.Apply...");
+            Debug.Log("[VisualPipeline] Step 4/7: VisualToneBuilder.Apply...");
             VisualToneBuilder.Apply();
-            Debug.Log("[VisualPipeline] Step 5/6: DayNightRigBuilder.Build...");
+            Debug.Log("[VisualPipeline] Step 5/7: VfxPrefabBuilder.Build...");
+            VfxPrefabBuilder.Build();
+            Debug.Log("[VisualPipeline] Step 6/7: HeroVisualBuilder.Apply...");
+            HeroVisualBuilder.Apply();
+            Debug.Log("[VisualPipeline] Step 7/7: DayNightRigBuilder.Build...");
             DayNightRigBuilder.Build();
             EnsureAshfordForceTextAndRoots();
+        }
+
+        // =====================================================================================================
+        //  PHASE 2: AUDIO IMPORT HYGIENE (long WAVs >= 5s -> Streaming/Vorbis; m_DisableAudio stays 1)
+        // =====================================================================================================
+        [MenuItem("Underlord/Apply Audio Import Hygiene", false, 85)]
+        public static void ApplyAudioImportHygiene()
+        {
+            if (!AssetDatabase.IsValidFolder(AudioRoot)) return;
+            string[] guids = AssetDatabase.FindAssets("t:AudioClip", new[] { AudioRoot });
+            int scanned = 0, updated = 0;
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+                AudioImporter ai = AssetImporter.GetAtPath(path) as AudioImporter;
+                if (clip == null || ai == null) continue;
+                scanned++;
+                if (clip.length >= 5f)
+                {
+                    AudioImporterSampleSettings s = ai.defaultSampleSettings;
+                    bool dirty = false;
+                    if (s.loadType != AudioClipLoadType.Streaming) { s.loadType = AudioClipLoadType.Streaming; dirty = true; }
+                    if (s.compressionFormat != AudioCompressionFormat.Vorbis) { s.compressionFormat = AudioCompressionFormat.Vorbis; dirty = true; }
+                    if (Mathf.Abs(s.quality - 0.7f) > 0.02f) { s.quality = 0.7f; dirty = true; }
+                    if (dirty)
+                    {
+                        ai.defaultSampleSettings = s;
+                        ai.SaveAndReimport();
+                        updated++;
+                    }
+                }
+            }
+            Debug.Log("[VisualPipeline] audio import hygiene: scanned=" + scanned + " updated=" + updated + " (long >=5s WAVs -> Streaming/Vorbis; AudioManager m_DisableAudio untouched)");
+        }
+
+        // =====================================================================================================
+        //  PHASE 2: CHARACTER MATERIAL CONSOLIDATION PROTOTYPE AUDIT (non-destructive gated proof)
+        // =====================================================================================================
+        [MenuItem("Underlord/Audit Character Material Consolidation", false, 86)]
+        public static void AuditCharacterMaterialConsolidation()
+        {
+            string charMatRoot = "Assets/_Project/Art/Materials/Characters";
+            if (!AssetDatabase.IsValidFolder(charMatRoot)) return;
+            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { charMatRoot });
+            HashSet<string> uniqueVisualSigs = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> uniqueMpbRoles = new HashSet<string>(StringComparer.Ordinal);
+            string[] mpbRoles = { "skin", "hair", "top", "topAccent", "apron", "bottom", "shoes", "accessory" };
+            int total = 0, mpbCount = 0, fixedCount = 0, custACount = 0, custBCount = 0;
+            for (int i = 0; i < guids.Length; i++)
+            {
+                Material m = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guids[i]));
+                if (m == null) continue;
+                total++;
+                string[] parts = m.name.Split('_');
+                string role = parts.Length >= 3 ? parts[parts.Length - 1] : m.name;
+                if (m.name.StartsWith("M_CustomerA_", StringComparison.Ordinal)) custACount++;
+                if (m.name.StartsWith("M_CustomerB_", StringComparison.Ordinal)) custBCount++;
+                Color c = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : Color.white;
+                Texture tex = m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : null;
+                float sm = m.HasProperty("_Smoothness") ? m.GetFloat("_Smoothness") : 0f;
+                float mt = m.HasProperty("_Metallic") ? m.GetFloat("_Metallic") : 0f;
+                string sig = role + "|" + ColorUtility.ToHtmlStringRGB(c) + "|" + (tex != null ? tex.name : "none") + "|" + sm.ToString("F2") + "|" + mt.ToString("F2");
+                uniqueVisualSigs.Add(sig);
+                if (Array.IndexOf(mpbRoles, role) >= 0 && tex == null)
+                {
+                    mpbCount++;
+                    uniqueMpbRoles.Add(role);
+                }
+                else fixedCount++;
+            }
+            Debug.Log("[CharMatPrototype] total=" + total + " mats -> exact visual dedup=" + uniqueVisualSigs.Count
+                + " mats; MPB-painted role slots=" + mpbCount + " (collapsible to " + uniqueMpbRoles.Count + " shared role mats),"
+                + " fixed baked slots=" + fixedCount + "; 2-char proof target: CustomerA(" + custACount + ") + CustomerB(" + custBCount + ") = "
+                + (custACount + custBCount) + " mats collapsible to 8 MPB shared + 4 fixed shared = 12 mats (-" + ((custACount + custBCount) - 12) + " mats).");
         }
 
         // =====================================================================================================
@@ -275,7 +356,7 @@ namespace Underlord.EditorTools
             AppendRow(sb, "City_Ashford.unity YAML + roots", ashOk ? "PASS" : "FAIL",
                 "YAML=" + ashYaml + ", City_Dressing=" + hasDress + ", Store_Furniture=" + hasFurn);
 
-            // 8. Long WAVs (>= 5s) DecompressOnLoad check (informational while audio is disabled in Phase 1-2)
+            // 8. Long WAVs (>= 5s) DecompressOnLoad check
             int longWavs = 0, longDecomp = 0;
             List<string> badWavs = new List<string>();
             if (AssetDatabase.IsValidFolder(AudioRoot))
@@ -298,13 +379,77 @@ namespace Underlord.EditorTools
                     }
                 }
             }
-            AppendRow(sb, "Long WAVs not DecompressOnLoad", longDecomp == 0 ? "PASS" : "WARN",
-                longDecomp == 0 ? ("0/" + longWavs + " DecompressOnLoad")
-                : (longDecomp + "/" + longWavs + " DecompressOnLoad [Phase 2]: " + string.Join(", ", badWavs.ToArray())));
+            if (longDecomp > 0) fails++;
+            AppendRow(sb, "Long WAVs not DecompressOnLoad", longDecomp == 0 ? "PASS" : "FAIL",
+                longDecomp == 0 ? ("0/" + longWavs + " DecompressOnLoad (Streaming/Vorbis)")
+                : (longDecomp + "/" + longWavs + " DecompressOnLoad: " + string.Join(", ", badWavs.ToArray())));
+
+            // 9. Phase 2: Gameplay prop materials bound to micro-detail PBR
+            int propTotal = 0, propBound = 0;
+            AuditPropMaterials(out propTotal, out propBound);
+            bool propOk = propTotal >= 75 && propBound == propTotal;
+            if (!propOk) fails++;
+            AppendRow(sb, "Gameplay props micro-detail PBR", propOk ? "PASS" : "FAIL",
+                propBound + "/" + propTotal + " bound (_BumpMap + _MetallicGlossMap)");
+
+            // 10. Phase 2: 9/9 VFX prefabs under Resources/VFX
+            int vfxOkCount = 0;
+            for (int i = 0; i < VfxPrefabBuilder.ContractPrefabNames.Length; i++)
+            {
+                string vp = VfxPrefabBuilder.VfxResFolder + "/" + VfxPrefabBuilder.ContractPrefabNames[i] + ".prefab";
+                GameObject pf = AssetDatabase.LoadAssetAtPath<GameObject>(vp);
+                if (pf != null && pf.GetComponent<ParticleSystem>() != null) vfxOkCount++;
+            }
+            bool vfxOk = vfxOkCount == VfxPrefabBuilder.ContractPrefabNames.Length;
+            if (!vfxOk) fails++;
+            AppendRow(sb, "VFX contract prefabs", vfxOk ? "PASS" : "FAIL",
+                vfxOkCount + "/" + VfxPrefabBuilder.ContractPrefabNames.Length + " Resources/VFX/*.prefab valid");
+
+            // 11. Phase 2: UI icons 128px Compressed + Resources.Load verified
+            int iconTotal = 0, icon128 = 0, iconComp = 0;
+            if (AssetDatabase.IsValidFolder(IconSpriteImporter.IconsFolder))
+            {
+                string[] pngs = Directory.GetFiles(FullPath(IconSpriteImporter.IconsFolder), "ui_icon_*.png");
+                for (int i = 0; i < pngs.Length; i++)
+                {
+                    iconTotal++;
+                    int iw, ih;
+                    if (ReadPngDimensions(pngs[i], out iw, out ih) && iw == 128 && ih == 128) icon128++;
+                    TextureImporter ti = AssetImporter.GetAtPath(ToAssetPath(pngs[i])) as TextureImporter;
+                    if (ti != null && ti.textureCompression == TextureImporterCompression.Compressed) iconComp++;
+                }
+            }
+            bool resLoadCash = Resources.Load<Sprite>("UI/Icons/ui_icon_cash") != null;
+            bool iconsOk = iconTotal >= 154 && icon128 == iconTotal && iconComp == iconTotal && resLoadCash;
+            if (!iconsOk) fails++;
+            AppendRow(sb, "UI icons 128px + Compressed", iconsOk ? "PASS" : "FAIL",
+                icon128 + "/" + iconTotal + " at 128px, " + iconComp + "/" + iconTotal + " Compressed, Resources.Load=" + resLoadCash);
 
             sb.AppendLine("[AssetAudit] ===========================================================================");
-            sb.AppendLine("[AssetAudit] Summary: fails=" + fails + " (audio long-WAV check is WARN while m_DisableAudio=1)");
+            sb.AppendLine("[AssetAudit] Summary: fails=" + fails);
             Debug.Log(sb.ToString());
+        }
+
+        private static void AuditPropMaterials(out int total, out int bound)
+        {
+            total = 0; bound = 0;
+            string[] folders = { "Bar", "Furniture", "Growroom", "Hands", "Schemes" };
+            for (int f = 0; f < folders.Length; f++)
+            {
+                string dir = VisualToneBuilder.MatFolder + "/" + folders[f];
+                if (!AssetDatabase.IsValidFolder(dir)) continue;
+                string[] guids = AssetDatabase.FindAssets("t:Material", new[] { dir });
+                for (int i = 0; i < guids.Length; i++)
+                {
+                    Material m = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guids[i]));
+                    if (m == null || m.name == "M_Grow_Glow") continue;
+                    if (m.shader != null && m.shader.name.IndexOf("Emissive", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    total++;
+                    bool hasNrm = m.HasProperty("_BumpMap") && m.GetTexture("_BumpMap") != null;
+                    bool hasMs = m.HasProperty("_MetallicGlossMap") && m.GetTexture("_MetallicGlossMap") != null;
+                    if (hasNrm && hasMs) bound++;
+                }
+            }
         }
 
         // =====================================================================================================

@@ -1,0 +1,16 @@
+# UNDERLORD Hero Materials: Prop_Hero_PowerPole
+newmtl M_Pole_Wood
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Pole_Metal
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Pole_Ceramic
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
