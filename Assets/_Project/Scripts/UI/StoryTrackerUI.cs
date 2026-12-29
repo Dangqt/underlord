@@ -105,6 +105,12 @@ namespace Underlord.UI
             if (_subscribed) return;
             GameEvents.OnStoryStepChanged += HandleStoryStepChanged;
             GameEvents.OnStateReplaced += HandleStateReplaced;
+            GameEvents.OnBottlesChanged += HandleBottlesChanged;
+            GameEvents.OnIngredientsChanged += HandleIngredientsChanged;
+            GameEvents.OnCashChanged += HandleCashChanged;
+            GameEvents.OnXpChanged += HandleXpChanged;
+            GameEvents.OnLevelUp += HandleLevelUp;
+            GameEvents.OnTimeChanged += HandleTimeChanged;
             _subscribed = true;
         }
 
@@ -113,8 +119,21 @@ namespace Underlord.UI
             if (!_subscribed) return;
             GameEvents.OnStoryStepChanged -= HandleStoryStepChanged;
             GameEvents.OnStateReplaced -= HandleStateReplaced;
+            GameEvents.OnBottlesChanged -= HandleBottlesChanged;
+            GameEvents.OnIngredientsChanged -= HandleIngredientsChanged;
+            GameEvents.OnCashChanged -= HandleCashChanged;
+            GameEvents.OnXpChanged -= HandleXpChanged;
+            GameEvents.OnLevelUp -= HandleLevelUp;
+            GameEvents.OnTimeChanged -= HandleTimeChanged;
             _subscribed = false;
         }
+
+        private void HandleBottlesChanged(int carried, int crate) { if (IsShowing) Refresh(); }
+        private void HandleIngredientsChanged(string id, int count) { if (IsShowing) Refresh(); }
+        private void HandleCashChanged(int clean, int dirty) { if (IsShowing) Refresh(); }
+        private void HandleXpChanged(int xp, int level) { if (IsShowing) Refresh(); }
+        private void HandleLevelUp(int level) { if (IsShowing) Refresh(); }
+        private void HandleTimeChanged(long tick) { if (IsShowing) Refresh(); }
 
         // ------------------------------------------------------------------ events
 
@@ -163,7 +182,9 @@ namespace Underlord.UI
 
             SetText(chapterText, StoryFormat.ChapterLine(step.Chapter, step.ChapterTitle));
             SetText(titleText, StoryFormat.ObjectiveLine(step.Title));
-            SetText(detailText, StoryFormat.DetailLine(step.Detail));
+            EnsureHintFit();
+            string liveHint = BuildLiveHint(gm, step);
+            SetText(detailText, string.IsNullOrEmpty(liveHint) ? StoryFormat.DetailLine(step.Detail) : liveHint);
 
             if (autonomyText != null)
             {
@@ -185,6 +206,114 @@ namespace Underlord.UI
         /// id (independent of the 0/1-based convention of StoryStepIndex); falls back to
         /// StoryStepIndex + 1 when the lookup finds nothing.
         /// </summary>
+        private bool _hintFitted;
+
+        private void EnsureHintFit()
+        {
+            if (_hintFitted) return;
+            _hintFitted = true;
+            if (titleText != null)
+            {
+                titleText.horizontalOverflow = HorizontalWrapMode.Wrap;
+                titleText.verticalOverflow = VerticalWrapMode.Truncate;
+            }
+            if (detailText != null)
+            {
+                detailText.horizontalOverflow = HorizontalWrapMode.Wrap;
+                detailText.verticalOverflow = VerticalWrapMode.Truncate;
+                RectTransform rt = detailText.rectTransform;
+                if (rt != null && rt.sizeDelta.y < 68f)
+                    rt.sizeDelta = new Vector2(rt.sizeDelta.x, 68f);
+            }
+        }
+
+        /// <summary>
+        /// Actionable, live-progress guidance for the active story step (exact location, keys, and
+        /// live counts from Core state) so the player always knows what to do next.
+        /// </summary>
+        private static string BuildLiveHint(GameManager gm, StoryStepDef step)
+        {
+            if (gm == null || gm.State == null || gm.State.player == null || step == null) return "";
+            PlayerProgress p = gm.State.player;
+            BalanceConfig cfg = gm.Config;
+            bool shopOpen = cfg == null || gm.IsShopOpenNow;
+            int bottles = gm.BottleCount;
+            int ingredients = IngredientStocks.Total(p.ingredients);
+            string id = step.Id ?? "";
+
+            switch (id)
+            {
+                case "setup":
+                    if (!shopOpen)
+                        return "Shops closed now — walk to Motel bed [E] to Sleep until 07:00.";
+                    if (bottles <= 0 && ingredients <= 0)
+                        return "Go to Hardware Store (Main St) → [E] counter → buy Bourbon ($10) + 1 Mix-in.";
+                    if (bottles > 0 && ingredients <= 0)
+                        return "Bourbon OK · Need 1 Mix-in — at Hardware Store [E], pick any mix-in & press [Enter].";
+                    return "Mix-in OK · Need Bourbon — at Hardware Store [E], buy Small-Batch Bourbon ($10).";
+
+                case "first_sale":
+                    if (bottles <= 0)
+                        return "Alley Still (behind Rusty Spur): [E] load base, hold [X] pour, tap [S] shake, [E] collect.";
+                    return "Bottle ready! Walk to Rusty Spur bar/customer → press [E] at the till to sell it.";
+
+                case "dirty_100":
+                {
+                    int target = cfg != null && cfg.darleneCutInCost > 0 ? cfg.darleneCutInCost : 100;
+                    string carry = bottles > 0
+                        ? "Carrying " + bottles + " — sell at Rusty Spur till [E]."
+                        : "Mix at Alley Still [E] & sell at Rusty Spur till.";
+                    return "Dirty cash: $" + p.dirtyCash + " / $" + target + " · " + carry;
+                }
+
+                case "recruit_darlene":
+                    return "Enter The Rusty Spur → back room → talk to Darlene [E] to cut her in.";
+
+                case "assign_darlene":
+                    return "Behind The Rusty Spur bar → press [E] at the Back-Room Crate to put Darlene to work.";
+
+                case "buy_spur":
+                    return "Talk to Randy behind The Rusty Spur bar [E] to buy the bar as your laundering front.";
+
+                case "first_launder":
+                    return "Walk to your Motel Room bed → press [E] to Sleep until morning so the Spur launders cash.";
+
+                case "tribute":
+                {
+                    int quota = cfg != null && cfg.baseTribute > 0 ? cfg.baseTribute : 1000;
+                    return "Clean cash: $" + p.cleanCash + " / $" + quota + " — Sleep to launder dirty cash, pay Tribute by Day 7.";
+                }
+
+                case "take_ashford":
+                {
+                    int owned = 0, total = 0;
+                    CityState cs = gm.State.FindCity(p.homeCityId);
+                    if (cs != null && cs.businesses != null)
+                    {
+                        total = cs.businesses.Count;
+                        for (int i = 0; i < total; i++)
+                            if (cs.businesses[i] != null && cs.businesses[i].owner == OwnerIds.Player) owned++;
+                    }
+                    return "Sites owned: " + owned + " / " + total + " — Buy Motel HQ + 60% of Ashford sites ([M] → [C] City View).";
+                }
+
+                case "level_2":
+                    return "Level " + p.level + " (XP " + p.xp + ") — Reach Level 2 via sales, new recipes, buyouts, or tribute.";
+
+                case "travel_other":
+                    return "Press [M] to open World Map → pick an unlocked city [A/D] → press [Enter] to travel.";
+
+                case "take_second_city":
+                    return "Buy the HQ + 60% of sites in your new city, then assign an underling to run it.";
+
+                case "heartland":
+                    return "Press [M] to expand across all 8 Heartland cities & [R] for War Room operations.";
+
+                default:
+                    return StoryFormat.DetailLine(step.Detail);
+            }
+        }
+
         private static int StepNumber(GameManager gm, StoryStepDef step)
         {
             IReadOnlyList<StoryStepDef> steps = StoryRules.Steps;

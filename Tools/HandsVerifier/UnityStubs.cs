@@ -424,10 +424,31 @@ namespace UnityEngine
         }
     }
 
+    /// <summary>HARNESS STUB of Vector2.</summary>
+    public struct Vector2
+    {
+        public float x, y;
+        public Vector2(float x, float y) { this.x = x; this.y = y; }
+    }
+
+    /// <summary>HARNESS STUB of Texture2D.</summary>
+    public class Texture2D : Object
+    {
+    }
+
+    /// <summary>HARNESS STUB of MaterialPropertyBlock.</summary>
+    public class MaterialPropertyBlock
+    {
+        public readonly Dictionary<string, Color> Colors = new Dictionary<string, Color>();
+        public void SetColor(string name, Color value) { Colors[name] = value; }
+    }
+
     /// <summary>HARNESS STUB of Material: a runtime material with a property dictionary (HasProperty / SetColor / GetColor).</summary>
     public class Material : Object
     {
         public readonly Dictionary<string, Color> Colors = new Dictionary<string, Color>();
+        public readonly Dictionary<string, float> Floats = new Dictionary<string, float>();
+        public readonly Dictionary<string, Object> Textures = new Dictionary<string, Object>();
         public Shader shader;
 
         public Material(Shader shader)
@@ -437,13 +458,16 @@ namespace UnityEngine
 
         public bool HasProperty(string name)
         {
-            return name == "_BaseColor" || name == "_Color" || name == "_EmissionColor";
+            return name == "_BaseColor" || name == "_Color" || name == "_EmissionColor"
+                || name == "_Metallic" || name == "_Smoothness" || name == "_BaseMap"
+                || name == "_MainTex" || name == "_BumpMap" || name == "_BumpScale";
         }
 
-        public void SetColor(string name, Color value)
-        {
-            Colors[name] = value;
-        }
+        public void SetColor(string name, Color value) { Colors[name] = value; }
+        public void SetFloat(string name, float value) { Floats[name] = value; }
+        public void SetTexture(string name, Object value) { Textures[name] = value; }
+        public void SetTextureScale(string name, Vector2 scale) { }
+        public void EnableKeyword(string keyword) { }
 
         public Color GetColor(string name)
         {
@@ -457,6 +481,9 @@ namespace UnityEngine
     {
         public Material sharedMaterial;
         public Material material;
+        private MaterialPropertyBlock _block;
+        public void GetPropertyBlock(MaterialPropertyBlock block) { }
+        public void SetPropertyBlock(MaterialPropertyBlock block) { _block = block; }
     }
 
     public class MeshRenderer : Renderer

@@ -15,7 +15,7 @@ MonoBehaviour:
   config:
     ticksPerHour: 1
     hoursPerDay: 24
-    secondsPerTickReal: 10
+    secondsPerTickReal: 40
     dayStartHour: 7
     nightStartHour: 19
     sleepWakeHour: 7

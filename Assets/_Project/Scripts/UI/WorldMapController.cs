@@ -112,9 +112,10 @@ namespace Underlord.UI
         public const int CityViewRows = 18;
 
         private const float NodePadding = 72f;
-        private const float NodeWidth = 220f;
-        private const float NodeHeight = 56f;
-        private const int DetailLineMaxChars = MapScreenFormat.DetailLineMaxChars;
+        private const float NodeWidth = 196f;
+        private const float NodeHeight = 58f;
+        private const string OverworldArtResource = "UI/Map_Heartland_Overworld";
+        private const int DetailLineMaxChars = 140;
         private const int DetailMaxChars = 640;
 
         [Header("Panel")]
@@ -800,26 +801,28 @@ namespace Underlord.UI
                 if (isCurrent) currentAnchor = rawLayout.Count - 1;
 
                 if (view.root != null) SetActiveSafe(view.root, !_cityView);
+                RestyleNodeView(view, selected, isCurrent, unlocked, tone);
 
                 if (view.nameText != null)
                 {
-                    string label = MapScreenFormat.NodeLabel(displayName, city.unlockLevel, owned, total, selected);
+                    string prefix = selected ? "> " : (isCurrent ? "* " : "");
+                    string label = prefix + displayName + " · T" + city.unlockLevel;
                     if (view.nameText.text != label) view.nameText.text = label;
                     view.nameText.color = selected ? highlightNameColor : ToneColor(tone);
                 }
                 if (view.stateText != null)
                 {
-                    string state = MapScreenFormat.StateLabel(isCurrent, unlocked, city.unlockLevel);
+                    string state = isCurrent
+                        ? "You are here (" + owned + "/" + total + ")"
+                        : (unlocked ? "Travel ready (" + owned + "/" + total + ")" : "Locked · Lv." + city.unlockLevel);
                     if (view.stateText.text != state) view.stateText.text = state;
                     view.stateText.color = StateColor(tone);
                 }
                 if (view.detailText != null)
                 {
-                    string detail = MapFormat.NodeDetailText(OwnerFactionName(gm, city), city.threat);
-                    if (view.detailText.text != detail) view.detailText.text = detail;
+                    // Full faction/threat/trait details live in the bottom detail banner so node cards stay clean & overlap-free.
+                    SetActiveSafe(view.detailText.gameObject, false);
                 }
-                if (view.marker != null) UiKit.Style(view.marker, UiKit.Disc(), ToneColor(tone), false);
-                if (view.pill != null) UiKit.Style(view.pill, UiKit.Pill(), selected ? UiKit.Line : UiKit.Panel2, true);
                 if (view.button != null) view.button.interactable = true;
             }
 
@@ -888,15 +891,17 @@ namespace Underlord.UI
             int heat = cs != null ? cs.heat : 0;
             string heatLine = MapScreenFormat.HeatLine(heat, wanted);
             string districts = MapScreenFormat.DistrictsLine(DistrictNames(city));
-            // City identity trait (Sal's CityTraitRules): traitName + the mechanical LineFor(city)
-            // ("Boomtown — sale prices +15% · heat +15%"); "No trait recorded." for trait-less cities.
             string trait = MapScreenFormat.TraitLine(city.traitName, CityTraitRules.LineFor(city));
             bool traveling = IsTravelInProgress;
             bool jailed = gm.IsJailed;
             bool canTravel = unlocked && !isCurrent;
             string action = MapScreenFormat.TravelActionLine(canTravel, isCurrent, jailed, traveling);
             string refusal = MapScreenFormat.RefusalLine(isCurrent, jailed, _errorValue);
-            return MapScreenFormat.DetailText(title, state, sites, heatLine, trait, districts, action, refusal);
+
+            string row1 = title + "   |   " + state + "   |   " + sites + "   |   " + heatLine;
+            string row2 = trait + (string.IsNullOrEmpty(districts) ? "" : "   |   " + districts);
+            string row3 = !string.IsNullOrEmpty(refusal) ? refusal : action;
+            return string.IsNullOrEmpty(row3) ? (row1 + "\n" + row2) : (row1 + "\n" + row2 + "\n" + row3);
         }
 
         private void BuildCityView(GameManager gm)
@@ -1154,11 +1159,19 @@ namespace Underlord.UI
             {
                 GameObject areaGo = UiKit.NewUiObject("MAP_Nodes", panel);
                 RectTransform art = UiKit.RectOf(areaGo);
-                UiKit.Place(art, 0f, 1f, 0f, 1f, 60f, -110f, 1180f, 660f);
+                UiKit.Place(art, 0f, 1f, 0f, 1f, 60f, -96f, 1800f, 760f);
                 mapArea = art;
-                _areaWidth = 1180f;
-                _areaHeight = 660f;
+                _areaWidth = 1800f;
+                _areaHeight = 760f;
             }
+            else if (mapArea.anchorMin == Vector2.zero && mapArea.anchorMax == Vector2.one)
+            {
+                // Reserve clean bottom space inside MAP_Frame for the horizontal detail banner so it never overlaps any city node.
+                if (mapArea.offsetMin.y < 168f)
+                    mapArea.offsetMin = new Vector2(mapArea.offsetMin.x, 168f);
+            }
+
+            Transform frameHost = (mapArea != null && mapArea.parent != null) ? mapArea.parent : panel;
 
             EnsureMapFrameAndMask();
 
@@ -1169,13 +1182,12 @@ namespace Underlord.UI
                 UiKit.Stretch(lrt);
                 linksRoot = lrt;
             }
-            // Route lines render BEHIND the node pills but IN FRONT of the cartographic
-            // background/grid/frame: MAP_Links sits immediately after the frame child under
-            // MAP_Nodes (runtime nodes are created after it and SetAsLastSibling, so they draw
-            // on top of the links).
+            // Route lines render BEHIND the node pills but IN FRONT of the illustrated overworld
+            // map/frame: MAP_Links sits immediately after MAP_MapFrame under MAP_Nodes.
             if (linksRoot != null && mapArea != null && linksRoot.parent == mapArea)
             {
                 Transform frameAnchor = mapArea.Find("MAP_MapFrame");
+                if (frameAnchor == null) frameAnchor = mapArea.Find("MAP_OverworldArt");
                 if (frameAnchor == null) frameAnchor = mapArea.Find("MAP_MapBackground");
                 if (frameAnchor != null && frameAnchor != linksRoot)
                     linksRoot.SetSiblingIndex(frameAnchor.GetSiblingIndex() + 1);
@@ -1183,17 +1195,24 @@ namespace Underlord.UI
 
             if (detailText == null)
             {
-                Image detailPanel = UiKit.MakeSizedImage(panel, "MAP_DetailPanel", UiKit.Round16(), UiKit.Panel,
-                    0f, 1f, 0f, 1f, 1280f, -110f, 584f, 560f, false);
-                _detailPanel = detailPanel.gameObject;
-                detailText = UiKit.MakeText(detailPanel.transform, "MAP_Details", "", 20, UiKit.Cream, false, TextAnchor.UpperLeft,
+                // Sleek bottom info banner docked cleanly inside the map frame under MAP_Nodes (zero node overlap).
+                GameObject detailGo = UiKit.NewUiObject("MAP_DetailPanel", frameHost);
+                RectTransform drt = UiKit.RectOf(detailGo);
+                drt.anchorMin = new Vector2(0f, 0f);
+                drt.anchorMax = new Vector2(1f, 0f);
+                drt.pivot = new Vector2(0.5f, 0f);
+                drt.offsetMin = new Vector2(40f, 48f);
+                drt.offsetMax = new Vector2(-40f, 158f);
+                Image detailPanel = detailGo.AddComponent<Image>();
+                UiKit.Style(detailPanel, UiKit.Round16(), new Color(0x14 / 255f, 0x11 / 255f, 0x0F / 255f, 0.96f), false);
+                UiKit.MakeStretchedImage(detailGo.transform, "MAP_DetailOutline", UiKit.Outline16(), new Color(UiKit.Amber.r, UiKit.Amber.g, UiKit.Amber.b, 0.55f), false);
+                _detailPanel = detailGo;
+                detailText = UiKit.MakeText(detailGo.transform, "MAP_Details", "", 16, UiKit.Cream, false, TextAnchor.MiddleLeft,
                     0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, true);
-                UiKit.Stretch(UiKit.RectOf(detailText.gameObject), 22f, 22f, 22f, 22f);
+                UiKit.Stretch(UiKit.RectOf(detailText.gameObject), 20f, 10f, 20f, 10f);
             }
             if (detailText != null)
             {
-                // Non-overflowing detail panel: wrap horizontally, truncate vertically, and clip
-                // to the panel rect with a RectMask2D (runtime panel or the prefab text's parent).
                 detailText.horizontalOverflow = HorizontalWrapMode.Wrap;
                 detailText.verticalOverflow = VerticalWrapMode.Truncate;
                 GameObject detailMaskHost = _detailPanel != null ? _detailPanel : detailText.transform.parent != null ? detailText.transform.parent.gameObject : null;
@@ -1203,76 +1222,61 @@ namespace Underlord.UI
 
             if (cityText == null)
             {
-                cityText = UiKit.MakeText(panel, "MAP_CityView", "", 18, UiKit.Cream, false, TextAnchor.UpperLeft,
-                    0f, 1f, 0f, 1f, 60f, -110f, 1804f, 660f, true);
+                cityText = UiKit.MakeText(frameHost, "MAP_CityView", "", 18, UiKit.Cream, false, TextAnchor.UpperLeft,
+                    0f, 1f, 0f, 1f, 44f, -104f, 1400f, 660f, true);
             }
 
             if (errorText == null)
             {
-                errorText = UiKit.MakeText(panel, "MAP_Error", "", 18, UiKit.Red, true, TextAnchor.MiddleLeft,
-                    0f, 1f, 0f, 1f, 60f, -786f, 1804f, 28f);
+                errorText = UiKit.MakeText(frameHost, "MAP_Error", "", 16, UiKit.Red, true, TextAnchor.MiddleRight,
+                    1f, 0f, 1f, 0f, -44f, 16f, 620f, 26f);
             }
 
             if (hintText == null)
             {
-                hintText = UiKit.MakeText(panel, "MAP_Hint", MapScreenFormat.MapHint, 18, UiKit.Muted, false, TextAnchor.MiddleLeft,
-                    0f, 1f, 0f, 1f, 60f, -822f, 1804f, 28f);
+                hintText = UiKit.MakeText(frameHost, "MAP_Hint", MapScreenFormat.MapHint, 16, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                    0f, 0f, 0f, 0f, 44f, 16f, 800f, 26f);
             }
 
             if (_cityViewButton == null)
-                _cityViewButton = CreateMapButton(panel, "MAP_Btn_CityView", MapScreenFormat.CityViewButtonLabel, 210f, 164f);
+                _cityViewButton = CreateMapButton(frameHost, "MAP_Btn_CityView", MapScreenFormat.CityViewButtonLabel, 196f, 156f);
             if (_closeButton == null)
-                _closeButton = CreateMapButton(panel, "MAP_Btn_Close", MapScreenFormat.CloseButtonLabel, 58f, 140f);
+                _closeButton = CreateMapButton(frameHost, "MAP_Btn_Close", MapScreenFormat.CloseButtonLabel, 40f, 140f);
 
             if (nodes == null) nodes = new MapNodeView[0];
         }
 
         /// <summary>
-        /// Idempotent cartographic frame for MAP_Nodes: a tinted background (MAP_MapBackground),
-        /// a hairline outline (MAP_MapFrame) and a subtle grid of thin line Images (MAP_GridV1..5 /
-        /// MAP_GridH1..3), all created before MAP_Links/nodes so they sit behind them, plus a
-        /// RectMask2D on the map area so nodes and links never bleed outside it. No new textures.
+        /// Illustrated Castle Crashers-style Heartland overworld map backdrop inside MAP_Nodes,
+        /// framed by MAP_MapFrame with RectMask2D so routes and pins never bleed outside.
+        /// Falls back to tinted cartographic backdrop if the art texture is not present.
         /// </summary>
         private void EnsureMapFrameAndMask()
         {
             if (mapArea == null) return;
             if (mapArea.GetComponent<RectMask2D>() == null) mapArea.gameObject.AddComponent<RectMask2D>();
-            float w = _areaWidth > 0f ? _areaWidth : mapArea.rect.width;
-            float h = _areaHeight > 0f ? _areaHeight : mapArea.rect.height;
-            if (w <= 0f || h <= 0f) return;
             if (mapArea.Find("MAP_MapBackground") == null)
                 UiKit.MakeStretchedImage(mapArea, "MAP_MapBackground", UiKit.Round16(), UiKit.PanelOpaque, false);
-            Color gridColor = new Color(UiKit.Line.r, UiKit.Line.g, UiKit.Line.b, 0.16f);
-            for (int i = 1; i <= 5; i++)
+
+            Texture2D artTex = Resources.Load<Texture2D>(OverworldArtResource);
+            Transform existingArt = mapArea.Find("MAP_OverworldArt");
+            if (artTex != null && existingArt == null)
             {
-                if (mapArea.Find("MAP_GridV" + i) != null) continue;
-                float x = -w * 0.5f + w * i / 6f;
-                UiKit.MakeSizedImage(mapArea, "MAP_GridV" + i, UiKit.Round8(), gridColor,
-                    0.5f, 0.5f, 0.5f, 0.5f, x, 0f, 1f, h, false);
+                GameObject artGo = UiKit.NewUiObject("MAP_OverworldArt", mapArea);
+                UiKit.Stretch(UiKit.RectOf(artGo));
+                RawImage raw = artGo.AddComponent<RawImage>();
+                raw.texture = artTex;
+                raw.color = Color.white;
+                raw.raycastTarget = false;
+                existingArt = artGo.transform;
             }
-            for (int i = 1; i <= 3; i++)
-            {
-                if (mapArea.Find("MAP_GridH" + i) != null) continue;
-                float y = -h * 0.5f + h * i / 4f;
-                UiKit.MakeSizedImage(mapArea, "MAP_GridH" + i, UiKit.Round8(), gridColor,
-                    0.5f, 0.5f, 0.5f, 0.5f, 0f, y, w, 1f, false);
-            }
+
             if (mapArea.Find("MAP_MapFrame") == null)
-                UiKit.MakeStretchedImage(mapArea, "MAP_MapFrame", UiKit.Outline16(), UiKit.Line, false);
-            // Chrome is built last by UiKit.NewUiObject; pull it to the front (in reverse order)
-            // so prefab-authored node pills always draw ABOVE the backdrop, grid and frame.
+                UiKit.MakeStretchedImage(mapArea, "MAP_MapFrame", UiKit.Outline16(), new Color(UiKit.Amber.r, UiKit.Amber.g, UiKit.Amber.b, 0.72f), false);
+
             Transform frameT = mapArea.Find("MAP_MapFrame");
             if (frameT != null) frameT.SetAsFirstSibling();
-            for (int i = 3; i >= 1; i--)
-            {
-                Transform hT = mapArea.Find("MAP_GridH" + i);
-                if (hT != null) hT.SetAsFirstSibling();
-            }
-            for (int i = 5; i >= 1; i--)
-            {
-                Transform vT = mapArea.Find("MAP_GridV" + i);
-                if (vT != null) vT.SetAsFirstSibling();
-            }
+            if (existingArt != null) existingArt.SetAsFirstSibling();
             Transform bgT = mapArea.Find("MAP_MapBackground");
             if (bgT != null) bgT.SetAsFirstSibling();
         }
@@ -1394,16 +1398,86 @@ namespace Underlord.UI
             height = 0f;
         }
 
+        private void RestyleNodeView(MapNodeView view, bool selected, bool isCurrent, bool unlocked, MapNodeTone tone)
+        {
+            if (view == null || view.root == null) return;
+            if (view.rect != null) view.rect.sizeDelta = new Vector2(NodeWidth, NodeHeight);
+            if (view.pill == null) view.pill = view.root.GetComponent<Image>();
+            if (view.pill != null)
+            {
+                Color bg = selected
+                    ? new Color(0.24f, 0.16f, 0.08f, 0.96f)
+                    : (isCurrent ? new Color(0.16f, 0.12f, 0.08f, 0.94f) : new Color(0.10f, 0.08f, 0.07f, 0.90f));
+                UiKit.Style(view.pill, UiKit.Round8(), bg, true);
+            }
+            Transform outlineT = view.root.transform.Find("MAP_Node_Border");
+            Image border = outlineT != null ? outlineT.GetComponent<Image>() : null;
+            if (border == null)
+            {
+                border = UiKit.MakeStretchedImage(view.root.transform, "MAP_Node_Border", UiKit.Outline16(), UiKit.Amber, false);
+            }
+            if (border != null)
+            {
+                Color borderColor = selected
+                    ? UiKit.Amber
+                    : (isCurrent ? new Color(0.95f, 0.78f, 0.42f, 0.85f)
+                        : (unlocked ? new Color(0.85f, 0.78f, 0.64f, 0.55f) : new Color(0.42f, 0.38f, 0.34f, 0.45f)));
+                border.color = borderColor;
+            }
+            if (view.marker == null)
+            {
+                Transform pinT = view.root.transform.Find("MAP_Node_Pin");
+                view.marker = pinT != null ? pinT.GetComponent<Image>() : null;
+                if (view.marker == null)
+                {
+                    view.marker = UiKit.MakeSizedImage(view.root.transform, "MAP_Node_Pin", UiKit.Disc(), UiKit.Amber,
+                        0f, 0.5f, 0f, 0.5f, 12f, 0f, 18f, 18f, false);
+                }
+            }
+            if (view.marker != null)
+            {
+                Color pinColor = isCurrent
+                    ? UiKit.Amber
+                    : (unlocked ? new Color(0.96f, 0.88f, 0.64f, 1f) : new Color(0.48f, 0.45f, 0.42f, 0.85f));
+                UiKit.Style(view.marker, UiKit.Disc(), pinColor, false);
+                RectTransform mrt = view.marker.rectTransform;
+                UiKit.Place(mrt, 0f, 0.5f, 0f, 0.5f, 12f, 0f, 16f, 16f);
+            }
+            if (view.nameText != null)
+            {
+                RectTransform nrt = view.nameText.rectTransform;
+                UiKit.Place(nrt, 0f, 1f, 0f, 1f, 36f, -6f, NodeWidth - 44f, 24f);
+                view.nameText.fontSize = 15;
+                view.nameText.fontStyle = FontStyle.Bold;
+                view.nameText.alignment = TextAnchor.MiddleLeft;
+                view.nameText.horizontalOverflow = HorizontalWrapMode.Wrap;
+                view.nameText.verticalOverflow = VerticalWrapMode.Truncate;
+            }
+            if (view.stateText != null)
+            {
+                RectTransform srt = view.stateText.rectTransform;
+                UiKit.Place(srt, 0f, 0f, 0f, 0f, 36f, 6f, NodeWidth - 44f, 20f);
+                view.stateText.fontSize = 12;
+                view.stateText.alignment = TextAnchor.MiddleLeft;
+                view.stateText.horizontalOverflow = HorizontalWrapMode.Wrap;
+                view.stateText.verticalOverflow = VerticalWrapMode.Truncate;
+            }
+        }
+
         private void RenderLinks(List<CorridorNode> corridor)
         {
             if (linksRoot == null) return;
             List<CorridorSegment> segments = MapScreenFormat.CorridorSegments(corridor);
-            Color linkColor = new Color(UiKit.Line.r, UiKit.Line.g, UiKit.Line.b, 0.8f);
+            Color outlineColor = new Color(0.14f, 0.10f, 0.07f, 0.88f);
+            Color roadColor = new Color(0.96f, 0.84f, 0.52f, 0.92f);
 
             while (_runtimeLinks.Count < segments.Count)
             {
-                Image img = UiKit.MakeSizedImage(linksRoot, "MAP_Link_" + _runtimeLinks.Count, UiKit.Round8(), linkColor,
-                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 10f, 4f, false);
+                Image img = UiKit.MakeSizedImage(linksRoot, "MAP_Link_" + _runtimeLinks.Count, UiKit.Round8(), outlineColor,
+                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 10f, 8f, false);
+                UiKit.MakeStretchedImage(img.transform, "RoadFill", UiKit.Round8(), roadColor, false);
+                RectTransform fillRt = UiKit.RectOf(img.transform.Find("RoadFill").gameObject);
+                if (fillRt != null) UiKit.Stretch(fillRt, 0f, 2f, 0f, 2f);
                 _runtimeLinks.Add(img.gameObject);
             }
 
@@ -1418,7 +1492,7 @@ namespace Underlord.UI
                 }
                 CorridorSegment s = segments[i];
                 RectTransform rt = UiKit.RectOf(go);
-                UiKit.Place(rt, 0.5f, 0.5f, 0.5f, 0.5f, s.midX, s.midY, Math.Max(1f, s.length), 4f);
+                UiKit.Place(rt, 0.5f, 0.5f, 0.5f, 0.5f, s.midX, s.midY, Math.Max(1f, s.length), 8f);
                 if (rt != null) rt.localRotation = Quaternion.Euler(0f, 0f, s.angleDeg);
                 if (!go.activeSelf) go.SetActive(true);
             }

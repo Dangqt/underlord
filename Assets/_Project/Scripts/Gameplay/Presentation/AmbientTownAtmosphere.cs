@@ -35,8 +35,13 @@ namespace Underlord.Gameplay
         public const string ParkedNamePrefix = "AmbientTown_Parked_";
         public const string TrafficNamePrefix = "AmbientTown_Traffic_";
         public const string EmissiveShaderName = "Underlord/EmissiveGlow";
+        public const string LitShaderName = "Universal Render Pipeline/Lit";
         public const string UnlitShaderName = "Universal Render Pipeline/Unlit";
         public const string FallbackShaderName = "Sprites/Default";
+        public const string PaintBaseResource = "Vehicles/T_Car_Paint_Base";
+        public const string PaintNormalResource = "Vehicles/T_Car_Paint_Normal";
+        public const string TireBaseResource = "Vehicles/T_Car_Tire_Base";
+        public const string TireNormalResource = "Vehicles/T_Car_Tire_Normal";
 
         /// <summary>Normalized time of day used when neither the lighting rig nor a game clock is available (rig day start).</summary>
         public const float DefaultPhaseFallback = 0.30f;
@@ -55,10 +60,19 @@ namespace Underlord.Gameplay
         public const float WheelRadius = 0.32f, WheelWidth = 0.13f, WheelAxleZ = 1.35f;
         public const float HeadlightY = 0.72f, HeadlightX = 0.58f, HeadlightZ = 2.11f, HeadlightSize = 0.26f, HeadlightThickness = 0.16f;
 
-        public static readonly Color BodyColor = new Color(0.045f, 0.05f, 0.07f, 1f);
-        public static readonly Color WheelColor = new Color(0.015f, 0.015f, 0.02f, 1f);
+        public static readonly Color BodyColor = new Color(0.26f, 0.48f, 0.54f, 1f);
+        public static readonly Color WheelColor = new Color(0.20f, 0.20f, 0.22f, 1f);
         public static readonly Color GlowBaseColor = new Color(1f, 0.88f, 0.68f, 1f);
         public static readonly Color GlowEmissionColor = new Color(1f, 0.78f, 0.45f, 1f);
+
+        private static readonly Color[] VehiclePalette =
+        {
+            new Color(0.62f, 0.20f, 0.19f, 1f), // Vintage burgundy
+            new Color(0.24f, 0.52f, 0.56f, 1f), // 1970s turquoise teal
+            new Color(0.74f, 0.65f, 0.46f, 1f), // Heartland cream/tan
+            new Color(0.26f, 0.38f, 0.56f, 1f), // Steel navy
+            new Color(0.24f, 0.44f, 0.30f, 1f)  // Forest green
+        };
 
         private readonly Transform[] _parked = new Transform[AmbientTownRules.ParkedCount];
         private readonly Transform[] _traffic = new Transform[AmbientTownRules.TrafficCount];
@@ -127,18 +141,21 @@ namespace Underlord.Gameplay
         {
             if (_built || _destroyed) return;
             _built = true;
-            Shader shader = FindUnlitShader();
-            if (shader == null)
+            Shader glowShader = FindUnlitShader();
+            if (glowShader == null)
             {
                 _failed = true;
                 return;
             }
+            Shader litShader = FindLitShader(glowShader);
             try
             {
-                Color white = new Color(1f, 1f, 1f, 1f);
-                _bodyMaterial = CreateMaterial(shader, "AmbientTown_Body", BodyColor, white);
-                _wheelMaterial = CreateMaterial(shader, "AmbientTown_Wheel", WheelColor, white);
-                _glowMaterial = CreateMaterial(shader, "AmbientTown_Headlight", GlowBaseColor, GlowEmissionColor);
+                Color zero = new Color(0f, 0f, 0f, 1f);
+                _bodyMaterial = CreateMaterial(litShader, "AmbientTown_Body", BodyColor, zero);
+                ApplyVehicleTextures(_bodyMaterial, PaintBaseResource, PaintNormalResource, 0.15f, 0.68f, 1.5f);
+                _wheelMaterial = CreateMaterial(litShader, "AmbientTown_Wheel", WheelColor, zero);
+                ApplyVehicleTextures(_wheelMaterial, TireBaseResource, TireNormalResource, 0.02f, 0.22f, 2.0f);
+                _glowMaterial = CreateMaterial(glowShader, "AmbientTown_Headlight", GlowBaseColor, GlowEmissionColor);
             }
             catch (Exception)
             {
@@ -154,7 +171,7 @@ namespace Underlord.Gameplay
 
             for (int i = 0; i < _parked.Length; i++)
             {
-                Transform root = BuildVehicle(ParkedNamePrefix + i, AmbientTownRules.ParkedX(i), AmbientTownRules.ParkedY, AmbientTownRules.ParkedZ, AmbientTownRules.ParkedYaw);
+                Transform root = BuildVehicle(ParkedNamePrefix + i, AmbientTownRules.ParkedX(i), AmbientTownRules.ParkedY, AmbientTownRules.ParkedZ, AmbientTownRules.ParkedYaw, i);
                 _parked[i] = root;
                 if (root == null) continue;
                 Transform left = root.Find("Headlight_L");
@@ -173,7 +190,7 @@ namespace Underlord.Gameplay
 
             for (int i = 0; i < _traffic.Length; i++)
             {
-                Transform root = BuildVehicle(TrafficNamePrefix + i, AmbientTownRules.TrafficX(0f, i), AmbientTownRules.TrafficY, AmbientTownRules.TrafficLaneZ(i), AmbientTownRules.TrafficYaw(i));
+                Transform root = BuildVehicle(TrafficNamePrefix + i, AmbientTownRules.TrafficX(0f, i), AmbientTownRules.TrafficY, AmbientTownRules.TrafficLaneZ(i), AmbientTownRules.TrafficYaw(i), _parked.Length + i);
                 _traffic[i] = root;
                 if (root != null) root.gameObject.SetActive(false);
             }
@@ -299,7 +316,7 @@ namespace Underlord.Gameplay
             return DefaultPhaseFallback;
         }
 
-        private Transform BuildVehicle(string name, float x, float y, float z, float yaw)
+        private Transform BuildVehicle(string name, float x, float y, float z, float yaw, int paletteIndex)
         {
             GameObject go = new GameObject(name);
             Transform root = go.transform;
@@ -309,9 +326,12 @@ namespace Underlord.Gameplay
 
             Quaternion none = Quaternion.identity;
             Quaternion axle = Quaternion.Euler(0f, 0f, 90f);
+            Color paint = VehiclePalette[Math.Abs(paletteIndex) % VehiclePalette.Length];
             // Body box + cabin box.
-            AddPrimitive(root, "Body", PrimitiveType.Cube, new Vector3(0f, BodyCentreY, 0f), new Vector3(BodyWidth, BodyHeight, BodyLength), none, _bodyMaterial);
-            AddPrimitive(root, "Cabin", PrimitiveType.Cube, new Vector3(0f, CabinCentreY, CabinCentreZ), new Vector3(CabinWidth, CabinHeight, CabinLength), none, _bodyMaterial);
+            Transform body = AddPrimitive(root, "Body", PrimitiveType.Cube, new Vector3(0f, BodyCentreY, 0f), new Vector3(BodyWidth, BodyHeight, BodyLength), none, _bodyMaterial);
+            Transform cabin = AddPrimitive(root, "Cabin", PrimitiveType.Cube, new Vector3(0f, CabinCentreY, CabinCentreZ), new Vector3(CabinWidth, CabinHeight, CabinLength), none, _bodyMaterial);
+            ApplyTintBlock(body, paint);
+            ApplyTintBlock(cabin, ScaleColor(paint, 0.88f));
             // Two dark wheel axles (cylinder axis laid along X; one disc shows on each side per axle).
             Vector3 wheelScale = new Vector3(WheelRadius * 2f, WheelWidth, WheelRadius * 2f);
             AddPrimitive(root, "Wheel_Front", PrimitiveType.Cylinder, new Vector3(0f, WheelRadius, WheelAxleZ), wheelScale, axle, _wheelMaterial);
@@ -321,6 +341,54 @@ namespace Underlord.Gameplay
             AddPrimitive(root, "Headlight_L", PrimitiveType.Sphere, new Vector3(-HeadlightX, HeadlightY, HeadlightZ), lightScale, none, _glowMaterial);
             AddPrimitive(root, "Headlight_R", PrimitiveType.Sphere, new Vector3(HeadlightX, HeadlightY, HeadlightZ), lightScale, none, _glowMaterial);
             return root;
+        }
+
+        private static void ApplyTintBlock(Transform part, Color color)
+        {
+            if (part == null) return;
+            Renderer r = part.GetComponent<Renderer>();
+            if (r == null) return;
+            MaterialPropertyBlock block = new MaterialPropertyBlock();
+            r.GetPropertyBlock(block);
+            block.SetColor("_BaseColor", color);
+            block.SetColor("_Color", color);
+            r.SetPropertyBlock(block);
+        }
+
+        private static void ApplyVehicleTextures(Material mat, string baseRes, string normalRes, float metallic, float smoothness, float tiling)
+        {
+            if (mat == null) return;
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            Texture2D baseTex = Resources.Load<Texture2D>(baseRes);
+            if (baseTex != null)
+            {
+                if (mat.HasProperty("_BaseMap"))
+                {
+                    mat.SetTexture("_BaseMap", baseTex);
+                    mat.SetTextureScale("_BaseMap", new Vector2(tiling, tiling));
+                }
+                if (mat.HasProperty("_MainTex"))
+                {
+                    mat.SetTexture("_MainTex", baseTex);
+                    mat.SetTextureScale("_MainTex", new Vector2(tiling, tiling));
+                }
+            }
+            Texture2D normalTex = Resources.Load<Texture2D>(normalRes);
+            if (normalTex != null && mat.HasProperty("_BumpMap"))
+            {
+                mat.SetTexture("_BumpMap", normalTex);
+                mat.SetTextureScale("_BumpMap", new Vector2(tiling, tiling));
+                if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", 0.5f);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+        }
+
+        private static Shader FindLitShader(Shader fallback)
+        {
+            Shader shader = null;
+            try { shader = Shader.Find(LitShaderName); } catch (Exception) { shader = null; }
+            return shader != null ? shader : fallback;
         }
 
         /// <summary>One unlit primitive child; any collider CreatePrimitive adds is disabled and destroyed.</summary>

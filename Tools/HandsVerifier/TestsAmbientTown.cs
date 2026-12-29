@@ -374,7 +374,7 @@ namespace Underlord.HandsVerifier
                 Check.True(atm.IsBuilt, "atmosphere built");
                 Check.Equal("Underlord/EmissiveGlow", Shader.FindCalls.Count > 0 ? Shader.FindCalls[0] : "", "first shader tried is Underlord/EmissiveGlow");
                 Check.True(atm.HeadlightMaterial != null && atm.BodyMaterial != null && atm.WheelMaterial != null, "three runtime materials cached");
-                Check.True(ReferenceEquals(atm.HeadlightMaterial.shader, atm.BodyMaterial.shader), "materials share the found shader");
+                Check.True(ReferenceEquals(atm.BodyMaterial.shader, atm.WheelMaterial.shader), "body and wheel materials share the lit shader");
                 Check.Equal(AmbientTownRules.ParkedCount, atm.ParkedCount, "all parked silhouettes built");
                 Check.Equal(AmbientTownRules.TrafficCount, atm.TrafficCount, "all traffic silhouettes built");
                 Check.Equal(AmbientTownRules.ParkedCount + AmbientTownRules.TrafficCount, atm.transform.childCount, "single root parents every silhouette");

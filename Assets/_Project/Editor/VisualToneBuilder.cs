@@ -580,6 +580,11 @@ namespace Underlord.EditorTools
             ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Grille_MetSmooth.png", false, false);
             ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Glass_Base.png", false, true);
             ConfigureVehicleTexture(VehiclesTexFolder + "/T_Car_Glass_MetSmooth.png", false, false);
+            const string resVehFolder = "Assets/_Project/Resources/Vehicles";
+            ConfigureVehicleTexture(resVehFolder + "/T_Car_Paint_Base.png", false, true);
+            ConfigureVehicleTexture(resVehFolder + "/T_Car_Paint_Normal.png", true, false);
+            ConfigureVehicleTexture(resVehFolder + "/T_Car_Tire_Base.png", false, true);
+            ConfigureVehicleTexture(resVehFolder + "/T_Car_Tire_Normal.png", true, false);
 
             Texture carPaintBase = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Paint_Base.png");
             Texture carPaintNrm  = AssetDatabase.LoadAssetAtPath<Texture>(VehiclesTexFolder + "/T_Car_Paint_Normal.png");
@@ -640,9 +645,27 @@ namespace Underlord.EditorTools
                     mat.SetTexture("_MetallicGlossMap", carPaintMs);
                     mat.SetTexture("_OcclusionMap", carPaintOcc);
                     mat.SetFloat("_OcclusionStrength", 0.85f);
-                    mat.SetFloat("_Metallic", 0.45f);
-                    mat.SetFloat("_Smoothness", 0.92f);
+                    mat.SetFloat("_Metallic", 0.15f);
+                    mat.SetFloat("_Smoothness", 0.78f);
                     mat.SetFloat("_SmoothnessTextureChannel", 0f);
+                    if (low == "d_car_maroon")
+                    {
+                        Color c = new Color(0.62f, 0.19f, 0.18f, 1f);
+                        mat.SetColor("_BaseColor", c);
+                        mat.SetColor("_Color", c);
+                    }
+                    else if (low == "d_car_teal")
+                    {
+                        Color c = new Color(0.24f, 0.52f, 0.56f, 1f);
+                        mat.SetColor("_BaseColor", c);
+                        mat.SetColor("_Color", c);
+                    }
+                    else if (low.Contains("carpaint"))
+                    {
+                        Color c = new Color(0.68f, 0.24f, 0.20f, 1f);
+                        mat.SetColor("_BaseColor", c);
+                        mat.SetColor("_Color", c);
+                    }
                     mat.EnableKeyword("_NORMALMAP");
                     mat.EnableKeyword("_OCCLUSIONMAP");
                     mat.EnableKeyword("_METALLICSPECGLOSSMAP");
