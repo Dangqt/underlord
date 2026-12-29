@@ -8,14 +8,13 @@ using UnityEngine.SceneManagement;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Interactive NPC Pickpocket &amp; Street Brawl system (self-bootstrapped on City_* scenes):
-    ///   1. Approach any nearby NPC (NpcBrain within 2.4 m) and press [P] to start a 3-stage
-    ///      timing-bar Pickpocket minigame (press [Space] / [Left Click] inside the green zone).
-    ///   2. 3/3 hits = clean steal ($18..$55 dirty cash + XP, no fight).
-    ///   3. Miss = caught red-handed! The NPC turns hostile, chases you on the NavMesh, and throws
-    ///      punches. Fight back with [Left Click] or [F] (melee punch + knockback).
-    ///   4. Knocking the NPC out (0 HP) drops them to the ground for 25 s so you can walk up and
-    ///      press [E] (or [P]) to loot $30..$75 dirty cash from their pockets.
+    /// Interactive NPC Pickpocket, Mugging/Robbery &amp; Street Brawl system (self-bootstrapped on City_* scenes):
+    ///   1. Approach any nearby NPC (NpcBrain within 2.5 m):
+    ///      - [P] Pickpocket: 3-stage timing-bar minigame (3/3 = clean $18..$55 steal; miss = brawl).
+    ///      - [G] Rob / Mug: stick them up! Based on Respect, they either cave in and hand over
+    ///        $35..$90 dirty cash (fleeing, +Heat/suspicion) or refuse and fight you in a brawl.
+    ///   2. Street Brawl: fight back with [Left Click] or [F] (melee punch + knockback).
+    ///   3. Knock-Out: dropping the NPC to 0 HP knocks them flat for 25 s -> press [E] to loot $30..$75.
     /// </summary>
     public sealed class NpcPickpocketAndBrawl : MonoBehaviour
     {
@@ -170,7 +169,7 @@ namespace Underlord.Gameplay
                     return;
                 }
             }
-            // Start pickpocket minigame on a standing, non-hostile NPC with [P].
+            // Start pickpocket [P] or direct robbery/mug [G] on a standing, non-hostile NPC.
             else if (_nearbyNpc != null && !_nearbyNpc.knockedOut && !_nearbyNpc.hostile)
             {
                 if (Input.GetKeyDown(KeyCode.P))
@@ -182,6 +181,18 @@ namespace Underlord.Gameplay
                     else
                     {
                         StartPickpocket(_nearbyNpc);
+                    }
+                    return;
+                }
+                if (Input.GetKeyDown(KeyCode.G))
+                {
+                    if (_nearbyNpc.pickpocketCooldown > 0f)
+                    {
+                        ShowToast(_nearbyNpc.displayName + " has nothing left to rob (" + Mathf.CeilToInt(_nearbyNpc.pickpocketCooldown) + "s)", 2f, new Color(1f, 0.78f, 0.42f, 1f));
+                    }
+                    else
+                    {
+                        AttemptRobbery(_nearbyNpc, player, gm);
                     }
                     return;
                 }
@@ -266,6 +277,53 @@ namespace Underlord.Gameplay
                 }
             }
 #endif
+        }
+
+        // ------------------------------------------------------------------ Robbery / Mugging
+
+        private void AttemptRobbery(NpcCombatState st, Transform player, GameManager gm)
+        {
+            if (st == null || st.brain == null || gm == null || gm.State == null || gm.State.player == null) return;
+
+            int respect = gm.State.player.respect;
+            float caveChance = Mathf.Clamp(0.55f + respect * 0.005f, 0.55f, 0.82f);
+            bool caved = UnityEngine.Random.value <= caveChance;
+
+            gm.ReportSuspicion(5);
+            string cityId = gm.State.player.currentCityId ?? "";
+            if (!string.IsNullOrEmpty(cityId)) gm.AddHeat(cityId, 5);
+
+            if (caved)
+            {
+                int loot = Mathf.Clamp(st.cashCarry + UnityEngine.Random.Range(15, 38), 35, 90);
+                gm.AddDirtyCash(loot);
+                gm.AddXp(3);
+                st.pickpocketCooldown = 60f;
+                st.cashCarry = UnityEngine.Random.Range(24, 56);
+
+                // Make the mugged NPC flee away from the player on the NavMesh.
+                NavMeshAgent a = st.brain.Agent;
+                if (a != null && a.enabled && a.isOnNavMesh && player != null)
+                {
+                    Vector3 away = st.brain.transform.position - player.position;
+                    away.y = 0f;
+                    if (away.sqrMagnitude < 0.01f) away = Vector3.forward;
+                    Vector3 fleeTarget = st.brain.transform.position + away.normalized * 16f;
+                    NavMeshHit hit;
+                    if (NavMesh.SamplePosition(fleeTarget, out hit, 6f, NavMesh.AllAreas))
+                    {
+                        a.speed = 3.8f;
+                        a.isStopped = false;
+                        a.SetDestination(hit.position);
+                    }
+                }
+                ShowToast("Robbed " + st.displayName + "! \"Take it, don't hurt me!\" (+$" + loot + " dirty cash)", 3.5f, new Color(0.45f, 0.96f, 0.58f, 1f));
+            }
+            else
+            {
+                ShowToast(st.displayName + " refused to hand it over! \"Try it, pal!\" — Fight with [LMB / F]!", 3.2f, new Color(1f, 0.42f, 0.36f, 1f));
+                MakeHostile(st, gm);
+            }
         }
 
         // ------------------------------------------------------------------ Street Brawl & Knock-Out
@@ -603,11 +661,11 @@ namespace Underlord.Gameplay
                 else if (!_nearbyNpc.knockedOut && !_nearbyNpc.hostile)
                     prompt = _nearbyNpc.pickpocketCooldown > 0f
                         ? _nearbyNpc.displayName + " is alert (" + Mathf.CeilToInt(_nearbyNpc.pickpocketCooldown) + "s)"
-                        : "[P] Pickpocket " + _nearbyNpc.displayName;
+                        : "[P] Pickpocket   ·   [G] Rob " + _nearbyNpc.displayName;
 
                 if (prompt.Length > 0)
                 {
-                    float w = 360f;
+                    float w = 440f;
                     float x = (Screen.width - w) * 0.5f;
                     float y = Screen.height - 178f;
                     GUI.color = new Color(0.08f, 0.06f, 0.05f, 0.88f);
