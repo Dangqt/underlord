@@ -54,12 +54,29 @@ namespace Underlord.UI
     /// it; clicking the already-selected node travels. Esc is NOT bound to Tab here because Tab is
     /// PhoneController's phone toggle key (documented deviation: the hint reads "[Esc] Back").
     ///
+    /// Key ownership (Ada UI/UX audit M-2): the map (UIScreenStack id "world_map") and the phone
+    /// ("phone"/"phone_tabs") are sibling LiveOverlay screens that NEVER stack. Only the top-most
+    /// screen reads its own keys (MapOwnsLegacyKeys: ClosedThisFrame false, top id "world_map", no
+    /// other screen open) — so Enter/A-D/W-S/C/Esc never fire while the phone or another screen is
+    /// above, and the map's Enter travel / selection never shares a key press with the phone's Bank
+    /// or Deliveries Enter. M toggle rule: it opens the map from the bare live HUD
+    /// (HudOwnsLegacyKeys: nothing open, not front-end, world input unblocked); while the phone is
+    /// the sole top screen M is the documented handoff — the phone closes and the map opens
+    /// (PhoneController.PhoneOwnsLegacyKeys()); while the map itself is top M closes it
+    /// (MapOwnsLegacyKeys()); with any other screen up (vendor / Meta / System) M is ignored. The
+    /// phone's Map tab [Enter] does the same handoff (closes phone, opens map). Open() closes an
+    /// open phone first (CloseOpenPhoneScreens), so map + phone are never key-active (or visible)
+    /// together.
+    ///
     /// Core is read-only (state, catalog, level, current city, heat, wanted, sites) except
     /// travel. No Time.timeScale change. IsVisible mirrors IsOpen so the host can append this
     /// component to WorldTicker.pauseWhileOpen.
     /// </summary>
     public sealed class WorldMapController : MonoBehaviour
     {
+        /// <summary>UIScreenStack built-in screen id (UIScreenRules.ScreenIdFor("WorldMapController")).</summary>
+        public const string ScreenIdValue = "world_map";
+
         [Serializable]
         public sealed class MapNodeView
         {
@@ -352,9 +369,10 @@ namespace Underlord.UI
 
         // ------------------------------------------------------------------ open / close / keys
 
-        /// <summary>Opens the map on the corridor view with the player's current city selected and refreshes everything from Core.</summary>
+        /// <summary>Opens the map on the corridor view with the player's current city selected and refreshes everything from Core. M-2: closes an open phone first (the map and the phone never stack).</summary>
         public void Open()
         {
+            CloseOpenPhoneScreens();
             EnsureUi();
             IsOpen = true;
             _cityView = false;
@@ -394,20 +412,88 @@ namespace Underlord.UI
             Close();
         }
 
+        /// <summary>
+        /// M-2 key ownership: true while the map is the sole top-most owner of legacy keys — no
+        /// screen closed this frame (UIScreenStack.ClosedThisFrame), the top screen id is "world_map"
+        /// and no other screen (phone / vendor / Meta / System ...) is open on the stack.
+        /// </summary>
+        private static bool MapOwnsLegacyKeys()
+        {
+            try
+            {
+                if (UIScreenStack.ClosedThisFrame) return false;
+                if (UIScreenStack.TopScreenId != ScreenIdValue) return false;
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                if (open == null || open.Count == 0) return false;
+                for (int i = 0; i < open.Count; i++)
+                {
+                    IScreen screen = open[i];
+                    if (screen == null) return false;
+                    if ((screen.ScreenId ?? "") != ScreenIdValue) return false;
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// M-2: true while the bare live HUD owns the keys — nothing open on UIScreenStack, not on
+        /// the front-end (title / character select / boot), world input not blocked. The only state
+        /// in which the M toggle may open the map (the phone's Map tab [Enter] is the phone→map path).
+        /// </summary>
+        private static bool HudOwnsLegacyKeys()
+        {
+            try
+            {
+                if (UIScreenStack.ClosedThisFrame) return false;
+                if (UIScreenRules.FrontMenuActive) return false;
+                if (UIScreenStack.WorldInputBlocked) return false;
+                if (UIScreenStack.CurrentLayer != UILayer.WorldHud) return false;
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                return UIScreenStack.TopScreenId == "" && open != null && open.Count == 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>M-2: closes any open PhoneController so opening the map never leaves the phone underneath (map wins).</summary>
+        private static void CloseOpenPhoneScreens()
+        {
+            try
+            {
+                PhoneController[] phones = FindObjectsByType<PhoneController>(FindObjectsInactive.Include);
+                for (int i = 0; i < phones.Length; i++)
+                {
+                    if (phones[i] != null && phones[i].IsOpen) phones[i].Close();
+                }
+            }
+            catch (Exception) { }
+        }
+
         private void Update()
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
-            // Ada audit: while a Meta/System screen is above the map (or one closed this frame), the
-            // map ignores legacy keys so one Esc closes only the top screen.
-            if (UIScreenStack.ClosedThisFrame || UIScreenStack.CurrentLayer >= UILayer.Meta) return;
             // Legacy Input Manager enabled (Active Input Handling = Old or Both). Under New-only
             // this block is compiled out: use the node Buttons or the public API.
+            // Ada UI/UX audit M-2 — the map and the phone are sibling LiveOverlay screens that never
+            // stack: M opens the map only from the bare live HUD (HudOwnsLegacyKeys) and toggles it
+            // closed only while the map itself owns the top of UIScreenStack (MapOwnsLegacyKeys).
+            // Every other key (Esc / C / W-S / A-D / Enter) is read only under MapOwnsLegacyKeys, so
+            // the map never shares a key press with the phone (Bank / Deliveries Enter, tab keys),
+            // a vendor panel or a Meta/System screen, and never on the frame a screen closed.
             if (toggleKey != KeyCode.None && Input.GetKeyDown(toggleKey))
             {
-                Toggle();
+                if (IsOpen) { if (MapOwnsLegacyKeys()) Toggle(); }
+                else if (HudOwnsLegacyKeys() || PhoneController.PhoneOwnsLegacyKeys()) Open();   // bare HUD, or the phone↔map handoff (Open closes the phone first)
                 return;
             }
             if (!IsOpen) return;
+            if (!MapOwnsLegacyKeys()) return;
 
             if (_cityView)
             {

@@ -204,23 +204,31 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
-        public void Sell_FirstSaleOfRecipe_IsAwardedOnce_PerRecipeKey()
+        public void Sell_FirstSaleOfRecipe_IsAwardedOnce_PerOrderedRecipeKey()
         {
             GameManager gm = Slice.NewGame();
             SaleResult first = gm.Sell(Batch(1.0f, "hot_sauce", "pickle_juice"));
             Assert.IsTrue(first.firstSaleOfRecipe);
             Assert.AreEqual(6, first.xpAwarded);
 
-            SaleResult second = gm.Sell(Batch(0.8f, "pickle_juice", "hot_sauce")); // same recipe, different order/quality
+            SaleResult second = gm.Sell(Batch(0.8f, "hot_sauce", "pickle_juice")); // same order/recipe, different quality -> same key
             Assert.IsFalse(second.firstSaleOfRecipe);
             Assert.AreEqual(1, second.xpAwarded);
             Assert.AreEqual(7, gm.State.player.xp);
 
+            // Order-sensitive mixing: reversed ingredient order is a different recipe key.
+            SaleResult reordered = gm.Sell(Batch(1.0f, "pickle_juice", "hot_sauce"));
+            Assert.IsTrue(reordered.firstSaleOfRecipe, "reversed order is its own recipe");
+            Assert.AreEqual(6, reordered.xpAwarded);
+            Assert.AreEqual(13, gm.State.player.xp);
+
             SaleResult third = gm.Sell(Batch(1.0f, "hot_sauce")); // new recipe
             Assert.IsTrue(third.firstSaleOfRecipe);
             Assert.AreEqual(6, third.xpAwarded);
-            Assert.AreEqual(13, gm.State.player.xp);
-            Assert.AreEqual(2, gm.State.player.discoveredRecipeIds.Count);
+            Assert.AreEqual(19, gm.State.player.xp);
+            Assert.AreEqual(3, gm.State.player.discoveredRecipeIds.Count);
+            Assert.IsTrue(gm.State.player.discoveredRecipeIds.Contains("bourbon|hot_sauce,pickle_juice"));
+            Assert.IsTrue(gm.State.player.discoveredRecipeIds.Contains("bourbon|pickle_juice,hot_sauce"));
         }
 
         [Test]

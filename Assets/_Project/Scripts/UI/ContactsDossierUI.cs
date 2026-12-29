@@ -79,6 +79,9 @@ namespace Underlord.UI
         public const string DetailLinksNodeName = "DOSSIER_DetailLinks";
         public const string DetailSeenNodeName = "DOSSIER_DetailSeen";
         public const string HintNodeName = "DOSSIER_Hint";
+        /// <summary>Visible exit pill top-right of the card (same action as Esc): "Close".</summary>
+        public const string CloseNodeName = "DOSSIER_Close";
+        public const string CloseLabelNodeName = "DOSSIER_Close_Label";
 
         private static readonly KeyCode[] ScreenKeys = new KeyCode[]
         {
@@ -119,6 +122,7 @@ namespace Underlord.UI
         private readonly List<RowCell> _rowCells = new List<RowCell>();
         private readonly List<TabCell> _tabCells = new List<TabCell>();
         private GameObject _panel;
+        private Button _closeButton;
         private Text _titleText;
         private Text _subtitleText;
         private Text _emptyText;
@@ -312,6 +316,11 @@ namespace Underlord.UI
             SetFilter(ContactsDossierFormat.NextFilter(_filter, delta));
         }
 
+        private void HandleCloseClicked()
+        {
+            Close();
+        }
+
         /// <summary>Mouse click on a row: selects that filtered-list index.</summary>
         public void HandleRowClick(int absoluteIndex)
         {
@@ -378,7 +387,16 @@ namespace Underlord.UI
             _titleText = UiKit.MakeText(_panel.transform, TitleNodeName, ContactsDossierFormat.Title, 28, UiKit.Cream, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 28f, -16f, 760f, 38f);
             _subtitleText = UiKit.MakeText(_panel.transform, SubtitleNodeName, "", 15, UiKit.Muted, false, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 28f, -54f, 1064f, 22f);
+                0f, 1f, 0f, 1f, 28f, -54f, 900f, 22f);
+            // Visible exit: "Close" pill top-right of the card (Esc also closes).
+            Image closeChip = UiKit.MakeSizedImage(_panel.transform, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -28f, -12f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
+            _closeButton.onClick.AddListener(HandleCloseClicked);
 
             // filter tabs
             for (int i = 0; i < ContactsDossierFormat.FilterCount; i++)
@@ -427,8 +445,8 @@ namespace Underlord.UI
             _detailSeen = UiKit.MakeText(pane.transform, DetailSeenNodeName, "", 14, UiKit.Muted, false, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 16f, -210f, 392f, 22f);
 
-            _hintText = UiKit.MakeText(_panel.transform, HintNodeName, ContactsDossierFormat.Hint, 14, UiKit.Muted, false, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 28f, -656f, 1064f, 20f);
+            _hintText = UiKit.MakeText(_panel.transform, HintNodeName, ContactsDossierFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 28f, -656f, 1064f, 24f);
 
             SetActiveSafe(_panel, false);
         }
@@ -664,33 +682,6 @@ namespace Underlord.UI
         public void OnPointerClick(PointerEventData eventData)
         {
             if (owner != null) owner.HandleTabClick(index);
-        }
-    }
-
-    /// <summary>
-    /// [O] opens the Contacts &amp; Web Dossier while no UI screen blocks world input
-    /// (UIScreenRules.WorldInputBlocked false), a ContactsDossierUI instance exists on the HUD
-    /// canvas and a GameManager run is active (same pattern as StaffClipboardHotkey). Legacy
-    /// Input only (compiled out without ENABLE_LEGACY_INPUT_MANAGER).
-    /// </summary>
-    [DisallowMultipleComponent]
-    [AddComponentMenu("Underlord/Contacts Dossier Hotkey")]
-    public sealed class ContactsDossierHotkey : MonoBehaviour
-    {
-        [Tooltip("Key that opens the Contacts dossier while the world is live and a run is active (default O).")]
-        [SerializeField] private KeyCode openKey = KeyCode.O;
-
-        public KeyCode OpenKey { get { return openKey; } }
-
-        private void Update()
-        {
-#if ENABLE_LEGACY_INPUT_MANAGER
-            if (!Input.GetKeyDown(openKey)) return;
-            if (UIScreenRules.WorldInputBlocked) return;
-            GameManager gm = GameManager.Instance;
-            if (gm == null || gm.State == null || gm.State.player == null) return;
-            ContactsDossierUI.OpenIfAvailable();
-#endif
         }
     }
 }

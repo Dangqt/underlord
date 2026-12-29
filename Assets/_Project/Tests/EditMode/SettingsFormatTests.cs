@@ -694,12 +694,12 @@ namespace Underlord.Core.Tests
         {
             Assert.AreEqual("SETTINGS", SettingsFormat.Title);
             Assert.AreEqual("Saved.", SettingsFormat.SavedFeedback);
-            Assert.LessOrEqual(SettingsFormat.Hint.Length, 48, "hint must fit the footer budget");
+            Assert.LessOrEqual(SettingsFormat.Hint.Length, 52, "hint must fit the footer budget (49 chars with [Esc])");
             Assert.LessOrEqual(SettingsFormat.SavedFeedback.Length, 48);
             Assert.IsTrue(SettingsFormat.Hint.Contains("[W/S]"));
             Assert.IsTrue(SettingsFormat.Hint.Contains("[A/D]"));
             Assert.IsTrue(SettingsFormat.Hint.Contains("[Tab]"));
-            Assert.IsTrue(SettingsFormat.Hint.Contains("Esc"));
+            Assert.IsTrue(SettingsFormat.Hint.Contains("[Esc] back"), "Esc is bracketed like every other key");
             Assert.IsTrue(SettingsFormat.Title.Length <= 16);
         }
 

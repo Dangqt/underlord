@@ -79,6 +79,9 @@ namespace Underlord.UI
         public const string HintName = "SLEEP_Hint";
         public const string WakeButtonName = "SLEEP_Wake";
         public const string WakeLabelName = "SLEEP_Wake_Label";
+        /// <summary>Visible exit pill top-right of the card (same action as Esc / Wake Up): "Close".</summary>
+        public const string CloseNodeName = "SLEEP_Close";
+        public const string CloseLabelNodeName = "SLEEP_Close_Label";
         public const string OwnCanvasName = "SLEEP_Canvas";
 
         public const float PanelWidth = SleepSummaryLayout.PanelWidth;     // 860
@@ -96,6 +99,7 @@ namespace Underlord.UI
         private RectTransform _panel;
         private Text _kicker, _title, _room, _hint, _wakeLabel;
         private Button _wakeButton;
+        private Button _closeButton;
         private readonly List<Text> _linePool = new List<Text>();
         private Transform _parentOverride;
         private bool _built;
@@ -316,6 +320,11 @@ namespace Underlord.UI
             Close();
         }
 
+        private void HandleCloseClicked()
+        {
+            Close();
+        }
+
         private void EnsureBuilt()
         {
             if (_built) return;
@@ -349,7 +358,16 @@ namespace Underlord.UI
             _kicker = UiKit.MakeText(_panel, KickerName, SleepSummaryLayout.Kicker, 15, Token(SleepSummaryLayout.TintAmber, 1f), true,
                 TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, SleepSummaryLayout.BodyLeft, -18f, 420f, 20f);
             _title = UiKit.MakeText(_panel, TitleName, "", 32, Token(SleepSummaryLayout.TintCream, 1f), true,
-                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, SleepSummaryLayout.BodyLeft, -40f, SleepSummaryLayout.ColumnWidthSingle, 40f);
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, SleepSummaryLayout.BodyLeft, -40f, 640f, 40f);
+            // Visible exit: "Close" pill top-right of the card (Esc / Enter / Wake Up also close).
+            Image closeChip = UiKit.MakeSizedImage(_panel, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -24f, -16f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
+            _closeButton.onClick.AddListener(HandleCloseClicked);
             _room = UiKit.MakeText(_panel, RoomName, "", 19, Token(SleepSummaryLayout.TintMuted, 1f), false,
                 TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, SleepSummaryLayout.BodyLeft, -82f, SleepSummaryLayout.ColumnWidthSingle, 24f);
             UiKit.MakeSizedImage(_panel, DividerName, null, UiKit.Line, 0f, 1f, 0f, 1f, SleepSummaryLayout.BodyLeft, -110f, SleepSummaryLayout.ColumnWidthSingle, 2f);

@@ -31,9 +31,9 @@ namespace Underlord.UI
         /// <summary>Locked state prefix: "Locked — unlocks at level N".</summary>
         public const string LockedPrefix = "Locked — unlocks at level ";
         /// <summary>Corridor-map hint (selection, travel, city view, back).</summary>
-        public const string MapHint = "[A/D] select · [Enter] Travel · [C] City · [Esc] Back";
+        public const string MapHint = "[A/D] select · [Enter] travel · [C] city · [Esc] back";
         /// <summary>City-view hint (scroll rows, back to the corridor, back/close).</summary>
-        public const string CityHint = "[W/S] scroll · [C] Map · [Esc] Back";
+        public const string CityHint = "[W/S] scroll · [C] map · [Esc] back";
         /// <summary>Action label shown in the detail panel when Enter will travel.</summary>
         public const string TravelAction = "[Enter] Travel";
         /// <summary>Shown while the optional CityTravelService has a scene load in flight.</summary>

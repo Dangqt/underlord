@@ -41,6 +41,12 @@ namespace Underlord.Core
         public int mutationDepth = 0;
         /// <summary>The effect a bottle actually carries: mutationEffectId when mutated, else dominantEffectId.</summary>
         public string resolvedEffectId = "";
+        /// <summary>Order rule O1 (reaction pairs): total valueAdd delta from adjacent reaction pairs, in addition order. Positive = bonus, negative = clash. 0 when no reaction fired; valueAddTotal stays the plain ingredient sum.</summary>
+        public int orderBonusValue = 0;
+        /// <summary>Order rules that materially applied, comma-joined in order: "" (none), "reaction" (bonus pair), "reaction_clash" (penalty pair), "dominant_tie" (potency tie resolved by addition order). e.g. "reaction,dominant_tie".</summary>
+        public string orderRuleId = "";
+        /// <summary>Player-facing explanation of the order layer, e.g. "Reaction: Chili Honey before Hot Sauce (+$6)" or "Tie: Hot Sauce added first sets the dominant effect". Empty when no order rule applied.</summary>
+        public string orderNote = "";
 
         public static MixResult Invalid(string error)
         {

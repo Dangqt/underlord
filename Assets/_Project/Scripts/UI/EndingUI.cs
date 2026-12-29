@@ -62,7 +62,7 @@ namespace Underlord.UI
         [SerializeField] private Text statsText;
         [Tooltip("ENDING_Return: Button labelled \"Return to the title\".")]
         [SerializeField] private Button returnButton;
-        [Tooltip("ENDING_Hint: \"[Enter] Return to title\".")]
+        [Tooltip("ENDING_Hint: \"[Enter] return to title\".")]
         [SerializeField] private Text hintText;
 
         [Header("T-52 per-character epilogue (optional: built in code under ENDING_Frame when unassigned)")]

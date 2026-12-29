@@ -14,8 +14,10 @@ namespace Underlord.Gameplay.Characters
     ///     |- "Model"          empty wrapper: localPosition 0, identity rotation, uniform scale
     ///     |   |               recipe.Height / CharacterModelLibrary.DefaultHeight(ModelKey)
     ///     |   `- "&lt;Key&gt;"      instantiated FBX root (Body mesh renderer, origin at the feet)
-    ///     |       `- "Head"   head/hair/hat/glasses renderer (neck pivot: scale this transform
-    ///     |                   for CustomerEffects "Big Head" — it grows from the neck)
+    ///     |       |- "Head"   head/hair/hat/glasses renderer (neck pivot: scale this transform
+    ///     |       |   |       for CustomerEffects "Big Head" — it grows from the neck)
+    ///     |       |   `- "DetailOverlayHead"  optional head-detail overlay mesh (beanie, earrings; follows Big Head)
+    ///     |       `- "DetailOverlay"          optional body-detail overlay mesh (recipe.Details; see CharacterDetailOverlay)
     ///     |- "HeadAnchor"     empty transform at (0, Height + 0.17, 0): nameplate billboard anchor
     ///     `- "Nameplate"      added by Lux's NameplateAttacher for non-player characters
     ///
@@ -74,6 +76,9 @@ namespace Underlord.Gameplay.Characters
         private string _modelKey;
         private bool _usesModel;
         private Vector3 _headBaseScale = Vector3.one;
+        // detail overlay (model path): runtime meshes of the "DetailOverlay" / "DetailOverlayHead" children
+        private Mesh _detailBodyMesh;
+        private Mesh _detailHeadMesh;
 
         // procedural fallback path
         private GameObject _headObject;
@@ -243,6 +248,8 @@ namespace Underlord.Gameplay.Characters
             _modelObject = null;
             _usesModel = false;
             _headBaseScale = Vector3.one;
+            _detailBodyMesh = null;
+            _detailHeadMesh = null;
             _headObject = null;
             _headTransform = null;
             _headAnchor = null;
@@ -320,6 +327,12 @@ namespace Underlord.Gameplay.Characters
             CharacterModelLibrary.Paint(_renderers, _recipe.Palette);
             _usesModel = true;
 
+            // visual-detail overlay (docs/art/characters/details.md): when the recipe lists Details, the same
+            // detail primitives as the procedural kit are emitted for this model's proportions as two extra
+            // child meshes (body props under the FBX root, head props under its neck-pivot "Head" child).
+            // Empty Details (or nothing applicable) -> no overlay; the model's own renderers are untouched.
+            BuildDetailOverlay(instance, natural);
+
             // walk cycle (T-077): only models with split limb meshes (LegL/LegR/ArmL/ArmR) get the
             // animator; a previous model with limbs rebuilt to one without is cleared via Configure(null)
             CharacterWalkAnimator walk = GetComponent<CharacterWalkAnimator>();
@@ -329,6 +342,74 @@ namespace Underlord.Gameplay.Characters
             }
             if (walk != null) walk.Configure(modelTransform);
             return true;
+        }
+
+        // ------------------------------------------------------------------ detail overlay (model path)
+
+        /// <summary>
+        /// Builds the visual-detail overlay for the instantiated model <paramref name="instance"/> (child of the
+        /// scaled "Model" wrapper). <paramref name="natural"/> is the model's authored height (0 for keys with no
+        /// table entry): the FBX local space is authored x natural/1.80, so the overlay uses the same factor and
+        /// inherits the wrapper's uniform recipe.Height / natural scale. Body details become the child
+        /// "DetailOverlay" of the FBX root (local zero); head details (beanie, earrings) become "DetailOverlayHead"
+        /// under the "Head" child (local zero — scales with Big Head), or fold into the body mesh at the authored
+        /// neck pivot when the model has no Head child. Materials: the shared palette materials from
+        /// CharacterMaterials (KitColors.Hex per submesh), layer = the character root's layer, shadows on.
+        /// No colliders, no components on the root, no per-frame work; the GameObjects and meshes are destroyed
+        /// with the model (DestroyModel / OnDestroy).
+        /// </summary>
+        private void BuildDetailOverlay(GameObject instance, float natural)
+        {
+            if (instance == null || _recipe == null) return;
+            if (!CharacterDetailOverlay.HasOverlay(_recipe, _modelKey)) return;
+
+            float modelScale = natural > 0f ? natural / CharacterDetailOverlay.ModelReferenceHeight : 1f;
+            bool headUnderHeadChild = _headTransform != null;
+            DetailOverlayMeshes meshes = CharacterDetailOverlay.Build(_recipe, _modelKey, modelScale, headUnderHeadChild);
+            if (meshes.Body.TriangleCount > 0)
+            {
+                _detailBodyMesh = AttachDetailMesh(instance.transform, CharacterDetailOverlay.BodyObjectName, meshes.Body, ref _detailBodyMesh);
+            }
+            if (headUnderHeadChild && meshes.Head.TriangleCount > 0)
+            {
+                _detailHeadMesh = AttachDetailMesh(_headTransform, CharacterDetailOverlay.HeadObjectName, meshes.Head, ref _detailHeadMesh);
+            }
+        }
+
+        private Mesh AttachDetailMesh(Transform parent, string objectName, MeshData data, ref Mesh slot)
+        {
+            if (parent == null) return slot;
+            GameObject go = new GameObject(objectName);
+            go.layer = gameObject.layer;
+            Transform t = go.transform;
+            t.SetParent(parent, false);
+            t.localPosition = Vector3.zero;
+            t.localRotation = Quaternion.identity;
+            t.localScale = Vector3.one;
+
+            MeshFilter filter = go.AddComponent<MeshFilter>();
+            MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+            Mesh mesh = new Mesh();
+            mesh.name = "Character" + objectName + "_" + _modelKey + "_" + name;
+            ApplyMesh(mesh, data);
+            filter.sharedMesh = mesh;
+
+            KitColor[] colors = data.SubMeshColors ?? new KitColor[0];
+            Material[] materials = new Material[colors.Length];
+            CharacterPalette palette = _recipe.Palette;
+            for (int i = 0; i < materials.Length; i++) materials[i] = CharacterMaterials.Get(KitColors.Hex(colors[i], palette));
+            renderer.sharedMaterials = materials;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            if (slot != null) DestroySafe(slot);
+            return mesh;
+        }
+
+        private void DestroyDetailOverlay()
+        {
+            if (_detailBodyMesh != null) DestroySafe(_detailBodyMesh);
+            if (_detailHeadMesh != null) DestroySafe(_detailHeadMesh);
+            _detailBodyMesh = null;
+            _detailHeadMesh = null;
         }
 
         private void NoteMissingModel(string key)
@@ -342,6 +423,7 @@ namespace Underlord.Gameplay.Characters
         private void DestroyModel()
         {
             if (_modelObject != null) DestroySafe(_modelObject);
+            DestroyDetailOverlay();
             _modelObject = null;
             _usesModel = false;
             _headBaseScale = Vector3.one;

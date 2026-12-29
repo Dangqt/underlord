@@ -141,6 +141,34 @@ namespace Underlord.UI
     }
 
     /// <summary>
+    /// Pour-order block of the bench right pane (Core's order-sensitive mixing: MixResult.orderNote /
+    /// orderRuleId / orderBonusValue, built by RecipeBenchFormat.OrderView). Pure data; no Core types.
+    /// </summary>
+    public sealed class RecipeOrderView
+    {
+        /// <summary>True when any order rule / note / bonus applied (false = regular order-neutral batch).</summary>
+        public bool hasOrder;
+        /// <summary>Core orderRuleId ("" | "reaction" | "reaction_clash" | "dominant_tie", comma-joined).</summary>
+        public string orderRuleId = "";
+        /// <summary>Core orderBonusValue: reaction sum (+ bonus, - clash, 0 none).</summary>
+        public int bonus;
+        /// <summary>Predicted price INCLUDING the order delta (MixCalculator price at the bench quality).</summary>
+        public int price;
+        /// <summary>Predicted price without the order delta (price - bonus, clamped >= 0).</summary>
+        public int priceWithoutOrder;
+        /// <summary>OrderToneReaction / OrderToneClash / OrderToneTie / "" (see RecipeBenchFormat.OrderTone).</summary>
+        public string tone = "";
+        /// <summary>"Pour order: Reaction: Chili Honey before Hot Sauce (+$6)" (clipped to OrderLineMaxChars) or "" when no note.</summary>
+        public string line = "";
+        /// <summary>"Order bonus +$6" / "Order clash -$3"; "" when bonus == 0.</summary>
+        public string bonusLine = "";
+        /// <summary>"Price $34 (incl. +$6 order bonus)" / "Price $22 (incl. -$4 order clash)" / "Price $28"; "" when price <= 0 and no bonus.</summary>
+        public string priceLine = "";
+        public bool hasNote { get { return !string.IsNullOrEmpty(line); } }
+        public bool hasBonus { get { return bonus != 0; } }
+    }
+
+    /// <summary>
     /// Pure, engine-free copy + view-model builders for the Phase 2 Mixing / Recipe Bench screen
     /// (base product + 1..3 mix-ins, predicted effects / mutation chain, batch name, Start Mix).
     /// No UnityEngine and no Core types (like ContainerScreenFormat): Core reads (catalog snapshot,
@@ -225,6 +253,23 @@ namespace Underlord.UI
         public const string UsesPrefix = "Uses ";
         public const string MixedPrefix = "Mixed ";
         public const string BatchPrefix = "Batch: ";
+
+        // ---- pour order (order-sensitive mixing: MixResult.orderNote / orderRuleId / orderBonusValue)
+        /// <summary>Budget of the pour-order note / price lines (wider right-pane rows, 860 px).</summary>
+        public const int OrderLineMaxChars = 72;
+        /// <summary>Label in front of Core's orderNote in the right pane: "Pour order: Reaction: … (+$6)".</summary>
+        public const string OrderLinePrefix = "Pour order: ";
+        /// <summary>Small line under the input slots telling players that pour order matters (56 chars).</summary>
+        public const string OrderHint = "Pour order matters \u2014 some pairs react (+$) or clash (\u2212$)";
+        /// <summary>Tone tokens of a pour-order result (RecipeOrderView.tone -> line colour).</summary>
+        public const string OrderToneReaction = "reaction";
+        public const string OrderToneClash = "clash";
+        public const string OrderToneTie = "tie";
+        /// <summary>Price line prefix: "Price $34 (incl. +$6 order bonus)".</summary>
+        public const string PricePrefix = "Price $";
+        /// <summary>Feedback order tag: "order +$6" / "clash -$3" / "order tie".</summary>
+        public const string OrderTagPrefix = "order ";
+        public const string OrderClashTagPrefix = "clash -$";
 
         // ------------------------------------------------------------------ names / glyphs / icons
 
@@ -530,6 +575,91 @@ namespace Underlord.UI
             return StockPrefix + h.ToString(CultureInfo.InvariantCulture) + " / " + n.ToString(CultureInfo.InvariantCulture);
         }
 
+        // ------------------------------------------------------------------ pour order (MixResult order rules)
+
+        /// <summary>
+        /// Tone of a pour-order result: OrderToneClash (negative bonus or a "reaction_clash" rule),
+        /// OrderToneReaction (positive bonus or a "reaction" rule), OrderToneTie (a note / rule with no
+        /// value change, e.g. "dominant_tie"), "" when no order rule applied. ruleId tokens are
+        /// comma-separated (Core: "reaction,dominant_tie"). Null-safe.
+        /// </summary>
+        public static string OrderTone(string orderRuleId, int orderBonusValue, string orderNote)
+        {
+            bool anyRule = HasOrderRule(orderRuleId, "reaction") || HasOrderRule(orderRuleId, "reaction_clash") || HasOrderRule(orderRuleId, "dominant_tie");
+            bool anyNote = !string.IsNullOrEmpty((orderNote ?? "").Trim());
+            if (!anyRule && !anyNote && orderBonusValue == 0) return "";
+            if (orderBonusValue < 0 || HasOrderRule(orderRuleId, "reaction_clash")) return OrderToneClash;
+            if (orderBonusValue > 0 || HasOrderRule(orderRuleId, "reaction")) return OrderToneReaction;
+            return OrderToneTie;
+        }
+
+        private static bool HasOrderRule(string orderRuleId, string rule)
+        {
+            if (string.IsNullOrEmpty(orderRuleId)) return false;
+            string[] parts = orderRuleId.Split(',');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (string.Equals((parts[i] ?? "").Trim(), rule, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>"Pour order: Reaction: Chili Honey before Hot Sauce (+$6)" (clipped to OrderLineMaxChars); "" when the note is empty.</summary>
+        public static string OrderLine(string orderNote)
+        {
+            string note = (orderNote ?? "").Trim();
+            if (note.Length == 0) return "";
+            return Clip(OrderLinePrefix + note, OrderLineMaxChars);
+        }
+
+        /// <summary>"Order bonus +$6" / "Order clash -$3"; "" for 0.</summary>
+        public static string OrderBonusLine(int orderBonusValue)
+        {
+            if (orderBonusValue == 0) return "";
+            int abs = orderBonusValue < 0 ? -orderBonusValue : orderBonusValue;
+            return (orderBonusValue > 0 ? "Order bonus +$" : "Order clash -$") + abs.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// "Price $34 (incl. +$6 order bonus)" / "Price $22 (incl. -$4 order clash)" / "Price $28" (no
+        /// order delta); "" when price &lt;= 0 and bonus == 0. Clipped to OrderLineMaxChars.
+        /// </summary>
+        public static string PriceLine(int price, int orderBonusValue)
+        {
+            int p = price < 0 ? 0 : price;
+            if (p == 0 && orderBonusValue == 0) return "";
+            string text = PricePrefix + p.ToString(CultureInfo.InvariantCulture);
+            if (orderBonusValue > 0)
+                text += " (incl. +$" + orderBonusValue.ToString(CultureInfo.InvariantCulture) + " order bonus)";
+            else if (orderBonusValue < 0)
+            {
+                int abs = -orderBonusValue;
+                text += " (incl. -$" + abs.ToString(CultureInfo.InvariantCulture) + " order clash)";
+            }
+            return Clip(text, OrderLineMaxChars);
+        }
+
+        /// <summary>
+        /// Full pour-order view-model for the bench right pane from Core's order fields + the predicted
+        /// price (MixCalculator price already includes orderBonusValue). Null-safe: no note / rule /
+        /// bonus -> hasOrder false, line/bonusLine "", priceLine "Price $N" (or "" when price is 0).
+        /// </summary>
+        public static RecipeOrderView OrderView(string orderNote, string orderRuleId, int orderBonusValue, int price)
+        {
+            RecipeOrderView v = new RecipeOrderView();
+            v.orderRuleId = (orderRuleId ?? "").Trim();
+            v.bonus = orderBonusValue;
+            v.price = price < 0 ? 0 : price;
+            v.tone = OrderTone(orderRuleId, orderBonusValue, orderNote);
+            v.line = OrderLine(orderNote);
+            v.bonusLine = OrderBonusLine(orderBonusValue);
+            v.priceLine = PriceLine(v.price, orderBonusValue);
+            int without = v.price - orderBonusValue;
+            v.priceWithoutOrder = without < 0 ? 0 : without;
+            v.hasOrder = v.tone.Length > 0 || v.bonus != 0 || v.line.Length > 0;
+            return v;
+        }
+
         // ------------------------------------------------------------------ refusals / feedback
 
         /// <summary>"No Soda Pop in stock." (clipped to 48).</summary>
@@ -571,6 +701,30 @@ namespace Underlord.UI
             if (effects.Length == 0) effects = "no effect";
             int q = qualityPercent < 0 ? 0 : qualityPercent;
             return Clip(head + " \u2014 " + effects + " (Q" + q.ToString(CultureInfo.InvariantCulture) + ").", FeedbackMaxChars);
+        }
+
+        /// <summary>
+        /// Success line for a batch that had a pour-order rule: the order tag leads right after the item
+        /// so it survives the 48-char clip — "Mixed 1 × Small-Batch Bourbon · order +$6 · $34." /
+        /// "Mixed 'Spur Special' · clash -$3 · $22." / "Mixed 1 × House Elixir · order tie · $30.".
+        /// With no order rule (empty ruleId and 0 bonus) returns the exact 4-argument MixedFeedback line.
+        /// Clipped to FeedbackMaxChars.
+        /// </summary>
+        public static string MixedFeedback(string productName, string batchName, string effectSummary, int qualityPercent,
+            string orderRuleId, int orderBonusValue, int price)
+        {
+            if (orderBonusValue == 0 && string.IsNullOrEmpty((orderRuleId ?? "").Trim()))
+                return MixedFeedback(productName, batchName, effectSummary, qualityPercent);
+            string name = SanitizeBatchName(batchName);
+            string product = (productName ?? "").Trim();
+            string head = name.Length > 0 ? MixedPrefix + "'" + name + "'" : MixedPrefix + "1 \u00D7 " + product;
+            string tag;
+            if (orderBonusValue > 0) tag = OrderTagPrefix + "+$" + orderBonusValue.ToString(CultureInfo.InvariantCulture);
+            else if (orderBonusValue < 0) tag = OrderClashTagPrefix + (-orderBonusValue).ToString(CultureInfo.InvariantCulture);
+            else tag = OrderTagPrefix + "tie";
+            string line = head + Dot + tag;
+            if (price > 0) line += Dot + "$" + price.ToString(CultureInfo.InvariantCulture);
+            return Clip(line + ".", FeedbackMaxChars);
         }
 
         /// <summary>Subtitle line: "Base product — House Elixir" or "Pick a base product".</summary>

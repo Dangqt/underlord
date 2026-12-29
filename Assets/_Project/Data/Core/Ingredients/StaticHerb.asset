@@ -22,3 +22,5 @@ MonoBehaviour:
   liquidColor: {r: 0.6901961, g: 0.65882355, b: 1, a: 1}
   bottlePrefab: {fileID: 0}
   pourSfx: {fileID: 8300000, guid: 8c89cadaa579f4d808d38808bc4228f7, type: 3}
+  reactionPartnerId: 
+  reactionBonusValue: 0

@@ -183,6 +183,20 @@ internal static class Program
         Check(WorldLabelStyle.PillSortingOrder < WorldLabelStyle.PromptSortingOrder, "pill sorting order below prompt");
         Check(WorldLabelStyle.PromptOutlineSortingOrder < WorldLabelStyle.PromptSortingOrder, "prompt outline below prompt");
         Check(WorldLabelStyle.TitleOutlineSortingOrder < WorldLabelStyle.TitleSortingOrder, "title outline below title");
+        // alt-hint line (second small line under the pill)
+        Near(WorldLabelStyle.AltHintScale, 0.55f, 1e-6f, "alt hint scale 0.55x title");
+        Near(WorldLabelStyle.AltHintCharacterSize, 0.022f * 0.55f, 1e-6f, "alt hint char size 0.55x title");
+        Near(WorldLabelStyle.AltHintLineHeightMeters, 0.17f * 0.55f, 1e-6f, "alt hint fallback line height 0.55x");
+        Near(WorldLabelStyle.AltHintGapMeters, 0.045f, 1e-6f, "alt hint gap 0.045 under the pill");
+        NearC(WorldLabelStyle.AltHintIdleColor, new Color(0xBE / 255f, 0xC8 / 255f, 0xD8 / 255f, 1f), 1e-4f, "alt hint idle muted BEC8D8");
+        NearC(WorldLabelStyle.AltHintFocusedColor, new Color(0xF2 / 255f, 0xB8 / 255f, 0x4B / 255f, 1f), 1e-4f, "alt hint focused amber F2B84B");
+        Check(WorldLabelStyle.AltHintOutlineSortingOrder < WorldLabelStyle.AltHintSortingOrder, "alt hint outline below alt hint");
+        int[] orders = { WorldLabelStyle.PillSortingOrder, WorldLabelStyle.PromptOutlineSortingOrder, WorldLabelStyle.PromptSortingOrder,
+            WorldLabelStyle.SubtitleOutlineSortingOrder, WorldLabelStyle.SubtitleSortingOrder, WorldLabelStyle.TitleOutlineSortingOrder,
+            WorldLabelStyle.TitleSortingOrder, WorldLabelStyle.AltHintOutlineSortingOrder, WorldLabelStyle.AltHintSortingOrder };
+        bool distinctOrders = true;
+        for (int i = 0; i < orders.Length; i++) for (int j = i + 1; j < orders.Length; j++) if (orders[i] == orders[j]) distinctOrders = false;
+        Check(distinctOrders, "9 distinct sorting orders (pill, prompt, subtitle, title, alt hint)");
     }
 
     private static void TestPureHelpers()
@@ -215,6 +229,13 @@ internal static class Program
         Check(!WorldLabelStyle.PromptInRange(1f, float.NaN), "prompt NaN range");
         Check(!WorldLabelStyle.PromptInRange(float.PositiveInfinity, 3.4f), "prompt +inf distance");
         Check(!WorldLabelStyle.PromptInRange(1f, float.PositiveInfinity), "prompt +inf range");
+        // AltHintVisible: only together with the prompt pill and non-empty text
+        Check(WorldLabelStyle.AltHintVisible(true, "[E] Cooperate"), "alt visible: pill on + text");
+        Check(!WorldLabelStyle.AltHintVisible(false, "[E] Cooperate"), "alt hidden: pill off");
+        Check(!WorldLabelStyle.AltHintVisible(true, ""), "alt hidden: empty text");
+        Check(!WorldLabelStyle.AltHintVisible(true, null), "alt hidden: null text");
+        Check(!WorldLabelStyle.AltHintVisible(true, "   "), "alt hidden: whitespace text");
+        Check(WorldLabelStyle.AltHintVisible(true, " x "), "alt visible: single glyph");
 
         // EstimateTextWidth / PillWidth / CenterBelow
         Near(WorldLabelStyle.EstimateTextWidth(0, 56, 0.022f), 0f, 1e-9f, "estimate 0 chars");
@@ -357,11 +378,11 @@ internal static class Program
         EqStr(w.PromptLine, "[E] Talk to Darlene", "attach: PromptLine");
         Check(!w.IsFocused, "attach: not focused");
 
-        // hierarchy: WorldLabel -> Billboard -> Pill, Title, TitleOutline, Subtitle, SubtitleOutline, Prompt, PromptOutline
+        // hierarchy: WorldLabel -> Billboard -> Pill, Title, TitleOutline, Subtitle, SubtitleOutline, Prompt, PromptOutline, AltHint, AltHintOutline
         Transform bb = FindT(w.transform, "Billboard");
         Check(bb != null, "hierarchy: Billboard child");
-        EqInt(bb.childCount, 7, "hierarchy: 7 children under Billboard");
-        string[] expected = { "Pill", "Title", "TitleOutline", "Subtitle", "SubtitleOutline", "Prompt", "PromptOutline" };
+        EqInt(bb.childCount, 9, "hierarchy: 9 children under Billboard");
+        string[] expected = { "Pill", "Title", "TitleOutline", "Subtitle", "SubtitleOutline", "Prompt", "PromptOutline", "AltHint", "AltHintOutline" };
         for (int i = 0; i < expected.Length; i++) EqStr(bb.GetChild(i).name, expected[i], "hierarchy child " + i);
 
         TextMesh title = Tm(w, "Title");
@@ -376,6 +397,12 @@ internal static class Program
         EqStr(subOutline.text, "Back Room", "SubtitleOutline text");
         EqStr(prompt.text, "[E] Talk to Darlene", "Prompt text");
         EqStr(promptOutline.text, "[E] Talk to Darlene", "PromptOutline text");
+        TextMesh altHint = Tm(w, "AltHint");
+        TextMesh altHintOutline = Tm(w, "AltHintOutline");
+        EqStr(altHint.text, "", "AltHint text empty for a plain interactable");
+        EqStr(altHintOutline.text, "", "AltHintOutline text empty for a plain interactable");
+        Check(!altHint.GetComponent<Renderer>().enabled && !altHintOutline.GetComponent<Renderer>().enabled, "AltHint renderers off by default");
+        Check(!w.IsAltHintVisible && !w.HasAltHint && w.AltHintLine == "", "no alt hint flags on a plain interactable");
 
         Check(title.font != null && title.font.name == "LegacyRuntime.ttf", "title font LegacyRuntime.ttf");
         EqInt(title.fontSize, 56, "title fontSize 56");
@@ -2642,6 +2669,231 @@ internal static class Program
         Check(WorldLabelPresets.Hands("cash_drop").Title == "Station" && WorldLabelPresets.CashDrop.Title == "Cash Drop", "hands: §8 Cash Drop is not duplicated in the Hands keyed lookup (unknown -> fallback)");
     }
 
+    // ==================================================================================== alt hint line (IInteractAltHint)
+
+    private const string AltKeys = "[E] Cooperate \u00B7 [R] Run \u00B7 [F] Shove \u00B7 [G] Strike";
+
+    private static void TestFitAltHint()
+    {
+        // limits: 0.55x title -> 0.0339 m/char -> 56 chars = 1.90 m
+        EqInt(WorldLabelFit.AltHintMaxChars, 56, "fitAlt: AltHintMaxChars 56");
+        Near(WorldLabelStyle.EstimateTextWidth(WorldLabelFit.AltHintMaxChars, WorldLabelStyle.FontSize, WorldLabelStyle.AltHintCharacterSize), 1.89728f, 1e-3f, "fitAlt: 56 chars = 1.897 m");
+        Check(WorldLabelStyle.EstimateTextWidth(WorldLabelFit.AltHintMaxChars, WorldLabelStyle.FontSize, WorldLabelStyle.AltHintCharacterSize) <= 1.9f, "fitAlt: 56-char box fits the 1.9 m line budget");
+        Check(WorldLabelStyle.EstimateTextWidth(WorldLabelFit.AltHintMaxChars + 1, WorldLabelStyle.FontSize, WorldLabelStyle.AltHintCharacterSize) > 1.9f, "fitAlt: 57 chars exceed the 1.9 m line budget");
+
+        // the real checkpoint line is 48 chars and passes through unchanged
+        EqInt(AltKeys.Length, 48, "fitAlt: AltKeysLine is 48 chars");
+        EqStr(WorldLabelFit.AltHint(AltKeys), AltKeys, "fitAlt: AltKeysLine unchanged");
+        Check(ReferenceEquals(WorldLabelFit.AltHint(AltKeys), AltKeys), "fitAlt: unchanged line returns the same instance");
+        Check(WorldLabelFit.Fits(AltKeys, WorldLabelFit.AltHintMaxChars), "fitAlt: AltKeysLine fits");
+        Check(WorldLabelStyle.EstimateTextWidth(AltKeys.Length, WorldLabelStyle.FontSize, WorldLabelStyle.AltHintCharacterSize) <= 1.9f, "fitAlt: 48-char checkpoint line = 1.63 m <= 1.9 m");
+
+        // null / whitespace / normalisation
+        EqStr(WorldLabelFit.AltHint(null), "", "fitAlt: null -> empty");
+        EqStr(WorldLabelFit.AltHint("   "), "", "fitAlt: whitespace -> empty");
+        EqStr(WorldLabelFit.AltHint("  [E] Cooperate \u00B7   [R] Run  "), "[E] Cooperate \u00B7 [R] Run", "fitAlt: trims + collapses whitespace");
+
+        // exact cap passes, one over cuts on a word boundary with the ellipsis
+        string exact = new string('a', 56);
+        EqStr(WorldLabelFit.AltHint(exact), exact, "fitAlt: 56 chars unchanged");
+        string over = "Cooperate with the search \u00B7 Run for the hills \u00B7 Shove the trooper \u00B7 Strike hard now";
+        string fitted = WorldLabelFit.AltHint(over);
+        Check(fitted.Length <= WorldLabelFit.AltHintMaxChars, "fitAlt: over-cap fitted <= 56");
+        Check(fitted.EndsWith(WorldLabelFit.Ellipsis, StringComparison.Ordinal), "fitAlt: over-cap ends with ellipsis");
+        Check(over.StartsWith(fitted.Substring(0, fitted.Length - 1), StringComparison.Ordinal), "fitAlt: prefix kept");
+        // single word longer than the cap: hard cut at the cap with the ellipsis
+        string hard = WorldLabelFit.AltHint(new string('z', 80));
+        EqInt(hard.Length, 56, "fitAlt: single long word hard-cut to 56");
+        Check(hard.EndsWith(WorldLabelFit.Ellipsis, StringComparison.Ordinal), "fitAlt: hard cut ends with ellipsis");
+        // custom cap: never longer than asked, dangling separator dropped
+        string few = WorldLabelFit.AltHint("[E] Cooperate \u00B7 [R] Run \u00B7 [F] Shove", 24);
+        Check(few.Length <= 24, "fitAlt: custom cap 24 respected");
+        Check(few.EndsWith(WorldLabelFit.Ellipsis, StringComparison.Ordinal), "fitAlt: custom cap cuts with ellipsis");
+        Check(!few.EndsWith(" \u00B7 " + WorldLabelFit.Ellipsis, StringComparison.Ordinal), "fitAlt: no dangling separator before the ellipsis");
+        EqStr(WorldLabelFit.AltHint("anything", 0), "", "fitAlt: cap 0 -> empty");
+        EqStr(WorldLabelFit.AltHint("anything", -3), "", "fitAlt: negative cap -> empty");
+    }
+
+    private static void TestAltHintLine()
+    {
+        ResetWorld();
+        Camera cam = MakeCamera(0f, 1.6f, -3f);
+        GameObject root = Go("Checkpoint");
+        TestInteractable inter = root.AddComponent<TestInteractable>();
+        inter.PromptText = "Face the search";
+        inter.AltHintLine = AltKeys;
+        WorldTitleTag tag = root.AddComponent<WorldTitleTag>();
+        tag.Configure("Checkpoint", "Troopers \u2014 bags and trunks");
+        WorldLabelWidget w = MakeWidget(root, "Checkpoint", "Troopers \u2014 bags and trunks", inter, tag);
+
+        Check(w.IsPromptVisible, "alt: prompt visible at 3.4 m");
+        Check(w.HasAltHint, "alt: HasAltHint true");
+        Check(w.IsAltHintVisible, "alt: alt hint visible with the pill");
+        EqStr(w.AltHintLine, AltKeys, "alt: AltHintLine = the 48-char checkpoint line");
+        EqStr(w.PromptLine, "[E] Face the search", "alt: pill line unchanged");
+        TextMesh alt = Tm(w, "AltHint");
+        TextMesh altOutline = Tm(w, "AltHintOutline");
+        EqStr(alt.text, AltKeys, "alt: AltHint TextMesh carries the line");
+        EqStr(altOutline.text, AltKeys, "alt: AltHintOutline TextMesh carries the line");
+        Near(alt.characterSize, 0.022f * 0.55f, 1e-6f, "alt: characterSize 0.55x title");
+        Near(altOutline.characterSize, 0.022f * 0.55f, 1e-6f, "alt: outline characterSize 0.55x title");
+        EqInt(alt.fontSize, 56, "alt: fontSize 56");
+        Check(alt.fontStyle == FontStyle.Bold && altOutline.fontStyle == FontStyle.Bold, "alt: bold");
+        Check(alt.anchor == TextAnchor.MiddleCenter && alt.alignment == TextAlignment.Center && !alt.richText, "alt: centred, richText off");
+        Check(alt.font != null && alt.font.name == "LegacyRuntime.ttf", "alt: built-in legacy font");
+        EqInt(alt.GetComponent<Renderer>().sortingOrder, WorldLabelStyle.AltHintSortingOrder, "alt: AltHint sortingOrder");
+        EqInt(altOutline.GetComponent<Renderer>().sortingOrder, WorldLabelStyle.AltHintOutlineSortingOrder, "alt: AltHintOutline sortingOrder");
+        Check(WorldLabelStyle.AltHintOutlineSortingOrder < WorldLabelStyle.AltHintSortingOrder, "alt: outline order below text order");
+        NearC(alt.color, new Color(0xBE / 255f, 0xC8 / 255f, 0xD8 / 255f, 1f), 1e-4f, "alt: idle muted #BEC8D8");
+        NearC(altOutline.color, WorldLabelStyle.OutlineColor, 1e-4f, "alt: dark outline #0F1016");
+        Check(alt.GetComponent<Renderer>().enabled && altOutline.GetComponent<Renderer>().enabled, "alt: renderers on with the pill");
+        Check(ReferenceEquals(alt.GetComponent<Renderer>().sharedMaterial, Tm(w, "Prompt").GetComponent<Renderer>().sharedMaterial), "alt: shares the prompt text material slot (overlay shader)");
+        Check(ReferenceEquals(alt.GetComponent<Renderer>().sharedMaterial, altOutline.GetComponent<Renderer>().sharedMaterial), "alt: outline shares the same text material");
+
+        // layout: directly under the pill's bottom edge, centred, never overlapping the pill
+        Transform pillT = FindT(w.transform, "Billboard/Pill");
+        float pillY = pillT.localPosition.y;
+        float pillBottom = pillY - WorldLabelStyle.PillHeightMeters * 0.5f;
+        float altH = WorldLabelStyle.AltHintLineHeightMeters;   // single line: fixed box height 0.55 * 0.17 m
+        float expectAltY = pillBottom - WorldLabelStyle.AltHintGapMeters - altH * 0.5f;
+        Near(alt.transform.localPosition.y, expectAltY, 1e-4f, "alt: centre directly under the pill bottom edge (gap 0.045)");
+        Near(alt.transform.localPosition.x, 0f, 1e-6f, "alt: centred horizontally");
+        Near(alt.transform.localPosition.z, 0f, 1e-6f, "alt: z 0 (in front of the pill quad)");
+        Check(alt.transform.localPosition.y + altH * 0.5f < pillBottom, "alt: top of the alt line sits below the pill bottom edge");
+        Near(altOutline.transform.localPosition.x, WorldLabelStyle.OutlineOffsetMeters, 1e-6f, "alt outline: x offset");
+        Near(altOutline.transform.localPosition.y, expectAltY - WorldLabelStyle.OutlineOffsetMeters, 1e-6f, "alt outline: y offset");
+        Near(altOutline.transform.localPosition.z, WorldLabelStyle.OutlineDepthMeters, 1e-6f, "alt outline: z offset");
+        Near(pillT.localPosition.y, pillY, 1e-6f, "alt: pill position unaffected by the alt line");
+        Near(Tm(w, "Prompt").transform.localPosition.y, pillY, 1e-6f, "alt: prompt still centred on the pill");
+
+        // focus: amber alt-hint text (not colour-only: pill texture + scale + prompt colour also change)
+        GameObject player = Go("Player");
+        PlayerInteractor interactor = player.AddComponent<PlayerInteractor>();
+        interactor.CurrentTarget = inter;
+        w.RefreshNow();
+        Check(w.IsFocused, "alt: focused");
+        NearC(alt.color, new Color(0xF2 / 255f, 0xB8 / 255f, 0x4B / 255f, 1f), 1e-4f, "alt: focused amber #F2B84B");
+        NearC(altOutline.color, WorldLabelStyle.OutlineColor, 1e-4f, "alt: focused outline dark");
+        NearC(Tm(w, "Title").color, WorldLabelStyle.TitleColor, 1e-4f, "alt: title stays cream on focus");
+        interactor.CurrentTarget = null;
+        w.RefreshNow();
+        NearC(alt.color, new Color(0xBE / 255f, 0xC8 / 255f, 0xD8 / 255f, 1f), 1e-4f, "alt: unfocused -> muted again");
+        Check(w.IsAltHintVisible, "alt: still visible after unfocus");
+
+        // alpha fade follows the label (only reachable if a tag widens promptRange beyond 5 m)
+        tag.PromptRange = 7f;
+        cam.transform.position = new Vector3(0f, 0f, -6f);   // 6 m from the anchor -> alpha 0.75
+        w.RefreshNow();
+        Near(w.Opacity, 0.75f, 1e-4f, "alt fade: label alpha 0.75 at 6 m");
+        Check(w.IsPromptVisible && w.IsAltHintVisible, "alt fade: pill + alt visible at 6 m (range 7)");
+        Near(alt.color.a, 0.75f, 1e-4f, "alt fade: alt hint alpha 0.75");
+        Near(alt.color.r, 0xBE / 255f, 1e-4f, "alt fade: alt hint keeps its hue while fading");
+        Near(altOutline.color.a, 0.75f, 1e-4f, "alt fade: outline alpha 0.75");
+        tag.PromptRange = WorldLabelStyle.DefaultPromptRangeMeters;
+        cam.transform.position = new Vector3(0f, 1.6f, -3f);
+        w.RefreshNow();
+        Check(w.IsAltHintVisible, "alt: back in range visible again");
+
+        // out of prompt range: pill + alt hidden together, line stays cached
+        cam.transform.position = new Vector3(0f, 0f, -5f);
+        w.RefreshNow();
+        Check(!w.IsPromptVisible, "alt range: pill hidden at 5 m");
+        Check(!w.IsAltHintVisible, "alt range: alt hidden at 5 m");
+        Check(!Rn(w, "AltHint").enabled && !Rn(w, "AltHintOutline").enabled, "alt range: alt renderers off at 5 m");
+        EqStr(w.AltHintLine, AltKeys, "alt range: line cached while hidden");
+        Check(w.HasAltHint, "alt range: HasAltHint still true (text cached)");
+        cam.transform.position = new Vector3(0f, 1.6f, -3f);
+        w.RefreshNow();
+        Check(w.IsAltHintVisible && Rn(w, "AltHint").enabled && Rn(w, "AltHintOutline").enabled, "alt range: alt shown again in range");
+
+        // empty prompt hides the alt line even when AltHintLine is non-empty
+        inter.PromptText = "";
+        w.RefreshNow();
+        Check(!w.IsPromptVisible && !w.IsAltHintVisible, "alt empty prompt: pill + alt hidden");
+        Check(!Rn(w, "AltHint").enabled && !Rn(w, "AltHintOutline").enabled, "alt empty prompt: alt renderers off");
+        EqStr(Tm(w, "AltHint").text, AltKeys, "alt empty prompt: alt text kept");
+        inter.PromptText = "Face the search";
+        w.RefreshNow();
+        Check(w.IsAltHintVisible, "alt empty prompt: back when the prompt returns");
+
+        // plain interactable: no alt line, renderers off, TextMeshes cleared
+        inter.AltHintLine = "";
+        w.RefreshNow();
+        Check(w.IsPromptVisible, "alt none: pill still visible");
+        Check(!w.HasAltHint && !w.IsAltHintVisible, "alt none: flags false");
+        EqStr(w.AltHintLine, "", "alt none: AltHintLine empty");
+        EqStr(Tm(w, "AltHint").text, "", "alt none: AltHint text cleared");
+        EqStr(Tm(w, "AltHintOutline").text, "", "alt none: AltHintOutline text cleared");
+        Check(!Rn(w, "AltHint").enabled && !Rn(w, "AltHintOutline").enabled, "alt none: renderers off");
+
+        // poll: alt line appears with the next ~5 Hz prompt poll, no TextMesh writes before that
+        inter.AltHintLine = AltKeys;
+        Tick(w, 0.05f);
+        Check(!w.IsAltHintVisible, "alt poll: not shown at 0.05 s");
+        for (int i = 0; i < 20; i++) Tick(w, 0.01f);
+        Check(w.IsAltHintVisible, "alt poll: shown after ~0.2 s");
+        EqStr(w.AltHintLine, AltKeys, "alt poll: line picked up");
+        EqStr(Tm(w, "AltHint").text, AltKeys, "alt poll: TextMesh updated");
+        Near(alt.color.a, 1f, 1e-5f, "alt poll: colour written when it appears");
+
+        // over-cap alt text is fitted through WorldLabelFit.AltHint
+        inter.AltHintLine = "Cooperate with the search \u00B7 Run for the hills \u00B7 Shove the trooper \u00B7 Strike hard now";
+        w.RefreshNow();
+        Check(w.AltHintLine.Length <= WorldLabelFit.AltHintMaxChars, "alt fit: fitted to <= 56");
+        Check(w.AltHintLine.EndsWith(WorldLabelFit.Ellipsis, StringComparison.Ordinal), "alt fit: ellipsis");
+        EqStr(Tm(w, "AltHint").text, w.AltHintLine, "alt fit: TextMesh carries the fitted line");
+        EqStr(Tm(w, "AltHintOutline").text, w.AltHintLine, "alt fit: outline carries the fitted line");
+        inter.AltHintLine = AltKeys;
+        w.RefreshNow();
+
+        // steady state with the alt line visible: no colour/text writes, no allocations
+        for (int i = 0; i < 20; i++) Tick(w, 0.016f);
+        int cAlt = alt.ColorWriteCount, cAltO = altOutline.ColorWriteCount;
+        int tAlt = alt.TextWriteCount, tAltO = altOutline.TextWriteCount;
+        int cPromptNow = Tm(w, "Prompt").ColorWriteCount;
+        for (int i = 0; i < 30; i++) Tick(w, 0.016f);
+        EqInt(alt.ColorWriteCount, cAlt, "alt steady: no AltHint colour writes");
+        EqInt(altOutline.ColorWriteCount, cAltO, "alt steady: no AltHintOutline colour writes");
+        EqInt(alt.TextWriteCount, tAlt, "alt steady: no AltHint text writes");
+        EqInt(altOutline.TextWriteCount, tAltO, "alt steady: no AltHintOutline text writes");
+        EqInt(Tm(w, "Prompt").ColorWriteCount, cPromptNow, "alt steady: prompt untouched");
+        for (int i = 0; i < 1000; i++) Tick(w, 0.016f);   // warm-up (JIT)
+        int calls = inter.PromptTextCalls;
+        long bytes0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) Tick(w, 0.016f);
+        long bytes1 = GC.GetAllocatedBytesForCurrentThread();
+        EqInt((int)(bytes1 - bytes0), 0, "alt steady: 0 bytes over 1000 frames with the alt line visible");
+        Check(inter.PromptTextCalls - calls >= 70 && inter.PromptTextCalls - calls <= 90, "alt steady: ~5 polls/s (got " + (inter.PromptTextCalls - calls) + ")");
+
+        // hiding the whole label (beyond title range) hides the alt line too
+        cam.transform.position = new Vector3(0f, 0f, -12f);
+        w.RefreshNow();
+        Check(!w.IsVisible && !w.IsPromptVisible && !w.IsAltHintVisible, "alt far: everything hidden at 12 m");
+        Check(!Rn(w, "AltHint").enabled && !Rn(w, "AltHintOutline").enabled, "alt far: alt renderers off");
+        cam.transform.position = new Vector3(0f, 1.6f, -3f);
+        w.RefreshNow();
+        Check(w.IsAltHintVisible, "alt far: visible again at 3.4 m");
+
+        // OnDisable turns the alt renderers off and clears the flag
+        StubLifecycle.Call(w, "OnDisable");
+        Check(!w.IsAltHintVisible && !Rn(w, "AltHint").enabled && !Rn(w, "AltHintOutline").enabled, "alt disable: hidden with the widget");
+
+        // rebinding to an interactable without an alt hint clears the line
+        TestInteractable other = Go("Other").AddComponent<TestInteractable>();
+        other.PromptText = "Talk";
+        w.Attach(null, other, "Other", "");
+        Check(w.IsPromptVisible, "alt rebind: other prompt visible");
+        Check(!w.HasAltHint && !w.IsAltHintVisible, "alt rebind: no alt hint on the other interactable");
+        EqStr(w.AltHintLine, "", "alt rebind: AltHintLine cleared");
+        EqStr(Tm(w, "AltHint").text, "", "alt rebind: AltHint text cleared");
+        EqStr(Tm(w, "AltHintOutline").text, "", "alt rebind: AltHintOutline text cleared");
+        Check(!Rn(w, "AltHint").enabled && !Rn(w, "AltHintOutline").enabled, "alt rebind: renderers off");
+
+        // null interactable: cleared as well
+        w.Attach(null, null, null, null);
+        Check(!w.HasAltHint && w.AltHintLine == "" && !w.IsAltHintVisible, "alt null bind: cleared");
+    }
+
     // ==================================================================================== main
 
     private static int Main()
@@ -2677,6 +2929,8 @@ internal static class Program
         TestFitWrap();
         TestFitsAndLiveLabels();
         TestFitWiring();
+        TestFitAltHint();
+        TestAltHintLine();
         TestPresetsTable();
         TestPresetsCivicDesk();
         TestPresetsChopShopSign();

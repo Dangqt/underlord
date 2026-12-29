@@ -25,9 +25,11 @@ namespace Underlord.HandsVerifier
             l.Add(T("CheckpointFlow_PromptActive_Chase_By_State_And_Distance", CheckpointFlow_PromptActive_Chase_By_State_And_Distance));
             l.Add(T("CheckpointFlow_StreetRoll_Deterministic_And_Fnv1a", CheckpointFlow_StreetRoll_Deterministic_And_Fnv1a));
             l.Add(T("CheckpointFlow_NearestSpotIndex_Radius_Filter", CheckpointFlow_NearestSpotIndex_Radius_Filter));
+            l.Add(T("CheckpointFlow_EndActiveEarly_SearchResolved_Cooldown", CheckpointFlow_EndActiveEarly_SearchResolved_Cooldown));
             l.Add(T("LawSearch_RealCore_Cooperate_Caught_Passed_Confiscate_Fine_Jail", LawSearch_RealCore_Cooperate_Caught_Passed_Confiscate_Fine_Jail));
             l.Add(T("LawSearch_RealCore_Resist_Assault_States_Heat_Suspicion", LawSearch_RealCore_Resist_Assault_States_Heat_Suspicion));
             l.Add(T("LawSearch_Prompt_Override_Unavailable_Minigame_NoGame_Kind_Events", LawSearch_Prompt_Override_Unavailable_Minigame_NoGame_Kind_Events));
+            l.Add(T("LawSearch_AltHintLine_Gated_With_Prompt_And_Rendered_Under_The_Pill", LawSearch_AltHintLine_Gated_With_Prompt_And_Rendered_Under_The_Pill));
             l.Add(T("LawRuntime_Static_SourceGuards", LawRuntime_Static_SourceGuards));
             return l;
         }
@@ -882,7 +884,100 @@ namespace Underlord.HandsVerifier
             Check.Equal("WANTED \u2014 officers chase with tasers", LawPromptFormat.StateLine(gm3.InvestigationState), "Core state wanted matches the state line");
         }
 
+        // ------------------------------------------------------------------ 9b. alt hint line (world label pill, IInteractAltHint)
+
+        private static void LawSearch_AltHintLine_Gated_With_Prompt_And_Rendered_Under_The_Pill()
+        {
+            GameManager gm = NewGame();
+            Check.True(gm.AddProductUnits("herb", 1.0f, null, 2).success, "alt fixture: 2 units");
+            SearchInteractable s = NewSearch("SearchAlt");
+            Check.True(s is IInteractAltHint, "alt: SearchInteractable implements IInteractAltHint");
+            IInteractAltHint hint = (IInteractAltHint)s;
+            Check.Equal("[E] Cooperate \u00B7 [R] Run \u00B7 [F] Shove \u00B7 [G] Strike", s.AltHintLine, "alt: AltKeysLine while the prompt is live");
+            Check.Equal(LawPromptFormat.AltKeysLine, hint.AltHintLine, "alt: interface property returns the same line");
+            Check.True(s.HasAltHint, "alt: HasAltHint true while live");
+            Check.Equal("Face the search \u2014 2 units", s.GetPromptText(), "alt: contraband prompt live alongside");
+            Check.Equal(48, s.AltHintLine.Length, "alt: line is 48 chars");
+            Check.True(WorldLabelFit.Fits(s.AltHintLine, WorldLabelFit.AltHintMaxChars), "alt: line fits the 56-char alt-hint cap");
+            Check.Equal(s.AltHintLine, WorldLabelFit.AltHint(s.AltHintLine), "alt: passes WorldLabelFit.AltHint unchanged");
+
+            // promptOverride replaces the pill text only; the [R]/[F]/[G] keys stay live
+            SetField(s, "promptOverride", "Step out \u2014 hands up");
+            Check.Equal("Step out \u2014 hands up", s.GetPromptText(), "alt: prompt override wins");
+            Check.Equal(LawPromptFormat.AltKeysLine, s.AltHintLine, "alt: override keeps the alt-keys line");
+
+            // IsAvailable = false: prompt and alt line empty together (same gate as CheckpointSpawner.PollAlternativeKeys)
+            s.IsAvailable = false;
+            Check.Equal("", s.GetPromptText(), "alt: unavailable prompt empty");
+            Check.Equal("", s.AltHintLine, "alt: unavailable alt line empty");
+            Check.False(s.HasAltHint, "alt: HasAltHint false when unavailable");
+            Check.Equal("", hint.AltHintLine, "alt: interface empty when unavailable");
+            s.IsAvailable = true;
+            Check.Equal(LawPromptFormat.AltKeysLine, s.AltHintLine, "alt: available again");
+
+            // minigame active: both empty
+            Check.True(MinigameDirector.TryBegin("still_pressure"), "alt fixture: real minigame active");
+            Check.Equal("", s.GetPromptText(), "alt: minigame prompt empty");
+            Check.Equal("", s.AltHintLine, "alt: minigame alt line empty");
+            Check.False(s.HasAltHint, "alt: HasAltHint false during a minigame");
+            MinigameDirector.Cancel();
+            Check.Equal(LawPromptFormat.AltKeysLine, s.AltHintLine, "alt: minigame over -> line returns");
+
+            // vehicle kind: same keys line
+            SearchInteractable v = NewSearch("SearchAltVehicle", "vehicle", "checkpoint_2");
+            Check.Equal("Search the vehicle \u2014 2 units", v.GetPromptText(), "alt: vehicle prompt");
+            Check.Equal(LawPromptFormat.AltKeysLine, v.AltHintLine, "alt: vehicle kind same alt line");
+
+            // no game: both empty
+            GameManager keep = GameManager.Instance;
+            SetInstance(null);
+            SearchInteractable idle = NewSearch("SearchAltNoGame");
+            Check.Equal("", idle.GetPromptText(), "alt: no game prompt empty");
+            Check.Equal("", idle.AltHintLine, "alt: no game alt line empty");
+            Check.False(idle.HasAltHint, "alt: no game HasAltHint false");
+            SetInstance(keep);
+            Check.Equal(LawPromptFormat.AltKeysLine, idle.AltHintLine, "alt: game restored -> line returns");
+
+            // source guards: the alt hint is declared by SearchInteractable and rendered by WorldLabelWidget
+            string src = ReadSource("Gameplay/Interactables/Hands/SearchInteractable.cs");
+            Check.True(src.Contains("IInteractAltHint"), "alt: SearchInteractable declares IInteractAltHint");
+            Check.True(src.Contains("LawPromptFormat.AltKeysLine"), "alt: line comes from LawPromptFormat.AltKeysLine");
+            string widgetSrc = ReadSource("Gameplay/WorldUI/WorldLabelWidget.cs");
+            Check.True(widgetSrc.Contains("as IInteractAltHint"), "alt: WorldLabelWidget reads IInteractAltHint");
+            Check.True(widgetSrc.Contains("WorldLabelFit.AltHint("), "alt: WorldLabelWidget fits the alt line");
+            Check.True(widgetSrc.Contains("\"AltHint\"") && widgetSrc.Contains("\"AltHintOutline\""), "alt: WorldLabelWidget builds AltHint + AltHintOutline TextMeshes");
+            string ifaceSrc = ReadSource("Gameplay/WorldUI/IInteractAltHint.cs");
+            Check.True(ifaceSrc.Contains("public interface IInteractAltHint") && ifaceSrc.Contains("string AltHintLine { get; }"), "alt: IInteractAltHint contract");
+        }
+
         // ------------------------------------------------------------------ 10. static guards
+
+        private static void CheckpointFlow_EndActiveEarly_SearchResolved_Cooldown()
+        {
+            CheckpointFlow flow = NewCheckpointFlow(check: 1.5f, despawn: 90f, cooldown: 30f);
+            CheckpointObservation idle = LawObs("clear", distance: 20f);
+            Check.False(flow.EndActiveEarly(), "idle: EndActiveEarly is a no-op");
+            Check.Equal(CheckpointFlowState.Idle, flow.State, "still Idle");
+
+            CheckpointStep spawnStep = flow.Tick(1.5f, LawObs("investigating", distance: 20f));
+            Check.True(spawnStep.spawn, "forced checkpoint spawns");
+            Check.Equal(CheckpointFlowState.Active, flow.State, "spawned Active");
+            flow.Tick(1f, LawObs("clear", distance: 1f));
+            Check.True(flow.PromptActive, "prompt active in range");
+
+            Check.True(flow.EndActiveEarly(), "active: EndActiveEarly ends the checkpoint");
+            Check.Equal(CheckpointFlowState.Cooldown, flow.State, "Active -> Cooldown (search resolved)");
+            Check.False(flow.HasActive, "HasActive false");
+            Check.False(flow.PromptActive || flow.Pursue, "flags cleared");
+            Check.Equal(30f, flow.CooldownRemaining, "cooldown restarts at CooldownSeconds");
+            Check.Equal("", flow.CheckpointId, "checkpoint id cleared");
+            Check.False(flow.EndActiveEarly(), "cooldown: EndActiveEarly is a no-op");
+
+            CheckpointStep step = flow.Tick(0.1f, idle);
+            Check.Equal(CheckpointFlowState.Cooldown, step.state, "Tick after EndActiveEarly stays in Cooldown");
+            Check.False(step.spawn, "no immediate respawn");
+            Check.False(step.despawn, "already despawned");
+        }
 
         private static void LawRuntime_Static_SourceGuards()
         {

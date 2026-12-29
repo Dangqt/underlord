@@ -7,11 +7,27 @@ namespace Underlord.UI
 {
     /// <summary>
     /// Pour / shake minigame HUD (T-013; docs/art/minigames.md sections 3 and 5):
-    ///   - keycap prompt: "X POUR" while MixStation.Prompt == Pour, "S SHAKE" while Shake, hidden otherwise;
+    ///   - keycap prompt: "X + HOLD TO POUR" while MixStation.Prompt == Pour, "S + TAP TO SHAKE" while Shake, hidden otherwise;
     ///   - three ingredient pips that light left to right during the pour states;
     ///   - the SWEET SPOT meter (miss | good | perfect | good | miss bands, moving needle) while Shaking;
     ///   - the result stamp ("PERFECT x1.2" / "GOOD x1.0" / "MISS x0.8") for 0.8 s after the lock;
     ///   - optional fill readout ("Fill 72%") during the pour states.
+    ///
+    /// Tactile polish pass (visual only, unscaled time, no per-frame allocations/strings):
+    ///   - sweet-spot hit feedback: the stamp's first frame starts a lock flash (MixFeel.Flash01):
+    ///     Perfect = amber flash on the perfect band (good bands at 35%) + 10% scale pulse on the
+    ///     bar and stamp; Good = cream flash on the good bands (perfect at 40%) + 5% pulse; Miss =
+    ///     red flash on the miss bands + damped 5 deg / 10 Hz wobble of the bar and stamp (MixFeel.
+    ///     WobbleDegrees). The meter stays visible through the flash (it would otherwise hide on
+    ///     the same frame the state turns Ready) and hides again when the flash ends unless the
+    ///     station is Shaking. Base band colours come from SweetSpotPalette and are restored
+    ///     (ApplySweetSpotPalette) when the flash ends / on HideAll.
+    ///   - funny miss copy: on a Miss the stamp (still "MISS x0.8" from MinigameHudFormat.StampText)
+    ///     gets a short flavour line underneath, picked deterministically by MixFeel.MissLine
+    ///     (e.g. "Ugly pour — still sells."). Shown in the optional serialized flavourText node, else
+    ///     in a runtime-built MG_Stamp_Flavour Text child of MG_Stamp's parent (never edits the
+    ///     prefab). Perfect / Good show no flavour line (their stamp text is unchanged).
+    ///   - read-outs: FlashActive, Flash01, FlashStamp, FlavourText, FlavourVisible, MeterVisibleNow.
     ///
     /// Bound to Rocco's T-012 MixStation (Underlord.Gameplay) and reads only its public members:
     ///   State, Prompt (MixPrompt), IngredientsPoured, PourFill01, ShakeNeedle01,
@@ -23,8 +39,8 @@ namespace Underlord.UI
     ///
     /// Widget lifetimes:
     ///   Empty                -> everything hidden (the generic [E] prompt is HudController's job).
-    ///   BaseLoaded / Adding  -> panel + "X POUR" badge + 3 pips (lit = IngredientsPoured) + optional fill text; meter hidden.
-    ///   Shaking              -> panel + "S SHAKE" badge + SWEET SPOT meter; pips/fill hidden; needle follows ShakeNeedle01.
+    ///   BaseLoaded / Adding  -> panel + "X HOLD TO POUR" badge + 3 pips (lit = IngredientsPoured) + optional fill text; meter hidden.
+    ///   Shaking              -> panel + "S TAP TO SHAKE" badge + SWEET SPOT meter; pips/fill hidden; needle follows ShakeNeedle01.
     ///   Ready                -> prompt/pips/meter hidden; the stamp stays 0.8 s (from MixStation.StampAge), then the panel hides.
     /// Leaving the minigame (Empty, or Collect / ResetStation) hides everything and drops any stamp still on screen.
     ///
@@ -49,7 +65,7 @@ namespace Underlord.UI
         [Header("Prompt badge")]
         [SerializeField] private GameObject promptBadge;   // MG_Prompt_Badge
         [SerializeField] private Text promptKeyText;       // MG_Prompt_Badge/MG_Prompt_Key_Text ("X" / "S")
-        [SerializeField] private Text promptLabelText;     // MG_Prompt_Badge/MG_Prompt_Label ("POUR" / "SHAKE")
+        [SerializeField] private Text promptLabelText;     // MG_Prompt_Badge/MG_Prompt_Label ("HOLD TO POUR" / "TAP TO SHAKE")
 
         [Header("Ingredient pips (left to right, max 3)")]
         [SerializeField] private GameObject pipsRoot;      // MG_Pips (optional; if null the pip Images are enabled/disabled directly)
@@ -86,6 +102,17 @@ namespace Underlord.UI
         [Tooltip("Seconds the stamp stays on screen after the lock (docs/art/minigames.md section 5: 0.8 s).")]
         [SerializeField] private float stampSeconds = MinigameHudFormat.StampSeconds;
 
+        [Header("Hit feedback (optional; flavour text is built at runtime when left empty)")]
+        [Tooltip("Optional flavour line shown under the result stamp on a Miss. Empty = a runtime MG_Stamp_Flavour Text is created under MG_Stamp's parent once.")]
+        [SerializeField] private Text flavourText;
+        [Tooltip("Base seed of the funny miss lines (deterministic: seed + lock count + bottles shaken).")]
+        [SerializeField] private int flavourSeed = 0;
+
+        public const string FlavourNodeName = "MG_Stamp_Flavour";
+        /// <summary>Y offset (reference px, centre-anchored) of the runtime miss flavour line under the stamp centre (stamp box 720x80 at y 120).</summary>
+        public const float FlavourYOffset = 66f;
+        public const int FlavourFontSize = 24;
+
         [Header("Optional fill readout")]
         [Tooltip("MG_Fill. Shows MixStation.PourFill01 as 'Fill 72%' during the pour states; leave unassigned to skip.")]
         [SerializeField] private Text fillText;
@@ -97,6 +124,34 @@ namespace Underlord.UI
         private bool _stampShown;
         private bool _subscribed;
         private bool _warnedMissingRefs;
+
+        // hit feedback (visual only, unscaled clock)
+        private Text _flavourText;
+        private float _flashStart;
+        private bool _flashActive;
+        private ShakeStamp _flashStamp = ShakeStamp.None;
+        private float _flash01;
+        private int _lockCount;
+        private string _flavourLine = "";
+
+        // ------------------------------------------------------------------ read-outs (hit feedback)
+
+        /// <summary>True while the lock flash / pulse / miss wobble is running (unscaled time).</summary>
+        public bool FlashActive { get { return _flashActive; } }
+        /// <summary>Decaying 0..1 strength of the running lock flash (0 when idle).</summary>
+        public float Flash01 { get { return _flash01; } }
+        /// <summary>Stamp whose lock flash is running (None when idle).</summary>
+        public ShakeStamp FlashStamp { get { return _flashActive ? _flashStamp : ShakeStamp.None; } }
+        /// <summary>Funny miss flavour line currently set ("" for Perfect / Good / no stamp).</summary>
+        public string FlavourText { get { return _flavourLine ?? ""; } }
+        /// <summary>True while the miss flavour line node is showing.</summary>
+        public bool FlavourVisible { get { return _flavourLine.Length > 0 && _flavourText != null && _flavourText.gameObject.activeSelf; } }
+        /// <summary>Runtime / wired flavour line node (null before the first Miss with a stampText to hang it under).</summary>
+        public RectTransform FlavourRect { get { return _flavourText != null ? _flavourText.rectTransform : null; } }
+        /// <summary>True while MG_Meter (meterRoot) is active — stays on through the lock flash.</summary>
+        public bool MeterVisibleNow { get { return meterRoot != null && meterRoot.activeSelf; } }
+        /// <summary>Number of lock flashes started (one per new result stamp shown).</summary>
+        public int LockFlashCount { get { return _lockCount; } }
 
         // ------------------------------------------------------------------ lifecycle
 
@@ -212,6 +267,173 @@ namespace Underlord.UI
 
             // Stamp: MixStation.StampAge grows with Time.time; waiting in Ready needs the timer watch.
             if (state == MixStationState.Ready || _stampShown) RefreshStamp(state);
+
+            UpdateHitFeedback(state);
+        }
+
+        // ------------------------------------------------------------------ hit feedback (unscaled flash / pulse / wobble)
+
+        private void BeginLockFlash(ShakeStamp stamp)
+        {
+            _lockCount++;
+            _flashStart = Time.unscaledTime;
+            _flashActive = true;
+            _flashStamp = stamp;
+            _flash01 = 1f;
+            _flavourLine = BuildFlavourLine(stamp);
+            ApplyFlavourLine();
+            // Park the needle on the locked marker, then keep the sweet-spot bar on screen through
+            // the flash: the state turned Ready this frame and ShowsMeter(Ready) is false, but the
+            // band hit flash is part of the lock feedback.
+            if (station != null) ApplyNeedle(station.ShakeNeedle01);
+            if (meterRoot != null) SetActiveSafe(meterRoot, true);
+        }
+
+        private string BuildFlavourLine(ShakeStamp stamp)
+        {
+            if (!MixFeel.HasFeedbackLine(stamp)) return "";
+            int bottles = station != null ? station.BottlesShaken : 0;
+            int seed = flavourSeed + _lockCount * 7 + bottles;
+            return MixFeel.MissLine(seed, _lockCount - 1);
+        }
+
+        private void UpdateHitFeedback(MixStationState state)
+        {
+            if (!_flashActive) return;
+            float duration = MixFeel.FlashSeconds(_flashStamp);
+            float elapsed = Time.unscaledTime - _flashStart;
+            if (elapsed < 0f) elapsed = 0f;
+            if (elapsed >= duration)
+            {
+                EndLockFlash(state);
+                return;
+            }
+            _flash01 = MixFeel.Flash01(elapsed, duration);
+            ApplyFlashVisuals(elapsed, _flash01);
+        }
+
+        private void ApplyFlashVisuals(float elapsed, float flash01)
+        {
+            SweetSpotColors p = SweetSpotPalette.For(AccessibilityState.SweetSpotMode);
+            MixRgb fc = MixFeel.FlashColor(_flashStamp);
+            Color flash = new Color(fc.R, fc.G, fc.B, 1f);
+            float perfectWeight = 0f, goodWeight = 0f, missWeight = 0f;
+            switch (_flashStamp)
+            {
+                case ShakeStamp.Perfect:
+                    perfectWeight = flash01;
+                    goodWeight = flash01 * MixFeel.PerfectCompanionWeight;
+                    break;
+                case ShakeStamp.Good:
+                    goodWeight = flash01;
+                    perfectWeight = flash01 * MixFeel.GoodCompanionWeight;
+                    break;
+                case ShakeStamp.Miss:
+                    missWeight = flash01;
+                    break;
+            }
+            SetFlashBand(bandPerfect, p.SweetR, p.SweetG, p.SweetB, p.SweetA, flash, perfectWeight);
+            SetFlashBand(bandGoodLeft, p.GoodR, p.GoodG, p.GoodB, p.GoodA, flash, goodWeight);
+            SetFlashBand(bandGoodRight, p.GoodR, p.GoodG, p.GoodB, p.GoodA, flash, goodWeight);
+            SetFlashBand(bandMissLeft, p.MissR, p.MissG, p.MissB, p.MissA, flash, missWeight);
+            SetFlashBand(bandMissRight, p.MissR, p.MissG, p.MissB, p.MissA, flash, missWeight);
+
+            float pulse = MixFeel.PulseScale(elapsed, MixFeel.FlashSeconds(_flashStamp), MixFeel.PulseAmount(_flashStamp));
+            float wobble = MixFeel.Wobbles(_flashStamp) ? MixFeel.WobbleDegrees(elapsed) : 0f;
+            if (meterRoot != null)
+            {
+                meterRoot.transform.localScale = new Vector3(pulse, pulse, 1f);
+                meterRoot.transform.localRotation = Quaternion.Euler(0f, 0f, wobble);
+            }
+            if (stampText != null && stampText.rectTransform != null)
+            {
+                stampText.rectTransform.localScale = new Vector3(pulse, pulse, 1f);
+                stampText.rectTransform.localRotation = Quaternion.Euler(0f, 0f, wobble * MixFeel.StampWobbleFactor);
+            }
+        }
+
+        private static void SetFlashBand(Image band, float br, float bg, float bb, float ba, Color flash, float weight)
+        {
+            if (band == null) return;
+            if (weight <= 0f)
+            {
+                band.color = new Color(br, bg, bb, ba);
+                return;
+            }
+            float w = weight > 1f ? 1f : weight;
+            band.color = new Color(
+                br + (flash.r - br) * w,
+                bg + (flash.g - bg) * w,
+                bb + (flash.b - bb) * w,
+                ba + (1f - ba) * w);
+        }
+
+        /// <summary>Ends the lock flash: restores the Access-tab band palette, the bar / stamp scale + rotation, and hides the meter unless the station is Shaking.</summary>
+        private void EndLockFlash(MixStationState state)
+        {
+            _flashActive = false;
+            _flash01 = 0f;
+            _flashStamp = ShakeStamp.None;
+            ApplySweetSpotPalette();
+            if (meterRoot != null)
+            {
+                meterRoot.transform.localScale = Vector3.one;
+                meterRoot.transform.localRotation = Quaternion.identity;
+                SetActiveSafe(meterRoot, MinigameHudFormat.ShowsMeter(state));
+            }
+            if (stampText != null && stampText.rectTransform != null)
+            {
+                stampText.rectTransform.localScale = Vector3.one;
+                stampText.rectTransform.localRotation = Quaternion.identity;
+            }
+        }
+
+        private void ApplyFlavourLine()
+        {
+            if (string.IsNullOrEmpty(_flavourLine))
+            {
+                if (_flavourText != null)
+                {
+                    if (_flavourText.text.Length > 0) _flavourText.text = "";
+                    SetActiveSafe(_flavourText.gameObject, false);
+                }
+                return;
+            }
+            Text t = EnsureFlavourText();
+            if (t == null) return;
+            if (t.text != _flavourLine) t.text = _flavourLine;
+            t.color = missStampColor;
+            SetActiveSafe(t.gameObject, true);
+        }
+
+        private Text EnsureFlavourText()
+        {
+            if (flavourText != null) { _flavourText = flavourText; return _flavourText; }
+            if (_flavourText != null) return _flavourText;
+            if (stampText == null) return null;
+            Transform parent = stampText.transform.parent;
+            if (parent == null) return null;
+            GameObject go = new GameObject(FlavourNodeName, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            if (rt == null) rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(0f, FlavourYOffset);
+            rt.sizeDelta = new Vector2(760f, 32f);
+            Text t = go.AddComponent<Text>();
+            t.font = stampText.font;
+            t.fontSize = FlavourFontSize;
+            t.fontStyle = FontStyle.Bold;
+            t.alignment = TextAnchor.MiddleCenter;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.raycastTarget = false;
+            t.color = missStampColor;
+            t.text = "";
+            _flavourText = t;
+            return t;
         }
 
         // ------------------------------------------------------------------ presentation
@@ -229,8 +451,10 @@ namespace Underlord.UI
         private void PresentState(MixStationState state)
         {
             _presentedState = state;
+            // Leaving Ready mid-flash (Collect / ResetStation) ends the flash and restores the bar.
+            if (_flashActive && state != MixStationState.Ready) EndLockFlash(state);
 
-            // Prompt badge comes from MixStation.Prompt: Pour -> "X POUR", Shake -> "S SHAKE",
+            // Prompt badge comes from MixStation.Prompt: Pour -> "X HOLD TO POUR", Shake -> "S TAP TO SHAKE",
             // LoadBase / Collect / None -> hidden (HudController owns the [E] prompt).
             PresentPrompt(station != null ? station.Prompt : MixPrompt.None);
 
@@ -376,6 +600,7 @@ namespace Underlord.UI
                         stampText.color = StampColor(stamp);
                     }
                     SetStampVisible(true);
+                    BeginLockFlash(stamp);
                 }
             }
             else
@@ -386,6 +611,8 @@ namespace Underlord.UI
                     _shownStamp = ShakeStamp.None;
                     if (stampText != null) stampText.text = "";
                 }
+                if (_flashActive) EndLockFlash(state);
+                if (_flavourLine.Length > 0) { _flavourLine = ""; ApplyFlavourLine(); }
                 // Also clears a stamp left active in the prefab on first sync.
                 SetStampVisible(false);
             }
@@ -431,6 +658,21 @@ namespace Underlord.UI
             _litPips = 0;
             _stampShown = false;
             _shownStamp = ShakeStamp.None;
+            _flashActive = false;
+            _flash01 = 0f;
+            _flashStamp = ShakeStamp.None;
+            _flavourLine = "";
+            if (meterRoot != null)
+            {
+                meterRoot.transform.localScale = Vector3.one;
+                meterRoot.transform.localRotation = Quaternion.identity;
+            }
+            if (stampText != null && stampText.rectTransform != null)
+            {
+                stampText.rectTransform.localScale = Vector3.one;
+                stampText.rectTransform.localRotation = Quaternion.identity;
+            }
+            ApplyFlavourLine();
 
             if (stampText != null) stampText.text = "";
             if (promptKeyText != null) promptKeyText.text = "";

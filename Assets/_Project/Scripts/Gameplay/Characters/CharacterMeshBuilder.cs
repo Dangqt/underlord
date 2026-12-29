@@ -78,6 +78,21 @@ namespace Underlord.Gameplay.Characters
         }
 
         /// <summary>
+        /// Emits every piece of <paramref name="pieces"/> (any MeshGroup) as one mesh in the pieces' own final
+        /// space (no pivot shift, no group filter). Used for the imported-model detail overlay
+        /// (CharacterDetailOverlay), whose pieces are already in model-local / Head-local metres.
+        /// Submeshes exist only for colours the pieces use, ascending by KitColor (CharacterKit.UsedColors).
+        /// </summary>
+        public static MeshData BuildPieces(List<PartPiece> pieces)
+        {
+            if (pieces == null) throw new ArgumentNullException("pieces");
+            KitColor[] colors = CharacterKit.UsedColors(pieces);
+            Writer w = new Writer(colors);
+            for (int i = 0; i < pieces.Count; i++) EmitPiece(w, pieces[i], 0f);
+            return w.ToMeshData();
+        }
+
+        /// <summary>
         /// Emits one mesh group in final metres. <paramref name="colors"/> fixes the submesh order (use
         /// CharacterKit.UsedColors on the full piece list); <paramref name="pivotY"/> shifts every vertex
         /// down by that many metres (the head mesh uses the neck pivot so Big Head scales around the neck).

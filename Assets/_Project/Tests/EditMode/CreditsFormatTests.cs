@@ -80,7 +80,7 @@ namespace Underlord.Core.Tests
         public void TitleAndHint_WithinBudget()
         {
             Assert.AreEqual("CREDITS", CreditsFormat.Title);
-            Assert.AreEqual("[Esc] Back · [Enter] Close", CreditsFormat.Hint);
+            Assert.AreEqual("[Esc/Enter] close", CreditsFormat.Hint);
             Assert.LessOrEqual(CreditsFormat.Hint.Length, 48, "hint <= 48 chars");
             Assert.IsTrue(CreditsFormat.Hint.Contains("Esc"));
             Assert.IsTrue(CreditsFormat.Hint.Contains("Enter"));

@@ -83,7 +83,8 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(12, gm.CollectCrate(Slice.Ashford)); // carried 12 x 100
             BottleStock taken;
             Assert.IsTrue(gm.TryTakeBottle(out taken).success);  // carried 11 x 100 (plain: Darlene's base bottles)
-            // A player-mixed bottle with a recipe: stored with its ingredient ids, in canonical order.
+            // A player-mixed bottle with a recipe: stored with its ingredient ids in ADDITION order
+            // (order-sensitive mixing: [pickle_juice, hot_sauce] is kept as poured, not sorted).
             Assert.IsTrue(gm.AddBottle(new MixedBatch(Slice.ProductBourbon, new[] { "pickle_juice", "hot_sauce" }, 0.8f)).success);
             gm.AdvanceTicks(24); // tick 96: crate 4 again; carried stays 12
             Assert.AreEqual(4, gm.CrateBottleCount(Slice.Ashford));
@@ -95,7 +96,7 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(text.Contains("\"bottles\":["), "bottles field missing from save text");
             Assert.IsTrue(text.Contains("\"crate\":["), "crate field missing from save text");
             Assert.IsTrue(text.Contains("\"qualityPercent\":"), "qualityPercent missing from save text");
-            Assert.IsTrue(text.Contains("\"ingredientIds\":[\"hot_sauce\",\"pickle_juice\"]"), "recipe ingredientIds missing from save text");
+            Assert.IsTrue(text.Contains("\"ingredientIds\":[\"pickle_juice\",\"hot_sauce\"]"), "recipe ingredientIds missing from save text (addition order preserved)");
 
             SaveLoadResult result = saves.Load();
             Assert.IsTrue(result.success, result.error);
@@ -108,8 +109,8 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(0, result.state.player.bottles[0].ingredientIds.Count);
             Assert.AreEqual(80, result.state.player.bottles[1].qualityPercent);
             Assert.AreEqual(2, result.state.player.bottles[1].ingredientIds.Count);
-            Assert.AreEqual("hot_sauce", result.state.player.bottles[1].ingredientIds[0]);
-            Assert.AreEqual("pickle_juice", result.state.player.bottles[1].ingredientIds[1]);
+            Assert.AreEqual("pickle_juice", result.state.player.bottles[1].ingredientIds[0]); // addition order survives save/load
+            Assert.AreEqual("hot_sauce", result.state.player.bottles[1].ingredientIds[1]);
             Assert.AreEqual(4, result.state.FindCity(Slice.Ashford).crate[0].count);
             Assert.AreEqual(100, result.state.FindCity(Slice.Ashford).crate[0].qualityPercent);
             Assert.AreEqual(0, result.state.FindCity(Slice.Ashford).crate[0].ingredientIds.Count);

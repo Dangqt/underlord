@@ -168,7 +168,19 @@ namespace Underlord.UI
             if (ui == null) ui = FindAnyObjectByType<SaveLoadUI>(FindObjectsInactive.Include);
             if (ui == null)
             {
+                // Fallback only: host the panel under the HUD canvas so it can actually render / take clicks.
+                // Never create a bare root object without a Canvas (invisible screen that still paused time).
+                Transform host = null;
+                GameObject hud = GameObject.Find("HUD_Canvas");
+                if (hud != null) host = hud.transform;
+                if (host == null)
+                {
+                    Canvas canvas = FindAnyObjectByType<Canvas>(FindObjectsInactive.Include);
+                    if (canvas != null) host = canvas.transform;
+                }
+                if (host == null) return null;
                 GameObject go = new GameObject("SaveLoadUI", typeof(SaveLoadUI));
+                go.transform.SetParent(host, false);
                 ui = go.GetComponent<SaveLoadUI>();
                 if (ui == null) ui = go.AddComponent<SaveLoadUI>();
                 if (ui == null) return null;
@@ -656,8 +668,8 @@ namespace Underlord.UI
                 0.5f, 1f, 0.5f, 1f, 0f, -432f, 960f, 124f, true);
             _feedbackText = UiKit.MakeText(ft, "SAVELOAD_Feedback", "", 18, UiKit.Green, true, TextAnchor.MiddleCenter,
                 0.5f, 1f, 0.5f, 1f, 0f, -562f, 960f, 28f);
-            _deleteHintText = UiKit.MakeText(ft, "SAVELOAD_DeleteHint", SaveLoadFormat.DeleteHint, 14, UiKit.Muted, false, TextAnchor.MiddleCenter,
-                0.5f, 0f, 0.5f, 0f, 0f, 42f, 960f, 20f);
+            _deleteHintText = UiKit.MakeText(ft, "SAVELOAD_DeleteHint", SaveLoadFormat.DeleteHint, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,
+                0.5f, 0f, 0.5f, 0f, 0f, 42f, 960f, 24f);
             _hintText = UiKit.MakeText(ft, "SAVELOAD_Hint", SaveLoadFormat.LoadHint, 18, UiKit.Cream, false, TextAnchor.MiddleCenter,
                 0.5f, 0f, 0.5f, 0f, 0f, 16f, 960f, 24f);
 

@@ -25,14 +25,14 @@ namespace Underlord.UI
     ///
     /// Contract (checked by Tests/EditMode/CreditsFormatTests.cs): section titles are UPPER CASE, every
     /// line is single-line and at most MaxLineLength (64) characters, every section has at least one line,
-    /// Hint is at most 48 characters, and the attributions (ambientCG, CC0 1.0, Unity, all 10 surface
+    /// Hint is at most 48 characters ("[Esc/Enter] close"), and the attributions (ambientCG, CC0 1.0, Unity, all 10 surface
     /// names, the team names) are present. Pure BCL, no UnityEngine, no file IO.
     /// </summary>
     public static class CreditsFormat
     {
         public const string Title = "CREDITS";
-        /// <summary>Footer hint: 27 chars (&lt;= 48 budget).</summary>
-        public const string Hint = "[Esc] Back · [Enter] Close";
+        /// <summary>Footer hint: 17 chars (&lt;= 48 budget). Both keys close the panel and return to the screen below.</summary>
+        public const string Hint = "[Esc/Enter] close";
         public const string GameTitle = "UNDERLORD · a Heartland crime story";
         public const int MaxLineLength = 64;
         public const int SectionCount = 7;

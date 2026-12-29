@@ -72,6 +72,10 @@ namespace Underlord.Gameplay.Characters
     /// values >= 8: eye ink, plaid cream, hard-hat yellow, crate wood, bottle amber, ...) never change
     /// with the recipe (KitColors.Hex). Adding an archetype is a data row: a preset in
     /// CharacterPresets (+ pool entries in CharacterRecipeGenerator).
+    ///
+    /// Visual details: recipe.Details (CharacterDetails IDs, default "") appends low-poly accessory
+    /// primitives after the slot parts (AppendDetails). They are additive and palette-driven — with
+    /// Details empty the piece list, mesh and triangle count are exactly the v1.0 catalogue output.
     /// </summary>
     public static class CharacterKit
     {
@@ -730,7 +734,38 @@ namespace Underlord.Gameplay.Characters
                 case CharacterPartIds.AccessoryHolster: AddAccessoryHolster(b); break;
                 case CharacterPartIds.AccessoryToolBelt: AddAccessoryToolBelt(b); break;
             }
+
+            // --- Visual details (CharacterRecipe.Details, docs/art/characters/details.md) ---
+            // Additive primitives appended after the ten slot parts; empty Details = nothing (pre-detail mesh).
+            b.Group = MeshGroup.Body;
+            AppendDetails(b, recipe);
             return b.Parts;
+        }
+
+        // ---------------------------------------------------------------------------------------------
+        //  Visual details (docs/art/characters/details.md): accessory primitives appended after the
+        //  ten slot parts. The builders live in CharacterDetailKit (shared with the imported-model
+        //  overlay, CharacterDetailOverlay); this method supplies the procedural kit frame
+        //  (DetailFrame.ForKit) and appends the pieces to the kit's part list. Pieces of the Head group
+        //  (earrings, beanie) are emitted in kit final space and land in the "Head" child mesh via
+        //  BuildHead's pivot shift. With Details empty (or nothing applicable) nothing is appended and
+        //  the mesh, piece list and triangle count equal the v1.0 catalogue output exactly.
+        // ---------------------------------------------------------------------------------------------
+
+        private static void AppendDetails(KitBuilder b, CharacterRecipe recipe)
+        {
+            string[] ids = CharacterDetails.Parse(recipe.Details);
+            if (ids.Length == 0) return;
+            DetailFrame frame = DetailFrame.ForKit(recipe, b.S, b.TorsoWidth, b.TorsoDepth, b.HipWidth, b.ChestFront,
+                b.NeckRadius, b.ArmX, b.ArmRadius, recipe.Head);
+            DetailWriter writer = new DetailWriter(b.Parts);
+            for (int i = 0; i < ids.Length; i++)
+            {
+                string id = ids[i];
+                if (!CharacterDetails.IsApplicable(recipe, id)) continue;
+                CharacterDetailKit.Emit(id, frame, recipe, writer);
+            }
+            b.Group = MeshGroup.Body;
         }
 
         // ---------------------------------------------------------------------------------------------

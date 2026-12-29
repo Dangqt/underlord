@@ -5,9 +5,11 @@ using UnityEngine;
 namespace Underlord.Gameplay.WorldUI
 {
     /// <summary>
-    /// Single source of truth for the floating world label (title + subtitle + "[E] prompt" pill) —
-    /// T-061, docs/narrative/world-labels-spec.md. Every distance, size, colour, offset and sorting
-    /// order lives here so WorldTitleTag / WorldLabelWidget / WorldLabelDirector contain no magic numbers.
+    /// Single source of truth for the floating world label (title + subtitle + "[E] prompt" pill +
+    /// optional alt-hint line under the pill, see IInteractAltHint) — T-061,
+    /// docs/narrative/world-labels-spec.md, docs/narrative/nameplate-spec.md §12. Every distance, size,
+    /// colour, offset and sorting order lives here so WorldTitleTag / WorldLabelWidget /
+    /// WorldLabelDirector contain no magic numbers.
     ///
     /// Units: metres (billboard-local, 1 unit = 1 m), degrees, TextMesh font units.
     /// Pure helpers (TitleAlpha, PromptInRange, EstimateTextWidth, PillWidth, CenterBelow) are
@@ -33,10 +35,13 @@ namespace Underlord.Gameplay.WorldUI
         public const float TitleCharacterSize = 0.022f;      // ~0.17 m line box at fontSize 56
         public const float SubtitleScale = 0.65f;
         public const float PromptScale = 0.80f;
+        public const float AltHintScale = 0.55f;              // alt-hint line under the pill: 0.55x title size
         public const float SubtitleCharacterSize = TitleCharacterSize * SubtitleScale;  // 0.0143
         public const float PromptCharacterSize = TitleCharacterSize * PromptScale;      // 0.0176
+        public const float AltHintCharacterSize = TitleCharacterSize * AltHintScale;    // 0.0121
         public const float TitleLineHeightMeters = 0.17f;     // fallback when the TextMesh mesh bounds are not readable yet
         public const float SubtitleLineHeightMeters = TitleLineHeightMeters * SubtitleScale; // 0.1105
+        public const float AltHintLineHeightMeters = TitleLineHeightMeters * AltHintScale;   // 0.0935
         public const float OutlineOffsetMeters = 0.010f;      // dark copy shifted right/down in the billboard plane
         public const float OutlineDepthMeters = 0.003f;       // pushed away from the viewer (+Z local)
         public const float EstimatedGlyphAdvanceFactor = 0.05f; // width estimate: chars * fontSize * characterSize * this
@@ -45,6 +50,7 @@ namespace Underlord.Gameplay.WorldUI
         public const float TitleCenterAboveAnchorMeters = 0.20f; // title line centre above the anchor
         public const float SubtitleGapMeters = 0.015f;
         public const float PillGapMeters = 0.07f;
+        public const float AltHintGapMeters = 0.045f;           // gap between the pill's bottom edge and the alt-hint line box
         public const float PillHeightMeters = 0.22f;
         public const float PillPaddingHorizontalMeters = 0.16f;  // each side of the prompt text
         public const float PillMinWidthMeters = 0.30f;
@@ -74,6 +80,8 @@ namespace Underlord.Gameplay.WorldUI
         public const int SubtitleSortingOrder = 4;
         public const int TitleOutlineSortingOrder = 5;
         public const int TitleSortingOrder = 6;
+        public const int AltHintOutlineSortingOrder = 7;       // alt-hint line sits below the pill (spatially disjoint; own orders keep draw order deterministic)
+        public const int AltHintSortingOrder = 8;
         // The pill draws BEFORE the legacy TextMesh font material (built-in font material, queue 3000):
         // SRP transparent sorting is renderQueue first, sortingOrder second, so a queue above 3000 would
         // paint the pill over the prompt text.
@@ -89,6 +97,8 @@ namespace Underlord.Gameplay.WorldUI
         public static readonly Color PillIdleBorder = new Color32(0x46, 0x50, 0x6A, 0xFF);                               // slate #46506A
         public static readonly Color PillFocusedBackground = WithAlpha((Color)new Color32(0x1A, 0x14, 0x08, 0xFF), 0.92f); // #1A1408 @ 0.92
         public static readonly Color PillFocusedBorder = new Color32(0xF2, 0xB8, 0x4B, 0xFF);                            // amber #F2B84B
+        public static readonly Color AltHintIdleColor = new Color32(0xBE, 0xC8, 0xD8, 0xFF);                              // muted #BEC8D8 (same as SubtitleColor)
+        public static readonly Color AltHintFocusedColor = new Color32(0xF2, 0xB8, 0x4B, 0xFF);                           // amber #F2B84B (same as PromptFocusedColor)
 
         private static Color WithAlpha(Color c, float a)
         {
@@ -137,6 +147,22 @@ namespace Underlord.Gameplay.WorldUI
         public static float CenterBelow(float lowerEdgeY, float gapMeters, float lineHeightMeters)
         {
             return lowerEdgeY - gapMeters - lineHeightMeters * 0.5f;
+        }
+
+        /// <summary>
+        /// True while the alt-hint line (IInteractAltHint.AltHintLine, already fitted) is drawn: only together with
+        /// the interact pill — its own visibility is gated by the prompt pill being visible and the line being non-empty.
+        /// Null / empty / whitespace-only text never shows.
+        /// </summary>
+        public static bool AltHintVisible(bool promptVisible, string altHintLine)
+        {
+            if (!promptVisible) return false;
+            if (string.IsNullOrEmpty(altHintLine)) return false;
+            for (int i = 0; i < altHintLine.Length; i++)
+            {
+                if (!char.IsWhiteSpace(altHintLine[i])) return true;
+            }
+            return false;
         }
 
         // ===================================================================================== builders

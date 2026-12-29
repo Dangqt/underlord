@@ -28,6 +28,13 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterMeshBuilder.cs" />
     <!-- Unity layer, type-checked and smoke-run against the stubs in this folder only. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterMaterials.cs" />
+    <!-- Dusk fill light attached to every non-player character by CharacterAssembler.Spawn. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterFillLight.cs" />
+    <!-- Visual-detail accessory catalogue (pure): detail IDs, archetype signatures, seeded selection. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterDetails.cs" />
+    <!-- Shared visual-detail frame + builders + imported-model overlay (procedural + model paths). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterDetailKit.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterDetailOverlay.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterModelLibrary.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterWalkAnimator.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/ProceduralCharacter.cs" />

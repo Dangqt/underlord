@@ -86,12 +86,12 @@ namespace Underlord.Core
             new StoryStepDef(
                 "setup", 1, "THE SUIT",
                 "Buy base bourbon and an ingredient at the Hardware Store",
-                "Hardware Store counter — base $10, then the mix-ins.",
+                "Hardware Store: W/A/S/D pick, Enter buy. Base bourbon $10, then the mix-ins.",
                 "You are the whole operation"),
             new StoryStepDef(
                 "first_sale", 1, "THE SUIT",
                 "Mix a bottle at the alley still and sell it to a customer",
-                "Hold X to pour, S to shake, E to collect; customers come to the till.",
+                "Alley still: E loads the base and collects, hold X to pour, tap S to shake; sell at the till.",
                 "Still hands-on"),
             new StoryStepDef(
                 "dirty_100", 1, "THE SUIT",
@@ -116,7 +116,7 @@ namespace Underlord.Core
             new StoryStepDef(
                 "first_launder", 3, "THE FRONT",
                 "Let the Spur launder your dirty cash at rollover",
-                "Sleep in your motel bed to reach the next morning.",
+                "Sleep in your motel bed (E) to reach the next morning.",
                 "Laundering runs without you ($250/day)"),
             new StoryStepDef(
                 "tribute", 4, "THE TRIBUTE",
@@ -136,7 +136,7 @@ namespace Underlord.Core
             new StoryStepDef(
                 "travel_other", 6, "THE MAP",
                 "Travel to another city on the world map (M)",
-                "Red Mesa is across the Heartland Corridor.",
+                "Press M, pick a city with A/D, then Enter to travel.",
                 "Two operations, one suit"),
             new StoryStepDef(
                 "take_second_city", 6, "THE MAP",

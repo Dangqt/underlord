@@ -17,8 +17,8 @@ namespace Underlord.UI
     /// card (CREDITS_Frame, ui_round_8/16 + CREDITS_Outline):
     ///   CREDITS_Title "CREDITS" (amber), CREDITS_Page "1–16 / 55" (muted, top-right),
     ///   CREDITS_Divider, 16 line slots CREDITS_Line_1..16 (heading lines amber bold 17, body lines
-    ///   cream 15), CREDITS_ScrollUp / CREDITS_ScrollDown pills, CREDITS_ScrollHint "W/S scroll lines",
-    ///   CREDITS_Hint "[Esc] Back · [Enter] Close".
+    ///   cream 15), CREDITS_ScrollUp / CREDITS_ScrollDown pills, CREDITS_ScrollHint "[W/S] scroll · [PgUp/PgDn] page",
+    ///   CREDITS_Hint "[Esc/Enter] close".
     ///
     /// Keys while open (legacy Input under #if ENABLE_LEGACY_INPUT_MANAGER): W / Up scroll one line up,
     /// S / Down one line down, PageUp / PageDown a full window, Esc / Enter / KeypadEnter / Space close.
@@ -38,6 +38,9 @@ namespace Underlord.UI
     public sealed class CreditsUI : MonoBehaviour, IScreen
     {
         public const string RuntimePanelName = "CREDITS_Panel";
+        /// <summary>Visible exit pill top-right of the card (same action as Esc / Enter): "Close".</summary>
+        public const string CloseNodeName = "CREDITS_Close";
+        public const string CloseLabelNodeName = "CREDITS_Close_Label";
         public const string FrameName = "CREDITS_Frame";
         public const string CreditsScreenId = "credits";
         public const int SortOrderValue = 30;
@@ -72,12 +75,14 @@ namespace Underlord.UI
         private Text[] _lineTexts;
         private Button _upButton;
         private Button _downButton;
+        private Button _closeButton;
         private Text _upLabel;
         private Text _downLabel;
         private Text _scrollHintText;
         private Text _hintText;
         private UnityAction _upAction;
         private UnityAction _downAction;
+        private UnityAction _closeAction;
 
         // ------------------------------------------------------------------ read-outs
 
@@ -319,7 +324,15 @@ namespace Underlord.UI
             _titleText = MakeTopLeftText(frame, "CREDITS_Title", CreditsFormat.Title, 30, UiKit.Amber, true, TextAnchor.MiddleLeft,
                 32f, -18f, 480f, 40f);
             _pageText = UiKit.MakeText(frame, "CREDITS_Page", "", 13, UiKit.Muted, false, TextAnchor.MiddleRight,
-                1f, 1f, 1f, 1f, -32f, -28f, 240f, 22f);
+                1f, 1f, 1f, 1f, -176f, -28f, 240f, 22f);
+            // Visible exit: "Close" pill top-right of the card (Esc / Enter also close).
+            Image closeChip = UiKit.MakeSizedImage(frame, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -24f, -16f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
             UiKit.MakeSizedImage(frame, "CREDITS_Divider", null, UiKit.Line, 0f, 1f, 0f, 1f, 32f, -66f, 836f, 2f, false);
 
             // Line slots: 16 rows, 31 px apart (y -78 .. -543).
@@ -343,10 +356,10 @@ namespace Underlord.UI
                 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
             UiKit.Stretch(UiKit.RectOf(_downLabel.gameObject), 4f, 2f, 4f, 2f);
 
-            _scrollHintText = MakeTopLeftText(frame, "CREDITS_ScrollHint", "W/S scroll lines", 13, UiKit.Muted, false, TextAnchor.MiddleLeft,
-                236f, -606f, 300f, 28f);
-            _hintText = UiKit.MakeText(frame, "CREDITS_Hint", CreditsFormat.Hint, 14, UiKit.Muted, false, TextAnchor.MiddleCenter,
-                0.5f, 0f, 0.5f, 0f, 0f, 14f, 836f, 22f);
+            _scrollHintText = MakeTopLeftText(frame, "CREDITS_ScrollHint", "[W/S] scroll · [PgUp/PgDn] page", 17, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                236f, -606f, 380f, 28f);
+            _hintText = UiKit.MakeText(frame, "CREDITS_Hint", CreditsFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,
+                0.5f, 0f, 0.5f, 0f, 0f, 14f, 836f, 26f);
 
             _runtimeBuilt = true;
             _buttonsBound = false;
@@ -401,6 +414,11 @@ namespace Underlord.UI
 
         // ------------------------------------------------------------------ button wiring
 
+        private void OnCloseClicked()
+        {
+            Close();
+        }
+
         private void OnUpClicked()
         {
             Scroll(-ScrollStep);
@@ -426,6 +444,12 @@ namespace Underlord.UI
                 _downButton.onClick.RemoveListener(_downAction);
                 _downButton.onClick.AddListener(_downAction);
             }
+            if (_closeButton != null)
+            {
+                if (_closeAction == null) _closeAction = OnCloseClicked;
+                _closeButton.onClick.RemoveListener(_closeAction);
+                _closeButton.onClick.AddListener(_closeAction);
+            }
             _buttonsBound = true;
         }
 
@@ -435,6 +459,7 @@ namespace Underlord.UI
             _buttonsBound = false;
             if (_upButton != null && _upAction != null) _upButton.onClick.RemoveListener(_upAction);
             if (_downButton != null && _downAction != null) _downButton.onClick.RemoveListener(_downAction);
+            if (_closeButton != null && _closeAction != null) _closeButton.onClick.RemoveListener(_closeAction);
         }
 
         private static void SetText(Text text, string value)

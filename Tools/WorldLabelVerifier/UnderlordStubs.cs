@@ -1,6 +1,7 @@
 // Game-side stubs (NOT part of the repo): minimal contracts the WorldUI files read.
 using Underlord.Core;
 using Underlord.Gameplay.Characters;
+using Underlord.Gameplay.WorldUI;
 using UnityEngine;
 
 namespace Underlord.Gameplay.Characters
@@ -40,9 +41,10 @@ namespace Underlord.Gameplay
         public string CurrentPrompt { get; set; } = "";
     }
 
-    public sealed class TestInteractable : MonoBehaviour, IInteractable
+    public sealed class TestInteractable : MonoBehaviour, IInteractable, IInteractAltHint
     {
         public string PromptText = "";
+        public string AltHintLine { get; set; } = "";   // "" = no alt hint (IInteractAltHint)
         public int InteractCount;
         public int PromptTextCalls;
         public string GetPromptText() { PromptTextCalls++; return PromptText; }

@@ -27,10 +27,23 @@ namespace Underlord.UI
     /// Button only, no TMP. One frame (WAR_Panel) with six tab pages:
     ///   0 Lieutenants, 1 Civic, 2 Convoys, 3 Market, 4 Fronts, 5 Quests.
     ///
-    /// Non-modal: the world keeps running behind it (no pause, no timeScale). `R` toggles (unless
-    /// a dialogue / minigame / report / digest / crisis modal is open), `R` or Esc closes; digits
-    /// 1-6 open a tab. All copy comes from the engine-free WarRoomFormat (UL.Gameplay namespace
-    /// Underlord.UI); every number comes from Core (GameManager / State / Catalog).
+    /// Screen + key ownership (Ada UI/UX audit M-4): UIScreenStack screen "war_room" (Meta, sort 0,
+    /// IScreen implemented on this component, registered in OnEnable and synced in Show()/Hide()) —
+    /// the stack policy owns cursor / timeScale while it is up. `R` toggles only from the bare live
+    /// HUD: the toggle is gated by !UIScreenStack.ClosedThisFrame, !UIScreenRules.FrontMenuActive,
+    /// !UIScreenStack.WorldInputBlocked, CurrentLayer == WorldHud, nothing open on the stack
+    /// (CanToggleFromHud) and !IsBlockedByOverlay(); IsBlockedByOverlay() now treats ANY open screen
+    /// on UIScreenStack other than this War Room (LiveOverlay / Meta / System: phone, map, vendor,
+    /// container, recipe bench, pause, settings, confirm, report, crisis, ...) as blocking, so R
+    /// never opens the War Room beneath a modal or runtime panel. While visible, every legacy key
+    /// (Esc, digits, W/A/S/D, Enter, P/X/Tab/K, Q/E, M, arrows) is read only when the War Room is the
+    /// sole top screen (CanHandleLegacyKeys: IsTop(this), TopScreenId "war_room", no other open
+    /// screen, not on a close frame); R/Esc close it only under the same gate. The world keeps
+    /// running behind the panel's own logic (no timeScale writes in this class); the stack layer
+    /// policy for Meta applies cursor/timeScale as it does for every Meta panel. Digits 1-6 (and
+    /// 7-9/0/M with the extended strip) open a tab. All copy comes from the engine-free
+    /// WarRoomFormat / SyndicateFormat (UL.Gameplay namespace Underlord.UI); every number comes
+    /// from Core (GameManager / State / Catalog).
     ///
     /// Actions call one GameManager method each and never write WorldState:
     ///   lieutenants: TryHireLieutenant(id, city) / TryPayLieutenant(id) / TryDismissLieutenant(id)
@@ -46,7 +59,7 @@ namespace Underlord.UI
     /// Serialized nodes follow hud-spec section 21 names (see the notebook handoff for the full
     /// tree and the Wire(...) helpers); any unassigned node is skipped silently.
     /// </summary>
-    public sealed class WarRoomUI : MonoBehaviour, IWarRoomView
+    public sealed class WarRoomUI : MonoBehaviour, IWarRoomView, IScreen
     {
         [Header("Frame (WAR_Panel)")]
         [SerializeField] private GameObject panelRoot;
@@ -306,10 +319,24 @@ namespace Underlord.UI
         private UnityAction _sideConfirmAction;
 
 
-        // ------------------------------------------------------------------ IWarRoomView / read-only surface
+        // ------------------------------------------------------------------ IWarRoomView / IScreen / read-only surface
+
+        /// <summary>UIScreenStack screen id (UIScreenRules.ScreenIdFor("WarRoomUI")).</summary>
+        public const string ScreenIdValue = "war_room";
 
         /// <summary>True while the War Room panel is showing.</summary>
         public bool IsVisible { get; private set; }
+
+        // ---- IScreen (Meta, sort 0 — registered in OnEnable, synced in Show()/Hide()) ----
+
+        public string ScreenId { get { return ScreenIdValue; } }
+        public UILayer Layer { get { return UILayer.Meta; } }
+        /// <summary>IScreen open flag: same as IsVisible (the War Room is open while its panel shows).</summary>
+        public bool IsOpen { get { return IsVisible; } }
+        public bool BlocksWorldInput { get { return true; } }
+        public bool PausesTime { get { return true; } }
+        public UIInputMap InputMap { get { return UIInputMap.UI_Modal; } }
+        public int SortOrder { get { return 0; } }
 
         /// <summary>Key that toggles the War Room (the serialized toggleKey; KeyCode.None = keyboard toggle off).</summary>
         public KeyCode ToggleKey { get { return toggleKey; } }
@@ -444,9 +471,18 @@ namespace Underlord.UI
             }
         }
 
-        /// <summary>TRUE while any of the other HUD screens holds the screen (minigame, dialogue, report, digest, crisis modal).</summary>
+        /// <summary>
+        /// TRUE while any other HUD screen holds the screen: the front-end (title / character
+        /// select / boot), ANY open UIScreenStack screen other than this War Room (LiveOverlay:
+        /// phone, phone tabs, world map, vendor, container, recipe bench, vehicle, dialogue,
+        /// minigame; Meta: report, digest, crisis, sit-down, ending, clipboard, tribute, charter,
+        /// reading ...; System: pause, settings, save/load, confirm) and the direct physical checks
+        /// below (minigame director, dialogue runners, report views, digest, crisis, sit-down, ending).
+        /// </summary>
         public bool IsBlockedByOverlay()
         {
+            if (UIScreenRules.FrontMenuActive) return true;
+            if (AnyOtherScreenOpen()) return true;
             if (MinigameDirector.IsActive) return true;
             DialogueRunner[] runners = FindObjectsByType<DialogueRunner>(FindObjectsInactive.Include);
             for (int i = 0; i < runners.Length; i++)
@@ -465,6 +501,90 @@ namespace Underlord.UI
             EndingUI[] endings = FindObjectsByType<EndingUI>(FindObjectsInactive.Include);
             for (int i = 0; i < endings.Length; i++) if (endings[i] != null && endings[i].IsVisible) return true;
             return false;
+        }
+
+        /// <summary>
+        /// M-4: true when any open UIScreenStack screen in a layer >= LiveOverlay is not this War
+        /// Room itself (a direct IScreen on this component, or a BuiltInScreenAdapter targeting it).
+        /// </summary>
+        private bool AnyOtherScreenOpen()
+        {
+            try
+            {
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                if (open == null) return false;
+                for (int i = 0; i < open.Count; i++)
+                {
+                    IScreen screen = open[i];
+                    if (screen == null) continue;
+                    if (ReferenceEquals(screen, this)) continue;
+                    BuiltInScreenAdapter adapter = screen as BuiltInScreenAdapter;
+                    if (adapter != null && ReferenceEquals(adapter.Target, this)) continue;
+                    if (screen.Layer < UILayer.LiveOverlay) continue;
+                    return true;
+                }
+                return false;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// M-4: true while this War Room is the sole top-most owner of legacy keys — no screen
+        /// closed this frame (ClosedThisFrame), it is the top of UIScreenStack (IsTop(this)), the
+        /// top layer is Meta with TopScreenId "war_room", and no other screen is open on the stack.
+        /// </summary>
+        private bool CanHandleLegacyKeys()
+        {
+            try
+            {
+                if (UIScreenStack.ClosedThisFrame) return false;
+                if (!IsVisible) return false;
+                if (!UIScreenStack.IsTop(this)) return false;
+                if (UIScreenStack.CurrentLayer != UILayer.Meta) return false;
+                if (UIScreenStack.TopScreenId != ScreenIdValue) return false;
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                if (open == null || open.Count == 0) return false;
+                for (int i = 0; i < open.Count; i++)
+                {
+                    IScreen screen = open[i];
+                    if (screen == null) return false;
+                    if (ReferenceEquals(screen, this)) continue;
+                    BuiltInScreenAdapter adapter = screen as BuiltInScreenAdapter;
+                    if (adapter != null && ReferenceEquals(adapter.Target, this)) continue;
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// M-4: true while the bare live HUD owns the keys — nothing open on UIScreenStack, not on
+        /// the front-end (title / character select / boot), world input not blocked. The only state
+        /// in which the R toggle may open the War Room (same gate shape as CharterBoardHotkey /
+        /// ReadingHotkey: WorldInputBlocked + FrontMenuActive + CurrentLayer == WorldHud).
+        /// </summary>
+        private static bool CanToggleFromHud()
+        {
+            try
+            {
+                if (UIScreenStack.ClosedThisFrame) return false;
+                if (UIScreenRules.FrontMenuActive) return false;
+                if (UIScreenStack.WorldInputBlocked) return false;
+                if (UIScreenStack.CurrentLayer != UILayer.WorldHud) return false;
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                return UIScreenStack.TopScreenId == "" && open != null && open.Count == 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private static IWorldReportView[] FilterReports(MonoBehaviour[] all)
@@ -488,6 +608,7 @@ namespace Underlord.UI
 
         private void OnEnable()
         {
+            UIScreenStack.Register(this);
             GameEvents.OnStateReplaced -= HandleStateReplaced;
             GameEvents.OnWorldEvent -= HandleWorldEvent;
             GameEvents.OnCashChanged -= HandleCashChanged;
@@ -513,6 +634,7 @@ namespace Underlord.UI
 
         private void OnDisable()
         {
+            UIScreenStack.Unregister(this);
             GameEvents.OnStateReplaced -= HandleStateReplaced;
             GameEvents.OnWorldEvent -= HandleWorldEvent;
             GameEvents.OnCashChanged -= HandleCashChanged;
@@ -528,13 +650,25 @@ namespace Underlord.UI
 #if ENABLE_LEGACY_INPUT_MANAGER
             // Legacy Input Manager enabled (Active Input Handling = Old or Both). Under New-only
             // this is compiled out: use Show()/Hide()/OpenTab()/Act*() from the buttons or code.
+            // Ada UI/UX audit M-4: R never opens the War Room under a System / Meta / LiveOverlay
+            // screen (pause, settings, confirm, vendor, phone, map, crisis ...): opening requires
+            // the bare live HUD (CanToggleFromHud) and no other blocker (IsBlockedByOverlay); closing
+            // with R and every key below require the War Room to be the sole top screen
+            // (CanHandleLegacyKeys: IsTop(this) && !ClosedThisFrame && no other open screen).
             if (toggleKey != KeyCode.None && Input.GetKeyDown(toggleKey))
             {
-                if (IsVisible) Hide();
-                else if (!IsBlockedByOverlay()) Show();
+                if (IsVisible)
+                {
+                    if (CanHandleLegacyKeys()) Hide();
+                }
+                else if (CanToggleFromHud() && !IsBlockedByOverlay())
+                {
+                    Show();
+                }
                 return;
             }
             if (!IsVisible) return;
+            if (!CanHandleLegacyKeys()) return;
 
             if (Input.GetKeyDown(KeyCode.Escape))
             {
@@ -652,6 +786,7 @@ namespace Underlord.UI
         {
             IsVisible = true;
             SetActiveSafe(panelRoot, true);
+            UIScreenStack.Sync(this);
             Refresh();
         }
 
@@ -665,6 +800,7 @@ namespace Underlord.UI
             _caseConfirmDismiss = false;
             _sideConfirm = false;
             SetActiveSafe(panelRoot, false);
+            UIScreenStack.Sync(this);
         }
 
         /// <summary>Shows the War Room when hidden, hides it when shown.</summary>

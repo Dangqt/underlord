@@ -265,9 +265,10 @@ namespace Underlord.Core.Tests
         public void Copy_HintAndConstants_WithinBudget_ExactWording()
         {
             Assert.AreEqual("PROPERTY & HANDLERS", StaffClipboardFormat.Title);
-            Assert.AreEqual("W/S row · Tab pane · Enter act · H hire · Esc", StaffClipboardFormat.Hint);
-            Assert.LessOrEqual(StaffClipboardFormat.Hint.Length, 48, "hint <= 48 chars");
-            Assert.AreEqual(45, StaffClipboardFormat.Hint.Length, "hint is 45 chars");
+            Assert.AreEqual("[W/S] row · [Tab] pane · [Enter] act · [H] hire · [U] dismiss · [Esc] close", StaffClipboardFormat.Hint);
+            Assert.LessOrEqual(StaffClipboardFormat.Hint.Length, 76, "hint <= 76 chars");
+            Assert.AreEqual(75, StaffClipboardFormat.Hint.Length, "hint is 75 chars");
+            Assert.IsTrue(StaffClipboardFormat.Hint.Contains("[U] dismiss"), "U dismiss is listed");
             Assert.AreEqual("No owned property in this city.", StaffClipboardFormat.NoOwnedPropertyLine);
             Assert.AreEqual("Not enough clean cash.", StaffClipboardFormat.NotEnoughCleanLine);
             Assert.AreEqual("Unassigned.", StaffClipboardFormat.UnassignedLine);

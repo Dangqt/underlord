@@ -376,6 +376,167 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(8, gm.State.player.bottles.Count, "hotbar unchanged");
         }
 
+        // ------------------------------------------------------------------ pour order (order-sensitive mixing)
+
+        [Test]
+        public void Order_PourOrder_Predict_OrderView_Tone_And_StartMix_Feedback()
+        {
+            // Fresh synthetic reaction ingredients so the order rules are independent of the seeded catalog:
+            //   amber_resin -> cold_syrup  +$7 reaction
+            //   rust_dust   -> cold_syrup  -$2 clash
+            //   twin_a / twin_b            same potency 50 -> dominant tie (first added wins)
+            _catalog.ingredients.Add(new IngredientData { id = "amber_resin", displayName = "Amber Resin", cost = 4, valueAdd = 3, potency = 60, effectId = "hoppy", reactionPartnerId = "cold_syrup", reactionBonusValue = 7 });
+            _catalog.ingredients.Add(new IngredientData { id = "cold_syrup", displayName = "Cold Syrup", cost = 3, valueAdd = 2, potency = 40, effectId = "sugared" });
+            _catalog.ingredients.Add(new IngredientData { id = "rust_dust", displayName = "Rust Dust", cost = 3, valueAdd = 2, potency = 30, effectId = "munchies", reactionPartnerId = "cold_syrup", reactionBonusValue = -2 });
+            _catalog.ingredients.Add(new IngredientData { id = "twin_a", displayName = "Twin A", cost = 2, valueAdd = 1, potency = 50, effectId = "hoppy" });
+            _catalog.ingredients.Add(new IngredientData { id = "twin_b", displayName = "Twin B", cost = 2, valueAdd = 1, potency = 50, effectId = "sugared" });
+
+            // ---- format: note line, tone, bonus line, price breakdown, feedback overload
+            Assert.AreEqual(72, RecipeBenchFormat.OrderLineMaxChars);
+            Assert.AreEqual("Pour order matters \u2014 some pairs react (+$) or clash (\u2212$)", RecipeBenchFormat.OrderHint);
+            Assert.LessOrEqual(RecipeBenchFormat.OrderHint.Length, 64);
+
+            RecipeOrderView reaction = RecipeBenchFormat.OrderView("Reaction: Amber Resin before Cold Syrup (+$7)", "reaction", 7, 62);
+            Assert.IsTrue(reaction.hasOrder && reaction.hasNote && reaction.hasBonus);
+            Assert.AreEqual(RecipeBenchFormat.OrderToneReaction, reaction.tone);
+            Assert.AreEqual("Pour order: Reaction: Amber Resin before Cold Syrup (+$7)", reaction.line);
+            Assert.AreEqual("Order bonus +$7", reaction.bonusLine);
+            Assert.AreEqual("Price $62 (incl. +$7 order bonus)", reaction.priceLine);
+            Assert.AreEqual(62, reaction.price);
+            Assert.AreEqual(55, reaction.priceWithoutOrder);
+
+            RecipeOrderView clash = RecipeBenchFormat.OrderView("Clash: Rust Dust before Cold Syrup (-$2)", "reaction_clash", -2, 52);
+            Assert.AreEqual(RecipeBenchFormat.OrderToneClash, clash.tone);
+            Assert.AreEqual("Pour order: Clash: Rust Dust before Cold Syrup (-$2)", clash.line);
+            Assert.AreEqual("Order clash -$2", clash.bonusLine);
+            Assert.AreEqual("Price $52 (incl. -$2 order clash)", clash.priceLine);
+            Assert.AreEqual(54, clash.priceWithoutOrder);
+
+            RecipeOrderView tie = RecipeBenchFormat.OrderView("Tie: Twin A added first sets the dominant effect", "dominant_tie", 0, 52);
+            Assert.AreEqual(RecipeBenchFormat.OrderToneTie, tie.tone);
+            Assert.IsTrue(tie.hasNote);
+            Assert.IsFalse(tie.hasBonus);
+            Assert.AreEqual("", tie.bonusLine);
+            Assert.AreEqual("Price $52", tie.priceLine);
+            Assert.AreEqual("Pour order: Tie: Twin A added first sets the dominant effect", tie.line);
+
+            RecipeOrderView none = RecipeBenchFormat.OrderView("", "", 0, 52);
+            Assert.IsFalse(none.hasOrder);
+            Assert.AreEqual("", none.line);
+            Assert.AreEqual("", none.bonusLine);
+            Assert.AreEqual("Price $52", none.priceLine);
+            Assert.AreEqual("", RecipeBenchFormat.OrderView(null, null, 0, 0).priceLine);
+            Assert.AreEqual(RecipeBenchFormat.OrderToneReaction, RecipeBenchFormat.OrderTone("reaction,dominant_tie", 7, "Reaction: X (+$7); Tie: Y"));
+
+            Assert.AreEqual("Mixed 1 \u00D7 Bench Elixir \u00B7 order +$7 \u00B7 $62.", RecipeBenchFormat.MixedFeedback("Bench Elixir", "", "Hoppy", 100, "reaction", 7, 62));
+            Assert.AreEqual("Mixed 1 \u00D7 Bench Elixir \u00B7 clash -$2 \u00B7 $52.", RecipeBenchFormat.MixedFeedback("Bench Elixir", "", "Munchies", 100, "reaction_clash", -2, 52));
+            Assert.AreEqual("Mixed 1 \u00D7 Bench Elixir \u00B7 order tie \u00B7 $52.", RecipeBenchFormat.MixedFeedback("Bench Elixir", "", "Hoppy", 100, "dominant_tie", 0, 52));
+            Assert.AreEqual(RecipeBenchFormat.MixedFeedback("Bench Elixir", "", "Hoppy", 100),
+                RecipeBenchFormat.MixedFeedback("Bench Elixir", "", "Hoppy", 100, "", 0, 52), "no order rule -> the untouched 4-arg line");
+
+            // ---- prediction (Core): forward reaction / reversed / clash / tie
+            RecipeBenchPrediction up = RecipeBenchActions.Predict(_catalog, _cfg, Elixir, new List<string> { "amber_resin", "cold_syrup" });
+            Assert.IsTrue(up.valid, up.error);
+            Assert.AreEqual(62, up.price, "50 base + 3 + 2 + 7 order bonus");
+            Assert.AreEqual(5, up.valueAddTotal, "valueAddTotal stays the plain sum");
+            Assert.AreEqual(7, up.orderBonusValue);
+            Assert.AreEqual("reaction", up.orderRuleId);
+            Assert.AreEqual("Reaction: Amber Resin before Cold Syrup (+$7)", up.orderNote);
+            RecipeOrderView upView = RecipeBenchActions.OrderView(up);
+            Assert.AreEqual("Price $62 (incl. +$7 order bonus)", upView.priceLine);
+            Assert.AreEqual(RecipeBenchFormat.OrderToneReaction, upView.tone);
+
+            RecipeBenchPrediction down = RecipeBenchActions.Predict(_catalog, _cfg, Elixir, new List<string> { "cold_syrup", "amber_resin" });
+            Assert.IsTrue(down.valid, down.error);
+            Assert.AreEqual(55, down.price, "reversed order: no reaction");
+            Assert.AreEqual(0, down.orderBonusValue);
+            Assert.AreEqual("", down.orderRuleId);
+            Assert.AreEqual("", down.orderNote);
+            RecipeOrderView downView = RecipeBenchActions.OrderView(down);
+            Assert.IsFalse(downView.hasOrder);
+            Assert.AreEqual("Price $55", downView.priceLine);
+
+            RecipeBenchPrediction clashP = RecipeBenchActions.Predict(_catalog, _cfg, Elixir, new List<string> { "rust_dust", "cold_syrup" });
+            Assert.IsTrue(clashP.valid, clashP.error);
+            Assert.AreEqual(52, clashP.price);
+            Assert.AreEqual(-2, clashP.orderBonusValue);
+            Assert.AreEqual("reaction_clash", clashP.orderRuleId);
+            Assert.AreEqual("Clash: Rust Dust before Cold Syrup (-$2)", clashP.orderNote);
+            RecipeOrderView clashView = RecipeBenchActions.OrderView(clashP);
+            Assert.AreEqual(RecipeBenchFormat.OrderToneClash, clashView.tone);
+            Assert.AreEqual("Price $52 (incl. -$2 order clash)", clashView.priceLine);
+            RecipeBenchPrediction clashRev = RecipeBenchActions.Predict(_catalog, _cfg, Elixir, new List<string> { "cold_syrup", "rust_dust" });
+            Assert.AreEqual(54, clashRev.price, "reversed clash: no penalty");
+
+            RecipeBenchPrediction tieA = RecipeBenchActions.Predict(_catalog, _cfg, Elixir, new List<string> { "twin_a", "twin_b" });
+            Assert.IsTrue(tieA.valid, tieA.error);
+            Assert.AreEqual("hoppy", tieA.dominantEffectId, "tie: first added Twin A sets hoppy");
+            Assert.AreEqual("dominant_tie", tieA.orderRuleId);
+            Assert.AreEqual("Tie: Twin A added first sets the dominant effect", tieA.orderNote);
+            Assert.AreEqual(0, tieA.orderBonusValue);
+            Assert.AreEqual(52, tieA.price);
+            Assert.AreEqual(RecipeBenchFormat.OrderToneTie, RecipeBenchActions.OrderView(tieA).tone);
+            RecipeBenchPrediction tieB = RecipeBenchActions.Predict(_catalog, _cfg, Elixir, new List<string> { "twin_b", "twin_a" });
+            Assert.AreEqual("sugared", tieB.dominantEffectId, "tie: first added Twin B sets sugared");
+            Assert.AreEqual("Tie: Twin B added first sets the dominant effect", tieB.orderNote);
+
+            // ---- StartMix: feedback carries the order tag; bottle keeps pour order
+            GameManager gm = NewGame();
+            Assert.IsTrue(gm.AddIngredient("amber_resin", 1).success);
+            Assert.IsTrue(gm.AddIngredient("cold_syrup", 1).success);
+            RecipeBenchSession s = new RecipeBenchSession();
+            s.Open();
+            s.SetBase(Elixir);
+            s.SetMixIn(1, "amber_resin");
+            s.SetMixIn(2, "cold_syrup");
+            string fb;
+            MixResult mix = RecipeBenchActions.StartMix(gm, s, out fb);
+            Assert.IsNotNull(mix, "StartMix ok: " + fb);
+            Assert.AreEqual(7, mix.orderBonusValue);
+            Assert.AreEqual("Mixed 1 \u00D7 Bench Elixir \u00B7 order +$7 \u00B7 $62.", fb);
+            Assert.LessOrEqual(fb.Length, 48);
+            BottleStock bottle = gm.State.player.bottles[0];
+            CollectionAssert.AreEqual(new[] { "amber_resin", "cold_syrup" }, bottle.ingredientIds, "bottle keeps the pour order");
+
+            Assert.IsTrue(gm.AddIngredient("rust_dust", 1).success);
+            Assert.IsTrue(gm.AddIngredient("cold_syrup", 1).success);
+            RecipeBenchSession c = new RecipeBenchSession();
+            c.Open();
+            c.SetBase(Elixir);
+            c.SetMixIn(1, "rust_dust");
+            c.SetMixIn(2, "cold_syrup");
+            MixResult cm = RecipeBenchActions.StartMix(gm, c, out fb);
+            Assert.IsNotNull(cm, "clash mix ok: " + fb);
+            Assert.AreEqual(-2, cm.orderBonusValue);
+            Assert.AreEqual("Mixed 1 \u00D7 Bench Elixir \u00B7 clash -$2 \u00B7 $52.", fb);
+
+            Assert.IsTrue(gm.AddIngredient("twin_a", 1).success);
+            Assert.IsTrue(gm.AddIngredient("twin_b", 1).success);
+            RecipeBenchSession t = new RecipeBenchSession();
+            t.Open();
+            t.SetBase(Elixir);
+            t.SetMixIn(1, "twin_a");
+            t.SetMixIn(2, "twin_b");
+            MixResult tm = RecipeBenchActions.StartMix(gm, t, out fb);
+            Assert.IsNotNull(tm, "tie mix ok: " + fb);
+            Assert.AreEqual(0, tm.orderBonusValue);
+            Assert.AreEqual("dominant_tie", tm.orderRuleId);
+            Assert.AreEqual("Mixed 1 \u00D7 Bench Elixir \u00B7 order tie \u00B7 $52.", fb);
+
+            Assert.IsTrue(gm.AddIngredient("cold_syrup", 1).success);
+            Assert.IsTrue(gm.AddIngredient("amber_resin", 1).success);
+            RecipeBenchSession r = new RecipeBenchSession();
+            r.Open();
+            r.SetBase(Elixir);
+            r.SetMixIn(1, "cold_syrup");
+            r.SetMixIn(2, "amber_resin");
+            MixResult rm = RecipeBenchActions.StartMix(gm, r, out fb);
+            Assert.IsNotNull(rm, "reversed mix ok: " + fb);
+            Assert.AreEqual(0, rm.orderBonusValue);
+            StringAssert.StartsWith("Mixed 1 \u00D7 Bench Elixir \u2014 ", fb);
+            Assert.IsFalse(fb.Contains("order +$"), "no order tag on a reversed (no-rule) batch");
+        }
+
         [Test]
         public void NullSafety_AllEntryPoints()
         {

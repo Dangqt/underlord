@@ -84,6 +84,9 @@ namespace Underlord.UI
         public const string ReadyNodeName = "CHARTER_Ready";
         public const string FeedbackNodeName = "CHARTER_Feedback";
         public const string HintNodeName = "CHARTER_Hint";
+        /// <summary>Visible exit pill top-right of the card (same action as Esc): "Close".</summary>
+        public const string CloseNodeName = "CHARTER_Close";
+        public const string CloseLabelNodeName = "CHARTER_Close_Label";
 
         private static readonly KeyCode[] ScreenKeys = new KeyCode[]
         {
@@ -134,6 +137,7 @@ namespace Underlord.UI
         private Text _proofsHeading;
         private Image _forceImage;
         private Button _forceButton;
+        private Button _closeButton;
         private Text _forceLabel;
         private Text _leverageText;
         private Text _nextStepText;
@@ -416,7 +420,16 @@ namespace Underlord.UI
             _titleText = UiKit.MakeText(_panel.transform, TitleNodeName, CharterBoardFormat.Title, 28, UiKit.Cream, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 28f, -36f, 740f, 38f);
             _countText = UiKit.MakeText(_panel.transform, CountNodeName, "", 16, UiKit.Muted, false, TextAnchor.MiddleRight,
-                1f, 1f, 1f, 1f, -28f, -46f, 520f, 24f);
+                1f, 1f, 1f, 1f, -172f, -46f, 520f, 24f);
+            // Visible exit: "Close" pill top-right of the card (Esc also closes).
+            Image closeChip = UiKit.MakeSizedImage(_panel.transform, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -28f, -16f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
+            _closeButton.onClick.AddListener(HandleCloseClicked);
 
             _stripsHeading = UiKit.MakeText(_panel.transform, StripsHeadingNodeName, CharterBoardFormat.StripsHeading, 14, UiKit.Muted, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 28f, -92f, 420f, 20f);
@@ -460,8 +473,8 @@ namespace Underlord.UI
                 0f, 1f, 0f, 1f, 28f, -544f, 1044f, 28f);
             _feedbackText = UiKit.MakeText(_panel.transform, FeedbackNodeName, "", 17, UiKit.Green, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 28f, -584f, 1044f, 24f);
-            _hintText = UiKit.MakeText(_panel.transform, HintNodeName, CharterBoardFormat.Hint, 14, UiKit.Muted, false, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 28f, -616f, 1044f, 20f);
+            _hintText = UiKit.MakeText(_panel.transform, HintNodeName, CharterBoardFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 28f, -616f, 1044f, 24f);
 
             SetActiveSafe(_panel, false);
         }
@@ -521,6 +534,11 @@ namespace Underlord.UI
         private void HandleForceClicked()
         {
             ConfirmForce();
+        }
+
+        private void HandleCloseClicked()
+        {
+            Close();
         }
 
         // ------------------------------------------------------------------ refresh

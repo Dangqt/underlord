@@ -8,8 +8,10 @@ namespace Underlord.Gameplay
     /// One bar customer (plan.html section 05/07). Pure presentation + the shared NpcBrain FSM:
     ///
     ///   Idle   - pooled / freshly spawned, waiting for a SalePoint queue position
-    ///   Travel - walking to its queue slot (queueSlots[min(index, last)] on the SalePoint)
-    ///   Buy    - waiting for its turn; at index 0 it steps onto the SalePoint's servePoint.
+    ///   Travel - walking to its queue slot (queueSlots[min(index, last)] on the SalePoint,
+    ///            pulled back by the SalePoint's queue gap for index > 0 so waiting customers keep
+    ///            a gap to their slot and to the customer in front)
+    ///   Buy    - waiting for its turn; at index 0 it steps onto the SalePoint's serve spot.
     ///            Once ReadyToServe is true the SalePoint presents the front bottle: it decides
     ///            afford / walk-off from the customer's rolled Budget (CustomerDecision.CanAfford),
     ///            calls GameManager.Sell itself, then tells this brain the outcome:
@@ -18,6 +20,16 @@ namespace Underlord.Gameplay
     ///              OnSaleDeclined(price) -> no effect, bottle stays, Leave
     ///   Leave  - walking to the spawner's exit transform; LeaveCompleted fires on arrival so
     ///            the spawner can park the customer back in its pool.
+    ///
+    /// Serve spot (NPC movement pass): the serve destination is the SalePoint's
+    /// TryGetServeStand(player position, own position): the plain servePoint when the lane is
+    /// clear, or the side-step beside the lane (plus a lateral corner waypoint at the customer's
+    /// own depth on the side-step line, walked as a dog-leg entry -> corner -> stand) when the
+    /// player stands in the serve lane. The customer therefore never walks through or stops on
+    /// the player at the till. If the player steps into or out of the lane while the customer
+    /// waits at the spot, the stand spot moves and the customer steps over once. While standing
+    /// in the queue it plays the cheap idle look-around; at the serve spot it turns smoothly to
+    /// face the player (or the till when the player is far).
     ///
     /// The customer never rolls dice, never touches WorldState / CityState and never calls Sell:
     /// the budget is rolled by the spawner through CustomerDecision.RollBudget (Core
@@ -28,6 +40,8 @@ namespace Underlord.Gameplay
         [Header("Customer")]
         [Tooltip("Optional. Resolved from this GameObject or its children when left empty.")]
         [SerializeField] private CustomerEffects effects;
+        [Tooltip("Planar distance (m) to the player within which the served customer turns to face them (else faces the till).")]
+        [SerializeField] private float facePlayerRange = 3f;
 
         private SalePoint _salePoint;
         private Transform _leavePoint;
@@ -40,6 +54,11 @@ namespace Underlord.Gameplay
         private bool _leaveUnreachable;
         private int _budget;
 
+        // Serve approach (movement pass): 0 = none, 1 = walking to the lateral corner, 2 = walking to the stand spot.
+        private int _serveLeg;
+        private Vector3 _serveStand;
+        private bool _hasServeTarget;
+
         /// <summary>Budget in whole dollars rolled for this visit (read-only).</summary>
         public int Budget { get { return _budget; } }
 
@@ -51,6 +70,9 @@ namespace Underlord.Gameplay
 
         /// <summary>True once the front customer has reached the serve spot (or needs no separate spot).</summary>
         public bool IsAtServePoint { get { return _atServePoint; } }
+
+        /// <summary>True when the last serve approach is a side-step beside the player (read-only).</summary>
+        public bool IsSideStepping { get { return _serveLeg != 0 || (_atServePoint && _hasServeTarget && _salePoint != null && _salePoint.FrontStandIsSideStep); } }
 
         /// <summary>True when SalePoint.ServeNext() may present the front bottle to this customer.</summary>
         public bool ReadyToServe
@@ -112,11 +134,14 @@ namespace Underlord.Gameplay
             _slotTargetIndex = -1;
             _atServePoint = false;
             _headingToServe = false;
+            _serveLeg = 0;
+            _hasServeTarget = false;
             _saleSettled = false;
             _leaveReached = false;
             _leaveUnreachable = false;
             LastSale = null;
             LastDeclinedPrice = -1;
+            ResetIdleLook();
             ChangeState(NpcState.Idle);
         }
 
@@ -146,6 +171,9 @@ namespace Underlord.Gameplay
             _salePoint = null;
             _queueIndex = -1;
             _slotTargetIndex = -1;
+            _serveLeg = 0;
+            _hasServeTarget = false;
+            ResetIdleLook();
             if (State == NpcState.Travel || State == NpcState.Buy) ChangeState(NpcState.Leave);
         }
 
@@ -177,7 +205,10 @@ namespace Underlord.Gameplay
             _slotTargetIndex = -1;
             _atServePoint = false;
             _headingToServe = false;
+            _serveLeg = 0;
+            _hasServeTarget = false;
             _leavePoint = null;
+            ResetIdleLook();
             if (gameObject.activeSelf) gameObject.SetActive(false);
         }
 
@@ -186,6 +217,7 @@ namespace Underlord.Gameplay
             switch (state)
             {
                 case NpcState.Travel:
+                    ResetIdleLook();
                     GoToSlot(_queueIndex);
                     break;
 
@@ -193,13 +225,19 @@ namespace Underlord.Gameplay
                     _slotTargetIndex = _queueIndex;
                     _headingToServe = false;
                     _atServePoint = false;
+                    _serveLeg = 0;
+                    _hasServeTarget = false;
+                    ResetIdleLook();
                     if (_queueIndex == 0) BeginServingPosition();
                     break;
 
                 case NpcState.Leave:
                     _atServePoint = false;
                     _headingToServe = false;
+                    _serveLeg = 0;
+                    _hasServeTarget = false;
                     _leaveReached = false;
+                    ResetIdleLook();
                     if (_leavePoint != null) _leaveUnreachable = !SetDestination(_leavePoint.position);
                     else _leaveUnreachable = true;
                     break;
@@ -241,31 +279,85 @@ namespace Underlord.Gameplay
 
             if (_queueIndex == 0)
             {
-                if (_atServePoint) return;
-                if (!_headingToServe)
+                UpdateServingPosition();
+                return;
+            }
+
+            // Waiting behind the front customer: shuffle forward when the line moves, then idle-look.
+            if (_slotTargetIndex != _queueIndex)
+            {
+                ResetIdleLook();
+                GoToSlot(_queueIndex);
+                return;
+            }
+            if (HasArrived()) IdleLookAround(TickDelta);
+        }
+
+        // ------------------------------------------------------------------ serving (front of the queue)
+
+        private void UpdateServingPosition()
+        {
+            Vector3 stand, corner;
+            if (_atServePoint)
+            {
+                // Already serving: if the player stepped into (or out of) the lane the stand spot
+                // moved -> step over once. The latch in SalePoint keeps the side from flipping.
+                if (TryGetStand(out stand, out corner))
                 {
+                    Vector3 sampled;
+                    SampleNavMesh(stand, out sampled, 1.2f);
+                    if (_hasServeTarget && FlatDistance(sampled, _serveStand) > 0.25f)
+                    {
+                        _atServePoint = false;
+                        _headingToServe = false;
+                        _hasServeTarget = false;
+                        BeginServingPosition();
+                        return;
+                    }
+                }
+                FaceWhileServing();
+                return;
+            }
+
+            if (!_headingToServe)
+            {
+                BeginServingPosition();
+                return;
+            }
+
+            // Respected while walking (not on the lateral leg): the stand spot moved -> re-plan.
+            if (_serveLeg != 1 && _hasServeTarget && TryGetStand(out stand, out corner))
+            {
+                Vector3 sampled;
+                SampleNavMesh(stand, out sampled, 1.2f);
+                if (FlatDistance(sampled, _serveStand) > 0.3f)
+                {
+                    _headingToServe = false;
+                    _hasServeTarget = false;
                     BeginServingPosition();
                     return;
                 }
+            }
+
+            if (_serveLeg == 1)
+            {
                 if (HasArrived())
                 {
-                    _headingToServe = false;
-                    _atServePoint = true;
-                    StopMoving();
+                    _serveLeg = 2;
+                    _headingToServe = SetDestination(_serveStand);
                 }
                 return;
             }
 
-            // Waiting behind the front customer: shuffle forward when the line moves.
-            if (_slotTargetIndex != _queueIndex) GoToSlot(_queueIndex);
-        }
-
-        private void GoToSlot(int index)
-        {
-            if (_salePoint == null) return;
-            Vector3 destination = _salePoint.QueueSlotPosition(index, transform.position);
-            _slotTargetIndex = index;
-            SetDestination(destination);
+            if (HasArrived())
+            {
+                _headingToServe = false;
+                _hasServeTarget = false;
+                _serveLeg = 0;
+                _atServePoint = true;
+                StopMoving();
+                ResetIdleLook();
+            }
         }
 
         private void BeginServingPosition()
@@ -282,7 +374,85 @@ namespace Underlord.Gameplay
                 StopMoving();
                 return;
             }
-            _headingToServe = SetDestination(_salePoint.ServePosition);
+
+            Vector3 stand, corner;
+            bool sideStep = TryGetStand(out stand, out corner);
+            Vector3 sampledStand;
+            SampleNavMesh(stand, out sampledStand, 1.2f);
+            _serveStand = sampledStand;
+            _hasServeTarget = true;
+            _serveLeg = 0;
+            Vector3 target = sampledStand;
+
+            if (sideStep)
+            {
+                // Dog-leg: step sideways out of the lane at queue slot 0's depth first, then walk
+                // beside the lane to the stand spot - never diagonally across the player's spot.
+                Vector3 sampledCorner;
+                if (SampleNavMesh(corner, out sampledCorner, 1.2f) &&
+                    FlatDistance(sampledCorner, transform.position) > 0.35f &&
+                    FlatDistance(sampledCorner, sampledStand) > 0.3f)
+                {
+                    _serveLeg = 1;
+                    target = sampledCorner;
+                }
+            }
+            _headingToServe = SetDestination(target);
+        }
+
+        private void FaceWhileServing()
+        {
+            if (_salePoint == null) return;
+            Transform player = ResolvePlayer();
+            if (player != null && FlatDistance(player.position, transform.position) <= facePlayerRange)
+            {
+                FacePoint(player.position, TickDelta);
+                return;
+            }
+            FacePoint(_salePoint.ServeFacingPoint, TickDelta);
+        }
+
+        private bool TryGetStand(out Vector3 stand, out Vector3 corner)
+        {
+            stand = Vector3.zero;
+            corner = Vector3.zero;
+            if (_salePoint == null) return false;
+            Transform player = ResolvePlayer();
+            Vector3 playerPosition = player != null ? player.position : new Vector3(1e6f, 0f, 1e6f);
+            return _salePoint.TryGetServeStand(playerPosition, transform.position, out stand, out corner);
+        }
+
+        private Transform ResolvePlayer()
+        {
+            if (_salePoint != null && _salePoint.PlayerOverride != null) return _salePoint.PlayerOverride;
+            return NpcPlayerProbe.Player;
+        }
+
+        // ------------------------------------------------------------------ travel / queue
+
+        private void GoToSlot(int index)
+        {
+            if (_salePoint == null) return;
+            Vector3 slot = _salePoint.QueueSlotPosition(index, transform.position);
+            _slotTargetIndex = index;
+            Vector3 destination = slot;
+            if (index > 0)
+            {
+                // Queue etiquette: stop queueGap metres short of the slot on the approach side.
+                Vector3 gapped = _salePoint.QueueStandPosition(index, slot, transform.position);
+                if (gapped.x != slot.x || gapped.z != slot.z)
+                {
+                    Vector3 sampled;
+                    if (SampleNavMesh(gapped, out sampled, 1.2f)) destination = sampled;
+                    Transform player = ResolvePlayer();
+                    if (player != null && FlatDistance(player.position, destination) < 0.75f) destination = slot;
+                }
+            }
+            if (!SetDestination(destination) && destination.x != slot.x)
+            {
+                // Gap spot refused by the agent (off the NavMesh / unreachable): fall back to the authored slot.
+                SetDestination(slot);
+            }
         }
 
         private void FinishLeave()

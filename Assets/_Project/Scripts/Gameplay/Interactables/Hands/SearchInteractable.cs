@@ -1,5 +1,6 @@
 using System;
 using Underlord.Core;
+using Underlord.Gameplay.WorldUI;
 using Underlord.UI;
 using UnityEngine;
 
@@ -35,6 +36,13 @@ namespace Underlord.Gameplay
     /// the checkpoint spawner binds [R] / [F] / [G] to Resist / Assault(false) / Assault(true)
     /// while IsAvailable is on (LawPromptFormat.AltKeysLine shows the keys).
     ///
+    /// Alt hint (IInteractAltHint, rendered by WorldLabelWidget under the "[E] ..." pill):
+    ///   AltHintLine      LawPromptFormat.AltKeysLine — "[E] Cooperate · [R] Run · [F] Shove ·
+    ///                    [G] Strike" — while the prompt is live (IsAvailable, no minigame, active
+    ///                    game), "" otherwise. Same gate as GetPromptText(); promptOverride does not
+    ///                    replace it (the [R]/[F]/[G] keys stay live while IsAvailable is on).
+    ///   HasAltHint       AltHintLine.Length > 0.
+    ///
     /// Outcome surface: LastFrisk (FriskResult of the last search, null before the first),
     /// LastAssaultAccepted / LastAssaultLethal (last Assault call), LastResult (CoreResult: Ok when
     /// the verb succeeded), LastError ("" / Core error / "no active game" / "search unavailable"),
@@ -50,7 +58,7 @@ namespace Underlord.Gameplay
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(BoxCollider))]
-    public sealed class SearchInteractable : MonoBehaviour, IInteractable
+    public sealed class SearchInteractable : MonoBehaviour, IInteractable, IInteractAltHint
     {
         public const string BodyKind = "body";
         public const string VehicleKind = "vehicle";
@@ -139,6 +147,28 @@ namespace Underlord.Gameplay
             if (gm == null) return "";
             if (!string.IsNullOrEmpty(promptOverride)) return promptOverride;
             return LawPromptFormat.FriskPrompt(Kind, ContrabandUnits);
+        }
+
+        /// <summary>
+        /// True while the alternative-keys line is shown with the prompt (same gate as GetPromptText()).
+        /// </summary>
+        public bool HasAltHint { get { return AltHintLine.Length > 0; } }
+
+        /// <summary>
+        /// Alternative keys line rendered under the "[E] ..." pill: LawPromptFormat.AltKeysLine
+        /// ("[E] Cooperate · [R] Run · [F] Shove · [G] Strike"). "" while IsAvailable is off, while a
+        /// minigame is active or without an active game — the same gate as GetPromptText(), because
+        /// CheckpointSpawner.PollAlternativeKeys only listens while IsAvailable is on. promptOverride
+        /// replaces the pill text only; the [R]/[F]/[G] keys stay live, so this line is unchanged.
+        /// </summary>
+        public string AltHintLine
+        {
+            get
+            {
+                if (!IsAvailable || MinigameDirector.IsActive) return "";
+                if (ActiveGame() == null) return "";
+                return LawPromptFormat.AltKeysLine;
+            }
         }
 
         /// <summary>Cooperate: GameManager.ResolveFrisk(false). Same as the `[E]` Interact action.</summary>

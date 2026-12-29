@@ -1052,10 +1052,12 @@ namespace Underlord.HandsVerifier
             Check.True(contactsUi.Contains("private void OnDestroy()") && contactsUi.Contains("ReleaseTimeScale();"), "ContactsDossierUI releases timeScale on OnDisable/OnDestroy");
             string contactsCode = CodeOnly(contactsUi);
             Check.False(contactsCode.Contains("gm.Try") || contactsCode.Contains(".contacts.Add(") || contactsCode.Contains(".contacts.Remove(") || contactsCode.Contains("State.contacts"), "dossier is read-only (no Core writes / verbs)");
-            Check.True(contactsUi.Contains("class ContactsDossierHotkey"), "ContactsDossierHotkey in the same file");
-            Check.True(contactsUi.Contains("KeyCode openKey = KeyCode.O"), "hotkey O");
-            Check.True(contactsUi.Contains("UIScreenRules.WorldInputBlocked"), "hotkey gated by WorldInputBlocked");
-            Check.True(contactsUi.Contains("ContactsDossierUI.OpenIfAvailable()"), "hotkey opens the dossier");
+            string contactsHotkey = ReadSource("UI/ContactsDossierHotkey.cs");
+            Check.False(contactsUi.Contains("class ContactsDossierHotkey"), "ContactsDossierHotkey NOT in ContactsDossierUI.cs (own file per Unity rule)");
+            Check.True(contactsHotkey.Contains("class ContactsDossierHotkey"), "ContactsDossierHotkey in ContactsDossierHotkey.cs");
+            Check.True(contactsHotkey.Contains("KeyCode openKey = KeyCode.O"), "hotkey O");
+            Check.True(contactsHotkey.Contains("UIScreenRules.WorldInputBlocked"), "hotkey gated by WorldInputBlocked");
+            Check.True(contactsHotkey.Contains("ContactsDossierUI.OpenIfAvailable()"), "hotkey opens the dossier");
 
             // live-layer panels: IsTop guard, never touch timeScale
             string[] liveUi = { "UI/RecipeBenchUI.cs", "UI/ContainerScreenUI.cs", "UI/VehiclePanelUI.cs" };

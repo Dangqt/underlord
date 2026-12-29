@@ -921,8 +921,8 @@ namespace Underlord.UI
                 28f, -546f, 456f, 22f);
             _feedbackText = UiKit.MakeText(frame, "CLIPBOARD_Feedback", "", 15, UiKit.Green, true, TextAnchor.MiddleRight,
                 1f, 1f, 1f, 1f, -28f, -546f, 456f, 22f);
-            _hintText = UiKit.MakeText(frame, "CLIPBOARD_Hint", StaffClipboardFormat.Hint, 14, UiKit.Muted, false, TextAnchor.MiddleCenter,
-                0.5f, 0f, 0.5f, 0f, 0f, 14f, 944f, 22f);
+            _hintText = UiKit.MakeText(frame, "CLIPBOARD_Hint", StaffClipboardFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,
+                0.5f, 0f, 0.5f, 0f, 0f, 14f, 944f, 26f);
 
             _runtimeBuilt = true;
             _buttonsBound = false;
@@ -1322,28 +1322,6 @@ namespace Underlord.UI
             if (owner == null) return;
             if (sites) owner.OnSiteHover(slot);
             else owner.OnStaffHover(slot);
-        }
-    }
-
-    /// <summary>
-    /// [K] opens the Property &amp; Handler Clipboard while no UI screen blocks world input
-    /// (UIScreenRules.WorldInputBlocked false), a StaffClipboardUI instance exists on the HUD canvas and
-    /// a GameManager run is active. Legacy Input only (compiled out without ENABLE_LEGACY_INPUT_MANAGER).
-    /// </summary>
-    public sealed class StaffClipboardHotkey : MonoBehaviour
-    {
-        [Tooltip("Key that opens the clipboard while the world is live and a run is active.")]
-        [SerializeField] private KeyCode openKey = KeyCode.K;
-
-        public KeyCode OpenKey { get { return openKey; } }
-
-        private void Update()
-        {
-#if ENABLE_LEGACY_INPUT_MANAGER
-            if (!Input.GetKeyDown(openKey)) return;
-            if (UIScreenRules.WorldInputBlocked) return;
-            StaffClipboardUI.OpenIfAvailable();
-#endif
         }
     }
 }

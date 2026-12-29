@@ -1,0 +1,1540 @@
+// CityDressingBuilder.cs - UNDERLORD: street / surroundings / exterior-detail dressing pass
+// (user: "improve in game elements, more details add creative surroundings").
+// Menu: Underlord/Add City Dressing   (Underlord.EditorTools.CityDressingBuilder.Build)
+//
+// Adds a scene root "City_Dressing" (destroyed + rebuilt on every run -> idempotent) to City_Ashford.unity and
+// City_B.unity. Everything is built from Unity primitives (Cube / Cylinder / Sphere) + the existing Kit_*, Ashford_*,
+// CityB_*, Furniture_*, Bar bottle and Grow materials, plus a small set of "D_*" flat-colour URP/Lit materials
+// created on demand under Assets/_Project/Art/Materials/Dressing/.
+//
+// Everything is NON-STATIC (realtime lit by the existing dusk rig + ambient, no lightmap rebake needed; no new lights:
+// emissive bulbs use Kit_Glow_Warm / Ashford_Sign_Neon / CityB_Sign_Neon only). Colliders exist ONLY on large blocking
+// pieces (dumpsters, benches, planters, cars, barricades, phone booths, vending machines, mailboxes, pylons, trees,
+// hydrant, bollards, traffic barrel) and never inside a doorway clearance, walk lane or anchor keep-out (checked and
+// logged at the end of every build).
+//
+// Ashford layout (AshfordGreyboxBuilder.cs + CityBGreyboxBuilder.cs + SceneWiringBuilder.cs + SignageBuilder.cs):
+//   street: road z 24..36 (top 0.03), sidewalks z 22..24 and 36..38 (top 0.10), motel court z 38..47.4 (top 0.02),
+//   residential lane B z 13.2..16.2 (top 0.05), alley x 30..34 z 6..22 (still at 33.2/12.0, 2.5 m zone kept clear),
+//   Rusty Spur x 6..30 z 2..22 (door 26.6..27.7), Hardware x 34..58 (door 44.75..47.25), diner gap x 58..62 (board on
+//   posts z 21.46, pack shop z >= 19.4), car wash x 62..90 (bays 65..70 / 73..78 / 81..86), east strip x 90..120
+//   (vape / chop / chem / shatter / soak / press / warehouse stash z >= 19.2, lanes z 13.2..16.2), motel x 4..44
+//   z 50..56, walkway 47.4..50, grow room x 44.7..47.9 z 53..57.6, houses per HouseDistrictBuilder, water tower (108,51).
+// City_B layout: storefront x 6..34, alley x 34..38 (still 37.2/12.0), Hardware x 38..62 (door 48.75..51.25), gap
+//   x 62..66 (CardRoom / Protection / ChopRoom), Blue Lantern bar x 66..90 (door 67..68.1), east strip x 90..120,
+//   motel x 70..110 (room 1 = player), court 38..47.4, water tower (16,51), billboard (44,46), pumpjack (104,10).
+//
+// Scene saves are done with EditorSceneManager.SaveScene. Logs "[CityDressing] <scene>: N parts under City_Dressing,
+// colliders M, groups G (saved True)" + "[CityDressing] keepout check ...".
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Underlord.EditorTools
+{
+    public static class CityDressingBuilder
+    {
+        public const string RootName = "City_Dressing";
+        private const string MatDir = "Assets/_Project/Art/Materials";
+        private const string DressMatDir = "Assets/_Project/Art/Materials/Dressing";
+        private const string AshfordScene = "Assets/_Project/Scenes/City_Ashford.unity";
+        private const string CityBScene = "Assets/_Project/Scenes/City_B.unity";
+        private const float RY = 0.03f;     // road asphalt top
+        private const float F = 0.10f;      // sidewalk / floor slab top
+        private const float Court = 0.02f;  // motel parking court top
+
+        private struct NamedBox
+        {
+            public string Name; public float MinX, MaxX, MinZ, MaxZ;
+            public NamedBox(string n, float x0, float x1, float z0, float z1)
+            {
+                Name = n; MinX = Mathf.Min(x0, x1); MaxX = Mathf.Max(x0, x1); MinZ = Mathf.Min(z0, z1); MaxZ = Mathf.Max(z0, z1);
+            }
+        }
+
+        private static readonly Dictionary<string, Material> Mats = new Dictionary<string, Material>();
+        private static readonly List<Bounds> _parts = new List<Bounds>();
+        private static readonly List<Bounds> _colliders = new List<Bounds>();
+        private static readonly List<NamedBox> StrictKeep = new List<NamedBox>();
+        private static readonly List<NamedBox> WalkKeep = new List<NamedBox>();
+        private static Shader _lit;
+        private static Transform _root;
+        private static string _tag = "ashford";
+
+        [MenuItem("Underlord/Add City Dressing")]
+        public static void Build()
+        {
+            BuildAshford();
+            BuildCityB();
+            AssetDatabase.SaveAssets();
+            Debug.Log("[CityDressing] built dressing in City_Ashford and City_B");
+        }
+
+        public static void BuildAshford() { BuildScene(AshfordScene, false); }
+        public static void BuildCityB() { BuildScene(CityBScene, true); }
+
+        private static void BuildScene(string scenePath, bool cityB)
+        {
+            Mats.Clear(); _parts.Clear(); _colliders.Clear(); StrictKeep.Clear(); WalkKeep.Clear();
+            _tag = cityB ? "cityb" : "ashford";
+            _lit = Shader.Find("Universal Render Pipeline/Lit");
+            if (_lit == null) Debug.LogError("[CityDressing] URP/Lit shader not found - D_* dressing materials may fall back to Standard");
+            var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            GameObject old = GameObject.Find(RootName);
+            if (old != null) Object.DestroyImmediate(old);
+            GameObject rootGo = new GameObject(RootName);
+            _root = rootGo.transform;
+            _root.position = Vector3.zero;
+            _root.rotation = Quaternion.identity;
+
+            if (!cityB) DressingAshford(); else DressingCityB();
+
+            CheckKeepOuts();
+            CheckSolids(cityB);
+            EditorSceneManager.MarkSceneDirty(scene);
+            bool ok = EditorSceneManager.SaveScene(scene, scenePath);
+            AssetDatabase.SaveAssets();
+            int n = _root.GetComponentsInChildren<Transform>(true).Length - 1;
+            int rends = _root.GetComponentsInChildren<MeshRenderer>(true).Length;
+            Debug.Log("[CityDressing] " + System.IO.Path.GetFileNameWithoutExtension(scenePath) + ": " + n + " transforms under " + RootName
+                + " (" + rends + " mesh renderers, " + (n - rends) + " group empties), colliders " + _colliders.Count + ", top groups " + _root.childCount + " (saved " + ok + ")");
+            string breakdown = "";
+            foreach (Transform c in _root) breakdown += c.name.Replace("CD_", "") + "=" + (c.GetComponentsInChildren<Transform>(true).Length - 1) + " ";
+            Debug.Log("[CityDressing] parts by group (" + _tag + "): " + breakdown);
+        }
+
+        // =====================================================================================================
+        //  Keep-out verification
+        // =====================================================================================================
+        private static void KeepStrict(string name, float x0, float x1, float z0, float z1) { StrictKeep.Add(new NamedBox(name, x0, x1, z0, z1)); }
+        private static void KeepWalk(string name, float x0, float x1, float z0, float z1) { WalkKeep.Add(new NamedBox(name, x0, x1, z0, z1)); }
+
+        private static void CheckKeepOuts()
+        {
+            int strict = 0, walk = 0, outOfBlock = 0;
+            foreach (Bounds b in _parts)
+            {
+                if (b.max.y > 0.16f && b.min.y < 2.2f)
+                {
+                    for (int i = 0; i < StrictKeep.Count; i++)
+                    {
+                        NamedBox k = StrictKeep[i];
+                        if (b.max.x > k.MinX && b.min.x < k.MaxX && b.max.z > k.MinZ && b.min.z < k.MaxZ)
+                        {
+                            strict++;
+                            if (strict <= 16) Debug.LogWarning("[CityDressing] keepout-strict '" + k.Name + "' hit by part at x " + b.center.x.ToString("F2", CultureInfo.InvariantCulture) + " z " + b.center.z.ToString("F2", CultureInfo.InvariantCulture) + " y " + b.center.y.ToString("F2", CultureInfo.InvariantCulture) + " size " + b.size.ToString("F2", CultureInfo.InvariantCulture));
+                        }
+                    }
+                }
+            }
+            foreach (Bounds b in _colliders)
+            {
+                for (int i = 0; i < WalkKeep.Count; i++)
+                {
+                    NamedBox k = WalkKeep[i];
+                    if (b.max.x > k.MinX && b.min.x < k.MaxX && b.max.z > k.MinZ && b.min.z < k.MaxZ && b.min.y < 1.6f)
+                    {
+                        walk++;
+                        if (walk <= 16) Debug.LogWarning("[CityDressing] keepout-collider '" + k.Name + "' hit by collider at x " + b.center.x.ToString("F2", CultureInfo.InvariantCulture) + " z " + b.center.z.ToString("F2", CultureInfo.InvariantCulture) + " size " + b.size.ToString("F2", CultureInfo.InvariantCulture));
+                    }
+                }
+                if (b.min.x < 0.3f || b.max.x > 119.7f || b.min.z < 0.3f || b.max.z > 59.7f) { outOfBlock++; Debug.LogWarning("[CityDressing] collider outside block at x " + b.center.x.ToString("F2", CultureInfo.InvariantCulture) + " z " + b.center.z.ToString("F2", CultureInfo.InvariantCulture)); }
+            }
+            Debug.Log("[CityDressing] keepout check (" + _tag + "): strict hits " + strict + " / " + _parts.Count + " parts, collider hits " + walk + " / " + _colliders.Count + " colliders, outside block " + outOfBlock + " (zones " + StrictKeep.Count + " strict + " + WalkKeep.Count + " walk)");
+        }
+
+        // Building solid volumes (XZ rect + top Y) that dressing must never enter (checked against every mesh part).
+        private static void CheckSolids(bool cityB)
+        {
+            var solids = new List<NamedBox>();
+            var tops = new List<float>();
+            System.Action<string, float, float, float, float, float> add = (n, x0, x1, z0, z1, top) => { solids.Add(new NamedBox(n, x0, x1, z0, z1)); tops.Add(top); };
+            if (!cityB)
+            {
+                add("RustySpur", 6f, 30f, 2f, 22f, 4.55f);
+                add("Hardware", 34f, 58f, 4.25f, 21.75f, 5.35f);
+                add("CarWash", 62f, 90f, 8f, 21.85f, 5.60f);
+                add("Motel", 4f, 44f, 50f, 56f, 3.55f);
+                add("GrowRoom", 44.55f, 48.05f, 52.85f, 57.75f, 2.90f);
+                add("House_54", 41.71f, 52.61f, 38.76f, 48.50f, 8.18f);
+                add("House_06", 58.13f, 64.07f, 40.52f, 48.50f, 4.11f);
+                add("House_10", 76.98f, 85.55f, 39.50f, 48.50f, 8.13f);
+                add("House_50", 87.06f, 95.30f, 39.07f, 48.50f, 8.94f);
+                add("House_26", 97.77f, 104.38f, 39.26f, 48.50f, 5.13f);
+                add("House_43", 52.66f, 59.31f, 51.50f, 59.33f, 5.28f);
+                add("House_44", 61.81f, 68.80f, 51.50f, 58.89f, 5.26f);
+                add("House_46", 71.30f, 78.23f, 51.50f, 58.83f, 6.29f);
+                add("House_05", 80.73f, 87.34f, 51.50f, 59.48f, 5.26f);
+                add("House_28", 89.84f, 97.14f, 51.50f, 59.30f, 5.19f);
+                add("House_17", 90.66f, 100.14f, 1.12f, 13.20f, 5.48f);
+                add("House_36", 108.78f, 118.62f, 2.37f, 13.20f, 8.73f);
+            }
+            else
+            {
+                add("Storefront", 6f, 34f, 8f, 21.85f, 5.60f);
+                add("Hardware", 38f, 62f, 4.25f, 21.75f, 5.35f);
+                add("BlueLantern", 66f, 90f, 2f, 22f, 4.55f);
+                add("Motel", 70f, 110f, 50f, 56f, 3.55f);
+            }
+            int hits = 0;
+            foreach (Bounds b in _parts)
+            {
+                for (int i = 0; i < solids.Count; i++)
+                {
+                    NamedBox k = solids[i];
+                    if (b.min.y >= tops[i] - 0.02f) continue;                 // above the roof (roof-top dressing)
+                    if (b.max.x - 0.06f <= k.MinX || b.min.x + 0.06f >= k.MaxX) continue;
+                    if (b.max.z - 0.06f <= k.MinZ || b.min.z + 0.06f >= k.MaxZ) continue;
+                    hits++;
+                    if (hits <= 12) Debug.LogWarning("[CityDressing] solid overlap '" + k.Name + "' by part at x " + b.center.x.ToString("F2", CultureInfo.InvariantCulture) + " z " + b.center.z.ToString("F2", CultureInfo.InvariantCulture) + " y " + b.center.y.ToString("F2", CultureInfo.InvariantCulture) + " size " + b.size.ToString("F2", CultureInfo.InvariantCulture));
+                }
+            }
+            Debug.Log("[CityDressing] solid check (" + _tag + "): parts inside a building volume = " + hits + " of " + solids.Count + " solids");
+        }
+
+        // =====================================================================================================
+        //  Materials
+        // =====================================================================================================
+        private static Material Material(string name)
+        {
+            Material m;
+            if (Mats.TryGetValue(name, out m) && m != null) return m;
+            string[] dirs = { MatDir, MatDir + "/Furniture", MatDir + "/Bar", MatDir + "/Growroom", MatDir + "/Dressing", MatDir + "/Signs" };
+            for (int i = 0; i < dirs.Length; i++)
+            {
+                m = AssetDatabase.LoadAssetAtPath<Material>(dirs[i] + "/" + name + ".mat");
+                if (m != null) { Mats[name] = m; return m; }
+            }
+            // on-demand flat-colour dressing material
+            Color c; float smooth, metal;
+            if (!DressingSpec(name, out c, out smooth, out metal))
+            {
+                Debug.LogError("[CityDressing] unknown material '" + name + "' - using D_Missing placeholder");
+                c = new Color(0.8f, 0.1f, 0.8f, 1f); smooth = 0.2f; metal = 0f;
+            }
+            if (!AssetDatabase.IsValidFolder(DressMatDir))
+            {
+                if (!AssetDatabase.IsValidFolder(MatDir)) AssetDatabase.CreateFolder("Assets/_Project/Art", "Materials");
+                AssetDatabase.CreateFolder(MatDir, "Dressing");
+            }
+            string path = DressMatDir + "/" + name + ".mat";
+            m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            Shader sh = _lit != null ? _lit : Shader.Find("Standard");
+            if (m == null)
+            {
+                m = new Material(sh);
+                m.name = name;
+                m.SetColor("_BaseColor", c);
+                m.color = c;
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
+                AssetDatabase.CreateAsset(m, path);
+            }
+            else if (m.shader != sh)
+            {
+                m.shader = sh;
+            }
+            Mats[name] = m;
+            return m;
+        }
+
+        private static Color Hex(int rgb)
+        {
+            return new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 1f);
+        }
+
+        private static bool DressingSpec(string name, out Color c, out float smooth, out float metal)
+        {
+            smooth = 0.22f; metal = 0f; c = Hex(0x808080);
+            switch (name)
+            {
+                case "D_Puddle": c = Hex(0x0D0E12); smooth = 0.92f; return true;
+                case "D_Tire": c = Hex(0x121214); smooth = 0.12f; return true;
+                case "D_TrashBag": c = Hex(0x171A1E); smooth = 0.38f; return true;
+                case "D_Bush": c = Hex(0x2A451F); smooth = 0.10f; return true;
+                case "D_Bush_Dry": c = Hex(0x555026); smooth = 0.10f; return true;
+                case "D_Weed": c = Hex(0x59632A); smooth = 0.10f; return true;
+                case "D_Weed_Dry": c = Hex(0x6E6740); smooth = 0.10f; return true;
+                case "D_Flower_Red": c = Hex(0xA82B26); smooth = 0.20f; return true;
+                case "D_Flower_Yellow": c = Hex(0xD9B23A); smooth = 0.20f; return true;
+                case "D_Soil": c = Hex(0x2B1F16); smooth = 0.08f; return true;
+                case "D_Cone_Orange": c = Hex(0xE35412); smooth = 0.25f; return true;
+                case "D_Cone_Stripe": c = Hex(0xE6DFCC); smooth = 0.30f; return true;
+                case "D_Hazard_Yellow": c = Hex(0xD6AD1F); smooth = 0.25f; return true;
+                case "D_Mailbox_Blue": c = Hex(0x1F3D75); smooth = 0.32f; return true;
+                case "D_Galvanized": c = Hex(0x8F9499); smooth = 0.42f; metal = 0.55f; return true;
+                case "D_Paint_White": c = Hex(0xD6D1BD); smooth = 0.20f; return true;
+                case "D_Drain": c = Hex(0x1C1C1F); smooth = 0.35f; metal = 0.30f; return true;
+                case "D_Crack": c = Hex(0x0E0E10); smooth = 0.10f; return true;
+                case "D_Cinder": c = Hex(0x6B6966); smooth = 0.22f; return true;
+                case "D_Awning_Rust": c = Hex(0x9E3D1F); smooth = 0.20f; return true;
+                case "D_Awning_Cream": c = Hex(0xD6C49E); smooth = 0.20f; return true;
+                case "D_Awning_Teal": c = Hex(0x216B70); smooth = 0.20f; return true;
+                case "D_Awning_Coral": c = Hex(0xB83D2B); smooth = 0.20f; return true;
+                case "D_Car_Teal": c = Hex(0x294D52); smooth = 0.45f; metal = 0.15f; return true;
+                case "D_Car_Cream": c = Hex(0xC7B88F); smooth = 0.45f; metal = 0.10f; return true;
+                case "D_Car_Maroon": c = Hex(0x5C2122); smooth = 0.45f; metal = 0.15f; return true;
+                case "D_Car_Rust": c = Hex(0x6E3F24); smooth = 0.25f; metal = 0.20f; return true;
+                case "D_Glass_Auto": c = Hex(0x0F171F); smooth = 0.85f; metal = 0.10f; return true;
+                case "D_Chrome": c = Hex(0xB8BAC2); smooth = 0.65f; metal = 0.80f; return true;
+                case "D_Taillight": c = Hex(0x9E1410); smooth = 0.50f; return true;
+                case "D_Headlight": c = Hex(0xE0D6A8); smooth = 0.70f; return true;
+                case "D_Chalkboard": c = Hex(0x131A18); smooth = 0.20f; return true;
+                case "D_Graffiti_Teal": c = Hex(0x29858C); smooth = 0.20f; return true;
+                case "D_Graffiti_Pink": c = Hex(0xB83D70); smooth = 0.20f; return true;
+                case "D_Graffiti_Yellow": c = Hex(0xDBA829); smooth = 0.20f; return true;
+                case "D_Graffiti_Purple": c = Hex(0x5C3380); smooth = 0.20f; return true;
+                case "D_Tarp": c = Hex(0x334557); smooth = 0.30f; return true;
+                case "D_Sign_Green": c = Hex(0x1F4D2E); smooth = 0.30f; return true;
+                case "D_Sign_Blue": c = Hex(0x254F85); smooth = 0.30f; return true;
+                case "D_Hydrant": c = Hex(0x9E331C); smooth = 0.35f; return true;
+                case "D_Dumpster": c = Hex(0x244232); smooth = 0.30f; metal = 0.20f; return true;
+                case "D_Drum_Blue": c = Hex(0x1F4E78); smooth = 0.35f; metal = 0.30f; return true;
+                case "D_Wood_Pale": c = Hex(0xA88A5C); smooth = 0.15f; return true;
+                case "D_Ceramic": c = Hex(0x9E5C38); smooth = 0.15f; return true;
+                case "D_Sack": c = Hex(0xBCAD8C); smooth = 0.10f; return true;
+                case "D_Cardboard_Dark": c = Hex(0x80613F); smooth = 0.10f; return true;
+                case "D_Packing_Tape": c = Hex(0xB89E70); smooth = 0.35f; return true;
+                case "D_Vending_Cream": c = Hex(0xC2B79E); smooth = 0.35f; metal = 0.10f; return true;
+                default: return false;
+            }
+        }
+
+        // =====================================================================================================
+        //  Primitives
+        // =====================================================================================================
+        private static Transform Group(Transform parent, string name, float x, float y, float z, float yaw = 0f)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = new Vector3(x, y, z);
+            go.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            return go.transform;
+        }
+
+        private static GameObject Prim(Transform parent, string name, PrimitiveType type, Vector3 pos, Vector3 euler, Vector3 scale, string mat, bool collider, bool cast)
+        {
+            GameObject go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.transform.localScale = scale;
+            Collider col = go.GetComponent<Collider>();
+            if (!collider && col != null) Object.DestroyImmediate(col);
+            Renderer r = go.GetComponent<Renderer>();
+            if (r != null)
+            {
+                r.sharedMaterial = Material(mat);
+                r.shadowCastingMode = cast ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                r.receiveShadows = true;
+                Bounds b = r.bounds;
+                if (col != null) _colliders.Add(b);
+                if (cast) _parts.Add(b);
+            }
+            return go;
+        }
+
+        private static GameObject Box(Transform g, string name, float cx, float cy, float cz, float sx, float sy, float sz, string mat, bool col = false, float rx = 0f, float ry = 0f, float rz = 0f, bool cast = true)
+        {
+            return Prim(g, name, PrimitiveType.Cube, new Vector3(cx, cy, cz), new Vector3(rx, ry, rz), new Vector3(sx, sy, sz), mat, col, cast);
+        }
+
+        private static GameObject Cyl(Transform g, string name, float cx, float yBase, float cz, float dia, float h, string mat, bool col = false, bool cast = true)
+        {
+            return Prim(g, name, PrimitiveType.Cylinder, new Vector3(cx, yBase + h * 0.5f, cz), Vector3.zero, new Vector3(dia, h * 0.5f, dia), mat, col, cast);
+        }
+
+        private static GameObject CylC(Transform g, string name, float cx, float cy, float cz, float dia, float len, string mat, float rx, float ry, float rz, bool col = false, bool cast = true)
+        {
+            return Prim(g, name, PrimitiveType.Cylinder, new Vector3(cx, cy, cz), new Vector3(rx, ry, rz), new Vector3(dia, len * 0.5f, dia), mat, col, cast);
+        }
+
+        private static GameObject Ball(Transform g, string name, float cx, float cy, float cz, float sx, float sy, float sz, string mat, bool cast = true)
+        {
+            return Prim(g, name, PrimitiveType.Sphere, new Vector3(cx, cy, cz), Vector3.zero, new Vector3(sx, sy, sz), mat, false, cast);
+        }
+
+        // Flat decal box (no shadow, no collider): centre (cx, cz), top surface at y + h.
+        private static GameObject Flat(Transform g, string name, float cx, float cz, float y, float sx, float sz, string mat, float ry = 0f, float h = 0.008f)
+        {
+            return Prim(g, name, PrimitiveType.Cube, new Vector3(cx, y + h * 0.5f, cz), new Vector3(0f, ry, 0f), new Vector3(sx, h, sz), mat, false, false);
+        }
+
+        private static GameObject FlatLine(Transform g, string name, float x0, float z0, float x1, float z1, float y, float width, string mat, float h = 0.008f)
+        {
+            float dx = x1 - x0, dz = z1 - z0; float len = Mathf.Sqrt(dx * dx + dz * dz);
+            float ry = Mathf.Atan2(dx, dz) * Mathf.Rad2Deg;
+            return Prim(g, name, PrimitiveType.Cube, new Vector3((x0 + x1) * 0.5f, y + h * 0.5f, (z0 + z1) * 0.5f), new Vector3(0f, ry, 0f), new Vector3(width, h, len), mat, false, false);
+        }
+
+        // Thin bar between two points (local to parent; use identity-rotation parents for world coordinates).
+        private static GameObject Tube(Transform parent, string name, Vector3 a, Vector3 b, float thick, string mat, bool col = false, bool cast = false)
+        {
+            Vector3 d = b - a; float len = d.magnitude;
+            if (len < 0.001f) return null;
+            Vector3 dir = d / len;
+            Vector3 up = Mathf.Abs(Vector3.Dot(dir, Vector3.up)) > 0.995f ? Vector3.forward : Vector3.up;
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = (a + b) * 0.5f;
+            go.transform.localRotation = Quaternion.LookRotation(dir, up);
+            go.transform.localScale = new Vector3(thick, thick, len);
+            Collider c = go.GetComponent<Collider>();
+            if (!col && c != null) Object.DestroyImmediate(c);
+            Renderer r = go.GetComponent<Renderer>();
+            if (r != null)
+            {
+                r.sharedMaterial = Material(mat);
+                r.shadowCastingMode = cast ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                r.receiveShadows = true;
+                Bounds bd = r.bounds;
+                if (c != null) _colliders.Add(bd);
+                if (cast) _parts.Add(bd);
+            }
+            return go;
+        }
+
+        // Elliptical flat glossy puddle (no shadow, no collider). rx / rz = radii.
+        private static void Puddle(Transform g, string name, float x, float z, float y, float rx, float rz, float rot)
+        {
+            Prim(g, name, PrimitiveType.Cylinder, new Vector3(x, y + 0.005f, z), new Vector3(0f, rot, 0f), new Vector3(rx * 2f, 0.005f, rz * 2f), "D_Puddle", false, false);
+        }
+
+        // =====================================================================================================
+        //  Prop builders (group origin = prop base, local +Y up; local +Z = front unless noted)
+        // =====================================================================================================
+
+        // ---- road ----
+        private static void Manhole(Transform g, string name, float x, float z, float y, float dia)
+        {
+            Transform t = Group(g, name, x, y, z);
+            Cyl(t, "Rim", 0, 0, 0, dia + 0.14f, 0.010f, "D_Cinder", false, false);
+            Cyl(t, "Lid", 0, 0.004f, 0, dia, 0.014f, "D_Drain", false, false);
+        }
+
+        private static void StormDrain(Transform g, string name, float x, float z, float y)
+        {
+            Transform t = Group(g, name, x, y, z);
+            Box(t, "Frame", 0, 0.006f, 0, 1.00f, 0.012f, 0.46f, "D_Cinder", false, 0, 0, 0, false);
+            Box(t, "SlatA", -0.20f, 0.014f, 0, 0.16f, 0.010f, 0.36f, "D_Drain", false, 0, 0, 0, false);
+            Box(t, "SlatB", 0.20f, 0.014f, 0, 0.16f, 0.010f, 0.36f, "D_Drain", false, 0, 0, 0, false);
+        }
+
+        private static void TrafficCone(Transform g, string name, float x, float z, float y, bool tipped, float yaw)
+        {
+            Transform t = Group(g, name, x, y + (tipped ? 0.16f : 0f), z, yaw);
+            if (tipped) t.rotation = Quaternion.Euler(0f, yaw, 80f);
+            Box(t, "Base", 0, 0.025f, 0, 0.36f, 0.05f, 0.36f, "D_Tire");
+            Cyl(t, "Lower", 0, 0.05f, 0, 0.27f, 0.25f, "D_Cone_Orange");
+            Cyl(t, "Stripe", 0, 0.26f, 0, 0.20f, 0.10f, "D_Cone_Stripe");
+            Cyl(t, "Upper", 0, 0.35f, 0, 0.15f, 0.20f, "D_Cone_Orange");
+        }
+
+        private static void Barricade(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Rail", 0, 0.45f, 0, 1.80f, 0.10f, 0.05f, "Kit_Trim_Dark", true);
+            Box(t, "Board", 0, 0.80f, 0, 1.80f, 0.34f, 0.055f, "D_Hazard_Yellow");
+            Box(t, "Stripe", -0.40f, 0.80f, 0.032f, 0.13f, 0.40f, 0.012f, "Kit_Trim_Dark", false, 0, 0, -32f);
+            Box(t, "LegL", -0.72f, 0.44f, 0, 0.06f, 0.92f, 0.07f, "D_Galvanized");
+            Box(t, "LegR", 0.72f, 0.44f, 0, 0.06f, 0.92f, 0.07f, "D_Galvanized");
+        }
+
+        private static void TrafficBarrel(Transform g, string name, float x, float z, float y)
+        {
+            Transform t = Group(g, name, x, y, z);
+            Cyl(t, "Drum", 0, 0.06f, 0, 0.54f, 0.96f, "D_Cone_Orange", true);
+            Cyl(t, "Band", 0, 0.50f, 0, 0.56f, 0.14f, "D_Cone_Stripe");
+            Cyl(t, "Top", 0, 0.98f, 0, 0.50f, 0.04f, "D_Tire");
+        }
+
+        // ---- sidewalk furniture ----
+        private static void Hydrant(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Cyl(t, "Flange", 0, 0, 0, 0.30f, 0.07f, "Kit_Trim_Dark");
+            Cyl(t, "Body", 0, 0.07f, 0, 0.21f, 0.50f, "D_Hydrant", true);
+            Ball(t, "Dome", 0, 0.63f, 0, 0.23f, 0.21f, 0.23f, "D_Hydrant");
+            Cyl(t, "TopNut", 0, 0.72f, 0, 0.075f, 0.07f, "Kit_Trim_Dark");
+            CylC(t, "NozzleF", 0, 0.42f, 0.14f, 0.15f, 0.14f, "D_Hydrant", 90f, 0f, 0f);
+        }
+
+        private static void StreetSignPole(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Cyl(t, "Pole", 0, 0, 0, 0.065f, 3.05f, "D_Galvanized");
+            Box(t, "BladeA", 0.30f, 2.86f, 0, 0.95f, 0.17f, 0.028f, "D_Sign_Green");
+            Box(t, "TextA", 0.30f, 2.86f, 0.017f, 0.62f, 0.045f, 0.008f, "D_Paint_White");
+            Box(t, "BladeB", 0, 2.64f, 0.28f, 0.028f, 0.17f, 0.85f, "D_Sign_Green");
+            Box(t, "TextB", 0.017f, 2.64f, 0.28f, 0.008f, 0.045f, 0.54f, "D_Paint_White");
+        }
+
+        private static void ParkingMeter(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Cyl(t, "Pole", 0, 0, 0, 0.055f, 1.05f, "Kit_Trim_Dark");
+            Box(t, "Head", 0, 1.16f, 0, 0.17f, 0.28f, 0.11f, "D_Galvanized");
+            Box(t, "Window", 0, 1.20f, 0.057f, 0.11f, 0.10f, 0.012f, "D_Drain");
+        }
+
+        private static void Bollard(Transform g, string name, float x, float z, float y)
+        {
+            Transform t = Group(g, name, x, y, z);
+            Cyl(t, "Post", 0, 0, 0, 0.17f, 0.82f, "Kit_Trim_Dark", true);
+            Cyl(t, "Band", 0, 0.58f, 0, 0.18f, 0.10f, "D_Hazard_Yellow");
+            Ball(t, "Dome", 0, 0.83f, 0, 0.17f, 0.13f, 0.17f, "Kit_Trim_Dark");
+        }
+
+        private static void Post(Transform g, string name, float x, float z, float baseY, float topY, float dia)
+        {
+            Transform t = Group(g, name, x, baseY, z, 0f);
+            Cyl(t, "Pole", 0, 0, 0, dia, topY - baseY, "D_Galvanized");
+            Cyl(t, "Foot", 0, 0, 0, dia * 2.0f, 0.06f, "Kit_Trim_Dark");
+        }
+
+        private static void Bench(Transform g, string name, float x, float z, float y, float yaw, float w)
+        {
+            Transform t = Group(g, name, x, y, z, yaw); // seat faces local +Z, back at local -Z
+            Box(t, "Seat", 0, 0.46f, 0, w, 0.055f, 0.42f, "Kit_Wood_Dark", true);
+            Box(t, "SeatFront", 0, 0.46f, 0.175f, w, 0.08f, 0.07f, "Kit_Trim_Dark");
+            Box(t, "BackLo", 0, 0.62f, -0.205f, w, 0.12f, 0.045f, "Kit_Wood_Dark", true);
+            Box(t, "BackHi", 0, 0.78f, -0.215f, w, 0.11f, 0.04f, "Kit_Wood_Dark");
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                float bx = sx * (w * 0.5f - 0.10f);
+                Box(t, "Leg", bx, 0.22f, 0.02f, 0.07f, 0.44f, 0.38f, "Kit_Trim_Dark");
+                Box(t, "BackPost", bx, 0.63f, -0.205f, 0.06f, 0.54f, 0.05f, "Kit_Trim_Dark");
+            }
+        }
+
+        private static void TrashCan(Transform g, string name, float x, float z, float y, bool col, string bodyMat)
+        {
+            Transform t = Group(g, name, x, y, z);
+            Cyl(t, "Body", 0, 0.05f, 0, 0.56f, 0.80f, bodyMat, col);
+            Cyl(t, "Rib", 0, 0.42f, 0, 0.585f, 0.035f, "Kit_Trim_Dark");
+            Cyl(t, "Lid", 0, 0.85f, 0, 0.64f, 0.07f, "Kit_Trim_Dark");
+            Ball(t, "LidDome", 0, 0.91f, 0, 0.46f, 0.14f, 0.46f, "Kit_Trim_Dark");
+        }
+
+        private static void Dumpster(Transform g, string name, float x, float z, float y, float yaw, float w, float d, float h, bool open)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Body", 0, 0.10f + h * 0.5f, 0, w, h, d, "D_Dumpster", true);
+            Box(t, "Rim", 0, 0.10f + h + 0.02f, d * 0.5f, w + 0.06f, 0.07f, 0.06f, "Kit_Trim_Dark");
+            Box(t, "Stripe", 0, 0.10f + h * 0.72f, d * 0.5f + 0.008f, w * 0.46f, 0.12f, 0.016f, "D_Paint_White");
+            float lidY = 0.10f + h + 0.055f;
+            if (open)
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    float cx = (i == 0 ? -1f : 1f) * (w * 0.25f);
+                    Box(t, "Lid" + i, cx, lidY + 0.4415f * d, -0.2655f * d, w * 0.5f - 0.03f, 0.05f, d + 0.04f, "Kit_Trim_Dark", false, -62f);
+                }
+                Ball(t, "PeekBag", -w * 0.16f, 0.10f + h + 0.07f, 0.05f, 0.44f, 0.36f, 0.42f, "D_TrashBag");
+            }
+            else
+            {
+                Box(t, "LidL", -w * 0.25f, lidY, 0, w * 0.5f - 0.02f, 0.05f, d + 0.02f, "Kit_Trim_Dark");
+                Box(t, "LidR", w * 0.25f, lidY, 0, w * 0.5f - 0.02f, 0.05f, d + 0.02f, "Kit_Trim_Dark");
+            }
+        }
+
+        private static void TrashBag(Transform g, string name, float x, float z, float y, float s, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Ball(t, "Body", 0, 0.21f * s, 0, 0.52f * s, 0.44f * s, 0.50f * s, "D_TrashBag");
+            Ball(t, "Knot", 0.03f * s, 0.45f * s, 0, 0.13f * s, 0.11f * s, 0.13f * s, "D_TrashBag");
+        }
+
+        private static void Pallet(Transform g, string name, float x, float z, float y, float yaw, int boxes, int seed)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "RunnerA", -0.40f, 0.04f, 0, 0.09f, 0.08f, 1.0f, "Kit_Wood_Dark");
+            Box(t, "RunnerB", 0.40f, 0.04f, 0, 0.09f, 0.08f, 1.0f, "Kit_Wood_Dark");
+            for (int i = 0; i < 4; i++) Box(t, "Deck" + i, -0.42f + i * 0.28f, 0.095f, 0, 0.16f, 0.03f, 1.0f, "Kit_Wood_Dark");
+            float top = 0.11f;
+            var rnd = new System.Random(seed * 131 + 7);
+            float[,] pos = { { -0.25f, -0.20f, 0.46f, 0.40f, 0.44f }, { 0.24f, 0.14f, 0.42f, 0.34f, 0.40f } };
+            for (int i = 0; i < boxes && i < 2; i++)
+            {
+                float jy = ((float)rnd.NextDouble() - 0.5f) * 18f;
+                Box(t, "Carton" + i, pos[i, 0], top + pos[i, 3] * 0.5f, pos[i, 1], pos[i, 2], pos[i, 3], pos[i, 4], i % 2 == 0 ? "M_Furniture_Cardboard" : "D_Cardboard_Dark", false, 0, jy, 0);
+            }
+        }
+
+        private static void LeaningPallet(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw); // wall at local z = 0, leaning out toward +Z
+            Box(t, "Board", 0, 0.52f, 0.22f, 1.0f, 1.10f, 0.06f, "Kit_Wood_Dark", false, -20f);
+            Box(t, "SlatA", -0.24f, 0.53f, 0.252f, 0.20f, 1.04f, 0.025f, "D_Wood_Pale", false, -20f);
+            Box(t, "SlatB", 0.24f, 0.53f, 0.252f, 0.20f, 1.04f, 0.025f, "D_Wood_Pale", false, -20f);
+        }
+
+        private static void TireStack(Transform g, string name, float x, float z, float y, float yaw, int count)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            for (int i = 0; i < count; i++) Cyl(t, "Tire" + i, ((i % 2 == 0) ? 0.03f : -0.03f), i * 0.225f, 0, 0.68f, 0.215f, "D_Tire");
+        }
+
+        private static void OilDrum(Transform g, string name, float x, float z, float y, float yaw, string bodyMat, bool tipped)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            if (tipped) t.rotation = Quaternion.Euler(0f, yaw, 90f);
+            Cyl(t, "Body", 0, 0, 0, 0.58f, 0.88f, bodyMat);
+            Cyl(t, "Hoop", 0, 0.42f, 0, 0.60f, 0.05f, "Kit_Trim_Dark");
+            Cyl(t, "Top", 0, 0.875f, 0, 0.52f, 0.03f, "Kit_Trim_Dark");
+        }
+
+        private static void BeerCrate(Transform g, string name, float x, float z, float y, float yaw, string mat, bool full)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Box", 0, 0.14f, 0, 0.48f, 0.28f, 0.34f, mat);
+            Box(t, "Inner", 0, 0.272f, 0, 0.42f, 0.02f, 0.28f, "Kit_Trim_Dark", false, 0, 0, 0, false);
+            Box(t, "Band", 0, 0.14f, 0.172f, 0.30f, 0.09f, 0.012f, "D_Paint_White", false, 0, 0, 0, false);
+            if (full)
+            {
+                Cyl(t, "NeckA", -0.13f, 0.27f, 0f, 0.06f, 0.10f, "M_Bottle_Amber");
+                Cyl(t, "NeckB", 0.13f, 0.27f, 0f, 0.06f, 0.10f, "Kit_Glass_Dark");
+            }
+        }
+
+        private static void Keg(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Cyl(t, "Body", 0, 0, 0, 0.56f, 0.78f, "Kit_Metal_Rust");
+            Cyl(t, "Hoop", 0, 0.58f, 0, 0.585f, 0.05f, "Kit_Trim_Dark");
+        }
+
+        private static void CardboardStack(Transform g, string name, float x, float z, float y, float yaw, int count, int seed)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            var rnd = new System.Random(seed * 977 + 13);
+            float[] colH = { 0f, 0f };
+            for (int i = 0; i < count; i++)
+            {
+                int c = i % 2;
+                float bx = (c == 0 ? -0.25f : 0.26f) + ((float)rnd.NextDouble() - 0.5f) * 0.05f;
+                float h = 0.30f + (float)rnd.NextDouble() * 0.16f;
+                float w = 0.44f + (float)rnd.NextDouble() * 0.08f;
+                float d = 0.40f + (float)rnd.NextDouble() * 0.06f;
+                float bz = ((float)rnd.NextDouble() - 0.5f) * 0.08f;
+                float jy = ((float)rnd.NextDouble() - 0.5f) * 18f;
+                Box(t, "Box" + i, bx, colH[c] + h * 0.5f, bz, w, h, d, i % 3 == 2 ? "D_Cardboard_Dark" : "M_Furniture_Cardboard", false, 0f, jy, 0f);
+                colH[c] += h;
+            }
+        }
+
+        private static void WeedTuft(Transform g, float x, float z, float y, float s, int seed)
+        {
+            Transform t = Group(g, "Weeds", x, y, z, seed * 37f);
+            var rnd = new System.Random(seed * 613 + 5);
+            for (int i = 0; i < 2; i++)
+            {
+                float a = i * 90f + (float)rnd.NextDouble() * 40f + seed * 13f;
+                float h = (0.22f + (float)rnd.NextDouble() * 0.16f) * s;
+                float lean = 12f + (float)rnd.NextDouble() * 14f;
+                float rx = Mathf.Cos(a * Mathf.Deg2Rad) * lean, rz = Mathf.Sin(a * Mathf.Deg2Rad) * lean;
+                Box(t, "Blade" + i, Mathf.Sin(a * Mathf.Deg2Rad) * 0.05f, h * 0.46f, Mathf.Cos(a * Mathf.Deg2Rad) * 0.05f, 0.10f * s, h, 0.03f, i == 0 ? "D_Weed" : "D_Weed_Dry", false, rx, 0, rz);
+            }
+        }
+
+        private static void Shrub(Transform t, string name, float y, float s, int seed, bool flowers)
+        {
+            var rnd = new System.Random(seed * 541 + 3);
+            Ball(t, name + "_A", 0, y + 0.20f * s, 0, 0.50f * s, 0.42f * s, 0.48f * s, "D_Bush");
+            Ball(t, name + "_B", 0.18f * s, y + 0.14f * s, 0.06f * s, 0.40f * s, 0.34f * s, 0.38f * s, "D_Bush_Dry");
+            if (flowers) for (int i = 0; i < 2; i++) Ball(t, name + "_F" + i, ((float)rnd.NextDouble() - 0.5f) * 0.26f * s, y + (0.27f + (float)rnd.NextDouble() * 0.08f) * s, ((float)rnd.NextDouble() - 0.5f) * 0.22f * s, 0.09f, 0.08f, 0.09f, i == 0 ? "D_Flower_Red" : "D_Flower_Yellow");
+        }
+
+        private static void PlanterBox(Transform g, string name, float x, float z, float y, float yaw, float w, float d, float h, int seed, bool flowers)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Box", 0, h * 0.5f, 0, w, h, d, "D_Cinder", true);
+            Box(t, "Rim", 0, h - 0.03f, 0, w + 0.08f, 0.07f, d + 0.08f, "Kit_Concrete_Sidewalk");
+            Shrub(t, name + "_Shrub", h + 0.02f, Mathf.Min(1.25f, d * 1.55f), seed, flowers);
+        }
+
+        private static void Tree(Transform g, string name, float x, float z, float y, float s, int seed)
+        {
+            Transform t = Group(g, name, x, y, z, seed * 23f);
+            Cyl(t, "Trunk", 0, 0, 0, 0.17f * s, 1.95f * s, "Kit_Wood_Dark", true);
+            Ball(t, "CrownA", 0.05f, 2.25f * s, 0.02f, 1.30f, 1.05f, 1.20f, "D_Bush");
+            Ball(t, "CrownB", 0.42f, 2.02f * s, -0.22f, 0.95f, 0.82f, 0.92f, "D_Bush_Dry");
+            Ball(t, "CrownC", -0.36f, 2.12f * s, 0.22f, 0.88f, 0.78f, 0.86f, "D_Bush");
+        }
+
+        private static void GardenPots(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            float[] px = { -0.36f, 0.0f, 0.38f }; float[] ph = { 0.30f, 0.40f, 0.28f };
+            for (int i = 0; i < 3; i++)
+            {
+                Cyl(t, "Pot" + i, px[i], 0, 0, 0.30f, ph[i], "D_Ceramic");
+                Ball(t, "Leaf" + i, px[i], ph[i] + 0.20f + (i == 1 ? 0.08f : 0f), 0, 0.36f, 0.34f, 0.36f, "D_Bush");
+                Ball(t, "Bloom" + i, px[i] + 0.06f, ph[i] + 0.33f + (i == 1 ? 0.08f : 0f), 0.05f, 0.10f, 0.09f, 0.10f, i == 1 ? "D_Flower_Yellow" : "D_Flower_Red");
+            }
+        }
+
+        private static void Chair(Transform t, float x, float z, float yaw)
+        {
+            Transform c = Group(t, "Chair", x, 0, z, yaw);
+            Box(c, "Seat", 0, 0.45f, 0, 0.42f, 0.05f, 0.42f, "Kit_Metal_Rust");
+            Box(c, "Back", 0, 0.72f, -0.19f, 0.42f, 0.42f, 0.045f, "Kit_Metal_Rust");
+            Box(c, "Post", 0, 0.38f, 0, 0.07f, 0.76f, 0.38f, "Kit_Trim_Dark");
+        }
+
+        private static void CafeSet(Transform g, string name, float x, float z, float y, float yaw, string canopyMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Cyl(t, "Top", 0, 0.73f, 0, 0.86f, 0.045f, "Kit_Wood_Dark");
+            Cyl(t, "Post", 0, 0.04f, 0, 0.07f, 0.69f, "Kit_Trim_Dark");
+            Cyl(t, "Base", 0, 0, 0, 0.52f, 0.04f, "Kit_Trim_Dark");
+            Cyl(t, "UmbrellaPole", 0, 0.775f, 0, 0.04f, 1.72f, "D_Galvanized");
+            Cyl(t, "CanopyLo", 0, 2.05f, 0, 2.10f, 0.16f, canopyMat);
+            Cyl(t, "CanopyTop", 0, 2.21f, 0, 1.20f, 0.16f, "D_Awning_Cream");
+            Chair(t, 0.72f, 0.05f, -90f);
+            Chair(t, -0.72f, -0.05f, 90f);
+        }
+
+        private static void StringLights(Transform g, string name, float x0, float z0, float y0, float x1, float z1, float y1, float sag, int bulbs, string bulbMat)
+        {
+            Transform t = Group(g, name, 0, 0, 0, 0);
+            const int segs = 4;
+            Vector3 prev = Vector3.zero;
+            for (int i = 0; i <= segs; i++)
+            {
+                float u = i / (float)segs;
+                Vector3 p = new Vector3(Mathf.Lerp(x0, x1, u), Mathf.Lerp(y0, y1, u) - sag * 4f * u * (1f - u), Mathf.Lerp(z0, z1, u));
+                if (i > 0) Tube(t, name + "_Wire" + i, prev, p, 0.028f, "Kit_Trim_Dark", false, false);
+                prev = p;
+            }
+            for (int i = 0; i < bulbs; i++)
+            {
+                float u = (i + 0.5f) / bulbs;
+                float bx = Mathf.Lerp(x0, x1, u), bz = Mathf.Lerp(z0, z1, u), by = Mathf.Lerp(y0, y1, u) - sag * 4f * u * (1f - u);
+                Ball(t, name + "_Bulb" + i, bx, by - 0.075f, bz, 0.10f, 0.12f, 0.10f, bulbMat);
+            }
+        }
+
+        // ---- facade (wall plane = local z 0, outward = local +Z, local x = along the wall) ----
+        private static void Awning(Transform g, string name, float cx, float yTop, float wallZ, float yaw, float width, float depth, float drop, string matA, string matB, int stripes)
+        {
+            Transform t = Group(g, name, cx, 0, wallZ, yaw);
+            float ang = Mathf.Atan2(drop, depth) * Mathf.Rad2Deg;
+            float len = Mathf.Sqrt(depth * depth + drop * drop);
+            float sw = width / stripes;
+            for (int i = 0; i < stripes; i++)
+            {
+                float sx = -width * 0.5f + sw * (i + 0.5f);
+                Box(t, "Stripe" + i, sx, yTop - drop * 0.5f, depth * 0.5f, sw, 0.04f, len, i % 2 == 0 ? matA : matB, false, ang);
+            }
+            Box(t, "Valance", 0, yTop - drop - 0.085f, depth, width, 0.17f, 0.035f, matA);
+        }
+
+        private static void WallAC(Transform g, string name, float x, float y, float wallZ, float yaw)
+        {
+            Transform t = Group(g, name, x, y, wallZ, yaw);
+            Box(t, "Body", 0, 0.21f, 0.19f, 0.70f, 0.42f, 0.36f, "D_Galvanized");
+            Box(t, "Grille", 0, 0.21f, 0.376f, 0.58f, 0.30f, 0.018f, "Kit_Trim_Dark");
+        }
+
+        private static void Downpipe(Transform g, string name, float x, float wallZ, float y0, float y1, float yaw = 0f)
+        {
+            Transform t = Group(g, name, x, 0, wallZ, yaw);
+            Cyl(t, "Pipe", 0, y0, 0.075f, 0.095f, y1 - y0, "Kit_Trim_Dark");
+            Box(t, "Elbow", 0, y0 + 0.08f, 0.13f, 0.10f, 0.10f, 0.16f, "Kit_Trim_Dark");
+            Box(t, "Clamp", 0, y0 + (y1 - y0) * 0.35f, 0.07f, 0.16f, 0.05f, 0.10f, "Kit_Trim_Dark");
+        }
+
+        private static void WallConduit(Transform g, string name, float x, float y, float wallZ, float yaw, float len)
+        {
+            Transform t = Group(g, name, x, 0, wallZ, yaw);
+            Box(t, "Run", 0, y, 0.04f, len, 0.06f, 0.06f, "Kit_Trim_Dark");
+            Box(t, "ClipA", -len * 0.3f, y, 0.035f, 0.06f, 0.10f, 0.095f, "Kit_Metal_Rust");
+            Box(t, "ClipB", len * 0.3f, y, 0.035f, 0.06f, 0.10f, 0.095f, "Kit_Metal_Rust");
+        }
+
+        private static void BladeSign(Transform g, string name, float x, float yMid, float wallZ, float yaw, float proj, float height, string accentMat, string neonMat)
+        {
+            Transform t = Group(g, name, x, 0, wallZ, yaw);
+            Box(t, "Arm", 0, yMid + height * 0.5f - 0.04f, proj * 0.5f, 0.05f, 0.05f, proj, "Kit_Trim_Dark");
+            Box(t, "Panel", 0, yMid, proj * 0.5f + 0.10f, 0.07f, height, proj * 0.78f, accentMat);
+            Box(t, "NeonL", -0.046f, yMid, proj * 0.5f + 0.10f, 0.02f, height - 0.18f, proj * 0.56f, neonMat);
+            Box(t, "NeonR", 0.046f, yMid, proj * 0.5f + 0.10f, 0.02f, height - 0.18f, proj * 0.56f, neonMat);
+        }
+
+        private static void SandwichBoard(Transform g, string name, float x, float z, float y, float yaw, float w, string boardMat, string headerMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "PanelA", 0, 0.51f, 0.115f, w, 1.04f, 0.04f, "Kit_Wood_Dark", false, 13f);
+            Box(t, "PanelB", 0, 0.51f, -0.115f, w, 1.04f, 0.04f, "Kit_Wood_Dark", false, -13f);
+            Box(t, "BoardA", 0, 0.56f, 0.158f, w - 0.14f, 0.70f, 0.022f, boardMat, false, 13f);
+            Box(t, "HeaderA", 0, 0.965f, 0.118f, w - 0.06f, 0.11f, 0.03f, headerMat, false, 13f);
+            for (int i = 0; i < 2; i++)
+            {
+                float ly = 0.70f - i * 0.17f;
+                float lz = 0.115f + (ly - 0.51f) * Mathf.Tan(13f * Mathf.Deg2Rad) + 0.026f;
+                Box(t, "Line" + i, 0, ly, lz, (w - 0.26f) * (i == 0 ? 0.86f : 0.62f), 0.04f, 0.012f, "D_Paint_White", false, 13f, 0, 0, false);
+            }
+            Box(t, "Hinge", 0, 1.03f, 0, 0.10f, 0.05f, 0.12f, "Kit_Trim_Dark");
+        }
+
+        private static void Graffiti(Transform g, string name, float x, float wallZ, float yaw, float yBase, float w, float h, int seed)
+        {
+            Transform t = Group(g, name, x, 0, wallZ, yaw);
+            var rnd = new System.Random(seed * 733 + 17);
+            string[] cols = { "D_Graffiti_Teal", "D_Graffiti_Pink", "D_Graffiti_Yellow", "D_Graffiti_Purple" };
+            string c1 = cols[rnd.Next(4)], c2 = cols[(rnd.Next(3) + 1) % 4];
+            string c3 = rnd.Next(2) == 0 ? "D_Paint_White" : "Kit_Trim_Dark";
+            Box(t, "Roll", 0, yBase + h * 0.56f, 0.012f, w, h * 0.58f, 0.024f, c1);
+            Box(t, "Roll2", w * 0.16f, yBase + h * 0.27f, 0.014f, w * 0.62f, h * 0.30f, 0.028f, c2);
+            Box(t, "Bar", -w * 0.08f, yBase + h * 0.62f, 0.030f, 0.12f, h * 0.40f, 0.024f, c3, false, 0, 0, 58f);
+            Box(t, "Under", 0, yBase + h * 0.08f, 0.030f, w * 0.74f, 0.06f, 0.026f, c3);
+        }
+
+        private static void FireEscape(Transform g, string name, float x, float wallZ, float yaw, float landingY, float ladderBottom)
+        {
+            Transform t = Group(g, name, x, 0, wallZ, yaw); // wall at local z 0, outward +Z
+            float lh = landingY - ladderBottom;
+            Box(t, "LadderRailL", -0.23f, ladderBottom + lh * 0.5f, 0.12f, 0.045f, lh, 0.045f, "D_Galvanized");
+            Box(t, "LadderRailR", 0.23f, ladderBottom + lh * 0.5f, 0.12f, 0.045f, lh, 0.045f, "D_Galvanized");
+            const int rungs = 4;
+            for (int i = 0; i < rungs; i++) Box(t, "Rung" + i, 0, ladderBottom + (i + 0.5f) * lh / rungs, 0.12f, 0.50f, 0.035f, 0.035f, "D_Galvanized");
+            Box(t, "Landing", 0, landingY, 0.50f, 1.56f, 0.05f, 0.90f, "Kit_Trim_Dark");
+            Box(t, "RailTop", 0, landingY + 0.95f, 0.92f, 1.56f, 0.045f, 0.045f, "D_Galvanized");
+            Box(t, "PostL", -0.76f, landingY + 0.475f, 0.92f, 0.045f, 0.95f, 0.045f, "D_Galvanized");
+            Box(t, "PostR", 0.76f, landingY + 0.475f, 0.92f, 0.045f, 0.95f, 0.045f, "D_Galvanized");
+            Box(t, "PostM", 0f, landingY + 0.475f, 0.92f, 0.045f, 0.95f, 0.045f, "D_Galvanized");
+            Box(t, "SideRail", 0.775f, landingY + 0.95f, 0.48f, 0.045f, 0.045f, 0.88f, "D_Galvanized");
+            Box(t, "SideRailL", -0.775f, landingY + 0.95f, 0.48f, 0.045f, 0.045f, 0.88f, "D_Galvanized");
+        }
+
+        private static void RooftopVent(Transform g, string name, float x, float z, float y, float s)
+        {
+            Transform t = Group(g, name, x, y, z, 0f);
+            Box(t, "Curb", 0, 0.12f * s, 0, 0.78f * s, 0.24f * s, 0.78f * s, "Kit_Wall_Concrete");
+            Box(t, "Stack", 0, 0.42f * s, 0, 0.60f * s, 0.40f * s, 0.60f * s, "Kit_Metal_Rust");
+            Cyl(t, "Cap", 0, 0.62f * s, 0, 1.0f * s, 0.08f * s, "Kit_Trim_Dark");
+        }
+
+        private static void Chimney(Transform g, string name, float x, float z, float y, float w, float h, string brickMat)
+        {
+            Transform t = Group(g, name, x, y, z, 0f);
+            Box(t, "Stack", 0, h * 0.5f, 0, w, h, w * 0.85f, brickMat);
+            Box(t, "Cap", 0, h + 0.04f, 0, w + 0.16f, 0.09f, w * 0.85f + 0.16f, "Kit_Trim_Dark");
+            Cyl(t, "Pot", 0, h + 0.08f, 0, w * 0.36f, 0.26f, "D_Ceramic");
+        }
+
+        private static void RoofHVAC(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Curb", 0, 0.08f, 0, 2.30f, 0.16f, 1.40f, "Kit_Trim_Dark");
+            Box(t, "Unit", 0, 0.62f, 0, 2.14f, 0.92f, 1.24f, "D_Galvanized");
+            Cyl(t, "FanA", -0.52f, 1.08f, 0, 0.72f, 0.05f, "Kit_Trim_Dark");
+            Cyl(t, "FanB", 0.52f, 1.08f, 0, 0.72f, 0.05f, "Kit_Trim_Dark");
+            Box(t, "Louver", 0, 0.50f, 0.628f, 1.80f, 0.34f, 0.02f, "Kit_Trim_Dark");
+        }
+
+        private static void RoofWaterTank(Transform g, string name, float x, float z, float y)
+        {
+            Transform t = Group(g, name, x, y, z, 0f);
+            foreach (float sx in new[] { -0.58f, 0.58f })
+                foreach (float sz in new[] { -0.58f, 0.58f })
+                    Box(t, "Leg", sx, 0.58f, sz, 0.10f, 1.16f, 0.10f, "Kit_Trim_Dark");
+            Box(t, "Deck", 0, 1.16f, 0, 1.55f, 0.08f, 1.55f, "Kit_Trim_Dark");
+            Cyl(t, "Tank", 0, 1.20f, 0, 1.90f, 1.80f, "Kit_Wood_Dark");
+            Cyl(t, "Hoop", 0, 1.86f, 0, 1.94f, 0.06f, "Kit_Trim_Dark");
+            Cyl(t, "RoofLo", 0, 3.00f, 0, 2.02f, 0.14f, "Kit_Trim_Dark");
+            Cyl(t, "RoofMid", 0, 3.14f, 0, 1.45f, 0.14f, "Kit_Trim_Dark");
+            Cyl(t, "RoofTop", 0, 3.28f, 0, 0.80f, 0.14f, "Kit_Trim_Dark");
+        }
+
+        private static void Antenna(Transform g, string name, float x, float z, float y)
+        {
+            Transform t = Group(g, name, x, y, z, 0f);
+            Cyl(t, "Mast", 0, 0, 0, 0.045f, 2.2f, "D_Galvanized");
+            Box(t, "ElementA", 0, 1.96f, 0, 0.03f, 0.03f, 1.0f, "D_Galvanized");
+            Box(t, "ElementB", 0, 1.62f, 0, 0.03f, 0.03f, 0.8f, "D_Galvanized");
+            Box(t, "ElementC", 0, 1.30f, 0, 0.03f, 0.03f, 0.6f, "D_Galvanized");
+        }
+
+        private static void PowerPole(Transform g, string name, float x, float z, float y)
+        {
+            Transform t = Group(g, name, x, y, z, 0f);
+            Cyl(t, "Pole", 0, 0, 0, 0.25f, 8.2f, "Kit_Wood_Dark");
+            Box(t, "CrossArm", 0, 7.25f, 0, 0.11f, 0.13f, 2.0f, "Kit_Wood_Dark");
+            Tube(t, "Brace", new Vector3(0, 6.4f, 0), new Vector3(0, 7.19f, 0.82f), 0.045f, "Kit_Trim_Dark", false, true);
+        }
+
+        private static void FenceRun(Transform g, string name, float x0, float z0, float x1, float z1, float y, float h, int bays)
+        {
+            Transform t = Group(g, name, 0, 0, 0, 0f);
+            for (int i = 0; i <= bays; i++)
+            {
+                float u = i / (float)bays;
+                Cyl(t, "Post" + i, x0 + (x1 - x0) * u, y, z0 + (z1 - z0) * u, 0.08f, h + 0.10f, "D_Galvanized");
+            }
+            Tube(t, "RailTop", new Vector3(x0, y + h, z0), new Vector3(x1, y + h, z1), 0.055f, "D_Galvanized", false, true);
+            Tube(t, "RailMid", new Vector3(x0, y + h * 0.52f, z0), new Vector3(x1, y + h * 0.52f, z1), 0.04f, "D_Galvanized", false, true);
+            Tube(t, "Brace", new Vector3(x0, y + 0.12f, z0), new Vector3(x0 + (x1 - x0) / bays * 0.7f, y + h * 0.52f, z0 + (z1 - z0) / bays * 0.7f), 0.035f, "D_Galvanized", false, true);
+        }
+
+        // ---- big props ----
+        private static void PickupTruck(Transform g, string name, float x, float z, float y, float yaw, string bodyMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw); // local +X = front
+            Box(t, "Body", 0.02f, 0.73f, 0, 4.46f, 0.44f, 1.76f, bodyMat, true);
+            Box(t, "Hood", 1.52f, 0.98f, 0, 1.34f, 0.10f, 1.68f, bodyMat);
+            Box(t, "Cab", 0.32f, 1.20f, 0, 1.56f, 0.52f, 1.66f, bodyMat, true);
+            Box(t, "Roof", 0.32f, 1.49f, 0, 1.36f, 0.06f, 1.56f, bodyMat);
+            Box(t, "GlassBand", 0.32f, 1.26f, 0, 1.18f, 0.30f, 1.69f, "D_Glass_Auto");
+            Box(t, "Windshield", 1.13f, 1.22f, 0, 0.04f, 0.48f, 1.46f, "D_Glass_Auto", false, 0, 0, 20f);
+            Box(t, "BedFloor", -1.32f, 0.96f, 0, 1.48f, 0.05f, 1.58f, "Kit_Trim_Dark");
+            Box(t, "BedSideL", -1.32f, 1.07f, 0.825f, 1.52f, 0.24f, 0.09f, bodyMat);
+            Box(t, "BedSideR", -1.32f, 1.07f, -0.825f, 1.52f, 0.24f, 0.09f, bodyMat);
+            Box(t, "Tailgate", -2.09f, 1.07f, 0, 0.08f, 0.26f, 1.72f, bodyMat);
+            Box(t, "BedCargo", -1.38f, 1.17f, 0.08f, 0.9f, 0.34f, 0.92f, "D_Tarp");
+            foreach (float wx in new[] { 1.48f, -1.38f })
+                foreach (float wz in new[] { 0.86f, -0.86f })
+                    CylC(t, "Wheel", wx, 0.37f, wz, 0.74f, 0.26f, "D_Tire", 90f, 0f, 0f);
+            Box(t, "BumperF", 2.32f, 0.52f, 0, 0.12f, 0.16f, 1.82f, "D_Chrome");
+            Box(t, "BumperR", -2.32f, 0.52f, 0, 0.12f, 0.16f, 1.82f, "D_Chrome");
+            Box(t, "Grille", 2.26f, 0.82f, 0, 0.05f, 0.22f, 1.0f, "Kit_Trim_Dark");
+            Box(t, "HeadL", 2.25f, 0.82f, 0.66f, 0.05f, 0.14f, 0.26f, "D_Headlight", false, 0, 0, 0, false);
+            Box(t, "HeadR", 2.25f, 0.82f, -0.66f, 0.05f, 0.14f, 0.26f, "D_Headlight", false, 0, 0, 0, false);
+        }
+
+        private static void PhoneBooth(Transform g, string name, float x, float z, float y, float yaw, string signMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw); // entrance faces local +Z
+            foreach (float sx in new[] { -0.425f, 0.425f })
+                foreach (float sz in new[] { -0.425f, 0.425f })
+                    Box(t, "Post", sx, 1.07f, sz, 0.07f, 2.10f, 0.07f, "Kit_Trim_Dark");
+            Box(t, "KickB", 0, 0.52f, -0.425f, 0.80f, 0.86f, 0.045f, "D_Mailbox_Blue", true);
+            Box(t, "KickL", -0.425f, 0.52f, 0, 0.045f, 0.86f, 0.80f, "D_Mailbox_Blue", true);
+            Box(t, "KickR", 0.425f, 0.52f, 0, 0.045f, 0.86f, 0.80f, "D_Mailbox_Blue", true);
+            Box(t, "GlassB", 0, 1.58f, -0.425f, 0.76f, 1.10f, 0.035f, "Kit_Glass_Dark", true);
+            Box(t, "GlassL", -0.425f, 1.58f, 0, 0.035f, 1.10f, 0.76f, "Kit_Glass_Dark", true);
+            Box(t, "GlassR", 0.425f, 1.58f, 0, 0.035f, 1.10f, 0.76f, "Kit_Glass_Dark", true);
+            Box(t, "Header", 0, 2.15f, 0, 0.92f, 0.18f, 0.92f, "Kit_Trim_Dark");
+            Box(t, "Sign", 0, 2.15f, 0.475f, 0.70f, 0.11f, 0.02f, signMat);
+            Box(t, "Roof", 0, 2.27f, 0, 1.0f, 0.07f, 1.0f, "Kit_Trim_Dark");
+            Box(t, "PhoneBox", 0, 1.34f, -0.385f, 0.20f, 0.30f, 0.12f, "Kit_Trim_Dark");
+        }
+
+        private static void VendingMachine(Transform g, string name, float x, float z, float y, float yaw, string bodyMat, string accentMat, string glowMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Plinth", 0, 0.04f, 0, 0.98f, 0.08f, 0.80f, "Kit_Trim_Dark");
+            Box(t, "Body", 0, 0.98f, 0, 0.92f, 1.80f, 0.74f, bodyMat, true);
+            Box(t, "Glass", -0.08f, 1.22f, 0.375f, 0.66f, 1.06f, 0.03f, "Kit_Glass_Dark");
+            Box(t, "GlowStrip", -0.08f, 1.70f, 0.392f, 0.60f, 0.09f, 0.02f, glowMat);
+            Box(t, "Shelf", -0.08f, 1.12f, 0.392f, 0.64f, 0.035f, 0.02f, "D_Galvanized");
+            Box(t, "CanA", -0.22f, 1.20f, 0.39f, 0.10f, 0.14f, 0.03f, "Furniture_Red");
+            Box(t, "CanB", 0.04f, 1.20f, 0.39f, 0.10f, 0.14f, 0.03f, "Furniture_Blue");
+            Box(t, "CoinPanel", 0.35f, 1.15f, 0.378f, 0.15f, 0.44f, 0.03f, "Kit_Trim_Dark");
+            Box(t, "Flap", -0.05f, 0.38f, 0.375f, 0.52f, 0.20f, 0.035f, "Kit_Trim_Dark");
+            Box(t, "Accent", 0.468f, 1.0f, 0, 0.025f, 1.45f, 0.56f, accentMat);
+        }
+
+        private static void NewspaperBox(Transform g, string name, float x, float z, float y, float yaw, string colorMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Pedestal", 0, 0.16f, 0, 0.34f, 0.32f, 0.32f, "Kit_Trim_Dark");
+            Box(t, "Body", 0, 0.64f, 0, 0.44f, 0.72f, 0.40f, colorMat);
+            Box(t, "Window", 0, 0.82f, 0.202f, 0.32f, 0.26f, 0.02f, "Kit_Glass_Dark");
+            Box(t, "Top", 0, 1.02f, 0, 0.46f, 0.05f, 0.44f, "Kit_Trim_Dark");
+        }
+
+        private static void Mailbox(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Post", 0, 0.33f, 0, 0.12f, 0.66f, 0.36f, "Kit_Trim_Dark");
+            Box(t, "Body", 0, 0.88f, 0, 0.54f, 0.44f, 0.46f, "D_Mailbox_Blue", true);
+            CylC(t, "Lid", 0, 1.10f, 0, 0.46f, 0.54f, "D_Mailbox_Blue", 0f, 0f, 90f);
+            Box(t, "Handle", 0, 0.98f, 0.245f, 0.16f, 0.04f, 0.03f, "D_Galvanized");
+        }
+
+        private static void PylonSign(Transform g, string name, float x, float z, float y, float yaw, string bodyMat, string faceMat, string letterMat, string neonMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw); // face toward local +Z
+            Box(t, "Plinth", 0, 0.14f, 0, 0.62f, 0.28f, 0.62f, "D_Cinder");
+            Box(t, "Pole", 0, 2.30f, 0, 0.30f, 4.30f, 0.30f, "Kit_Trim_Dark", true);
+            Box(t, "Body", 0, 4.72f, 0, 1.56f, 1.72f, 0.28f, bodyMat);
+            Box(t, "Face", 0, 4.80f, 0.148f, 1.34f, 1.04f, 0.03f, faceMat);
+            Box(t, "LetterA", 0, 5.08f, 0.172f, 0.96f, 0.15f, 0.03f, letterMat);
+            Box(t, "LetterB", 0, 4.76f, 0.172f, 0.70f, 0.15f, 0.03f, letterMat);
+            Box(t, "NeonStrip", 0, 4.30f, 0.172f, 1.05f, 0.08f, 0.03f, neonMat);
+            Box(t, "Cap", 0, 5.62f, 0, 1.74f, 0.08f, 0.38f, "Kit_Trim_Dark");
+            Ball(t, "BulbA", -0.50f, 5.70f, 0.12f, 0.11f, 0.11f, 0.11f, "Kit_Glow_Warm");
+            Ball(t, "BulbB", 0.50f, 5.70f, 0.12f, 0.11f, 0.11f, 0.11f, "Kit_Glow_Warm");
+        }
+
+        private static void PropaneCage(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Base", 0, 0.03f, 0, 0.90f, 0.06f, 0.62f, "Kit_Trim_Dark");
+            Box(t, "SideL", -0.43f, 0.62f, 0, 0.045f, 1.16f, 0.58f, "D_Galvanized");
+            Box(t, "SideR", 0.43f, 0.62f, 0, 0.045f, 1.16f, 0.58f, "D_Galvanized");
+            Box(t, "TopF", 0, 1.21f, 0.29f, 0.90f, 0.045f, 0.045f, "D_Galvanized");
+            Box(t, "BarF", 0, 0.66f, 0.29f, 0.86f, 0.035f, 0.035f, "D_Galvanized");
+            Box(t, "LockBox", 0, 0.96f, 0.315f, 0.10f, 0.14f, 0.06f, "Kit_Trim_Dark");
+            Cyl(t, "TankA", -0.17f, 0.08f, 0, 0.27f, 0.74f, "D_Galvanized");
+            Cyl(t, "TankB", 0.17f, 0.08f, 0, 0.27f, 0.74f, "D_Galvanized");
+        }
+
+        private static void LumberStack(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "RunnerA", -0.45f, 0.035f, 0, 0.09f, 0.07f, 0.42f, "Kit_Wood_Dark");
+            Box(t, "RunnerB", 0.45f, 0.035f, 0, 0.09f, 0.07f, 0.42f, "Kit_Wood_Dark");
+            for (int ly = 0; ly < 2; ly++)
+                for (int p = 0; p < 3; p++)
+                    Box(t, "Plank_" + ly + "_" + p, ((ly * 7 + p * 3) % 5 - 2) * 0.025f, 0.095f + ly * 0.05f, -0.21f + p * 0.21f, 1.5f, 0.045f, 0.19f, (p + ly) % 3 == 0 ? "D_Wood_Pale" : "D_Wood_Pale");
+        }
+
+        private static void PipeBundle(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "RunnerA", 0, 0.025f, -0.17f, 1.7f, 0.05f, 0.10f, "Kit_Wood_Dark");
+            Box(t, "RunnerB", 0, 0.025f, 0.17f, 1.7f, 0.05f, 0.10f, "Kit_Wood_Dark");
+            CylC(t, "Pipe1", 0, 0.11f, -0.065f, 0.11f, 1.8f, "D_Galvanized", 0f, 0f, 90f);
+            CylC(t, "Pipe2", 0, 0.11f, 0.065f, 0.11f, 1.8f, "D_Galvanized", 0f, 0f, 90f);
+            CylC(t, "Pipe3", 0.03f, 0.205f, 0.0f, 0.11f, 1.8f, "D_Galvanized", 0f, 0f, 90f);
+        }
+
+        private static void PaintCanDisplay(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "RunnerA", -0.24f, 0.035f, 0, 0.07f, 0.07f, 0.62f, "Kit_Wood_Dark");
+            Box(t, "RunnerB", 0.24f, 0.035f, 0, 0.07f, 0.07f, 0.62f, "Kit_Wood_Dark");
+            Box(t, "Deck", 0, 0.08f, 0, 0.62f, 0.025f, 0.62f, "D_Wood_Pale");
+            string[] lids = { "Furniture_Red", "Furniture_Blue", "Ashford_Accent_Dust" };
+            float[] px = { -0.15f, 0.15f, 0.0f }; float[] pz = { -0.14f, -0.14f, 0.15f };
+            for (int i = 0; i < 3; i++)
+            {
+                Cyl(t, "Can" + i, px[i], 0.092f, pz[i], 0.21f, 0.23f, "D_Galvanized");
+                Cyl(t, "Lid" + i, px[i], 0.317f, pz[i], 0.22f, 0.02f, lids[i]);
+            }
+            Cyl(t, "CanTop", 0.0f, 0.337f, 0.15f, 0.21f, 0.23f, "D_Galvanized");
+            Cyl(t, "LidTop", 0.0f, 0.562f, 0.15f, 0.22f, 0.02f, "Furniture_Red");
+        }
+
+        private static void Wheelbarrow(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw); // front (+X) = wheel
+            Box(t, "Tray", 0.05f, 0.50f, 0, 0.72f, 0.26f, 0.52f, "Kit_Metal_Rust");
+            Box(t, "HandleL", -0.22f, 0.61f, 0.20f, 1.20f, 0.045f, 0.045f, "Kit_Wood_Dark");
+            Box(t, "HandleR", -0.22f, 0.61f, -0.20f, 1.20f, 0.045f, 0.045f, "Kit_Wood_Dark");
+            Box(t, "LegL", -0.45f, 0.26f, 0.20f, 0.045f, 0.50f, 0.045f, "Kit_Trim_Dark");
+            Box(t, "LegR", -0.45f, 0.26f, -0.20f, 0.045f, 0.50f, 0.045f, "Kit_Trim_Dark");
+            CylC(t, "Wheel", 0.66f, 0.19f, 0, 0.38f, 0.11f, "D_Tire", 90f, 0f, 0f);
+            CylC(t, "Hub", 0.66f, 0.19f, 0, 0.16f, 0.13f, "D_Galvanized", 90f, 0f, 0f);
+        }
+
+        private static void LeaningLadder(Transform g, string name, float x, float z, float y, float yaw, float h)
+        {
+            Transform t = Group(g, name, x, y, z, yaw); // wall at local z = 0
+            float lean = 12f; float ang = lean * Mathf.Deg2Rad;
+            float L = h / Mathf.Cos(ang);
+            float cz = 0.36f - (L * 0.5f) * Mathf.Sin(ang), cy = (L * 0.5f) * Mathf.Cos(ang);
+            Box(t, "RailL", -0.22f, cy, cz, 0.05f, L, 0.05f, "D_Wood_Pale", false, -lean);
+            Box(t, "RailR", 0.22f, cy, cz, 0.05f, L, 0.05f, "D_Wood_Pale", false, -lean);
+            for (int i = 0; i < 4; i++)
+            {
+                float f = 0.14f + i * 0.24f;
+                Box(t, "Rung" + i, 0, f * L * Mathf.Cos(ang), 0.36f - f * L * Mathf.Sin(ang), 0.46f, 0.04f, 0.04f, "Kit_Trim_Dark");
+            }
+        }
+
+        private static void SacksPallet(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "RunnerA", -0.32f, 0.04f, 0, 0.08f, 0.08f, 0.82f, "Kit_Wood_Dark");
+            Box(t, "RunnerB", 0.32f, 0.04f, 0, 0.08f, 0.08f, 0.82f, "Kit_Wood_Dark");
+            Box(t, "DeckA", 0, 0.095f, -0.22f, 0.86f, 0.03f, 0.20f, "Kit_Wood_Dark");
+            Box(t, "DeckB", 0, 0.095f, 0.22f, 0.86f, 0.03f, 0.20f, "Kit_Wood_Dark");
+            Ball(t, "SackA", -0.20f, 0.24f, 0.0f, 0.46f, 0.30f, 0.66f, "D_Sack");
+            Ball(t, "SackB", 0.22f, 0.24f, 0.02f, 0.46f, 0.30f, 0.66f, "D_Sack");
+            Box(t, "Carton", 0.0f, 0.54f, 0.04f, 0.40f, 0.26f, 0.34f, "M_Furniture_Cardboard", false, 0, 8f, 0);
+        }
+
+        private static void LuggageCart(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Deck", 0, 0.20f, 0, 0.62f, 0.05f, 0.98f, "D_Galvanized");
+            CylC(t, "AxleA", 0, 0.09f, 0.34f, 0.18f, 0.64f, "D_Tire", 0f, 0f, 90f);
+            CylC(t, "AxleB", 0, 0.09f, -0.34f, 0.18f, 0.64f, "D_Tire", 0f, 0f, 90f);
+            Box(t, "BackPostL", -0.29f, 1.02f, -0.46f, 0.035f, 1.60f, 0.035f, "D_Galvanized");
+            Box(t, "BackPostR", 0.29f, 1.02f, -0.46f, 0.035f, 1.60f, 0.035f, "D_Galvanized");
+            Box(t, "TopBar", 0, 1.82f, -0.46f, 0.66f, 0.045f, 0.045f, "D_Galvanized");
+            Box(t, "CaseA", 0, 0.38f, 0.04f, 0.52f, 0.30f, 0.70f, "D_Car_Maroon");
+            Box(t, "CaseB", 0.02f, 0.66f, -0.06f, 0.46f, 0.24f, 0.56f, "M_Furniture_Cardboard");
+        }
+
+        private static void BusStopSign(Transform g, string name, float x, float z, float y, float yaw)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Cyl(t, "Pole", 0, 0, 0, 0.06f, 2.6f, "D_Galvanized");
+            Box(t, "Panel", 0, 2.32f, 0, 0.52f, 0.60f, 0.035f, "D_Sign_Blue");
+            Box(t, "Bar", 0, 2.42f, 0.021f, 0.34f, 0.08f, 0.01f, "D_Paint_White", false, 0, 0, 0, false);
+        }
+
+        // =====================================================================================================
+        //  ASHFORD layout
+        // =====================================================================================================
+        private static void DressingAshford()
+        {
+            // keep-out zones measured from AshfordGreyboxBuilder / SceneWiringBuilder / SignageBuilder
+            KeepStrict("Hardware door", 43.55f, 48.45f, 22.22f, 23.2f);
+            KeepStrict("Spur door", 25.4f, 28.9f, 22.22f, 23.2f);
+            KeepStrict("Motel room 8 door", 40.0f, 42.6f, 48.8f, 52.0f);
+            KeepStrict("Alley mouth", 30.2f, 33.8f, 21.2f, 23.4f);
+            KeepStrict("Alley still 2.5m", 30.1f, 33.95f, 9.7f, 14.55f);
+            KeepStrict("Diner board", 58.5f, 61.5f, 21.3f, 22.2f);
+            KeepStrict("Civic desks", 11.0f, 22.5f, 22.65f, 23.35f);
+            KeepStrict("Boards 48.5-54.3", 48.4f, 54.4f, 22.75f, 23.45f);
+            KeepStrict("Checkpoint 46", 45.4f, 46.6f, 22.6f, 23.8f);
+            KeepStrict("Pack shop", 59.0f, 60.9f, 19.0f, 21.2f);
+            KeepWalk("North sidewalk lane", 0.3f, 119.7f, 36.1f, 37.9f);
+            KeepWalk("Hardware door", 43.55f, 48.45f, 22.0f, 23.2f);
+            KeepWalk("Spur door", 25.4f, 28.9f, 22.0f, 23.2f);
+            KeepWalk("Civic desks", 11.0f, 22.5f, 22.65f, 23.35f);
+            KeepWalk("Boards 48.5-54.3", 48.4f, 54.4f, 22.8f, 23.4f);
+            KeepWalk("Checkpoint 46", 45.4f, 46.6f, 22.6f, 23.8f);
+            KeepWalk("Checkpoint 93", 92.3f, 93.7f, 15.8f, 17.2f);
+            KeepWalk("Checkpoint 20", 19.3f, 20.7f, 24.3f, 25.7f);
+            KeepWalk("Checkpoint 8", 7.3f, 8.7f, 36.3f, 37.7f);
+            KeepWalk("Motel walkway lane", 4.0f, 44.0f, 48.3f, 50.0f);
+            KeepWalk("Motel room 8 door", 40.3f, 42.7f, 48.5f, 50.2f);
+            KeepWalk("Alley corridor", 30.9f, 32.95f, 6.0f, 21.5f);
+            KeepWalk("Diner board", 58.5f, 61.5f, 21.3f, 22.2f);
+            KeepWalk("Pack shop", 59.0f, 60.9f, 19.0f, 21.2f);
+
+            AshfordRoad();
+            AshfordSidewalkSouth();
+            AshfordSpurFront();
+            AshfordHardwareFront();
+            AshfordDinerGap();
+            AshfordCarWashFront();
+            AshfordAlley();
+            AshfordMotel();
+            AshfordEastLot();
+            AshfordNorthLot();
+            AshfordPowerLine();
+        }
+
+        private static void AshfordRoad()
+        {
+            Transform g = Group(_root, "CD_Road", 0, 0, 0, 0f);
+            Manhole(g, "CD_Manhole_A", 24.0f, 27.6f, RY, 0.86f);
+            Manhole(g, "CD_Manhole_B", 58.4f, 32.6f, RY, 0.80f);
+            StormDrain(g, "CD_Drain_S1", 34.0f, 24.24f, RY);
+            StormDrain(g, "CD_Drain_N1", 52.0f, 35.76f, RY);
+            StormDrain(g, "CD_Drain_N2", 108.0f, 35.76f, RY);
+            Puddle(g, "CD_Puddle_RoadA", 30.0f, 33.5f, RY, 0.85f, 0.50f, 15f);
+            Puddle(g, "CD_Puddle_RoadB", 84.0f, 25.9f, RY, 0.95f, 0.48f, -10f);
+            Puddle(g, "CD_Puddle_RoadC", 108.5f, 32.4f, RY, 0.75f, 0.45f, 20f);
+            FlatLine(g, "CD_CrackA1", 40.5f, 33.8f, 42.2f, 34.4f, RY, 0.04f, "D_Crack", 0.006f);
+            FlatLine(g, "CD_CrackA2", 42.2f, 34.4f, 43.8f, 33.9f, RY, 0.03f, "D_Crack", 0.006f);
+            FlatLine(g, "CD_CrackB1", 78.0f, 26.8f, 79.8f, 27.5f, RY, 0.04f, "D_Crack", 0.006f);
+            FlatLine(g, "CD_CrackB2", 79.8f, 27.5f, 81.4f, 27.1f, RY, 0.03f, "D_Crack", 0.006f);
+            // motel court bay lines: dressed stalls around the visible stops (x 8 / 15 / 22) and the parked car (28.15..29.85)
+            float[] lx = { 6.5f, 9.5f, 13.5f, 16.5f, 27.0f, 31.0f };
+            for (int i = 0; i < lx.Length; i++) FlatLine(g, "CD_ParkingLine_" + i, lx[i], 41.0f, lx[i], 45.9f, Court, 0.07f, "D_Paint_White");
+            // lane taper far from spawn (south half of the road, x 99..114)
+            TrafficCone(g, "CD_Cone_1", 99.8f, 27.2f, RY, false, 0f);
+            TrafficCone(g, "CD_Cone_3_Tipped", 101.4f, 28.2f, RY, true, 30f);
+            Barricade(g, "CD_Barricade_1", 108.2f, 26.0f, RY, 12f);
+            Barricade(g, "CD_Barricade_2", 111.4f, 26.8f, RY, 12f);
+        }
+
+        private static void AshfordSidewalkSouth()
+        {
+            Transform g = Group(_root, "CD_Sidewalk_South", 0, 0, 0, 0f);
+            Hydrant(g, "CD_Hydrant_S", 29.35f, 23.55f, F, 20f);
+            StreetSignPole(g, "CD_StreetSign_SW", 34.3f, 23.74f, F, 0f);
+            ParkingMeter(g, "CD_Meter_1", 35.25f, 23.78f, F, 0f);
+            Mailbox(g, "CD_Mailbox_S", 43.2f, 23.72f, F, 0f);
+            Bench(g, "CD_BusBench", 85.9f, 23.62f, F, 0f, 1.5f);
+            BusStopSign(g, "CD_BusStopSign", 84.85f, 23.78f, F, 0f);
+            WeedTuft(g, 62.15f, 22.10f, F, 0.9f, 3);
+            WeedTuft(g, 0.62f, 39.6f, 0f, 1.1f, 6);
+        }
+
+        private static void AshfordSpurFront()
+        {
+            Transform g = Group(_root, "CD_Spur_Front", 0, 0, 0, 0f);
+            Awning(g, "CD_Awning_Spur_West", 12.3f, 2.98f, 22.0f, 0f, 6.2f, 0.95f, 0.30f, "D_Awning_Rust", "D_Awning_Cream", 4);
+            Awning(g, "CD_Awning_Spur_East", 18.8f, 2.96f, 22.0f, 0f, 2.7f, 0.85f, 0.28f, "D_Awning_Rust", "D_Awning_Cream", 2);
+            WallAC(g, "CD_Spur_AC_West", 7.55f, 2.62f, 22.0f, 0f);
+            Downpipe(g, "CD_Spur_Downpipe_W", 6.15f, 22.0f, 0.10f, 4.24f);
+            BladeSign(g, "CD_Spur_BladeSign", 26.28f, 2.86f, 22.0f, 0f, 0.82f, 0.50f, "Ashford_Accent_Rust", "Ashford_Sign_Neon");
+            // wall-side clutter west of civic desk 1 (desk span x 11.15..22.35 at z 22.75..23.25)
+            Keg(g, "CD_Spur_Keg_A", 6.72f, 22.43f, F, 0f);
+            Keg(g, "CD_Spur_Keg_B", 7.34f, 22.46f, F, 0f);
+            BeerCrate(g, "CD_Spur_Crate_A", 8.15f, 22.42f, F, 0f, "Furniture_Red", false);
+            BeerCrate(g, "CD_Spur_Crate_B", 8.15f, 22.42f, F + 0.28f, 6f, "Furniture_Blue", true);
+            SandwichBoard(g, "CD_Spur_Chalkboard", 24.62f, 22.54f, F, -3f, 0.66f, "D_Chalkboard", "D_Awning_Rust");
+            // string lights along the curb (poles 6.1 / 25.05 at z 23.55) + tie-backs to the wall
+            Post(g, "CD_StringPost_W", 6.1f, 23.55f, F, F + 3.02f, 0.055f);
+            Post(g, "CD_StringPost_E", 25.05f, 23.55f, F, F + 3.02f, 0.055f);
+            StringLights(g, "CD_Spur_StringLights", 6.1f, 23.55f, F + 2.98f, 25.05f, 23.55f, F + 2.98f, 0.36f, 10, "Kit_Glow_Warm");
+            Tube(g, "CD_Spur_StringTieW", new Vector3(6.02f, 3.38f, 22.02f), new Vector3(6.1f, F + 3.07f, 23.55f), 0.024f, "Kit_Trim_Dark", false, false);
+            Tube(g, "CD_Spur_StringTieE", new Vector3(25.12f, 3.38f, 22.02f), new Vector3(25.05f, F + 3.07f, 23.55f), 0.024f, "Kit_Trim_Dark", false, false);
+            // roof line (top 4.55)
+            RoofWaterTank(g, "CD_Spur_RoofTank", 10.2f, 7.2f, 4.55f);
+        }
+
+        private static void AshfordHardwareFront()
+        {
+            Transform g = Group(_root, "CD_Hardware_Front", 0, 0, 0, 0f);
+            Awning(g, "CD_Awning_Hardware_West", 39.85f, 3.02f, 22.0f, 0f, 7.2f, 0.95f, 0.30f, "D_Awning_Rust", "D_Awning_Cream", 4);
+            Awning(g, "CD_Awning_Hardware_East", 52.2f, 3.02f, 22.0f, 0f, 7.3f, 0.95f, 0.30f, "D_Awning_Rust", "D_Awning_Cream", 4);
+            BladeSign(g, "CD_Hardware_BladeSign", 57.45f, 4.05f, 22.0f, 0f, 0.80f, 0.95f, "Ashford_Accent_Dust", "Ashford_Sign_Neon");
+            Downpipe(g, "CD_Hardware_Downpipe_E", 57.86f, 22.0f, 0.10f, 5.05f);
+            // wall-side stock west of the door (z <= 22.68, door clearance starts x 43.55)
+            PropaneCage(g, "CD_Hardware_PropaneCage", 34.9f, 22.33f, F, 0f);
+            LumberStack(g, "CD_Hardware_Lumber", 36.2f, 22.40f, F, 0f);
+            SandwichBoard(g, "CD_Hardware_ABoard", 41.15f, 22.80f, F, -4f, 0.66f, "D_Chalkboard", "Ashford_Accent_Rust");
+            // wall-side stock east of the door (x >= 48.55)
+            SacksPallet(g, "CD_Hardware_Sacks", 51.25f, 22.31f, F, 0f);
+            GardenPots(g, "CD_Hardware_GardenPots", 53.6f, 22.40f, F, 0f);
+            LeaningLadder(g, "CD_Hardware_Ladder", 54.9f, 22.24f, F, 0f, 1.45f);
+            // roof line (top 5.35)
+            Chimney(g, "CD_Hardware_Chimney", 55.2f, 8.0f, 5.35f, 0.8f, 1.2f, "Ashford_Wall_Secondary");
+        }
+
+        private static void AshfordDinerGap()
+        {
+            // gap x 58..62: front z 21.4..22 = diner board + pack shop (z >= 19.4); patio sits in z 13.5..18.9
+            Transform g = Group(_root, "CD_Diner_Gap", 0, 0, 0, 0f);
+            Dumpster(g, "CD_Diner_Dumpster", 58.48f, 6.6f, 0f, 90f, 1.55f, 0.95f, 1.05f, true);
+            TrashBag(g, "CD_Diner_BagA", 59.25f, 6.05f, 0f, 1.0f, 20f);
+            CafeSet(g, "CD_Diner_CafeSet", 60.0f, 15.0f, 0f, 20f, "D_Awning_Rust");
+            PlanterBox(g, "CD_Diner_PlanterA", 61.62f, 14.6f, 0f, 90f, 0.95f, 0.45f, 0.5f, 21, true);
+            SandwichBoard(g, "CD_Diner_MenuBoard", 61.1f, 18.55f, 0f, 175f, 0.60f, "D_Chalkboard", "D_Awning_Cream");
+        }
+
+        private static void AshfordCarWashFront()
+        {
+            Transform g = Group(_root, "CD_CarWash_Front", 0, 0, 0, 0f);
+            float[] bayX = { 65f, 73f, 81f };
+            for (int b = 0; b < 3; b++)
+            {
+                for (int i = 0; i < 2; i++) Box(g, "CD_Bay" + (b + 1) + "_Slat" + i, bayX[b] + 2.5f, 1.15f + i * 1.35f, 22.05f, 4.70f, 0.07f, 0.03f, "Kit_Trim_Dark");
+                Box(g, "CD_Bay" + (b + 1) + "_Plate", bayX[b] + 2.5f, 3.86f, 22.10f, 0.36f, 0.28f, 0.03f, "Ashford_Accent_Dust");
+                Box(g, "CD_Bay" + (b + 1) + "_PlateBar", bayX[b] + 2.5f, 3.86f, 22.12f, 0.22f, 0.10f, 0.012f, "Kit_Trim_Dark", false, 0, 0, 0, false);
+            }
+            // pier 70..73: bench + soda machine (colliders end at z <= 22.78, lane z 22.78..24 stays 1.2 m clear)
+            Bench(g, "CD_CarWash_Bench", 71.05f, 22.42f, F, 0f, 1.3f);
+            VendingMachine(g, "CD_CarWash_Vending", 72.52f, 22.40f, F, 0f, "D_Vending_Cream", "Ashford_Accent_Rust", "Kit_Glow_Warm");
+            // pier 78.25..80.75: newspaper boxes
+            NewspaperBox(g, "CD_CarWash_NewsA", 78.95f, 22.23f, F, 0f, "Furniture_Blue");
+            // roof line (top 5.60)
+            RoofHVAC(g, "CD_CarWash_RoofHVAC", 69.5f, 14.0f, 5.60f, 0f);
+            Cyl(g, "CD_CarWash_Stack", 65.5f, 5.60f, 18.2f, 0.44f, 2.3f, "Kit_Metal_Rust");
+            Cyl(g, "CD_CarWash_StackCap", 65.5f, 7.86f, 18.2f, 0.62f, 0.10f, "Kit_Trim_Dark");
+        }
+
+        private static void AshfordAlley()
+        {
+            // alley x 30..34, z 6..22; still at 33.2/12.0 with its 2.5 m zone kept clear; corridor x 30.9..33.0
+            Transform g = Group(_root, "CD_Alley", 0, 0, 0, 0f);
+            Dumpster(g, "CD_Alley_Dumpster", 33.53f, 6.95f, F, 270f, 1.50f, 0.90f, 1.05f, true);
+            TrashBag(g, "CD_Alley_BagA", 32.72f, 6.62f, F, 1.0f, 20f);
+            TireStack(g, "CD_Alley_Tires", 30.55f, 7.3f, F, 0f, 3);
+            LeaningPallet(g, "CD_Alley_PalletLean", 30.0f, 8.6f, F, 90f);
+            FireEscape(g, "CD_Alley_FireEscape", 34.0f, 17.9f, 270f, 4.05f, 1.35f);
+            Graffiti(g, "CD_Alley_Graffiti_W1", 30.0f, 16.9f, 90f, 0.45f, 1.55f, 1.60f, 3);
+            Graffiti(g, "CD_Alley_Graffiti_W3", 30.0f, 8.95f, 90f, 0.45f, 1.25f, 1.40f, 7);
+            Puddle(g, "CD_Alley_PuddleA", 31.3f, 16.9f, F, 0.55f, 0.42f, 10f);
+        }
+
+        private static void AshfordMotel()
+        {
+            Transform g = Group(_root, "CD_Motel", 0, 0, 0, 0f);
+            // front wall z = 50 (facing south, yaw 180): AC units under the windows (x = c + 1.5) + door mats
+            for (int r = 1; r <= 8; r++)
+            {
+                float c = 4f + (r - 0.5f) * 5f;
+                WallAC(g, "CD_Motel_AC_Room" + r, c + 1.5f, 0.50f, 50.0f, 180f);
+                Flat(g, "CD_Motel_Mat_Room" + r, c, 49.55f, F, 0.85f, 0.50f, "Kit_Trim_Dark", 0f, 0.02f);
+            }
+            // parking court (top y 0.02)
+            PylonSign(g, "CD_Motel_PylonSign", 5.4f, 38.98f, Court, 180f, "Ashford_Accent_Rust", "Ashford_Accent_Dust", "Kit_Trim_Dark", "Ashford_Sign_Neon");
+            Tree(g, "CD_Motel_Tree_A", 13.5f, 38.78f, Court, 0.95f, 1);
+            Tree(g, "CD_Motel_Tree_B", 35.5f, 38.78f, Court, 0.90f, 2);
+            Puddle(g, "CD_Motel_CourtPuddle", 33.5f, 42.6f, Court, 1.00f, 0.55f, 5f);
+            // covered walkway (top y 0.10)
+            LuggageCart(g, "CD_Motel_LuggageCart", 5.1f, 49.25f, F, 180f);
+            Bench(g, "CD_Motel_SmokingBench", 17.35f, 47.95f, F, 0f, 1.5f);
+            PlanterBox(g, "CD_Motel_PlanterA", 12.6f, 47.80f, F, 0f, 1.0f, 0.5f, 0.5f, 11, true);
+            // roof (top y 3.55)
+        }
+
+        private static void AshfordEastLot()
+        {
+            // east strip x 90..120: stations / stash at z >= 19.2, lane B slab z 13.2..16.2
+            Transform g = Group(_root, "CD_East_Lot", 0, 0, 0, 0f);
+            PickupTruck(g, "CD_East_Pickup", 103.6f, 17.9f, 0f, 0f, "D_Car_Teal");
+            Dumpster(g, "CD_East_Dumpster", 91.6f, 19.0f, 0f, 0f, 1.50f, 0.95f, 1.00f, true);
+            TrashBag(g, "CD_East_BagA", 92.55f, 18.85f, 0f, 0.95f, 30f);
+            PhoneBooth(g, "CD_East_PhoneBooth", 90.85f, 20.75f, 0f, 0f, "Ashford_Sign_Neon");
+            OilDrum(g, "CD_East_Drum_A", 116.3f, 19.0f, 0f, 0f, "D_Drum_Blue", false);
+            OilDrum(g, "CD_East_Drum_B", 116.95f, 19.65f, 0f, 0f, "Kit_Metal_Rust", false);
+            OilDrum(g, "CD_East_Drum_C", 117.0f, 18.35f, 0f, 0f, "D_Drum_Blue", false);
+            WeedTuft(g, 119.32f, 17.2f, 0f, 1.0f, 51);
+        }
+
+        private static void AshfordNorthLot()
+        {
+            Transform g = Group(_root, "CD_North_Lot", 0, 0, 0, 0f);
+            // junk in the gap between House_54 (ends x 52.61) and House_06 (starts x 58.13)
+            FenceRun(g, "CD_North_WaterTowerFence", 105.0f, 48.2f, 110.8f, 48.2f, 0f, 1.8f, 3);
+        }
+
+        private static void AshfordPowerLine()
+        {
+            Transform g = Group(_root, "CD_PowerLine", 0, 0, 0, 0f);
+            float[] px = { 3.4f, 24.3f, 41.9f, 64.6f, 90.2f };
+            float[] wireZ = { 0.80f, -0.80f };
+            for (int i = 0; i < px.Length; i++) PowerPole(g, "CD_PowerPole_" + (i + 1), px[i], 23.72f, F);
+            for (int w = 0; w < wireZ.Length; w++)
+                for (int i = 0; i < px.Length - 1; i++)
+                    Tube(g, "CD_Wire_" + w + "_" + i, new Vector3(px[i], F + 7.36f, 23.72f + wireZ[w]), new Vector3(px[i + 1], F + 7.36f, 23.72f + wireZ[w]), 0.028f, "Kit_Trim_Dark", false, false);
+        }
+
+        // =====================================================================================================
+        //  CITY_B layout
+        // =====================================================================================================
+        private static void DressingCityB()
+        {
+            KeepStrict("Hardware door", 47.55f, 52.45f, 22.22f, 23.2f);
+            KeepStrict("Bar door", 65.8f, 69.3f, 22.22f, 23.2f);
+            KeepStrict("Storefront service door", 30.2f, 33.7f, 22.22f, 23.2f);
+            KeepStrict("Motel room 1 door", 71.4f, 73.6f, 48.8f, 52.0f);
+            KeepStrict("Alley mouth", 34.2f, 37.8f, 21.2f, 23.4f);
+            KeepStrict("Alley still 2.5m", 34.05f, 37.95f, 9.7f, 14.55f);
+            KeepStrict("Civic desks", 73.6f, 78.0f, 22.65f, 23.35f);
+            KeepStrict("Boards 80.5-86.3", 80.4f, 86.4f, 22.75f, 23.45f);
+            KeepWalk("North sidewalk lane", 0.3f, 119.7f, 36.1f, 37.9f);
+            KeepWalk("Hardware door", 47.55f, 52.45f, 22.0f, 23.2f);
+            KeepWalk("Bar door", 65.8f, 69.3f, 22.0f, 23.2f);
+            KeepWalk("Civic desks", 73.6f, 78.0f, 22.65f, 23.35f);
+            KeepWalk("Boards 80.5-86.3", 80.4f, 86.4f, 22.8f, 23.4f);
+            KeepWalk("Checkpoint 76", 75.3f, 76.7f, 36.3f, 37.7f);
+            KeepWalk("Checkpoint 96", 95.3f, 96.7f, 36.3f, 37.7f);
+            KeepWalk("Checkpoint 112", 111.3f, 112.7f, 36.3f, 37.7f);
+            KeepWalk("Motel walkway lane", 70.0f, 110.0f, 48.3f, 50.0f);
+            KeepWalk("Motel room 1 door", 71.3f, 73.7f, 48.5f, 50.2f);
+            KeepWalk("Alley corridor", 34.9f, 37.05f, 6.0f, 21.5f);
+            KeepWalk("Alley 2.5m", 34.7f, 37.3f, 9.5f, 14.9f);
+
+            CityBRoad();
+            CityBSidewalk();
+            CityBStorefront();
+            CityBBarFront();
+            CityBHardwareFront();
+            CityBGap();
+            CityBAlley();
+            CityBMotel();
+            CityBEastLot();
+            CityBNorthLot();
+            CityBPowerLine();
+        }
+
+        private static void CityBRoad()
+        {
+            Transform g = Group(_root, "CD_Road", 0, 0, 0, 0f);
+            Manhole(g, "CD_Manhole_A", 24.0f, 27.8f, RY, 0.86f);
+            Manhole(g, "CD_Manhole_B", 60.0f, 32.4f, RY, 0.80f);
+            StormDrain(g, "CD_Drain_S1", 30.0f, 24.24f, RY);
+            StormDrain(g, "CD_Drain_N1", 50.0f, 35.76f, RY);
+            StormDrain(g, "CD_Drain_N2", 104.0f, 35.76f, RY);
+            Puddle(g, "CD_Puddle_RoadA", 34.0f, 33.2f, RY, 0.85f, 0.50f, 15f);
+            Puddle(g, "CD_Puddle_RoadB", 76.0f, 25.9f, RY, 0.95f, 0.48f, -10f);
+            Puddle(g, "CD_Puddle_RoadC", 110.0f, 32.6f, RY, 0.75f, 0.45f, 20f);
+            FlatLine(g, "CD_CrackA1", 38.0f, 33.6f, 39.8f, 34.2f, RY, 0.04f, "D_Crack", 0.006f);
+            FlatLine(g, "CD_CrackA2", 39.8f, 34.2f, 41.4f, 33.8f, RY, 0.03f, "D_Crack", 0.006f);
+            FlatLine(g, "CD_CrackB1", 70.0f, 26.6f, 71.8f, 27.2f, RY, 0.04f, "D_Crack", 0.006f);
+            FlatLine(g, "CD_CrackB2", 71.8f, 27.2f, 73.4f, 26.8f, RY, 0.03f, "D_Crack", 0.006f);
+            // motel court bay lines: existing wheel stops x 74 / 88 / 102 and parked car x 94.2..95.8
+            float[] lx = { 72.5f, 75.5f, 92.5f, 97.5f, 100.5f, 103.5f };
+            for (int i = 0; i < lx.Length; i++) FlatLine(g, "CD_ParkingLine_" + i, lx[i], 41.0f, lx[i], 45.9f, Court, 0.07f, "D_Paint_White");
+            TrafficCone(g, "CD_Cone_1", 99.8f, 27.2f, RY, false, 0f);
+            TrafficCone(g, "CD_Cone_3_Tipped", 101.4f, 28.2f, RY, true, 30f);
+            Barricade(g, "CD_Barricade_1", 108.2f, 26.0f, RY, 12f);
+            Barricade(g, "CD_Barricade_2", 111.4f, 26.8f, RY, 12f);
+        }
+
+        private static void CityBSidewalk()
+        {
+            Transform g = Group(_root, "CD_Sidewalk", 0, 0, 0, 0f);
+            Hydrant(g, "CD_Hydrant_S", 58.6f, 23.55f, F, 20f);
+            StreetSignPole(g, "CD_StreetSign_SW", 37.6f, 23.74f, F, 0f);
+            ParkingMeter(g, "CD_Meter_1", 44.0f, 23.78f, F, 0f);
+            Bench(g, "CD_BusBench", 12.6f, 23.62f, F, 0f, 1.5f);
+            BusStopSign(g, "CD_BusStopSign", 11.55f, 23.78f, F, 0f);
+            Mailbox(g, "CD_Mailbox_S", 71.25f, 23.72f, F, 0f);
+            WeedTuft(g, 5.95f, 22.08f, F, 0.8f, 61);
+            WeedTuft(g, 34.1f, 22.08f, F, 0.9f, 62);
+            WeedTuft(g, 119.3f, 40.5f, 0f, 1.1f, 71);
+        }
+
+        private static void CityBStorefront()
+        {
+            // x 6..34, z 8..22 (solid non-enterable); bays 10..15 / 17.5..22.5 / 25..30, office window 7..8.6,
+            // service door 31.4..32.5, change machine 6.3..6.95, bollards 9.0 / 33.0 (z 22.75), sign tower 19..31 (y 5.2+)
+            Transform g = Group(_root, "CD_Storefront", 0, 0, 0, 0f);
+            Awning(g, "CD_Awning_Store_Bay1", 12.35f, 4.32f, 22.0f, 0f, 4.60f, 1.00f, 0.32f, "D_Awning_Teal", "D_Awning_Cream", 4);
+            Awning(g, "CD_Awning_Store_Bay2", 19.95f, 4.32f, 22.0f, 0f, 4.60f, 1.00f, 0.32f, "D_Awning_Coral", "D_Awning_Cream", 4);
+            Awning(g, "CD_Awning_Store_Bay3", 27.6f, 4.32f, 22.0f, 0f, 4.60f, 1.00f, 0.32f, "D_Awning_Teal", "D_Awning_Cream", 4);
+            Awning(g, "CD_Awning_Store_Office", 7.8f, 3.05f, 22.0f, 0f, 1.9f, 0.70f, 0.22f, "D_Awning_Coral", "D_Awning_Cream", 3);
+            float[] bayX = { 10f, 17.5f, 25f };
+            for (int b = 0; b < 3; b++)
+            {
+                for (int i = 0; i < 2; i++) Box(g, "CD_Bay" + (b + 1) + "_Slat" + i, bayX[b] + 2.5f, 1.15f + i * 1.35f, 22.05f, 4.70f, 0.07f, 0.03f, "Kit_Trim_Dark");
+                Box(g, "CD_Bay" + (b + 1) + "_Plate", bayX[b] + 2.5f, 3.86f, 22.10f, 0.36f, 0.28f, 0.03f, "CityB_Accent_A");
+                Box(g, "CD_Bay" + (b + 1) + "_PlateBar", bayX[b] + 2.5f, 3.86f, 22.12f, 0.22f, 0.10f, 0.012f, "Kit_Trim_Dark", false, 0, 0, 0, false);
+            }
+            VendingMachine(g, "CD_Store_Vending", 23.75f, 22.40f, F, 0f, "D_Vending_Cream", "CityB_Accent_A", "CityB_Sign_Neon");
+            NewspaperBox(g, "CD_Store_NewsA", 16.05f, 22.23f, F, 0f, "Furniture_Blue");
+            // roof line (body top 5.60)
+            RoofHVAC(g, "CD_Store_RoofHVAC", 12.5f, 15.5f, 5.60f, 0f);
+            Cyl(g, "CD_Store_VentStack", 28.0f, 5.60f, 13.5f, 0.45f, 2.4f, "Kit_Metal_Rust");
+            Cyl(g, "CD_Store_VentStackCap", 28.0f, 7.96f, 13.5f, 0.64f, 0.10f, "Kit_Trim_Dark");
+        }
+
+        private static void CityBBarFront()
+        {
+            // Blue Lantern x 66..90, z 2..22; door x 67..68.1 (leaf 68.1..69.15), windows 74..76.4 / 84..86.4,
+            // sign prop x 66.5..73 y 3.05..4.05
+            Transform g = Group(_root, "CD_Bar_Front", 0, 0, 0, 0f);
+            Awning(g, "CD_Awning_Bar_W1", 75.2f, 2.98f, 22.0f, 0f, 2.7f, 0.85f, 0.28f, "D_Awning_Teal", "D_Awning_Coral", 3);
+            Awning(g, "CD_Awning_Bar_W2", 85.2f, 2.98f, 22.0f, 0f, 2.7f, 0.85f, 0.28f, "D_Awning_Teal", "D_Awning_Coral", 3);
+            WallAC(g, "CD_Bar_AC_Mid", 80.0f, 2.55f, 22.0f, 0f);
+            Downpipe(g, "CD_Bar_Downpipe_E", 89.85f, 22.0f, 0.10f, 4.24f);
+            BladeSign(g, "CD_Bar_BladeSign", 69.55f, 2.80f, 22.0f, 0f, 0.80f, 0.46f, "CityB_Accent_B", "CityB_Sign_Neon");
+            SandwichBoard(g, "CD_Bar_Chalkboard", 70.15f, 22.54f, F, 4f, 0.64f, "D_Chalkboard", "CityB_Accent_A");
+            BeerCrate(g, "CD_Bar_Crate_A", 88.55f, 22.42f, F, -6f, "CityB_Accent_B", false);
+            BeerCrate(g, "CD_Bar_Crate_B", 89.1f, 22.42f, F + 0.28f, 4f, "Furniture_Blue", true);
+            Post(g, "CD_StringPost_W", 70.2f, 23.55f, F, F + 3.02f, 0.055f);
+            Post(g, "CD_StringPost_E", 88.4f, 23.55f, F, F + 3.02f, 0.055f);
+            StringLights(g, "CD_Bar_StringLights", 70.2f, 23.55f, F + 2.98f, 88.4f, 23.55f, F + 2.98f, 0.34f, 9, "Kit_Glow_Warm");
+            Tube(g, "CD_Bar_StringTieW", new Vector3(70.25f, 3.38f, 22.02f), new Vector3(70.2f, F + 3.07f, 23.55f), 0.024f, "Kit_Trim_Dark", false, false);
+            Tube(g, "CD_Bar_StringTieE", new Vector3(88.35f, 3.38f, 22.02f), new Vector3(88.4f, F + 3.07f, 23.55f), 0.024f, "Kit_Trim_Dark", false, false);
+            // roof line (top 4.55)
+            RoofWaterTank(g, "CD_Bar_RoofTank", 84.0f, 6.5f, 4.55f);
+        }
+
+        private static void CityBHardwareFront()
+        {
+            // x 38..62, z 4..22; door 48.75..51.25 (leaves 47.5..48.7 / 51.3..52.5), windows 40.4..43.6 / 53.6..56.8,
+            // sign prop x 44..56 y 3.7..4.7
+            Transform g = Group(_root, "CD_Hardware_Front", 0, 0, 0, 0f);
+            WallAC(g, "CD_Hardware_AC_W", 41.9f, 3.05f, 22.0f, 0f);
+            Downpipe(g, "CD_Hardware_Downpipe_E", 61.86f, 22.0f, 0.10f, 5.05f);
+            PropaneCage(g, "CD_Hardware_PropaneCage", 38.85f, 22.33f, F, 0f);
+            LumberStack(g, "CD_Hardware_Lumber", 40.2f, 22.40f, F, 0f);
+            SandwichBoard(g, "CD_Hardware_ABoard", 45.2f, 22.80f, F, -4f, 0.66f, "D_Chalkboard", "CityB_Accent_A");
+            SacksPallet(g, "CD_Hardware_Sacks", 54.85f, 22.31f, F, 0f);
+            GardenPots(g, "CD_Hardware_GardenPots", 56.65f, 22.40f, F, 0f);
+            LeaningLadder(g, "CD_Hardware_Ladder", 58.3f, 22.24f, F, 0f, 1.45f);
+            // roof line (top 5.35)
+            Chimney(g, "CD_Hardware_Chimney", 58.5f, 8.5f, 5.35f, 0.8f, 1.3f, "CityB_Wall_Secondary");
+        }
+
+        private static void CityBGap()
+        {
+            // gap x 62..66: CardRoom station z 19.3, Protection z 10.6 (box z 10.88..11.92), ChopRoom z 15.0 -> free z 5..9.6
+            Transform g = Group(_root, "CD_Gap", 0, 0, 0, 0f);
+            Dumpster(g, "CD_Gap_Dumpster", 63.4f, 5.8f, 0f, 0f, 1.50f, 0.90f, 1.00f, true);
+            TrashBag(g, "CD_Gap_BagA", 64.3f, 5.55f, 0f, 1.0f, 20f);
+            LeaningPallet(g, "CD_Gap_PalletLean", 62.0f, 8.0f, 0f, 90f);
+        }
+
+        private static void CityBAlley()
+        {
+            // alley x 34..38, z 6..22; still at 37.2/12.0 (2.5 m zone clear); dumpster 34.15..35.45 z 19..20.1,
+            // TrashCollector 36.89..37.95 z 19.17..19.96, TrashBag 34.62..35.22 z 20.26..20.84, ChemStation 37.33..37.95 z 15.6..17
+            Transform g = Group(_root, "CD_Alley", 0, 0, 0, 0f);
+            Dumpster(g, "CD_Alley_Dumpster", 37.55f, 6.95f, F, 270f, 1.50f, 0.90f, 1.05f, true);
+            TrashBag(g, "CD_Alley_BagA", 36.72f, 6.6f, F, 1.0f, 20f);
+            TrashBag(g, "CD_Alley_BagB", 36.68f, 7.05f, F, 0.82f, 70f);
+            TireStack(g, "CD_Alley_Tires", 34.6f, 7.3f, F, 0f, 3);
+            LeaningPallet(g, "CD_Alley_PalletLean", 34.0f, 8.6f, F, 90f);
+            FireEscape(g, "CD_Alley_FireEscape", 38.0f, 18.0f, 270f, 4.05f, 1.35f);
+            BladeSign(g, "CD_Alley_NeonBlade", 38.0f, 2.66f, 17.15f, 270f, 0.62f, 0.42f, "CityB_Accent_B", "CityB_Sign_Neon");
+            Graffiti(g, "CD_Alley_Graffiti_W1", 34.0f, 17.72f, 90f, 0.50f, 1.15f, 1.45f, 13);
+            Graffiti(g, "CD_Alley_Graffiti_W2", 34.0f, 8.95f, 90f, 0.50f, 1.25f, 1.40f, 15);
+            Graffiti(g, "CD_Alley_Graffiti_E1", 38.0f, 8.55f, 270f, 0.45f, 1.25f, 1.50f, 17);
+            Puddle(g, "CD_Alley_PuddleA", 35.15f, 16.9f, F, 0.55f, 0.42f, 8f);
+        }
+
+        private static void CityBMotel()
+        {
+            // motel x 70..110, z 50..56; room 1 = player (door 72..73), closed doors rooms 3/5/7 at 77.5 / 87.5 / 97.5,
+            // windows rooms 1/3/5/7 x c+0.9..c+2.1 (c = 72.5 / 82.5 / 92.5 / 102.5)
+            Transform g = Group(_root, "CD_Motel", 0, 0, 0, 0f);
+            float[] rc = { 72.5f, 82.5f, 92.5f, 102.5f };
+            for (int i = 0; i < 4; i++)
+            {
+                float c = rc[i];
+                WallAC(g, "CD_Motel_AC_Room" + (i * 2 + 1), c + 1.5f, 0.50f, 50.0f, 180f);
+                Flat(g, "CD_Motel_Mat_Room" + (i * 2 + 1), c, 49.55f, F, 0.85f, 0.50f, "Kit_Trim_Dark", 0f, 0.02f);
+            }
+            Box(g, "CD_Motel_IceSign", 91.05f, 1.06f, 49.185f, 0.70f, 0.28f, 0.03f, "D_Paint_White");
+            Box(g, "CD_Motel_IceSignBar", 91.05f, 1.06f, 49.167f, 0.42f, 0.09f, 0.012f, "CityB_Accent_A", false, 0, 0, 0, false);
+            // court (top 0.02)
+            PylonSign(g, "CD_Motel_PylonSign", 69.25f, 38.98f, Court, 180f, "CityB_Accent_B", "CityB_Wall_Primary", "Kit_Trim_Dark", "CityB_Sign_Neon");
+            Tree(g, "CD_Motel_Tree_A", 79.5f, 38.78f, Court, 0.95f, 3);
+            Tree(g, "CD_Motel_Tree_B", 100.5f, 38.78f, Court, 0.90f, 4);
+            Puddle(g, "CD_Motel_CourtPuddle", 84.0f, 42.8f, Court, 0.95f, 0.50f, -8f);
+            // walkway (top 0.10)
+            LuggageCart(g, "CD_Motel_LuggageCart", 70.6f, 49.2f, F, 180f);
+            Bench(g, "CD_Motel_SmokingBench", 79.0f, 47.95f, F, 0f, 1.5f);
+            PlanterBox(g, "CD_Motel_PlanterA", 86.6f, 47.80f, F, 0f, 1.0f, 0.5f, 0.5f, 13, true);
+            // roof (top 3.55)
+        }
+
+        private static void CityBEastLot()
+        {
+            // east strip x 90..120: VapeB (93.6/19.6), VIP (97.4/18.6, door 97.4/20.4), pumpjack x 100.6..108.4 z 8.6..11.4
+            Transform g = Group(_root, "CD_East_Lot", 0, 0, 0, 0f);
+            PickupTruck(g, "CD_East_Pickup", 104.0f, 17.95f, 0f, 0f, "D_Car_Maroon");
+            PhoneBooth(g, "CD_East_PhoneBooth", 90.85f, 20.75f, 0f, 0f, "CityB_Sign_Neon");
+            OilDrum(g, "CD_East_Drum_Tipped", 98.95f, 15.1f, 0f, 0f, "D_Drum_Blue", true);
+            OilDrum(g, "CD_East_Drum_A", 116.3f, 19.0f, 0f, 0f, "D_Drum_Blue", false);
+            OilDrum(g, "CD_East_Drum_B", 116.95f, 19.65f, 0f, 0f, "Kit_Metal_Rust", false);
+            FenceRun(g, "CD_East_YardFence", 101.0f, 12.85f, 119.0f, 12.85f, 0f, 1.85f, 8);
+            WeedTuft(g, 119.3f, 17.0f, 0f, 1.0f, 92);
+        }
+
+        private static void CityBNorthLot()
+        {
+            Transform g = Group(_root, "CD_North_Lot", 0, 0, 0, 0f);
+            Tree(g, "CD_North_Tree_A", 28.0f, 41.0f, 0f, 1.0f, 11);
+            Tree(g, "CD_North_Tree_B", 55.0f, 42.5f, 0f, 0.9f, 12);
+            OilDrum(g, "CD_North_Drum", 51.8f, 43.4f, 0f, 0f, "D_Drum_Blue", false);
+            FenceRun(g, "CD_North_WaterTowerFence", 12.9f, 47.9f, 19.1f, 47.9f, 0f, 1.8f, 3);
+        }
+
+        private static void CityBPowerLine()
+        {
+            Transform g = Group(_root, "CD_PowerLine", 0, 0, 0, 0f);
+            float[] px = { 3.4f, 22.0f, 59.0f, 79.1f, 116.4f };
+            float[] wireZ = { 0.80f, -0.80f };
+            for (int i = 0; i < px.Length; i++) PowerPole(g, "CD_PowerPole_" + (i + 1), px[i], 23.72f, F);
+            for (int w = 0; w < wireZ.Length; w++)
+                for (int i = 0; i < px.Length - 1; i++)
+                    Tube(g, "CD_Wire_" + w + "_" + i, new Vector3(px[i], F + 7.36f, 23.72f + wireZ[w]), new Vector3(px[i + 1], F + 7.36f, 23.72f + wireZ[w]), 0.028f, "Kit_Trim_Dark", false, false);
+        }
+
+    }
+}

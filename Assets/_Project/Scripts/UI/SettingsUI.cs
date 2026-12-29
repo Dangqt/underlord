@@ -59,6 +59,9 @@ namespace Underlord.UI
     public sealed class SettingsUI : MonoBehaviour, IScreen
     {
         public const string RuntimePanelName = "SETTINGS_Panel";
+        /// <summary>Visible exit pill top-right of the card (same action as Esc): "Close".</summary>
+        public const string CloseNodeName = "SETTINGS_Close";
+        public const string CloseLabelNodeName = "SETTINGS_Close_Label";
         public const string SettingsScreenId = "settings";   // UIScreenRules sheet id (Layer 3 System)
         public const string FrameName = "SETTINGS_Frame";
         public const int MaxRows = 4;
@@ -117,6 +120,8 @@ namespace Underlord.UI
         private UnityAction[] _leftActions;
         private UnityAction[] _rightActions;
         private UnityAction[] _toggleActions;
+        private Button _closeButton;
+        private UnityAction _closeAction;
 
         // ---- read-only state (tests / hosts) ----
         /// <summary>True while the settings card is on screen (also honored by WorldTicker.pauseWhileOpen if appended).</summary>
@@ -187,6 +192,7 @@ namespace Underlord.UI
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (!IsVisible) return;
+            if (UIScreenStack.ClosedThisFrame) return;   // a screen closed this frame owns the key (e.g. Esc closed a modal above)
             if (!IsTopScreen()) return;   // a ConfirmModalUI / SaveLoadUI / other screen above gets the keys alone
             if (Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
             if (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.E)) { SwitchTab(1); return; }
@@ -443,6 +449,14 @@ namespace Underlord.UI
 
             _titleText = UiKit.MakeText(frame, "SETTINGS_Title", SettingsFormat.Title, 40, UiKit.Cream, true, TextAnchor.MiddleLeft,
                 0.5f, 1f, 0.5f, 1f, 0f, -40f, 864f, 48f);
+            // Visible exit: "Close" pill top-right of the card (Esc also closes).
+            Image closeChip = UiKit.MakeSizedImage(frame, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -24f, -18f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
 
             // Tab strip: 3 pills (Video / Audio / Controls), active tab amber + ink text.
             _tabImages = new Image[TabButtonCount];
@@ -528,8 +542,8 @@ namespace Underlord.UI
 
             _feedbackText = UiKit.MakeText(frame, "SETTINGS_Feedback", "", 19, UiKit.Green, true, TextAnchor.MiddleCenter,
                 0.5f, 1f, 0.5f, 1f, 0f, -504f, 864f, 26f);
-            _hintText = UiKit.MakeText(frame, "SETTINGS_Hint", SettingsFormat.Hint, 16, UiKit.Muted, false, TextAnchor.MiddleCenter,
-                0.5f, 0f, 0.5f, 0f, 0f, 24f, 864f, 24f);
+            _hintText = UiKit.MakeText(frame, "SETTINGS_Hint", SettingsFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,
+                0.5f, 0f, 0.5f, 0f, 0f, 24f, 864f, 26f);
 
             _runtimeBuilt = true;
             _buttonsBound = false;
@@ -698,6 +712,12 @@ namespace Underlord.UI
                     }
                 }
             }
+            if (_closeButton != null)
+            {
+                if (_closeAction == null) _closeAction = delegate { Close(); };
+                _closeButton.onClick.RemoveListener(_closeAction);
+                _closeButton.onClick.AddListener(_closeAction);
+            }
             _buttonsBound = true;
         }
 
@@ -705,6 +725,7 @@ namespace Underlord.UI
         {
             if (!_buttonsBound) return;
             _buttonsBound = false;
+            if (_closeButton != null && _closeAction != null) _closeButton.onClick.RemoveListener(_closeAction);
             if (_tabButtons != null && _tabActions != null)
             {
                 for (int t = 0; t < _tabButtons.Length && t < _tabActions.Length; t++)

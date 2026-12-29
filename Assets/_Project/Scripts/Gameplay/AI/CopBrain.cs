@@ -16,6 +16,12 @@ namespace Underlord.Gameplay
     ///            set; then resumes the patrol in Idle
     ///   Leave  - BeginLeave(): walks to exitPoint (or straight out when none) and raises
     ///            LeaveCompleted so CopSpawner can pool it (dawn / Heat dropped / city change)
+    ///
+    /// Movement feel (NPC movement pass): Travel lets the NavMeshAgent face the walking direction
+    /// (angularSpeed 420, acceleration 9 from NpcBrain); the Idle pause at each waypoint plays the
+    /// cheap idle look-around and turns smoothly toward the next waypoint in the second half of
+    /// the pause (ping-pong ends turn around instead of snapping); Work turns to face a nearby
+    /// player (else looks around). The cop yields to a player standing in its way while walking.
     /// </summary>
     public sealed class CopBrain : NpcBrain
     {
@@ -37,6 +43,8 @@ namespace Underlord.Gameplay
         [Tooltip("Optional animator; stopBoolParam is set true in Work and false otherwise.")]
         [SerializeField] private Animator animator;
         [SerializeField] private string stopBoolParam = "Stopping";
+        [Tooltip("While holding a stop (Work): planar distance (m) to the player within which the cop turns to face them; farther away it looks around idly.")]
+        [SerializeField] private float stopFaceRange = 4f;
 
         private int _waypointIndex;
         private int _direction = 1;
@@ -90,6 +98,7 @@ namespace Underlord.Gameplay
             _direction = 1;
             _waypointIndex = ClampIndex(waypointIndexOverride >= 0 ? waypointIndexOverride : startWaypointIndex, WaypointCount);
             SetStopAnimation(false);
+            ResetIdleLook();
             ChangeState(NpcState.Idle);
         }
 
@@ -164,7 +173,21 @@ namespace Underlord.Gameplay
             switch (state)
             {
                 case NpcState.Idle:
-                    if (WaypointCount > 0 && StateTime >= waypointPauseSec) ChangeState(NpcState.Travel);
+                    if (WaypointCount == 0)
+                    {
+                        // No route: stand and look around.
+                        IdleLookAround(TickDelta);
+                        break;
+                    }
+                    if (StateTime < waypointPauseSec)
+                    {
+                        // Pause at the waypoint: look around first, then turn around smoothly toward
+                        // the next waypoint during the second half of the pause (no instant snap).
+                        if (StateTime < waypointPauseSec * 0.5f) IdleLookAround(TickDelta);
+                        else FacePoint(CurrentWaypointPosition(), TickDelta);
+                        break;
+                    }
+                    ChangeState(NpcState.Travel);
                     break;
 
                 case NpcState.Travel:
@@ -181,6 +204,10 @@ namespace Underlord.Gameplay
                     break;
 
                 case NpcState.Work:
+                    // Presentation stop: turn toward a nearby player, otherwise look around.
+                    Transform player = NpcPlayerProbe.Player;
+                    if (player != null && FlatDistance(player.position, transform.position) <= stopFaceRange) FacePoint(player.position, TickDelta);
+                    else IdleLookAround(TickDelta);
                     if (StateTime >= stopDurationSec) ChangeState(NpcState.Idle);
                     break;
 

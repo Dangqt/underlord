@@ -636,6 +636,7 @@ namespace UnityEngine
 
         public Transform transform { get; private set; }
         public bool activeSelf { get; private set; }
+        public int layer;
 
         internal List<Component> Components { get { return _components; } }
 
@@ -912,6 +913,7 @@ namespace UnityEngine
     public class Renderer : Component
     {
         public bool enabled = true;
+        public UnityEngine.Rendering.ShadowCastingMode shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
         public Bounds bounds = new Bounds(Vector3.zero, Vector3.zero);
         public Material sharedMaterial;
         public Material[] sharedMaterials = new Material[0];
@@ -952,11 +954,56 @@ namespace UnityEngine
     {
     }
 
+    public enum LightType
+    {
+        Spot = 0,
+        Directional = 1,
+        Point = 2,
+        Area = 3
+    }
+
+    public enum LightShadows
+    {
+        None = 0,
+        Hard = 1,
+        Soft = 2
+    }
+
+    public enum LightRenderMode
+    {
+        Auto = 0,
+        ForcePixel = 1,
+        ForceVertex = 2
+    }
+
+    /// <summary>HARNESS STUB of UnityEngine.Light — only what CharacterFillLight.Attach writes.</summary>
+    public class Light : Behaviour
+    {
+        public LightType type = LightType.Point;
+        public Color color = Color.white;
+        public float intensity = 1f;
+        public float range = 10f;
+        public LightShadows shadows = LightShadows.Soft;
+        public LightRenderMode renderMode = LightRenderMode.Auto;
+    }
+
     public class CapsuleCollider : Collider
     {
         public float height;
         public float radius;
         public Vector3 center;
+    }
+}
+
+namespace UnityEngine.Rendering
+{
+    /// <summary>HARNESS STUB of UnityEngine.Rendering.ShadowCastingMode (Renderer.shadowCastingMode).</summary>
+    public enum ShadowCastingMode
+    {
+        Off = 0,
+        On = 1,
+        TwoSided = 2,
+        ShadowsOnly = 3
     }
 }
 
@@ -968,6 +1015,58 @@ namespace UnityEngine.AI
         public Vector3 velocity;
         public bool isOnNavMesh = true;
         public bool isStopped;
+    }
+}
+
+namespace Underlord.Gameplay
+{
+    /// <summary>HARNESS STUB of NpcBrain (Scripts/Gameplay/AI/NpcBrain.cs) — only the type NpcCharacterPresenter looks up.</summary>
+    public abstract class NpcBrain : MonoBehaviour
+    {
+    }
+
+    /// <summary>HARNESS STUB of NpcPlayerProbe (NpcBrain.cs): no player camera in the harness -> null.</summary>
+    internal static class NpcPlayerProbe
+    {
+        public static Transform Player { get { return null; } }
+    }
+
+    /// <summary>HARNESS STUB of the two NpcMovementRules helpers NpcCharacterPresenter.Update calls (same maths as the real file).</summary>
+    public static class NpcMovementRules
+    {
+        public static float NormalizeYaw(float yawDeg)
+        {
+            if (float.IsNaN(yawDeg) || float.IsInfinity(yawDeg)) return 0f;
+            double r = yawDeg % 360.0;
+            if (r <= -180.0) r += 360.0;
+            else if (r > 180.0) r -= 360.0;
+            return (float)r;
+        }
+
+        public static float DeltaYaw(float currentYaw, float targetYaw)
+        {
+            return NormalizeYaw(NormalizeYaw(targetYaw) - NormalizeYaw(currentYaw));
+        }
+
+        public static float TurnStep(float currentYaw, float targetYaw, float degPerSec, float dt)
+        {
+            float cur = NormalizeYaw(currentYaw);
+            if (!(dt > 0f)) return cur;
+            float delta = DeltaYaw(cur, targetYaw);
+            if (float.IsNaN(delta)) return cur;
+            float max = degPerSec > 0f ? degPerSec * dt : 0f;
+            if (float.IsNaN(max)) max = 0f;
+            if (System.Math.Abs(delta) <= max) return NormalizeYaw(cur + delta);
+            return NormalizeYaw(cur + (delta > 0f ? max : -max));
+        }
+
+        public static float YawToward(float fromX, float fromZ, float toX, float toZ)
+        {
+            double dx = (double)toX - fromX;
+            double dz = (double)toZ - fromZ;
+            if (System.Math.Abs(dx) < 1e-9 && System.Math.Abs(dz) < 1e-9) return 0f;
+            return NormalizeYaw((float)(System.Math.Atan2(dx, dz) * 180.0 / System.Math.PI));
+        }
     }
 }
 

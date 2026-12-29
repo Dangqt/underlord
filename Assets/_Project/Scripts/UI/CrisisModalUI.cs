@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Underlord.Core;
 using Underlord.Gameplay;
 using UnityEngine;
@@ -24,12 +25,23 @@ namespace Underlord.UI
     /// crisis / crisis_resolved, OnDayRolled, OnStateReplaced) plus a 4 Hz poll while something
     /// could have changed (cheap string compare, no per-frame work when idle).
     ///
+    /// Layer guard (Ada UI/UX audit M-3): UIScreenStack classifies this panel as the Meta built-in
+    /// screen "crisis", but the prefab panel draws UNDER runtime-built LiveOverlay panels (vendor /
+    /// container / recipe / vehicle / map / phone). IsBlocked() therefore also treats ANY other open
+    /// screen in a layer >= LiveOverlay (LiveOverlay / Meta / System, this modal's own adapter
+    /// excluded) as a blocker, so the modal waits (4 Hz RefreshIfNeeded) until that screen closes;
+    /// and the 1 / 2 legacy keys only fire when this modal is the sole open screen and not on the
+    /// frame another screen closed (CanHandleLegacyKeys).
+    ///
     /// Serialized nodes (hud-spec names): panelRoot (CRISIS_Panel, the dimmer + frame parent),
     /// titleText (CRISIS_Title), setupText (CRISIS_Setup), choice1Button / choice1Text
     /// (CRISIS_Choice_1), choice2Button / choice2Text (CRISIS_Choice_2), hintText (CRISIS_Hint).
     /// </summary>
     public sealed class CrisisModalUI : MonoBehaviour
     {
+        /// <summary>UIScreenStack built-in screen id (UIScreenRules.ScreenIdFor("CrisisModalUI")).</summary>
+        public const string ScreenIdValue = "crisis";
+
         /// <summary>Poll interval (unscaled seconds) used to notice a pending crisis or a blocker change.</summary>
         public const float PollSeconds = 0.25f;
 
@@ -113,8 +125,9 @@ namespace Underlord.UI
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
             // Legacy Input Manager enabled. Under New-only this is compiled out: use the choice
-            // buttons or Choose(0|1).
-            if (IsVisible)
+            // buttons or Choose(0|1). M-3: never resolve the crisis with 1 / 2 while another screen
+            // is open (this modal can sit under a runtime LiveOverlay panel) or on a close frame.
+            if (IsVisible && CanHandleLegacyKeys())
             {
                 if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) { Choose(0); return; }
                 if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) { Choose(1); return; }
@@ -192,12 +205,15 @@ namespace Underlord.UI
             Refresh();
         }
 
-        /// <summary>True while another modal screen holds the screen (minigame, dialogue, cycle report, away digest).</summary>
+        /// <summary>True while another modal screen holds the screen (any open UIScreenStack screen above the HUD: vendor / container / recipe / vehicle / map / phone LiveOverlay panels, War Room / Tribute / Busted / other Meta panels, Pause / Settings / Confirm System panels; plus minigame, dialogue, cycle report, away digest).</summary>
         public bool IsBlocked()
         {
             // Main menu hygiene: never pop the crisis modal over the Title screen / boot splash (a save auto-loaded at boot
             // can carry a pending crisis; it waits until the player is in the world).
             if (UIScreenRules.FrontMenuActive) return true;
+            // M-3: any open screen above the HUD layer blocks the modal (this modal's own "crisis" adapter excluded).
+            // A pending crisis waits here and the 4 Hz RefreshIfNeeded shows it once the screen closes.
+            if (BlockedByOpenScreen()) return true;
             if (MinigameDirector.IsActive) return true;
             DialogueRunner[] runners = FindObjectsByType<DialogueRunner>(FindObjectsInactive.Include);
             for (int i = 0; i < runners.Length; i++)
@@ -216,6 +232,64 @@ namespace Underlord.UI
                 if (digests[i] != null && digests[i].IsShowing) return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// M-3: true when any open UIScreenStack screen in a layer >= LiveOverlay is not this modal
+        /// itself (BuiltInScreenAdapter.Target == this, or a direct IScreen on this component).
+        /// </summary>
+        private bool BlockedByOpenScreen()
+        {
+            try
+            {
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                if (open == null) return false;
+                for (int i = 0; i < open.Count; i++)
+                {
+                    IScreen screen = open[i];
+                    if (screen == null) continue;
+                    if (screen.Layer < UILayer.LiveOverlay) continue;
+                    BuiltInScreenAdapter adapter = screen as BuiltInScreenAdapter;
+                    if (adapter != null && ReferenceEquals(adapter.Target, this)) continue;
+                    MonoBehaviour own = screen as MonoBehaviour;
+                    if (own != null && ReferenceEquals(own, this)) continue;
+                    return true;
+                }
+                return false;
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// M-3 legacy-key ownership gate: true only when the crisis modal is the sole open screen in
+        /// UIScreenStack (top of the stack, id "crisis", no other screen in a layer >= LiveOverlay) and
+        /// not on the frame another screen closed (UIScreenStack.ClosedThisFrame).
+        /// </summary>
+        private static bool CanHandleLegacyKeys()
+        {
+            try
+            {
+                if (UIScreenStack.ClosedThisFrame) return false;
+                if (UIScreenStack.TopScreenId != ScreenIdValue) return false;
+                if (UIScreenStack.CurrentLayer < UILayer.LiveOverlay) return false;
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                if (open == null) return false;
+                for (int i = 0; i < open.Count; i++)
+                {
+                    IScreen screen = open[i];
+                    if (screen == null) continue;
+                    if (screen.Layer < UILayer.LiveOverlay) continue;
+                    if ((screen.ScreenId ?? "") != ScreenIdValue) return false;
+                }
+                return true;
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
         }
 
         /// <summary>Programmatic wiring (prefab builder / tests): the seven nodes of section 21.6.</summary>

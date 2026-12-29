@@ -78,7 +78,17 @@ namespace Underlord.Gameplay
         [Tooltip("Fixed Resources/Characters model key (e.g. \"Char_griff_doyle\" for an NPC bond). When set, the body is that imported model with the custom name / height below; overrides the preset and the seeded custom recipe.")]
         [SerializeField] private string customModelKey = "";
 
+        [Header("Presence (NPC movement pass; only when this object has no NpcBrain)")]
+        [Tooltip("Turn the root smoothly to face the player when they come within facePlayerRange. Skipped when this object carries an NpcBrain (the brain owns facing, e.g. Darlene's WorkerBrain).")]
+        [SerializeField] private bool facePlayerInRange = true;
+        [Tooltip("Planar distance (m) within which the presenter turns to face the player.")]
+        [SerializeField] private float facePlayerRange = 3f;
+        [Tooltip("Degrees per second of the smooth face-the-player turn.")]
+        [SerializeField] private float faceTurnSpeedDeg = 300f;
+
         private ProceduralCharacter _character;
+        private NpcBrain _brain;
+        private bool _brainResolved;
 
         /// <summary>Preset this presenter builds (used when UseCustomRecipe is false).</summary>
         public NpcCharacterPreset Preset { get { return preset; } }
@@ -193,6 +203,32 @@ namespace Underlord.Gameplay
         private void Awake()
         {
             EnsureCharacter();
+        }
+
+        /// <summary>
+        /// Standing presence for dialogue NPCs without a brain (Randy, Shopkeeper, Rosa, the
+        /// recruits): turn the root smoothly toward a nearby player (shortest arc at
+        /// faceTurnSpeedDeg, yaw only). Cheap: one cached brain check, one planar distance test.
+        /// The presenter never moves the root; a brain on the same object (Darlene) owns facing.
+        /// </summary>
+        private void Update()
+        {
+            if (!facePlayerInRange) return;
+            if (!_brainResolved)
+            {
+                _brainResolved = true;
+                _brain = GetComponent<NpcBrain>();
+            }
+            if (_brain != null) return;
+            Transform player = NpcPlayerProbe.Player;
+            if (player == null) return;
+            float dx = player.position.x - transform.position.x;
+            float dz = player.position.z - transform.position.z;
+            float sqr = dx * dx + dz * dz;
+            if (sqr > facePlayerRange * facePlayerRange || sqr < 0.0001f) return;
+            float target = NpcMovementRules.YawToward(0f, 0f, dx, dz);
+            float next = NpcMovementRules.TurnStep(transform.eulerAngles.y, target, faceTurnSpeedDeg, Time.deltaTime);
+            transform.rotation = Quaternion.Euler(0f, next, 0f);
         }
 
         /// <summary>Builds the body once (idempotent). Returns the ProceduralCharacter or null.</summary>

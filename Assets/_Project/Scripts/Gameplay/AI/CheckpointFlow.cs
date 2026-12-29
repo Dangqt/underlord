@@ -205,6 +205,18 @@ namespace Underlord.Gameplay
             EnterCooldown();
         }
 
+        /// <summary>
+        /// Ends the standing checkpoint early (the spawner despawns it right away) and enters Cooldown.
+        /// Used when a search resolves (clean pass / arrest booked): the troopers step off instead of
+        /// standing in the player's way with a prompt that can never change. No-op unless State is Active.
+        /// </summary>
+        public bool EndActiveEarly()
+        {
+            if (State != CheckpointFlowState.Active) return false;
+            EnterCooldown();
+            return true;
+        }
+
         /// <summary>Advances the state machine by <paramref name="dt"/> seconds and returns what the spawner should do.</summary>
         public CheckpointStep Tick(float dt, CheckpointObservation obs)
         {

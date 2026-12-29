@@ -260,8 +260,8 @@ namespace Underlord.Core.Tests
             BottleStock stock = gm.Bottles[0];
             Assert.AreEqual(Slice.ProductBourbon, stock.productId);
             Assert.AreEqual(2, stock.ingredientIds.Count);
-            Assert.AreEqual("hot_sauce", stock.ingredientIds[0]);    // canonical order (ordinal sort)
-            Assert.AreEqual("pickle_juice", stock.ingredientIds[1]);
+            Assert.AreEqual("pickle_juice", stock.ingredientIds[0]);  // addition order preserved (not sorted)
+            Assert.AreEqual("hot_sauce", stock.ingredientIds[1]);
             Assert.AreEqual(120, stock.qualityPercent);
             Assert.AreEqual(1.2f, stock.Quality);
 
@@ -271,17 +271,20 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(Slice.ProductBourbon, roundTrip.productId);
             Assert.AreEqual(1.2f, roundTrip.quality);
             Assert.AreEqual(2, roundTrip.ingredientIds.Count);
-            Assert.AreEqual("hot_sauce", roundTrip.ingredientIds[0]);
-            Assert.AreEqual("pickle_juice", roundTrip.ingredientIds[1]);
+            Assert.AreEqual("pickle_juice", roundTrip.ingredientIds[0]);
+            Assert.AreEqual("hot_sauce", roundTrip.ingredientIds[1]);
 
             // Same computed bottle as the original batch at the same tick: price, effect, recipe key.
             MixResult original = MixCalculator.EvaluateAtTick(mixed, _cfg, _catalog, gm.State.tickIndex);
             MixResult fromBottle = MixCalculator.EvaluateAtTick(roundTrip, _cfg, _catalog, gm.State.tickIndex);
             Assert.IsTrue(original.valid, original.error);
             Assert.AreEqual(original.price, fromBottle.price);
-            Assert.AreEqual(31, fromBottle.price); // (18 + 5 + 3) * 1.2 = 31.2 -> 31
-            Assert.AreEqual(Slice.EffectBigHead, fromBottle.dominantEffectId);
+            Assert.AreEqual(31, fromBottle.price); // (18 + 5 + 3) * 1.2 = 31.2 -> 31 (no reaction pair)
+            // Slice fixture: pickle_juice and hot_sauce are both potency 80 -> first-added
+            // (pickle_juice) wins the tie (order rule O2), so the bottle stays Hoppy after the round-trip.
+            Assert.AreEqual(Slice.EffectHoppy, fromBottle.dominantEffectId);
             Assert.AreEqual(original.dominantIngredientId, fromBottle.dominantIngredientId);
+            Assert.AreEqual("pickle_juice", fromBottle.dominantIngredientId);
             Assert.AreEqual(MixCalculator.RecipeKey(mixed), MixCalculator.RecipeKey(roundTrip));
 
             // ... and sells through the normal Sell path with the same price and effect.
@@ -289,8 +292,8 @@ namespace Underlord.Core.Tests
             SaleResult sale = gm.Sell(gm.Bottles[0].ToMixedBatch());
             Assert.IsTrue(sale.success, sale.error);
             Assert.AreEqual(original.price, sale.price);
-            Assert.AreEqual(Slice.EffectBigHead, sale.dominantEffectId);
-            Assert.AreEqual("hot_sauce", sale.dominantIngredientId);
+            Assert.AreEqual(Slice.EffectHoppy, sale.dominantEffectId);
+            Assert.AreEqual("pickle_juice", sale.dominantIngredientId);
         }
 
         [Test]
@@ -298,23 +301,29 @@ namespace Underlord.Core.Tests
         {
             GameManager gm = Slice.NewGame();
             Assert.IsTrue(gm.AddBottle(new MixedBatch(Slice.ProductBourbon, new[] { "hot_sauce", "pickle_juice" }, 1.0f)).success);
-            Assert.IsTrue(gm.AddBottle(new MixedBatch(Slice.ProductBourbon, new[] { "pickle_juice", "hot_sauce" }, 1.0f)).success); // same recipe, other order -> merges
+            // Order-sensitive mixing: the reversed ingredient order is a DIFFERENT recipe -> its own stack.
+            Assert.IsTrue(gm.AddBottle(new MixedBatch(Slice.ProductBourbon, new[] { "pickle_juice", "hot_sauce" }, 1.0f)).success);
+            Assert.IsTrue(gm.AddBottle(new MixedBatch(Slice.ProductBourbon, new[] { "hot_sauce", "pickle_juice" }, 1.0f)).success);   // same recipe + order -> merges into stack 0
             Assert.IsTrue(gm.AddBottle(new MixedBatch(Slice.ProductBourbon, new[] { "hot_sauce" }, 1.0f)).success);               // other recipe -> new stack
             Assert.IsTrue(gm.AddBottle(Slice.ProductBourbon, 1.0f).success);                                                      // plain bottle -> new stack
             Assert.IsTrue(gm.AddBottle(new MixedBatch(Slice.ProductBourbon, new[] { "hot_sauce", "pickle_juice" }, 0.8f)).success); // other quality -> new stack
 
-            Assert.AreEqual(5, gm.BottleCount);
-            Assert.AreEqual(4, gm.Bottles.Count);
+            Assert.AreEqual(6, gm.BottleCount);
+            Assert.AreEqual(5, gm.Bottles.Count);
             Assert.AreEqual(2, gm.Bottles[0].count);
             Assert.AreEqual("hot_sauce", gm.Bottles[0].ingredientIds[0]);
             Assert.AreEqual("pickle_juice", gm.Bottles[0].ingredientIds[1]);
-            Assert.AreEqual(0, gm.Bottles[2].ingredientIds.Count);
+            Assert.AreEqual(1, gm.Bottles[1].count, "reversed order is its own stack");
+            Assert.AreEqual("pickle_juice", gm.Bottles[1].ingredientIds[0]);
+            Assert.AreEqual("hot_sauce", gm.Bottles[1].ingredientIds[1]);
+            Assert.AreEqual(0, gm.Bottles[3].ingredientIds.Count);
 
-            Assert.AreEqual(2, gm.BottleCountOf(Slice.ProductBourbon, 1.0f, new[] { "pickle_juice", "hot_sauce" }));
+            Assert.AreEqual(2, gm.BottleCountOf(Slice.ProductBourbon, 1.0f, new[] { "hot_sauce", "pickle_juice" }), "exact order match");
+            Assert.AreEqual(1, gm.BottleCountOf(Slice.ProductBourbon, 1.0f, new[] { "pickle_juice", "hot_sauce" }), "reversed order is another recipe");
             Assert.AreEqual(1, gm.BottleCountOf(Slice.ProductBourbon, 1.0f, new[] { "hot_sauce" }));
             Assert.AreEqual(1, gm.BottleCountOf(Slice.ProductBourbon, 1.0f, new string[0])); // plain
             Assert.AreEqual(0, gm.BottleCountOf(Slice.ProductBourbon, 0.8f, new[] { "hot_sauce" })); // that recipe is only at 1.0
-            Assert.AreEqual(4, gm.BottleCountOf(Slice.ProductBourbon, 1.0f)); // every recipe at 1.0 (2 + 1 + 1)
+            Assert.AreEqual(5, gm.BottleCountOf(Slice.ProductBourbon, 1.0f)); // every recipe at 1.0 (2 + 1 + 1 + 1)
             Assert.AreEqual(1, gm.BottleCountOf(Slice.ProductBourbon, 0.8f));
 
             // Front of the inventory goes first and carries its recipe.
@@ -375,8 +384,8 @@ namespace Underlord.Core.Tests
             Assert.IsNotNull(stock);
             Assert.AreEqual(1, stock.count);
             Assert.AreEqual(80, stock.qualityPercent);
-            Assert.AreEqual("hot_sauce", stock.ingredientIds[0]);
-            Assert.AreEqual("pickle_juice", stock.ingredientIds[1]);
+            Assert.AreEqual("pickle_juice", stock.ingredientIds[0]); // addition order preserved (no sort)
+            Assert.AreEqual("hot_sauce", stock.ingredientIds[1]);
             Assert.IsNull(BottleStock.FromMixedBatch(null));
             Assert.IsNull(BottleStock.FromMixedBatch(new MixedBatch()));
             Assert.AreEqual(80, BottleStock.QualityPercentOf(0.8f));
@@ -387,6 +396,8 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(BottleStock.TryFromMixedBatch(batch, _cfg, out validated));
             Assert.AreEqual(80, validated.qualityPercent);
             Assert.AreEqual(2, validated.ingredientIds.Count);
+            Assert.AreEqual("pickle_juice", validated.ingredientIds[0], "validated conversion keeps addition order");
+            Assert.AreEqual("hot_sauce", validated.ingredientIds[1]);
             Assert.IsFalse(BottleStock.TryFromMixedBatch(new MixedBatch(Slice.ProductBourbon, new[] { "hot_sauce" }, 0.9f), _cfg, out validated)); // bad quality
             Assert.IsFalse(BottleStock.TryFromMixedBatch(new MixedBatch(Slice.ProductBourbon, new[] { "hot_sauce", null }, 1.0f), _cfg, out validated)); // null ingredient id
             Assert.IsFalse(BottleStock.TryFromMixedBatch(new MixedBatch(Slice.ProductBourbon, new[] { "hot_sauce", "pickle_juice", "cough_syrup", "energy_drink", "chili_honey" }, 1.0f), _cfg, out validated)); // 5 > max 4 (L6 raised the config cap to 4 for the Legend line)
@@ -794,15 +805,17 @@ namespace Underlord.Core.Tests
                 new BottleStock("bourbon", 100, 2),                                     // plain, stays at index 0
                 new BottleStock(null, 80, 1),                                           // productId fixed to ""
                 new BottleStock("bourbon", 100, 3),                                     // plain duplicate of index 0 -> merged (2 + 3 = 5), removed
-                new BottleStock("bourbon", new[] { "pickle_juice", "hot_sauce" }, 100, 1), // mixed -> own stack, ingredients sorted
-                new BottleStock("bourbon", new[] { "hot_sauce", "pickle_juice", null }, 100, 2), // same recipe (+ a null id) -> merged (1 + 2 = 3)
+                new BottleStock("bourbon", new[] { "pickle_juice", "hot_sauce" }, 100, 1), // mixed, order kept: [pickle_juice, hot_sauce]
+                new BottleStock("bourbon", new[] { "pickle_juice", "hot_sauce", null }, 100, 2), // same order (+ a null id) -> merged (1 + 2 = 3)
+                new BottleStock("bourbon", new[] { "hot_sauce", "pickle_juice" }, 100, 4), // reversed order = a DIFFERENT recipe -> own stack, not merged
+                new BottleStock("bourbon", new[] { "hot_sauce", "", "pickle_juice" }, 100, 1), // same reversed order (+ an empty id) -> merges into the reversed stack (4 + 1 = 5)
                 new BottleStock("bourbon", 120, 0),                                     // zero count -> dropped
                 new BottleStock("bourbon", 100, -4)                                     // negative count -> dropped
             };
 
             BottleStocks.Normalise(list);
 
-            Assert.AreEqual(3, list.Count);
+            Assert.AreEqual(4, list.Count);
             Assert.AreEqual("bourbon", list[0].productId);
             Assert.AreEqual(100, list[0].qualityPercent);
             Assert.AreEqual(5, list[0].count);
@@ -813,8 +826,11 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("bourbon", list[2].productId);
             Assert.AreEqual(3, list[2].count);
             Assert.AreEqual(2, list[2].ingredientIds.Count);
-            Assert.AreEqual("hot_sauce", list[2].ingredientIds[0]); // canonical order
-            Assert.AreEqual("pickle_juice", list[2].ingredientIds[1]);
+            Assert.AreEqual("pickle_juice", list[2].ingredientIds[0]); // stored addition order preserved
+            Assert.AreEqual("hot_sauce", list[2].ingredientIds[1]);
+            Assert.AreEqual(5, list[3].count, "reversed order stays a separate stack");
+            Assert.AreEqual("hot_sauce", list[3].ingredientIds[0]); // null/empty dropped, order kept
+            Assert.AreEqual("pickle_juice", list[3].ingredientIds[1]);
         }
     }
 }

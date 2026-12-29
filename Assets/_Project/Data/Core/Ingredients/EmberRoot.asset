@@ -22,3 +22,5 @@ MonoBehaviour:
   liquidColor: {r: 0.8784314, g: 0.3764706, b: 0.16862746, a: 1}
   bottlePrefab: {fileID: 0}
   pourSfx: {fileID: 8300000, guid: 8c89cadaa579f4d808d38808bc4228f7, type: 3}
+  reactionPartnerId: chili_honey
+  reactionBonusValue: 4

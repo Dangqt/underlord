@@ -165,7 +165,7 @@ namespace Underlord.Core.Tests
         {
             Assert.AreEqual("SIT-DOWN", SyndicateFormat.SitDownKicker);
             Assert.AreEqual("[1-6] move · [Enter] confirm · [Esc] walk out", SyndicateFormat.SitDownHint);
-            Assert.AreEqual("[Enter] Close", SyndicateFormat.SitDownResultHint);
+            Assert.AreEqual("[Enter] close", SyndicateFormat.SitDownResultHint);
             Assert.AreEqual("Deadlock — neither of you blinks", SyndicateFormat.SitDownDeadlockLine);
             Assert.AreEqual("The boss isn't coming. The coffee's on you.", SyndicateFormat.SitDownNoOpponentLine);
             Assert.AreEqual("In the capital we don't shout, we sign. Let's see which of us brought a pen.", SyndicateFormat.SitDownOpeningLine("kingpin"));
@@ -390,7 +390,7 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Day 214 · 8 cities · $412,000 dirty earned · case file 60%", SyndicateFormat.EndingStatsLine(214, 8, 412000, 12, 20));
             Assert.AreEqual("Day 1 · 1 city · $0 dirty earned · case file 0%", SyndicateFormat.EndingStatsLine(1, 1, 0, 0, 20));
             Assert.AreEqual("Day 1 · 0 cities · $0 dirty earned · case file 0%", SyndicateFormat.EndingStatsLine(0, 0, -5, 0, 0));
-            Assert.AreEqual("[Enter] Return to title", SyndicateFormat.EndingHint);
+            Assert.AreEqual("[Enter] return to title", SyndicateFormat.EndingHint);
             Assert.AreEqual("Return to the title", SyndicateFormat.EndingReturnLabel);
         }
 

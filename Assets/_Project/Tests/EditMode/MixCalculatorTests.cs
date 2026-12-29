@@ -179,21 +179,40 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
-        public void DominantEffect_TieBreaksDeterministically()
+        public void DominantEffect_TieBreak_FirstAddedWins()
         {
-            // hot_sauce (80, big_head) vs pickle_juice (80, hoppy): effectId "big_head" < "hoppy" -> hot_sauce
+            // hot_sauce (80, big_head) vs pickle_juice (80, hoppy): equal potency -> the ingredient
+            // added FIRST stays dominant (order rule O2; no effectId/id comparison any more).
             MixResult a = Eval(Batch(1.0f, "hot_sauce", "pickle_juice"), 1.0f);
             MixResult b = Eval(Batch(1.0f, "pickle_juice", "hot_sauce"), 1.0f);
             Assert.AreEqual("hot_sauce", a.dominantIngredientId);
-            Assert.AreEqual("hot_sauce", b.dominantIngredientId);
-            Assert.AreEqual(Slice.EffectBigHead, b.dominantEffectId);
+            Assert.AreEqual(Slice.EffectBigHead, a.dominantEffectId);
+            Assert.AreEqual("pickle_juice", b.dominantIngredientId);
+            Assert.AreEqual(Slice.EffectHoppy, b.dominantEffectId);
+            Assert.AreEqual("dominant_tie", a.orderRuleId);
+            Assert.AreEqual("dominant_tie", b.orderRuleId);
+            Assert.IsTrue(a.orderNote.Contains("Hot Sauce added first"), a.orderNote);
+            Assert.IsTrue(b.orderNote.Contains("Pickle Juice added first"), b.orderNote);
+            // Neither order fires a reaction pair, so the value side is identical.
+            Assert.AreEqual(0, a.orderBonusValue);
+            Assert.AreEqual(0, b.orderBonusValue);
+            Assert.AreEqual(a.price, b.price);
 
-            // chili_honey (80, big_head) vs hot_sauce (80, big_head): same effect, id "chili_honey" < "hot_sauce" -> chili_honey
+            // chili_honey (80, big_head) vs hot_sauce (80, big_head): same effect, first added wins
+            // the dominant ingredient too; and only chili_honey BEFORE hot_sauce fires the
+            // Slow Burn reaction (+6 in the Slice fixture).
             MixResult c = Eval(Batch(1.0f, "hot_sauce", "chili_honey"), 1.0f);
             MixResult d = Eval(Batch(1.0f, "chili_honey", "hot_sauce"), 1.0f);
-            Assert.AreEqual("chili_honey", c.dominantIngredientId);
+            Assert.AreEqual("hot_sauce", c.dominantIngredientId);
             Assert.AreEqual("chili_honey", d.dominantIngredientId);
             Assert.AreEqual(Slice.EffectBigHead, c.dominantEffectId);
+            Assert.AreEqual(Slice.EffectBigHead, d.dominantEffectId);
+            Assert.AreEqual(0, c.orderBonusValue);
+            Assert.AreEqual(6, d.orderBonusValue);
+            Assert.AreEqual(30, c.price); // 18 + 5 + 7 = 30
+            Assert.AreEqual(36, d.price); // 18 + 5 + 7 + 6 = 36
+            Assert.AreEqual("reaction,dominant_tie", d.orderRuleId);
+            Assert.AreEqual("Reaction: Chili Honey before Hot Sauce (+$6); Tie: Chili Honey added first sets the dominant effect", d.orderNote);
         }
 
         [Test]
@@ -257,12 +276,19 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
-        public void RecipeKey_IsOrderIndependent_AndIgnoresQuality()
+        public void RecipeKey_PreservesAdditionOrder_AndIgnoresQuality()
         {
+            // Order-sensitive mixing: [pickle_juice, hot_sauce] and [hot_sauce, pickle_juice] are
+            // different recipes (a reordered recipe earns its own first-sale XP).
             string a = MixCalculator.RecipeKey(Batch(0.8f, "pickle_juice", "hot_sauce"));
             string b = MixCalculator.RecipeKey(Batch(1.2f, "hot_sauce", "pickle_juice"));
-            Assert.AreEqual(a, b);
-            Assert.AreEqual("bourbon|hot_sauce,pickle_juice", a);
+            Assert.AreEqual("bourbon|pickle_juice,hot_sauce", a);
+            Assert.AreEqual("bourbon|hot_sauce,pickle_juice", b);
+            Assert.AreNotEqual(a, b);
+
+            // Quality is still not part of the key: same order, other quality -> same key.
+            string sameOrderOtherQuality = MixCalculator.RecipeKey(Batch(1.0f, "pickle_juice", "hot_sauce"));
+            Assert.AreEqual(a, sameOrderOtherQuality);
 
             string plainA = MixCalculator.RecipeKey(Batch(1.0f));
             string plainB = MixCalculator.RecipeKey(Batch(0.8f));

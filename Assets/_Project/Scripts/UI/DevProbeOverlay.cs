@@ -399,10 +399,10 @@ namespace Underlord.UI
                 TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 12f, -8f, PanelWidth - 24f, 24f);
             _rigLine = UiKit.MakeText(_panel.transform, RigName, "", 15, UiKit.Cream, false,
                 TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 12f, -32f, PanelWidth - 24f, 20f);
-            _keys = UiKit.MakeText(_panel.transform, KeysName, DevProbeFormat.KeysLighting, 13, UiKit.Muted, false,
-                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 12f, -54f, PanelWidth - 24f, 18f);
-            _keysCash = UiKit.MakeText(_panel.transform, KeysCashName, DevProbeFormat.KeysActions, 13, UiKit.Muted, false,
-                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 12f, -72f, PanelWidth - 24f, 18f);
+            _keys = UiKit.MakeText(_panel.transform, KeysName, DevProbeFormat.KeysLighting, 15, UiKit.Muted, false,
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 12f, -54f, PanelWidth - 24f, 20f);
+            _keysCash = UiKit.MakeText(_panel.transform, KeysCashName, DevProbeFormat.KeysActions, 15, UiKit.Muted, false,
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 12f, -76f, PanelWidth - 24f, 20f);
             _statusLine = UiKit.MakeText(_panel.transform, StatusName, _status, 13, UiKit.Green, false,
                 TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 12f, -94f, PanelWidth - 24f, 18f);
 

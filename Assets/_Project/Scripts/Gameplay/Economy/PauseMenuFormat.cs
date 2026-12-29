@@ -21,12 +21,29 @@ namespace Underlord.UI
     /// Location line: "Day 3 · 14:00 · Ashford" (city omitted when empty).
     /// Save feedback: "Saved · Day 3, 14:00" / "Save failed — &lt;SaveSystem.LastError&gt;".
     /// Unwired-row feedback (muted): "No saves yet." (Load Game) / "Settings unavailable." (Settings).
+    /// Controls legend: ControlsLine1 / ControlsLine2 / ControlsLegend (two muted 17 px lines in PAUSE_Controls).
     /// </summary>
     public static class PauseMenuFormat
     {
         public const string Kicker = "PAUSED";
         public const string Title = "Take a breath.";
-        public const string Hint = "[W/S] Select · [Enter] Confirm · [Esc] Resume";
+        public const string Hint = "[W/S] select · [Enter] confirm · [Esc] resume";
+
+        // Compact in-game controls legend (PAUSE_Controls, two 17 px muted lines under the hint area).
+        // Every key here exists in code: E Interact (PlayerControls "Interact"); Tab phone
+        // (PhoneController.toggleKey); M map (WorldMapController.toggleKey); R War Room
+        // (WarRoomUI.toggleKey); J Charter Board (CharterBoardHotkey.openKey); O Contacts & Web
+        // (ContactsDossierHotkey.openKey); K Property & Handler Clipboard (StaffClipboardHotkey.openKey);
+        // V The Reading (ReadingHotkey.toggleKey); Esc pause (this menu); at the still hold X pour
+        // (MixStationInput "Pour" held) / tap S shake (MixStationInput "Shake" press: begin, then lock).
+        // Each line is <= 80 chars (measured 590.5 px / 564.0 px in Arial 17 regular, inside the
+        // 640 px PAUSE_Controls box on the 760 px PAUSE_Frame).
+        public const string ControlsLine1 = "[E] Interact · [Tab] Phone · [M] Map · [R] War Room · [J] Charter · [O] Contacts";
+        public const string ControlsLine2 = "[K] Clipboard · [V] Reading · [Esc] Pause · Still: hold [X] pour, tap [S] shake";
+        /// <summary>Both legend lines joined by a newline (what PAUSE_Controls renders).</summary>
+        public const string ControlsLegend = ControlsLine1 + "\n" + ControlsLine2;
+        /// <summary>Max chars per legend line (fit budget for the 640 px box at 17 px).</summary>
+        public const int ControlsMaxLineChars = 80;
 
         public const string ResumeLabel = "Resume";
         public const string SaveLabel = "Save Game";

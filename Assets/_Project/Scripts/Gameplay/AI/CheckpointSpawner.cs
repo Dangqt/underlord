@@ -352,13 +352,36 @@ namespace Underlord.Gameplay
 
             _root = root;
             _search = search;
+            if (_search != null)
+            {
+                _search.Resolved -= OnSearchResolved;
+                _search.Resolved += OnSearchResolved;
+            }
             _troopers.Clear();
             _troopers.AddRange(brains);
             return true;
         }
 
+        /// <summary>
+        /// A search resolved on the standing checkpoint: a clean pass ("passed") or an arrest ("caught")
+        /// ends the checkpoint - the troopers leave instead of blocking the street with a prompt that
+        /// never changes. Resisting ("resisted_wanted") keeps the checkpoint (the troopers give chase).
+        /// </summary>
+        private void OnSearchResolved(FriskResult result)
+        {
+            if (result == null) return;
+            string outcome = result.outcome ?? "";
+            if (outcome != "passed" && outcome != "caught") return;
+            _flow.EndActiveEarly();
+            DespawnActive();
+        }
+
         private void DespawnActive()
         {
+            if (_search != null)
+            {
+                _search.Resolved -= OnSearchResolved;
+            }
             if (_root != null)
             {
                 Destroy(_root);
@@ -439,29 +462,58 @@ namespace Underlord.Gameplay
             return (float)Math.Sqrt(dx * dx + dz * dz);
         }
     }
-
     /// <summary>
     /// Trooper brain at a checkpoint (NpcBrain subclass, same FSM as every NPC):
-    ///   Idle   - standing at the spot (No checkpoint chase: investigating or clear street check).
-    ///   Travel - pursuing a wanted player: NavMesh destination = player position, re-issued when
+    ///   Idle   - standing at the post (no chase: investigating or a clear street check). Looks
+    ///            around idly, turns smoothly to face a nearby player.
+    ///   Travel - pursuing a wanted player: NavMesh destination = a braking distance short of the
+    ///            player (NpcMovementRules.ApproachStoppingDistance: 1.2..1.5 m) re-issued when
     ///            the path finished or the player moved more than repathDistance from the last
-    ///            destination; stops and faces the player when within searchRange.
-    ///   Work   - player in range: stopped, turning to face the player.
+    ///            issued target; stops and faces the player when within searchRange.
+    ///   Work   - player in range: stopped, turning smoothly to face the player.
+    /// Standing presence / give-way (movement pass): while standing (Idle / Work) the trooper
+    /// turns smoothly toward the player when within facePlayerRange, otherwise plays the cheap
+    /// idle look-around. If the player presses closer than giveWayRadius the trooper takes one
+    /// sideways step (perpendicular to the player's approach, away from the checkpoint centre so
+    /// the two troopers spread), holds that spot while the player stays close, then walks back to
+    /// the post it was placed at - no per-frame re-aiming, so it never jitters. YieldToPlayer is
+    /// off: a pursuing trooper approaches the player on purpose up to its stop distance.
     /// SetMode(chase, alert) is called by CheckpointSpawner every Tick from the pure CheckpointFlow
     /// flags (chase = wanted / wanted_dead_or_alive and out of range; alert = player within range).
-    /// The brain never moves the root by hand (SetDestination / StopMoving + a yaw-only facing
-    /// rotation) and never reads or writes game state.
+    /// The brain never moves the root by hand (SetDestination / StopMoving + yaw-only smooth
+    /// facing) and never reads or writes game state.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class CheckpointTrooperBrain : NpcBrain
     {
         [Tooltip("The player moved this far (metres, planar) from the last chase destination -> re-issue SetDestination.")]
         [SerializeField] private float repathDistance = 0.75f;
+        [Tooltip("Chase braking deceleration (m/s^2) for NpcMovementRules.ApproachStoppingDistance.")]
+        [SerializeField] private float chaseBraking = 6f;
+        [Tooltip("Minimum chase stop distance (metres) kept from the player.")]
+        [SerializeField] private float chaseMinStop = 1.2f;
+        [Tooltip("Maximum chase stop distance (metres) kept from the player.")]
+        [SerializeField] private float chaseMaxStop = 1.5f;
+        [Tooltip("While standing: turn to face the player within this planar distance (metres).")]
+        [SerializeField] private float facePlayerRange = 4f;
+        [Tooltip("While standing: the player closer than this (metres) makes the trooper step aside.")]
+        [SerializeField] private float giveWayRadius = 0.8f;
+        [Tooltip("How far (metres) the trooper steps sideways when the player pushes past.")]
+        [SerializeField] private float giveWayStep = 0.55f;
+        [Tooltip("Minimum seconds at the side spot before walking back to the post (and only once the player is clear).")]
+        [SerializeField] private float giveWayHoldSec = 1.2f;
 
         private Transform _player;
         private float _searchRange = 3f;
         private bool _hasDestination;
         private Vector3 _lastDestination;
+        private Vector3 _lastPlayer;
+        private Vector3 _post;
+        private bool _giveWay;
+        private bool _giveWayAtSpot;
+        private float _giveWayElapsed;
+        private Vector3 _giveWayPoint;
+        private bool _holding;
 
         /// <summary>Distance (metres, planar) within which a pursuing trooper stops and faces the player.</summary>
         public float SearchRange { get { return _searchRange; } }
@@ -472,8 +524,16 @@ namespace Underlord.Gameplay
         /// <summary>True while standing alert and facing the player (Work).</summary>
         public bool IsAlert { get { return State == NpcState.Work; } }
 
+        /// <summary>True while the trooper has stepped aside for a player pushing past (until it is back on its post).</summary>
+        public bool IsGivingWay { get { return _giveWay; } }
+
+        /// <summary>Post the trooper was placed at (where it returns after stepping aside).</summary>
+        public Vector3 Post { get { return _post; } }
+
         protected override void OnAwake()
         {
+            YieldToPlayer = false;
+            _post = transform.position;
             ChangeState(NpcState.Idle);
         }
 
@@ -483,6 +543,8 @@ namespace Underlord.Gameplay
             _player = player;
             _searchRange = searchRangeMetres > 0f ? searchRangeMetres : 3f;
             WalkSpeed = chaseMetersPerSecond > 0f ? chaseMetersPerSecond : 1.6f;
+            _post = transform.position;
+            ResetGiveWay();
         }
 
         /// <summary>Director hook (every Tick while the checkpoint is active): chase = walk to the player (Travel), alert = stand and face the player (Work), neither = Idle.</summary>
@@ -510,13 +572,13 @@ namespace Underlord.Gameplay
         {
             if (state == NpcState.Travel)
             {
+                ResetGiveWay();
                 _hasDestination = false;
                 MoveTowardPlayer(true);
             }
             else if (state == NpcState.Work)
             {
                 StopMoving();
-                FacePlayer();
             }
             else if (state == NpcState.Idle)
             {
@@ -528,51 +590,146 @@ namespace Underlord.Gameplay
         {
             if (state == NpcState.Travel)
             {
-                if (_player == null)
-                {
-                    StopMoving();
-                    return;
-                }
-                if (PlanarDistance(transform.position, _player.position) <= _searchRange)
-                {
-                    StopMoving();
-                    FacePlayer();
-                    return;
-                }
-                bool arrived = HasArrived();
-                bool moved = _hasDestination && PlanarDistance(_lastDestination, _player.position) >= repathDistance;
-                if (arrived || moved) MoveTowardPlayer(false);
+                UpdatePursuit();
             }
-            else if (state == NpcState.Work)
+            else if (state == NpcState.Work || state == NpcState.Idle)
             {
-                FacePlayer();
+                UpdateStanding(TickDelta);
             }
+        }
+
+        /// <summary>Chase: follow the player, but hold a braking distance short and stop at searchRange.</summary>
+        private void UpdatePursuit()
+        {
+            if (_player == null)
+            {
+                if (_hasDestination) StopMoving();
+                _hasDestination = false;
+                return;
+            }
+            float distance = FlatDistance(transform.position, _player.position);
+            if (distance <= _searchRange)
+            {
+                if (_hasDestination || !_holding)
+                {
+                    StopMoving();
+                    _holding = true;
+                }
+                _hasDestination = false;
+                return;
+            }
+            _holding = false;
+            if (!_hasDestination)
+            {
+                MoveTowardPlayer(true);
+                return;
+            }
+            bool arrived = HasArrived();
+            bool moved = FlatDistance(_lastPlayer, _player.position) >= repathDistance;
+            if (arrived || moved) MoveTowardPlayer(false);
+        }
+
+        /// <summary>Standing (Idle / Work): give-way step, else face the player / idle look-around.</summary>
+        private void UpdateStanding(float dt)
+        {
+            Transform player = _player != null ? _player : NpcPlayerProbe.Player;
+            if (player == null)
+            {
+                IdleLookAround(dt);
+                return;
+            }
+            float dist = FlatDistance(transform.position, player.position);
+            if (_giveWay)
+            {
+                _giveWayElapsed += dt;
+                if (!_giveWayAtSpot && HasArrived()) _giveWayAtSpot = true;
+                if (_giveWayAtSpot && _giveWayElapsed >= giveWayHoldSec && dist > giveWayRadius * 1.5f)
+                {
+                    // Player is clear: walk back to the post.
+                    _giveWay = false;
+                    _giveWayAtSpot = false;
+                    SetDestination(_post);
+                    return;
+                }
+                if (_giveWayAtSpot)
+                {
+                    if (dist <= facePlayerRange) FacePoint(player.position, dt);
+                    else IdleLookAround(dt);
+                }
+                return;
+            }
+            if (dist < giveWayRadius && TryBeginGiveWay(player)) return;
+            if (dist <= facePlayerRange) FacePoint(player.position, dt);
+            else IdleLookAround(dt);
+        }
+
+        /// <summary>One sideways step away from the player's approach (spreads the two troopers); never re-aimed while active.</summary>
+        private bool TryBeginGiveWay(Transform player)
+        {
+            Vector3 from = transform.position;
+            float dx = player.position.x - from.x;
+            float dz = player.position.z - from.z;
+            float d = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (d < 0.01f) return false;
+            float sx = -dz / d;
+            float sz = dx / d;
+            Transform root = transform.parent;
+            if (root != null)
+            {
+                float rx = from.x - root.position.x;
+                float rz = from.z - root.position.z;
+                if (rx * sx + rz * sz < 0f)
+                {
+                    sx = -sx;
+                    sz = -sz;
+                }
+            }
+            Vector3 candidate = new Vector3(from.x + sx * giveWayStep, from.y, from.z + sz * giveWayStep);
+            Vector3 sampled;
+            if (!SampleNavMesh(candidate, out sampled, 1.0f)) return false;
+            if (FlatDistance(sampled, player.position) <= d + 0.1f) return false;
+            _giveWay = true;
+            _giveWayAtSpot = false;
+            _giveWayElapsed = 0f;
+            _giveWayPoint = sampled;
+            SetDestination(sampled);
+            return true;
+        }
+
+        private void ResetGiveWay()
+        {
+            _giveWay = false;
+            _giveWayAtSpot = false;
+            _giveWayElapsed = 0f;
         }
 
         private void MoveTowardPlayer(bool force)
         {
             if (_player == null) return;
-            Vector3 target = _player.position;
-            if (!force && _hasDestination && PlanarDistance(_lastDestination, target) < repathDistance) return;
+            Vector3 playerPos = _player.position;
+            float dx = playerPos.x - transform.position.x;
+            float dz = playerPos.z - transform.position.z;
+            float dist = (float)Math.Sqrt(dx * dx + dz * dz);
+            float stop = NpcMovementRules.ApproachStoppingDistance(WalkSpeed, chaseBraking, chaseMinStop, chaseMaxStop);
+            if (dist <= stop + 0.05f)
+            {
+                // Inside the stop ring: hold position instead of walking into the player.
+                if (_hasDestination || !_holding)
+                {
+                    StopMoving();
+                    _holding = true;
+                }
+                _hasDestination = false;
+                return;
+            }
+            float k = (dist - stop) / dist;
+            Vector3 target = new Vector3(transform.position.x + dx * k, playerPos.y, transform.position.z + dz * k);
+            if (!force && _hasDestination && FlatDistance(_lastDestination, target) < repathDistance) return;
             _lastDestination = target;
+            _lastPlayer = playerPos;
             _hasDestination = true;
+            _holding = false;
             SetDestination(target);
-        }
-
-        private void FacePlayer()
-        {
-            if (_player == null) return;
-            Vector3 to = _player.position - transform.position;
-            to.y = 0f;
-            if (to.sqrMagnitude < 0.0001f) return;
-            transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up);
-        }
-
-        private static float PlanarDistance(Vector3 a, Vector3 b)
-        {
-            float dx = a.x - b.x;
-            float dz = a.z - b.z;
-            return (float)Math.Sqrt(dx * dx + dz * dz);
         }
     }
 }

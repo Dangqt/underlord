@@ -51,17 +51,17 @@ namespace Underlord.Core.Tests
 
         private static readonly string[] ExpectedDetails =
         {
-            "Hardware Store counter — base $10, then the mix-ins.",
-            "Hold X to pour, S to shake, E to collect; customers come to the till.",
+            "Hardware Store: W/A/S/D pick, Enter buy. Base bourbon $10, then the mix-ins.",
+            "Alley still: E loads the base and collects, hold X to pour, tap S to shake; sell at the till.",
             "Sell bottles — dirty cash stops at the cap until you own a front.",
             "Darlene keeps the Rusty Spur's back room. Cut her in, or earn her respect.",
             "Press E at the crate behind the Rusty Spur bar.",
             "Randy tends the bar. Intimidate him, cut him in, or charm him.",
-            "Sleep in your motel bed to reach the next morning.",
+            "Sleep in your motel bed (E) to reach the next morning.",
             "Clean cash only. The bosses back East are watching.",
             "Buy the motel HQ and enough sites to flip the city.",
             "XP comes from sales, first recipes, buyouts and the tribute.",
-            "Red Mesa is across the Heartland Corridor.",
+            "Press M, pick a city with A/D, then Enter to travel.",
             "Same rule: HQ plus 60% of the businesses, then assign your underling there.",
             "Eight cities, five verticals, a machine that runs without you. (North Star — not built yet.)"
         };
@@ -156,6 +156,9 @@ namespace Underlord.Core.Tests
                 Assert.AreEqual(ExpectedAutonomy[i], step.AutonomyLabel, step.Id + " autonomy label");
                 Assert.IsTrue(seen.Add(step.Id), "duplicate step id " + step.Id);
                 Assert.IsTrue(step.Title.Length > 0 && step.Detail.Length > 0 && step.AutonomyLabel.Length > 0, step.Id + " has empty copy");
+                // HUD_Story_Title is 326x44 @ 20px (2 lines, ~64 chars); HUD_Story_Detail is 326x56 @ 15px (3 lines, ~100 chars).
+                Assert.LessOrEqual(step.Title.Length, 64, step.Id + " title fits the story card");
+                Assert.LessOrEqual(step.Detail.Length, 100, step.Id + " detail hint fits the story card");
                 Assert.AreSame(step, StoryRules.StepAt(i));
             }
             Assert.IsNull(StoryRules.StepAt(-1));

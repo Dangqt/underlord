@@ -89,6 +89,9 @@ namespace Underlord.UI
         public const string RefuelLabelNodeName = "VEHICLE_RefuelPill_Label";
         public const string FeedbackNodeName = "VEHICLE_Feedback";
         public const string HintNodeName = "VEHICLE_Hint";
+        /// <summary>Visible exit pill top-right of the panel (same action as Esc): "Close".</summary>
+        public const string CloseNodeName = "VEHICLE_Close";
+        public const string CloseLabelNodeName = "VEHICLE_Close_Label";
 
         private static readonly KeyCode[] ScreenKeys = new KeyCode[]
         {
@@ -120,6 +123,7 @@ namespace Underlord.UI
         private readonly List<RowCell> _rowCells = new List<RowCell>();
         private List<VehicleDestinationRow> _rows = new List<VehicleDestinationRow>();
         private GameObject _panel;
+        private Button _closeButton;
         private Text _kickerText;
         private Text _titleText;
         private Image _fuelTrack;
@@ -439,9 +443,18 @@ namespace Underlord.UI
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, false);
 
             _kickerText = UiKit.MakeText(_panel.transform, KickerNodeName, "", 13, UiKit.Amber, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 28f, -20f, 764f, 20f);
+                0f, 1f, 0f, 1f, 28f, -20f, 600f, 20f);
             _titleText = UiKit.MakeText(_panel.transform, TitleNodeName, "", 28, UiKit.Cream, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 28f, -42f, 764f, 38f);
+                0f, 1f, 0f, 1f, 28f, -42f, 620f, 38f);
+            // Visible exit: "Close" pill top-right of the panel (Esc also closes).
+            Image closeChip = UiKit.MakeSizedImage(_panel.transform, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -24f, -14f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
+            _closeButton.onClick.AddListener(HandleCloseClicked);
 
             _fuelTrack = UiKit.MakeSizedImage(_panel.transform, FuelBarNodeName, UiKit.Round8(), new Color(UiKit.Bg.r, UiKit.Bg.g, UiKit.Bg.b, 0.85f),
                 0f, 1f, 0f, 1f, FuelBarX, FuelBarY, FuelBarWidth, FuelBarHeight, false);
@@ -470,8 +483,8 @@ namespace Underlord.UI
 
             _feedbackText = UiKit.MakeText(_panel.transform, FeedbackNodeName, "", 16, UiKit.Green, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 28f, -552f, 764f, 24f);
-            _hintText = UiKit.MakeText(_panel.transform, HintNodeName, VehicleFormat.Hint, 14, UiKit.Muted, false, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 28f, -580f, 764f, 20f);
+            _hintText = UiKit.MakeText(_panel.transform, HintNodeName, VehicleFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 28f, -580f, 764f, 24f);
 
             SetActiveSafe(_panel, false);
         }
@@ -508,6 +521,11 @@ namespace Underlord.UI
                 0f, 0f, 0f, 0f, 0f, 0f, w, h);
             UiKit.Stretch(UiKit.RectOf(labelText.gameObject));
             return img;
+        }
+
+        private void HandleCloseClicked()
+        {
+            Close();
         }
 
         private void HandleDriveClicked()

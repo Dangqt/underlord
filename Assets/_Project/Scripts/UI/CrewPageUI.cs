@@ -45,7 +45,7 @@ namespace Underlord.UI
         [SerializeField] private GameObject crewPage;
         [SerializeField] private Text crewTitle;       // PHONE_Crew_Title ("CREW")
         [SerializeField] private Text emptyText;       // PHONE_Crew_Empty ("No crew yet — …")
-        [SerializeField] private Text hintText;        // PHONE_Crew_Hint ("C — close crew")
+        [SerializeField] private Text hintText;        // PHONE_Crew_Hint ("[C] close crew")
 
         [Header("Row 1")]
         [SerializeField] private GameObject row1Root;

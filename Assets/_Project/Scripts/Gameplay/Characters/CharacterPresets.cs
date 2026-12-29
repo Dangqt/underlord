@@ -15,6 +15,10 @@ namespace Underlord.Gameplay.Characters
     ///   Cop         "Officer"   1.84 m  average square  short       moustache   cop_cap        cop_uniform  trousers   dress_shoes holster
     ///   (* CustomerDefault: Customer spawns replace the name, parts and palette from the pools.)
     ///   Botanist    "Rosa"      1.66 m  slim    round   bun         none        hat none       shirt        canvas_apron work_pants work_boots  none
+    ///   Details (docs/art/characters/details.md): every preset carries its archetype's signature detail list
+    ///   in CharacterRecipe.Details (Player + CustomerDefault: none; Cop(seed) appends one seeded extra; Customer(seed)
+    ///   gets 1-3 seeded details from CharacterDetails.CustomerPool). Details are additive kit primitives — no slot part
+    ///   and no palette slot changes.
     ///   (Botanist is Level 2 "Small Empire" / L2-07: not in modular-kit.json — its recipe cards +
     ///   Rosa's 8 palette hexes come from docs/design/level2-botanicals.md §1; the shipped Botanist.fbx
     ///   is the real look, the preset feeds the procedural fallback, the nameplate and the palette.)
@@ -177,6 +181,7 @@ namespace Underlord.Gameplay.Characters
                 Bottom = CharacterPartIds.BottomJeans,
                 Shoes = CharacterPartIds.ShoesWorkBoots,
                 Accessory = CharacterPartIds.AccessoryCrate,
+                Details = CharacterDetails.Signature(CharacterArchetype.Darlene), // bandana, waist_apron
                 Palette = DarlenePalette(),
                 HeightScale = HeightScaleFor(DarleneHeight),
                 WidthScale = 1f
@@ -201,6 +206,7 @@ namespace Underlord.Gameplay.Characters
                 Bottom = CharacterPartIds.BottomTrousers,
                 Shoes = CharacterPartIds.ShoesWorkBoots,
                 Accessory = CharacterPartIds.AccessoryNone,
+                Details = CharacterDetails.Signature(CharacterArchetype.Randy), // bow_tie, bar_towel
                 Palette = RandyPalette(),
                 HeightScale = HeightScaleFor(RandyHeight),
                 WidthScale = 1f
@@ -225,6 +231,7 @@ namespace Underlord.Gameplay.Characters
                 Bottom = CharacterPartIds.BottomWorkPants,
                 Shoes = CharacterPartIds.ShoesWorkBoots,
                 Accessory = CharacterPartIds.AccessoryGlasses,
+                Details = CharacterDetails.Signature(CharacterArchetype.Shopkeeper), // name_tag, pocket_pens, hip_rag
                 Palette = ShopkeeperPalette(),
                 HeightScale = HeightScaleFor(ShopkeeperHeight),
                 WidthScale = 1f
@@ -249,6 +256,7 @@ namespace Underlord.Gameplay.Characters
                 Bottom = CharacterPartIds.BottomJeans,
                 Shoes = CharacterPartIds.ShoesWorkBoots,
                 Accessory = CharacterPartIds.AccessoryNone,
+                Details = CharacterDetails.None, // catalogue preset: no details; seeded Customer() adds 1-3
                 Palette = CustomerDefaultPalette(),
                 HeightScale = HeightScaleFor(CustomerDefaultHeight),
                 WidthScale = 1f
@@ -273,6 +281,7 @@ namespace Underlord.Gameplay.Characters
                 Bottom = CharacterPartIds.BottomTrousers,
                 Shoes = CharacterPartIds.ShoesDressShoes,
                 Accessory = CharacterPartIds.AccessoryHolster,
+                Details = CharacterDetails.Signature(CharacterArchetype.Cop), // duty_belt, shoulder_mic (+ seeded extra in Cop(seed))
                 Palette = CopPalette(),
                 HeightScale = HeightScaleFor(CopHeight),
                 WidthScale = 1f
@@ -297,6 +306,7 @@ namespace Underlord.Gameplay.Characters
                 Bottom = CharacterPartIds.BottomWorkPants,
                 Shoes = CharacterPartIds.ShoesWorkBoots,
                 Accessory = CharacterPartIds.AccessoryNone,
+                Details = CharacterDetails.Signature(CharacterArchetype.Botanist), // garden_gloves, bandana, apron_shears
                 Palette = BotanistPalette(),
                 HeightScale = HeightScaleFor(BotanistHeight),
                 WidthScale = 1f

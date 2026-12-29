@@ -1515,6 +1515,8 @@ namespace Underlord.EditorTools
             Add<PhoneTabsUI>(hud, ctx);
             // Phase 1 UI (Theo): bottom 8-slot hotbar + prompt keycap badge, runtime-built under HUD_Canvas (zero serialized fields).
             Add<HotbarHudUI>(hud, ctx);
+            // Rocco (user request): always-on HUD minimap (street plan + store markers + player dot), runtime-built under HUD_Canvas.
+            Add<MinimapHudUI>(hud, ctx);
             // Esc pause menu (Rocco): self-building runtime panel; pauses via Time.timeScale = 0 and WorldTicker.pauseWhileOpen (IsVisible-aware).
             PauseMenuUI pauseMenu = Add<PauseMenuUI>(hud, ctx);
             // Phase 1 UI (Theo): Sleep / End-of-Day summary (SLEEP_Panel, IScreen Meta -> timeScale 0; ticker uses scaled deltaTime, no pauseWhileOpen needed).
@@ -1530,6 +1532,9 @@ namespace Underlord.EditorTools
             Add<ConfirmModalUI>(hud, ctx);
             // Phase 1 UI (Lux): tabbed Settings modal (Video / Audio / Controls), runtime-built, IScreen System layer.
             Add<SettingsUI>(hud, ctx);
+            // Save/Load slot screen (System layer, runtime panel under HUD_Canvas). Was never wired: it self-created a
+            // bare root object without a Canvas -> invisible screen that still paused time / took Enter (Ada UI/UX audit B-1).
+            Add<SaveLoadUI>(hud, ctx);
             // Phase 1 UI (Frankie): container / storage transfer screen (split grid, Shift+Click quick-move, split). Layer 1 (time live).
             Add<ContainerScreenUI>(hud, ctx);
             // Phase 2 UI (Rocco): vendor / shop counter screen (bulk +1/+5/+10, capacity check); LiveOverlay (time runs, shops shut at 18:00; not in pauseWhileOpen).

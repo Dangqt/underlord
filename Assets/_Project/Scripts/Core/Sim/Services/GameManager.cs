@@ -1200,7 +1200,7 @@ namespace Underlord.Core
             return BottleStocks.CountOf(State.player.bottles, productId ?? "", qualityPercent);
         }
 
-        /// <summary>Units the player carries of one exact recipe: product, quality (product-aware) and ingredient set (any order).</summary>
+        /// <summary>Units the player carries of one exact recipe in ADDITION order: product, quality (product-aware) and ingredient list (order-sensitive: [a, b] != [b, a]).</summary>
         public int BottleCountOf(string productId, float quality, IList<string> ingredientIds)
         {
             EnsureState();
@@ -1246,8 +1246,9 @@ namespace Underlord.Core
         /// Adds a validated MixedBatch (the bottle just collected at the MixStation) to the carried
         /// inventory under the default cap: validates/price-checks nothing about price, validates
         /// product, ingredient ids (0..max), max ingredients and quality through MixCalculator,
-        /// then stores productId + canonical ingredientIds + qualityPercent. The stored bottle keeps
-        /// its recipe, so TryTakeBottle(...).ToMixedBatch() reproduces the same batch for Sell.
+        /// then stores productId + ingredientIds in addition order (pour order) + qualityPercent.
+        /// The stored bottle keeps its recipe and pour order, so TryTakeBottle(...).ToMixedBatch()
+        /// reproduces the same batch (same reaction/effect/price) for Sell.
         /// </summary>
         public CoreResult AddBottle(MixedBatch batch)
         {

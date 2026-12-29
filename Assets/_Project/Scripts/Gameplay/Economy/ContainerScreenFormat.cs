@@ -120,9 +120,9 @@ namespace Underlord.UI
 
         // ------------------------------------------------------------------ copy
 
-        public const string HintNoSelection = "[Click] Select \u00B7 [W/A/S/D] Move \u00B7 [Tab] Panel \u00B7 [Esc] Close";
-        public const string HintSelected = "[Shift+Click] Move \u00B7 [F] Move \u00B7 [X] Split \u00B7 [Esc] Close";
-        public const string HintSelectedLocked = "[Click] Select \u00B7 [Tab] Panel \u00B7 [Esc] Close";
+        public const string HintNoSelection = "[Click] select \u00B7 [W/A/S/D] move \u00B7 [Tab] panel \u00B7 [Esc] close";
+        public const string HintSelected = "[Shift+Click] move \u00B7 [F] move \u00B7 [X] split \u00B7 [Esc] close";
+        public const string HintSelectedLocked = "[Click] select \u00B7 [Tab] panel \u00B7 [Esc] close";
 
         public const string NoRunActive = "No run active.";
         public const string NoContainer = "No container.";

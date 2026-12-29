@@ -16,6 +16,9 @@ namespace Underlord.Core
         public Color liquidColor = Color.white;
         public GameObject bottlePrefab;
         public AudioClip pourSfx;
+        /// <summary>Order-sensitive mixing (pour order): partner added directly after this ingredient triggers a reaction (+/- reactionBonusValue).</summary>
+        public string reactionPartnerId;
+        public int reactionBonusValue;
 
         public IngredientData ToData()
         {
@@ -27,6 +30,8 @@ namespace Underlord.Core
             data.potency = potency;
             data.effectId = effectId ?? "";
             data.liquidColor = new ColorRGBA(liquidColor.r, liquidColor.g, liquidColor.b, liquidColor.a);
+            data.reactionPartnerId = reactionPartnerId ?? "";
+            data.reactionBonusValue = reactionBonusValue;
             return data;
         }
     }

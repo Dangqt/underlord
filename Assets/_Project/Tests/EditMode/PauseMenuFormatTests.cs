@@ -27,7 +27,7 @@ namespace Underlord.Core.Tests
         [Test]
         public void HintCopy()
         {
-            Assert.AreEqual("[W/S] Select · [Enter] Confirm · [Esc] Resume", PauseMenuFormat.Hint);
+            Assert.AreEqual("[W/S] select · [Enter] confirm · [Esc] resume", PauseMenuFormat.Hint);
         }
 
         [Test]
@@ -173,6 +173,28 @@ namespace Underlord.Core.Tests
         {
             Assert.AreEqual(0, PauseMenuFormat.NextIndex(2, 1, 0));
             Assert.AreEqual(0, PauseMenuFormat.NextIndex(2, 1, -3));
+        }
+
+        [Test]
+        public void ControlsLegend_Copy_Keys_AndFit()
+        {
+            // Two short muted lines under the feedback band (PAUSE_Controls, 17 px, 640 px box).
+            Assert.AreEqual("[E] Interact · [Tab] Phone · [M] Map · [R] War Room · [J] Charter · [O] Contacts", PauseMenuFormat.ControlsLine1);
+            Assert.AreEqual("[K] Clipboard · [V] Reading · [Esc] Pause · Still: hold [X] pour, tap [S] shake", PauseMenuFormat.ControlsLine2);
+            Assert.AreEqual(PauseMenuFormat.ControlsLine1 + "\n" + PauseMenuFormat.ControlsLine2, PauseMenuFormat.ControlsLegend);
+            Assert.AreEqual(2, PauseMenuFormat.ControlsLegend.Split('\n').Length, "exactly two legend lines");
+            // Every listed key is a real world hotkey in code; Pour is a hold, Shake is a tap (never "hold [S]").
+            string[] keys = { "[E] Interact", "[Tab] Phone", "[M] Map", "[R] War Room", "[J] Charter", "[O] Contacts",
+                              "[K] Clipboard", "[V] Reading", "[Esc] Pause", "hold [X] pour", "tap [S] shake" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                Assert.IsTrue(PauseMenuFormat.ControlsLegend.Contains(keys[i]), "legend lists " + keys[i]);
+            }
+            Assert.IsFalse(PauseMenuFormat.ControlsLegend.Contains("hold [S]"), "shake is a tap, not a hold");
+            // Fit budget: <= 80 chars per line (measured 590.5 px / 564.0 px in Arial 17 regular <= 640 px box).
+            Assert.LessOrEqual(PauseMenuFormat.ControlsLine1.Length, PauseMenuFormat.ControlsMaxLineChars);
+            Assert.LessOrEqual(PauseMenuFormat.ControlsLine2.Length, PauseMenuFormat.ControlsMaxLineChars);
+            Assert.AreEqual(80, PauseMenuFormat.ControlsMaxLineChars);
         }
     }
 }

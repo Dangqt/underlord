@@ -1464,14 +1464,17 @@ namespace Underlord.EditorTools
                 Place(stamp.rectTransform, Centre, Centre, Centre, V2(0f, 120f), V2(720f, 80f));
 
                 // ---- MG_Prompt_Badge: keycap + label, bottom centre at y 184 ----
+                // 420 x 64 wide (was 340): the label now reads MinigameHudFormat.PromptLabelPour ("HOLD TO POUR",
+                // ~260 px in Arial Bold 34) / PromptLabelShake ("TAP TO SHAKE"), so the label box is 326 px
+                // (x 80..406, 14 px right margin). Geometry constants live in MinigameHudFormat.
                 Image badge = KitPanel("MG_Prompt_Badge", panel, PanelHex, PanelAlpha, KitRound8);
-                Place(badge.rectTransform, BottomCentre, BottomCentre, BottomCentre, V2(0f, 184f), V2(340f, 64f));
+                Place(badge.rectTransform, BottomCentre, BottomCentre, BottomCentre, V2(0f, 184f), V2(Underlord.UI.MinigameHudFormat.PromptBadgeWidth, Underlord.UI.MinigameHudFormat.PromptBadgeHeight));
                 Image key = KitPanel("MG_Prompt_Key", badge.transform, KeycapHex, 1f, KitRound8);
                 Place(key.rectTransform, LeftMid, LeftMid, LeftMid, V2(14f, 0f), V2(52f, 52f));
-                Text keyText = Label("MG_Prompt_Key_Text", key.transform, "X", 34, TextAnchor.MiddleCenter, KeycapTextHex, true, false); // no shadow on the keycap glyph
+                Text keyText = Label("MG_Prompt_Key_Text", key.transform, Underlord.UI.MinigameHudFormat.PromptKeyPour, 34, TextAnchor.MiddleCenter, KeycapTextHex, true, false); // no shadow on the keycap glyph
                 Stretch(keyText.rectTransform, 0f, 0f, 0f, 0f);
-                Text promptLabel = Label("MG_Prompt_Label", badge.transform, "POUR", 34, TextAnchor.MiddleLeft, TextNeutralHex, true, true);
-                Place(promptLabel.rectTransform, LeftMid, LeftMid, LeftMid, V2(80f, 0f), V2(246f, 56f));
+                Text promptLabel = Label("MG_Prompt_Label", badge.transform, Underlord.UI.MinigameHudFormat.PromptLabelPour, Underlord.UI.MinigameHudFormat.PromptLabelFontSize, TextAnchor.MiddleLeft, TextNeutralHex, true, true);
+                Place(promptLabel.rectTransform, LeftMid, LeftMid, LeftMid, V2(80f, 0f), V2(Underlord.UI.MinigameHudFormat.PromptLabelWidth, Underlord.UI.MinigameHudFormat.PromptLabelHeight));
 
                 // ---- MG_Pips: 3 ingredient pips (lit = IngredientsPoured), bottom centre at y 262 ----
                 Image pips = KitPanel("MG_Pips", panel, PanelHex, PanelAlpha, KitRound8);
@@ -1589,7 +1592,7 @@ namespace Underlord.EditorTools
                 //      anchors 24,64 / -24,-332), sibling right AFTER PHONE_Feed so it draws over the well. Active in the
                 //      prefab; CrewPageUI deactivates it in Awake / OnEnable / Start and only PhoneController (C) or
                 //      CrewPageUI.Show() opens it. A legacy Image + Text only; nothing interactive, every Raycast Target off.
-                //      All texts start "" - CrewPageUI writes CREW / the rows / the empty line / the hint ("C - close crew").
+                //      All texts start "" - CrewPageUI writes CREW / the rows / the empty line / the hint ("[C] close crew").
                 Image crewPage = KitPanel("PHONE_Crew_Page", panel.transform, CrewPageHex, CrewPageAlpha, KitRound8);
                 Stretch(crewPage.rectTransform, 24f, 24f, 332f, 64f);
 
@@ -1649,7 +1652,8 @@ namespace Underlord.EditorTools
                 hintRt.offsetMin = V2(14f, 8f);
                 hintRt.offsetMax = V2(-14f, 32f);
 
-                Text hint = Label("PHONE_Hint", panel.transform, "[Tab] Close", 18, TextAnchor.MiddleCenter, PhoneHintHex, false, true);
+                // Placeholder only: PhoneController.ApplyHint writes "[Tab] close" (+ " · [C] Crew" / " · [C] Feed" with a crew page).
+                Text hint = Label("PHONE_Hint", panel.transform, "[Tab] close", 18, TextAnchor.MiddleCenter, PhoneHintHex, false, true);
                 Place(hint.rectTransform, BottomCentre, BottomCentre, BottomCentre, V2(0f, 20f), V2(712f, 30f));
             }
 
@@ -2277,7 +2281,7 @@ namespace Underlord.EditorTools
             // ------------------------------------------------------------------ L9 ending screen (hud-spec.md sec. 23.5; EndingUI.cs, 8 serialized fields)
             // ENDING_Panel (full-screen dimmer #000000 a0.45, Raycast Target ON) -> ENDING_Frame 1200 x 760 centred (#14110F
             // a0.94 + Outline) -> ENDING_Kicker, ENDING_Title, ENDING_Tagline, ENDING_Epilogue, ENDING_Stats, ENDING_Return
-            // (Button #F5F1E6 -> label "Return to the title" dark) and ENDING_Hint ("[Enter] Return to title").
+            // (Button #F5F1E6 -> label "Return to the title" dark) and ENDING_Hint ("[Enter] return to title").
             // Sibling after RUNOUTCOME_Panel, before TITLE_Panel: EndingUI draws above the run outcome (RunOutcomeUI hides
             // itself for the ending ids) and below the title screen it returns to.
             void BuildEnding(RectTransform root)
@@ -2308,7 +2312,8 @@ namespace Underlord.EditorTools
                 Text retText = Label("ENDING_Return_Label", ret.transform, "Return to the title", 24, TextAnchor.MiddleCenter, KeycapTextHex, true, false);
                 Stretch(retText.rectTransform, 0f, 0f, 0f, 0f);
 
-                Text hint = Label("ENDING_Hint", frame.transform, "[Enter] Return to title", 20, TextAnchor.MiddleCenter, WarMutedHex, false, true);
+                // Placeholder only: EndingUI.ApplyStaticText writes SyndicateFormat.EndingHint ("[Enter] return to title").
+                Text hint = Label("ENDING_Hint", frame.transform, "[Enter] return to title", 20, TextAnchor.MiddleCenter, WarMutedHex, false, true);
                 Place(hint.rectTransform, BottomCentre, BottomCentre, BottomCentre, V2(0f, 64f), V2(600f, 28f));
             }
 

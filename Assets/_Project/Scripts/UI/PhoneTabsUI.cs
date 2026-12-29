@@ -34,8 +34,16 @@ namespace Underlord.UI
     /// Keys (legacy Input under #if ENABLE_LEGACY_INPUT_MANAGER, plus clicking): A / D (or Q / E,
     /// Left / Right) cycle tabs; digits 1-7 jump to a tab; Enter on the Map tab opens the
     /// WorldMapController; on the Bank tab W/S (or Up/Down) moves the row selection and Enter /
-    /// KeypadEnter / Space confirms it. Tab/Esc closing the phone stays PhoneController's job
-    /// ([Tab] toggle is untouched; PhoneController's C crew toggle is untouched).
+    /// KeypadEnter / Space confirms it; Deliveries: W/S select, Enter accepts/completes, D/Del
+    /// declines. Tab/Esc closing the phone stays PhoneController's job ([Tab] toggle is untouched;
+    /// PhoneController's C crew toggle is untouched).
+    ///
+    /// Key ownership (Ada UI/UX audit M-2): this strip is part of the phone screen (ids "phone" +
+    /// "phone_tabs" share one key space). Its legacy keys act ONLY while the strip is visible AND
+    /// PhoneController.PhoneOwnsLegacyKeys() is true — the top of UIScreenStack is the phone cluster,
+    /// no other screen (map, vendor, container, recipe bench, Meta, System) is open, and no screen
+    /// closed this frame (UIScreenStack.ClosedThisFrame). So Enter on the Bank / Deliveries page
+    /// never fires together with the map's Enter travel, and A/D on the map never cycles tabs.
     ///
     /// Self-building fallback: when no serialized strip nodes are assigned (stripRoot / tabButtons
     /// empty) BuildRuntimeStrip() creates PHONE_Tabs (a 380 x 600 strip hung to the left of
@@ -43,16 +51,19 @@ namespace Underlord.UI
     /// PHONE_Tab_Hint, PHONE_Page_Products / _Deliveries / _Map / _Dealers / _Bank / _Ledger and
     /// PHONE_Bank_Feedback — legacy uGUI
     /// Text/Button/Image, built-in LegacyRuntime.ttf font, palette #14110F / #1C1815 / cream
-    /// #F5F1E6 / amber #FFD27A (active tab) / hint #C2B5A4. Prefab nodes (Mika) can be bound with
+    /// #F5F1E6 / amber #FFD27A (active tab) / hint UiKit.Muted #BEC8D8. Prefab nodes (Mika) can be bound with
     /// Wire(...) / WirePages(...) instead.
     /// </summary>
     public sealed class PhoneTabsUI : MonoBehaviour
     {
+        /// <summary>UIScreenStack built-in screen id (UIScreenRules.ScreenIdFor("PhoneTabsUI")); ranks with PhoneController.ScreenIdValue ("phone") as one phone key space.</summary>
+        public const string ScreenIdValue = "phone_tabs";
+
         private static readonly Color PhoneColor = new Color(0.07843f, 0.06667f, 0.05882f, 0.92f);   // #14110F alpha 0.92
         private static readonly Color RowColor = UiKit.Panel2;                                          // ui_kit panel-2 #1C1815 alpha 0.95
         private static readonly Color Cream = new Color(0.96078f, 0.94510f, 0.90196f, 1f);              // #F5F1E6
         private static readonly Color Amber = new Color(1f, 0.82353f, 0.47843f, 1f);                    // #FFD27A
-        private static readonly Color HintColor = new Color(0.76078f, 0.70980f, 0.64314f, 1f);          // #C2B5A4
+        private static readonly Color HintColor = UiKit.Muted;                                           // #BEC8D8 (was #C2B5A4 — kit muted for contrast)
         private static readonly Color Red = UiKit.Red;                                                    // #FF9A8C (bank error feedback)
         private static readonly Color Green = UiKit.Green;                                                // #9AD6A0 (bank success feedback)
 
@@ -238,13 +249,14 @@ namespace Underlord.UI
         private void Update()
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
-            // Ada audit: while a Meta/System screen is above the phone (or one closed this frame),
-            // the tabs ignore legacy keys so one Esc closes only the top screen.
-            if (UIScreenStack.ClosedThisFrame || UIScreenStack.CurrentLayer >= UILayer.Meta) return;
             // Legacy Input Manager enabled (Active Input Handling = Old or Both). Under New-only
             // this is compiled out: use SetTab / NextTab / OpenMap from buttons or code.
             // Tab (phone toggle) and C (crew page) stay PhoneController's keys.
-            if (IsVisible)
+            // Ada UI/UX audit M-2: the tabs are part of the phone screen and read legacy keys only
+            // while the phone cluster owns the top of UIScreenStack — the map, a vendor/container/
+            // recipe panel or any Meta/System screen on top takes the keys away, and the frame a
+            // screen closed never re-handles the key (ClosedThisFrame inside PhoneOwnsLegacyKeys).
+            if (IsVisible && PhoneController.PhoneOwnsLegacyKeys())
             {
                 // Digits 1-6 jump to a tab on every tab.
                 if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) { SetTab(0); return; }
@@ -862,8 +874,8 @@ namespace Underlord.UI
                 tabLabels[i] = label;
             }
 
-            tabHintText = CreateText(tabs.transform, "PHONE_Tab_Hint", PhoneTabsFormat.NavHint, 16, HintColor, false, TextAnchor.UpperLeft, 0f);
-            Place(RectOf(tabHintText.gameObject), 0f, 1f, 0f, 1f, 10f, -318f, 360f, 34f);
+            tabHintText = CreateText(tabs.transform, "PHONE_Tab_Hint", PhoneTabsFormat.NavHint, 17, HintColor, false, TextAnchor.UpperLeft, 0f);
+            Place(RectOf(tabHintText.gameObject), 0f, 1f, 0f, 1f, 10f, -315f, 360f, 40f);
 
             productsText = CreatePage(tabs.transform, "PHONE_Page_Products");
             productsPageRoot = productsText.gameObject;

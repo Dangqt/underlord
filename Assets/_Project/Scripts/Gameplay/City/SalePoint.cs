@@ -57,6 +57,23 @@ namespace Underlord.Gameplay
     ///
     /// Inspector wiring: put this component on/next to Spur_SaleCounter, assign queueSlots
     /// (front of line first) and servePoint. No bottle stock is assigned in the scene.
+    ///
+    /// Player clearance (NPC movement pass): customers must never shove the player's
+    /// CharacterController off the till anchor. Every private field above keeps its name and
+    /// meaning; the tunables below only have safe defaults:
+    ///   * Front customer side-step: when the player stands within playerClearance metres of the
+    ///     serve lane (segment queueSlots[0] -> servePoint), TryGetServeStand(playerPos, fromPos)
+    ///     returns a stand spot laterally offset from the lane (NpcMovementRules.SideStepOffset:
+    ///     away from the player, clamped to 0.75..0.9 m) and sideStepBackOff metres back toward
+    ///     the queue, plus a lateral "corner" waypoint at the customer's own depth on the
+    ///     side-step line: the customer walks from -> corner (sideways) -> stand (parallel to the
+    ///     lane), a dog-leg that never crosses the lane where the player stands. The corridor
+    ///     trigger is latched with playerClearanceHysteresis so a player hovering on the edge
+    ///     does not flip it every frame. ReadyToServe / ServeNext / autoServe semantics are
+    ///     unchanged - the customer simply becomes ready at the side-step spot.
+    ///   * Queue gap: waiting customers (index > 0) stop queueGap metres short of their slot on
+    ///     the approach side (QueueStandPosition), extras sharing the last slot line up one gap
+    ///     deeper each. QueueSlotPosition keeps returning the authored slot position.
     /// </summary>
     public sealed class SalePoint : MonoBehaviour
     {
@@ -68,7 +85,23 @@ namespace Underlord.Gameplay
         [Tooltip("Serve automatically in Update() whenever the front customer is ready and the player carries a bottle.")]
         [SerializeField] private bool autoServe = true;
 
+        [Header("Player clearance / queue etiquette (movement pass)")]
+        [Tooltip("Planar distance (m) from the player to the serve lane (queueSlots[0] -> servePoint) that makes the front customer step aside to serve.")]
+        [SerializeField] private float playerClearance = 1.1f;
+        [Tooltip("Extra corridor distance (m) kept before an active side-step is released (stops side flip at the edge).")]
+        [SerializeField] private float playerClearanceHysteresis = 0.2f;
+        [Tooltip("Lateral offset (m) of the side-step serve spot, away from the player; clamped to 0.75..0.9.")]
+        [SerializeField] private float sideStepOffset = 0.85f;
+        [Tooltip("How far (m) the side-step serve spot sits back toward the queue from servePoint.")]
+        [SerializeField] private float sideStepBackOff = 0.35f;
+        [Tooltip("When the player is not next to the served customer it faces servePoint pushed this many metres further toward the till along the lane.")]
+        [SerializeField] private float serveFacingReach = 0.8f;
+        [Tooltip("Waiting customers (index > 0) stop this many metres short of their queue slot on the approach side. 0 = on the slot.")]
+        [SerializeField] private float queueGap = 0.8f;
+
         private readonly List<CustomerBrain> _queue = new List<CustomerBrain>();
+        private bool _standIsSideStep;
+        private Transform _playerOverride;
 
         /// <summary>Raised once per completed sale, after the customer has been told.</summary>
         public event Action<SaleResult> Sold;
@@ -115,6 +148,140 @@ namespace Underlord.Gameplay
                 if (servePoint != null) return servePoint.position;
                 return QueueSlotPosition(0, transform.position);
             }
+        }
+
+        /// <summary>Authored queue slot count (0 when no slots are assigned).</summary>
+        public int QueueSlotCount { get { return queueSlots != null ? queueSlots.Length : 0; } }
+
+        /// <summary>Queue gap in metres (0 = waiting customers stand on their slot).</summary>
+        public float QueueGap { get { return queueGap; } }
+
+        /// <summary>
+        /// Optional player override (tests / scripted flows). Null falls back to the cached
+        /// Camera.main parent lookup (NpcPlayerProbe.Player).
+        /// </summary>
+        public Transform PlayerOverride
+        {
+            get { return _playerOverride; }
+            set { _playerOverride = value; }
+        }
+
+        /// <summary>True when the last TryGetServeStand / FrontStandPosition call chose a side-step spot.</summary>
+        public bool FrontStandIsSideStep { get { return _standIsSideStep; } }
+
+        /// <summary>
+        /// Point the served front customer looks at when the player is not next to it: servePoint
+        /// pushed serveFacingReach metres toward the till along the lane (servePoint without a lane).
+        /// </summary>
+        public Vector3 ServeFacingPoint
+        {
+            get
+            {
+                Vector3 serve = ServePosition;
+                if (servePoint == null) return serve;
+                Vector3 slot0 = QueueSlotPosition(0, serve);
+                float fx = serve.x - slot0.x, fz = serve.z - slot0.z;
+                float len = (float)Math.Sqrt(fx * fx + fz * fz);
+                if (len < 0.05f) return serve;
+                return new Vector3(serve.x + fx / len * serveFacingReach, serve.y, serve.z + fz / len * serveFacingReach);
+            }
+        }
+
+        /// <summary>
+        /// Where the served front customer should stand right now for the resolved player
+        /// (PlayerOverride, else the Camera.main parent, else the plain ServePosition).
+        /// </summary>
+        public Vector3 FrontStandPosition
+        {
+            get
+            {
+                Transform player = ResolvePlayer();
+                Vector3 from = QueueSlotPosition(0, ServePosition);
+                if (player == null)
+                {
+                    Vector3 stand0, corner0;
+                    TryGetServeStand(ServePosition + new Vector3(1000f, 0f, 1000f), from, out stand0, out corner0);
+                    return stand0;
+                }
+                Vector3 stand, corner;
+                TryGetServeStand(player.position, from, out stand, out corner);
+                return stand;
+            }
+        }
+
+        /// <summary>
+        /// Serve stand for the front customer given the player position and where the customer
+        /// is coming from (<paramref name="fromPosition"/>, normally its position when it starts
+        /// the serve approach, ~0.4 m short of queueSlots[0]). Returns true when the player
+        /// stands in the serve lane corridor and the customer should serve from the side-step:
+        ///   stand  = lateral side-step (+-0.75..0.9 m away from the player) + sideStepBackOff
+        ///            back toward the queue, beside servePoint;
+        ///   corner = <paramref name="fromPosition"/> shifted sideways onto the parallel line at
+        ///            the side-step offset (same depth as the customer) - the customer walks
+        ///            from -> corner (pure lateral) -> stand (parallel to the lane), so it never
+        ///            cuts diagonally across the lane where the player stands.
+        /// Returns false with both = ServePosition when the lane is clear, no servePoint is
+        /// assigned, or the lane has no length.
+        /// </summary>
+        public bool TryGetServeStand(Vector3 playerPosition, Vector3 fromPosition, out Vector3 stand, out Vector3 corner)
+        {
+            Vector3 serve = ServePosition;
+            stand = serve;
+            corner = serve;
+            if (servePoint == null || queueSlots == null || queueSlots.Length == 0)
+            {
+                _standIsSideStep = false;
+                return false;
+            }
+            Vector3 slot0 = QueueSlotPosition(0, serve);
+            float fx = serve.x - slot0.x, fz = serve.z - slot0.z;
+            float len = (float)Math.Sqrt(fx * fx + fz * fz);
+            if (len < 0.25f)
+            {
+                _standIsSideStep = false;
+                return false;
+            }
+            fx /= len;
+            fz /= len;
+            float rx = fz, rz = -fx;                     // right of the lane direction (slot0 -> serve)
+            float px = playerPosition.x, pz = playerPosition.z;
+            float distLane = NpcMovementRules.DistanceToSegment(px, pz, slot0.x, slot0.z, serve.x, serve.z);
+            float trigger = playerClearance + (_standIsSideStep ? playerClearanceHysteresis : 0f);
+            if (float.IsNaN(distLane) || distLane > trigger)
+            {
+                _standIsSideStep = false;
+                return false;
+            }
+            float lateral = (px - serve.x) * rx + (pz - serve.z) * rz;
+            float offset = NpcMovementRules.SideStepOffset(lateral, sideStepOffset);
+            stand = new Vector3(serve.x + rx * offset - fx * sideStepBackOff, serve.y, serve.z + rz * offset - fz * sideStepBackOff);
+            float fromLateral = (fromPosition.x - serve.x) * rx + (fromPosition.z - serve.z) * rz;
+            if (float.IsNaN(fromLateral) || float.IsInfinity(fromLateral)) fromLateral = 0f;
+            float shift = offset - fromLateral;
+            corner = new Vector3(fromPosition.x + rx * shift, fromPosition.y, fromPosition.z + rz * shift);
+            _standIsSideStep = true;
+            return true;
+        }
+
+        /// <summary>
+        /// Standing point for queue index <paramref name="index"/>: the slot pulled back
+        /// <see cref="queueGap"/> metres (deeper for extras sharing the last slot) toward
+        /// <paramref name="from"/>. Index 0, no gap or a coincident position returns the slot.
+        /// </summary>
+        public Vector3 QueueStandPosition(int index, Vector3 slot, Vector3 from)
+        {
+            if (index <= 0 || !(queueGap > 0f)) return slot;
+            int last = queueSlots != null && queueSlots.Length > 0 ? queueSlots.Length - 1 : 0;
+            float gap = NpcMovementRules.QueueGapFor(queueGap, index, last);
+            float sx, sz;
+            if (!NpcMovementRules.QueueStandPoint(slot.x, slot.z, from.x, from.z, gap, out sx, out sz)) return slot;
+            return new Vector3(sx, slot.y, sz);
+        }
+
+        private Transform ResolvePlayer()
+        {
+            if (_playerOverride != null) return _playerOverride;
+            return NpcPlayerProbe.Player;
         }
 
         /// <summary>Programmatic wiring (spawner / tests); the Inspector fields are what Mika assigns.</summary>

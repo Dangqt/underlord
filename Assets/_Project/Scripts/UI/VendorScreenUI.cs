@@ -59,7 +59,7 @@ namespace Underlord.UI
     ///         from gm.State.player.bottles (product id → icon ui_icon_<productId>, stacks of the
     ///         same product summed), ingredients from gm.State.player.ingredients (ingredientId).
     ///         More than 8 stacks → last row "+N more" (VendorScreenFormat.InventoryText).
-    ///       VENDOR_Hint (bottom-centre, 16 px above the card bottom).
+    ///       VENDOR_Hint (bottom-centre, 17 px, 14 px above the card bottom).
     ///
     /// Grid vs legacy row read-outs: VisibleRows = PageSize = 15 cells; FirstVisible = first
     /// offer on the current page (PageIndex * 15); VisibleRowText/Glyph/HasIcon/Selected(slot)
@@ -219,6 +219,8 @@ namespace Underlord.UI
         private Text _inventoryCountText;
         private Text _inventoryEmptyText;
         private Button _buyButton;
+        private Button _closeButton;
+        private UnityAction _closeAction;
         private UnityAction _pagePrevAction;
         private UnityAction _pageNextAction;
         private UnityAction _buyAction;
@@ -423,7 +425,8 @@ namespace Underlord.UI
             if (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow)) { HandleKey(KeyCode.A); return; }
             if (Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.RightArrow)) { HandleKey(KeyCode.D); return; }
             if (Input.GetKeyDown(KeyCode.Q) || Input.GetKeyDown(KeyCode.PageUp)) { HandleKey(KeyCode.Q); return; }
-            if (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.PageDown)) { HandleKey(KeyCode.E); return; }
+            if (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.PageDown)) { HandleKey(KeyCode.Tab); return; }
+            if (Input.GetKeyDown(KeyCode.E)) { HandleKey(KeyCode.E); return; }
             if (Input.GetKeyDown(KeyCode.Z)) { HandleKey(KeyCode.Z); return; }
             if (Input.GetKeyDown(KeyCode.X)) { HandleKey(KeyCode.X); return; }
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space)) { HandleKey(KeyCode.Return); return; }
@@ -432,8 +435,8 @@ namespace Underlord.UI
 
         /// <summary>
         /// Key map (called from Update's legacy Input reads; public so tests can drive it):
-        /// Esc close · W/Up, S/Down, A/Left, D/Right = 2D grid move · Q/PageUp previous page,
-        /// E/PageDown next page · Z bulk −, X bulk + · Enter/KeypadEnter/Space buy. Returns true
+        /// Esc / E close · W/Up, S/Down, A/Left, D/Right = 2D grid move · Q/PageUp previous page,
+        /// Tab/PageDown next page · Z bulk −, X bulk + · Enter/KeypadEnter/Space buy. Returns true
         /// when the key was handled (false when hidden or unknown).
         /// </summary>
         public bool HandleKey(KeyCode key)
@@ -441,7 +444,8 @@ namespace Underlord.UI
             if (!IsVisible) return false;
             switch (key)
             {
-                case KeyCode.Escape: Close(); return true;
+                case KeyCode.Escape:
+                case KeyCode.E: Close(); return true;
                 case KeyCode.W:
                 case KeyCode.UpArrow: GridMoveSelection(0, -1); return true;
                 case KeyCode.S:
@@ -452,7 +456,7 @@ namespace Underlord.UI
                 case KeyCode.RightArrow: GridMoveSelection(1, 0); return true;
                 case KeyCode.Q:
                 case KeyCode.PageUp: PageStep(-1); return true;
-                case KeyCode.E:
+                case KeyCode.Tab:
                 case KeyCode.PageDown: PageStep(1); return true;
                 case KeyCode.Z: CycleBulk(-1); return true;
                 case KeyCode.X: CycleBulk(1); return true;
@@ -1176,7 +1180,7 @@ namespace Underlord.UI
         /// (full-screen opaque #0F0D0C dimmer + centred opaque 1560x900 VENDOR_Frame) with
         /// VENDOR_Outline / VENDOR_Accent, VENDOR_Title / VENDOR_Subtitle / VENDOR_WalletChip >
         /// VENDOR_Wallet, VENDOR_Grid > VENDOR_Cell_1..15 (+ _Select, _Hover, _Icon, _Glyph,
-        /// _Owned, _Name, _Price, _Kind), pagination VENDOR_PagePrev / VENDOR_PageText /
+        /// _Owned, _Name, _Price, _Kind), header exit pill VENDOR_Close (+_Label), pagination VENDOR_PagePrev / VENDOR_PageText /
         /// VENDOR_PageNext, VENDOR_Detail > VENDOR_Detail_Icon / _Glyph / _Name / _Kind / _Owned,
         /// VENDOR_Bulk_0/1/2 (+ _Label), VENDOR_Cost, VENDOR_Summary, VENDOR_Capacity,
         /// VENDOR_Feedback, VENDOR_Buy (+ _Label), VENDOR_Inventory > VENDOR_Inventory_Title /
@@ -1208,10 +1212,17 @@ namespace Underlord.UI
             _subtitleText = UiKit.MakeText(ft, "VENDOR_Subtitle", "", 18, UiKit.Muted, false, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, Pad + 2f, -62f, 820f, 26f);
             Image walletChip = UiKit.MakeSizedImage(ft, "VENDOR_WalletChip", UiKit.Pill(), UiKit.Panel2,
-                1f, 1f, 1f, 1f, -Pad, -22f, 380f, 44f, false);
+                1f, 1f, 1f, 1f, -(Pad + 144f), -22f, 360f, 44f, false);
             _walletText = UiKit.MakeText(walletChip.transform, "VENDOR_Wallet", "", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
                 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
             UiKit.Stretch(UiKit.RectOf(_walletText.gameObject), 14f, 2f, 14f, 2f);
+            // Visible exit: "Close" pill top-right (Esc / E also close - the store is entered with E).
+            Image closeChip = UiKit.MakeSizedImage(ft, "VENDOR_Close", UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -Pad, -22f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            Text closeLabel = UiKit.MakeText(closeChip.transform, "VENDOR_Close_Label", "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
 
             // ---- item grid: VENDOR_Grid > VENDOR_Cell_1..15 (5 x 3, 152 x 164, 14 px gaps)
             GameObject grid = UiKit.NewUiObject("VENDOR_Grid", ft);
@@ -1376,8 +1387,8 @@ namespace Underlord.UI
                 0f, 1f, 0f, 1f, 18f, -48f, ColW - 36f, 26f);
 
             // ---- footer hint (bottom-centre, clear of the card edges)
-            _hintText = UiKit.MakeText(ft, "VENDOR_Hint", VendorScreenFormat.Hint, 15, UiKit.Muted, false, TextAnchor.MiddleCenter,
-                0.5f, 0f, 0.5f, 0f, 0f, 16f, 1200f, 24f);
+            _hintText = UiKit.MakeText(ft, "VENDOR_Hint", VendorScreenFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,
+                0.5f, 0f, 0.5f, 0f, 0f, 14f, 1200f, 26f);
 
             _uiReady = true;
             _cellActions = null;
@@ -1407,6 +1418,12 @@ namespace Underlord.UI
                 if (_buyAction == null) _buyAction = delegate { BuySelected(); };
                 _buyButton.onClick.RemoveListener(_buyAction);
                 _buyButton.onClick.AddListener(_buyAction);
+            }
+            if (_closeButton != null)
+            {
+                if (_closeAction == null) _closeAction = delegate { Close(); };
+                _closeButton.onClick.RemoveListener(_closeAction);
+                _closeButton.onClick.AddListener(_closeAction);
             }
             if (_bulkActions == null || _bulkActions.Length != _bulkChips.Length) _bulkActions = new UnityAction[_bulkChips.Length];
             for (int i = 0; i < _bulkChips.Length; i++)
@@ -1444,6 +1461,7 @@ namespace Underlord.UI
             if (_pagePrev != null && _pagePrevAction != null) _pagePrev.onClick.RemoveListener(_pagePrevAction);
             if (_pageNext != null && _pageNextAction != null) _pageNext.onClick.RemoveListener(_pageNextAction);
             if (_buyButton != null && _buyAction != null) _buyButton.onClick.RemoveListener(_buyAction);
+            if (_closeButton != null && _closeAction != null) _closeButton.onClick.RemoveListener(_closeAction);
             if (_bulkActions != null)
             {
                 for (int i = 0; i < _bulkChips.Length && i < _bulkActions.Length; i++)

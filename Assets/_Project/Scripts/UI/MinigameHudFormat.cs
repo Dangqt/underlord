@@ -13,7 +13,7 @@ namespace Underlord.UI
     ///
     /// The HUD never scores the player: MixStation / ShakeTiming decide the bands, the needle and
     /// the ShakeStamp, and MixCalculator prices the bottle. This class only maps:
-    ///   MixPrompt  -> keycap key/label ("X" + "POUR", "S" + "SHAKE") and prompt visibility
+    ///   MixPrompt  -> keycap key/label ("X" + "HOLD TO POUR", "S" + "TAP TO SHAKE") and prompt visibility
     ///   state      -> which widgets are visible (panel, pips, meter, fill readout)
     ///   count      -> number of lit pips
     ///   needle01   -> needle x offset on the bar
@@ -34,10 +34,23 @@ namespace Underlord.UI
         public const float StampSeconds = 0.8f;
 
         public const string MeterLabel = "SWEET SPOT";
+        /// <summary>Keycap glyph for the Pour prompt (PlayerControls "Pour" = X, held: MixStationInput.SetPourHeld every frame).</summary>
         public const string PromptKeyPour = "X";
-        public const string PromptLabelPour = "POUR";
+        /// <summary>Prompt word for Pour. The pour is a HOLD (release pauses the fill), so the badge says so.</summary>
+        public const string PromptLabelPour = "HOLD TO POUR";
+        /// <summary>Keycap glyph for the Shake prompt (PlayerControls "Shake" = S, press: MixStationInput.OnShakePerformed -> BeginShake / LockShake).</summary>
         public const string PromptKeyShake = "S";
-        public const string PromptLabelShake = "SHAKE";
+        /// <summary>Prompt word for Shake. The shake is a single press (start, then lock the needle), not a hold.</summary>
+        public const string PromptLabelShake = "TAP TO SHAKE";
+
+        // Prompt badge geometry (1920 x 1080 reference px) shared with Editor/HudPrefabBuilder.cs and
+        // HUD_Canvas.prefab. "HOLD TO POUR" measures ~260 px in Arial Bold 34, so the label box is 326 px
+        // (x 80..406 inside the 420 px badge, 14 px right margin) and never clips.
+        public const float PromptBadgeWidth = 420f;
+        public const float PromptBadgeHeight = 64f;
+        public const float PromptLabelWidth = 326f;
+        public const float PromptLabelHeight = 56f;
+        public const int PromptLabelFontSize = 34;
 
         /// <summary>Panel is shown during the three hands-on states (prompt, pips or meter).</summary>
         public static bool ShowsPanel(MixStationState state)
@@ -65,7 +78,7 @@ namespace Underlord.UI
             return "";
         }
 
-        /// <summary>Prompt word for the prompt: "POUR" (Pour), "SHAKE" (Shake), else "".</summary>
+        /// <summary>Prompt word for the prompt: "HOLD TO POUR" (Pour), "TAP TO SHAKE" (Shake), else "".</summary>
         public static string PromptLabel(MixPrompt prompt)
         {
             if (prompt == MixPrompt.Pour) return PromptLabelPour;

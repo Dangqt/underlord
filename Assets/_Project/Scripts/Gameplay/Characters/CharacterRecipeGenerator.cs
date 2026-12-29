@@ -9,10 +9,12 @@ namespace Underlord.Gameplay.Characters
     ///
     ///   ForArchetype(Player | Darlene | Randy | Shopkeeper, seed) -> the fixed preset (seed ignored).
     ///   ForArchetype(Cop, seed)     -> the Cop preset (uniform coat, cop cap, holster, 1.84 m) with
-    ///                                 displayName from OfficerNames picked by seed.
+    ///                                 displayName from OfficerNames picked by seed and Details =
+    ///                                 CharacterDetails.ForCop(seed) (duty_belt, shoulder_mic + 1 seeded extra).
     ///   ForArchetype(Customer, seed)-> one part from each flat customerVariation pool (apron is
     ///                                 always none), one of the 9 palette sets, one of the 36 first
-    ///                                 names, height 1.58 + ((seed >>> 8) % 31) / 100 m (1.58-1.88 m).
+    ///                                 names, height 1.58 + ((seed >>> 8) % 31) / 100 m (1.58-1.88 m),
+    ///                                 Details = CharacterDetails.ForCustomer(seed, r) (1-3 seeded accessories).
     ///   ForArchetype(Botanist, seed)-> the fixed Rosa preset (CharacterPresets.Botanist(), 1.66 m,
     ///                                 seed ignored) — Level 2 "Small Empire", L2-07.
     ///
@@ -87,6 +89,9 @@ namespace Underlord.Gameplay.Characters
             r.DisplayName = CharacterNames.CustomerNameAt(rng.NextInt(CharacterNames.CustomerFirstNames.Length));
             r.HeightScale = CharacterPresets.HeightScaleFor(CustomerHeightMeters(seed));
             r.WidthScale = 1f;
+            // Visual details (1-3 from CharacterDetails.CustomerPool, filtered by the slots above): own RNG stream
+            // ("character:customer:detail"/1103) so the slot/palette/name sequence above is unchanged.
+            r.Details = CharacterDetails.ForCustomer(seed, r);
             return r;
         }
 
@@ -104,6 +109,9 @@ namespace Underlord.Gameplay.Characters
             CharacterRecipe r = CharacterPresets.Cop();
             r.Seed = seed;
             r.DisplayName = CharacterNames.OfficerNameAt(rng.NextInt(CharacterNames.OfficerNames.Length));
+            // Visual details: duty_belt + shoulder_mic (signature) + one seeded extra from CharacterDetails.CopExtras
+            // (own RNG stream "character:cop:detail"/1104 — the officer-name draw above is unchanged).
+            r.Details = CharacterDetails.ForCop(seed);
             return r;
         }
     }

@@ -17,5 +17,13 @@ namespace Underlord.Core
         public int potency = 0;
         public string effectId = "";
         public ColorRGBA liquidColor = new ColorRGBA(1f, 1f, 1f, 1f);
+
+        // Order-sensitive mixing reaction pair (MixCalculator order rule O1). When this
+        // ingredient is poured DIRECTLY BEFORE reactionPartnerId in the same batch (adjacent in
+        // addition order: [..., this, partner, ...]), reactionBonusValue is added to the batch's
+        // value total (positive = reaction bonus, negative = clash penalty). Empty partner = no
+        // reaction. The reverse order (partner before this) never fires this ingredient's rule.
+        public string reactionPartnerId = "";
+        public int reactionBonusValue = 0;
     }
 }

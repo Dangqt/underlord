@@ -115,12 +115,21 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("Open map", PhoneTabsFormat.MapOpenLabel);
             Assert.AreEqual("Messages · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(0));
             Assert.AreEqual("Products · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(1));
-            Assert.AreEqual("Deliveries · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(2));
+            Assert.AreEqual("Deliveries · [A/D] tab · [W/S] row · [Enter] confirm · [Tab] close", PhoneTabsFormat.TabHint(2));
             Assert.AreEqual("Map · [A/D] tab · [Enter] Open map · [Tab] close", PhoneTabsFormat.TabHint(3));
             Assert.AreEqual("Dealers · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(4));
             Assert.AreEqual("Bank · [A/D] tab · [W/S] row · [Enter] confirm · [Tab] close", PhoneTabsFormat.TabHint(5));
             Assert.AreEqual("Ledger · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(6));
             Assert.AreEqual("[W/S] row · [Enter] confirm", PhoneTabsFormat.BankActionHint);
+            Assert.AreEqual("[W/S] row · [Enter] confirm", PhoneTabsFormat.DeliveriesActionHint);
+            // Every per-tab hint stays inside the 360x40 PHONE_Tab_Hint box (2 wrapped lines at 17px, ~80 chars).
+            for (int t = 0; t < PhoneTabsFormat.TabCount; t++)
+            {
+                Assert.LessOrEqual(PhoneTabsFormat.TabHint(t).Length, 80, "tab hint fits two lines: tab " + t);
+                Assert.LessOrEqual(PhoneTabsFormat.TabHint(t, true).Length, 80, "tab hint with crew fits two lines: tab " + t);
+                Assert.IsTrue(PhoneTabsFormat.TabHint(t).EndsWith("[Tab] close"), "tab hint ends with [Tab] close: tab " + t);
+            }
+            Assert.IsTrue(PhoneTabsFormat.TabHint(PhoneTabsFormat.TabDeliveries).Contains(PhoneTabsFormat.DeliveriesActionHint), "Deliveries tab hint lists its row keys");
             Assert.AreEqual("Messages · [A/D] tab · [Tab] close", PhoneTabsFormat.TabHint(99));
         }
 
@@ -128,6 +137,7 @@ namespace Underlord.Core.Tests
         public void Hints_WithCrewInsert()
         {
             Assert.AreEqual("Products · [A/D] tab · [C] Crew · [Tab] close", PhoneTabsFormat.TabHint(1, true));
+            Assert.AreEqual("Deliveries · [A/D] tab · [W/S] row · [Enter] confirm · [C] Crew · [Tab] close", PhoneTabsFormat.TabHint(2, true));
             Assert.AreEqual("Map · [A/D] tab · [Enter] Open map · [C] Crew · [Tab] close", PhoneTabsFormat.TabHint(3, true));
             Assert.AreEqual("Messages · [A/D] tab · [C] Crew · [Tab] close", PhoneTabsFormat.TabHint(0, true));
             Assert.AreEqual("Bank · [A/D] tab · [W/S] row · [Enter] confirm · [C] Crew · [Tab] close", PhoneTabsFormat.TabHint(5, true));

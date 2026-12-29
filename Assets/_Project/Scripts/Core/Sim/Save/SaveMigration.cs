@@ -455,6 +455,9 @@ namespace Underlord.Core
             if (p.capturedCityIds == null) p.capturedCityIds = new List<string>();
             // Additive schemaVersion-1 field: saves written before bottle inventory existed have no
             // "bottles" key, so the deserialiser leaves the list null -> start empty.
+            // Bottle recipe ingredientIds keep their stored addition order (order-sensitive mixing:
+            // saves written before the order layer hold the former canonical sorted order and
+            // evaluate as that order; no schema bump — version stays 13).
             if (p.bottles == null) p.bottles = new List<BottleStock>();
             BottleStocks.Normalise(p.bottles);
             // Additive schemaVersion-1 field: ingredient inventory (T-035); missing -> empty.

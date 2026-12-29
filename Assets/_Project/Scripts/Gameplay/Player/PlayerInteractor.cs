@@ -144,6 +144,11 @@ namespace Underlord.Gameplay
                         if (!IsAlive(found)) found = null;
                     }
                 }
+                // Standing INSIDE an interactable volume (e.g. the checkpoint search box around the
+                // troopers): a ray that starts inside a collider never reports it, so the prompt used to
+                // vanish / E did nothing right in front of the officer. Fall back to the interactable
+                // volume the viewer is currently inside.
+                if (found == null) found = FindInsideVolume(origin.position);
             }
 
             string prompt = found != null ? (found.GetPromptText() ?? "") : "";
@@ -166,6 +171,39 @@ namespace Underlord.Gameplay
         private Transform RayOrigin()
         {
             return viewCamera != null ? viewCamera.transform : transform;
+        }
+
+        /// <summary>The nearest alive IInteractable whose collider volume contains `point` and currently shows a prompt ("" prompt ignored). Null when none.</summary>
+        private IInteractable FindInsideVolume(Vector3 point)
+        {
+            Collider[] overlaps;
+            try
+            {
+                overlaps = Physics.OverlapSphere(point, 0.05f, interactableMask.value, QueryTriggerInteraction.Collide);
+            }
+            catch (System.Exception)
+            {
+                return null;
+            }
+            if (overlaps == null || overlaps.Length == 0) return null;
+            IInteractable best = null;
+            float bestSqr = float.MaxValue;
+            for (int i = 0; i < overlaps.Length; i++)
+            {
+                Collider c = overlaps[i];
+                if (c == null) continue;
+                IInteractable candidate = c.GetComponentInParent<IInteractable>();
+                if (!IsAlive(candidate)) continue;
+                string prompt = candidate.GetPromptText() ?? "";
+                if (prompt.Length == 0) continue;
+                float d = (c.bounds.center - point).sqrMagnitude;
+                if (d < bestSqr)
+                {
+                    bestSqr = d;
+                    best = candidate;
+                }
+            }
+            return best;
         }
 
         private float NonNegativeRange()

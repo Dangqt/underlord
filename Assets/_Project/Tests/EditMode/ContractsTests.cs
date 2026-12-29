@@ -286,7 +286,7 @@ namespace Underlord.Core.Tests
         [Test]
         public void ContentDataTypes_HavePlanFieldNames()
         {
-            AssertExactFields(typeof(IngredientData), "id", "displayName", "cost", "valueAdd", "potency", "effectId", "liquidColor");
+            AssertExactFields(typeof(IngredientData), "id", "displayName", "cost", "valueAdd", "potency", "effectId", "liquidColor", "reactionPartnerId", "reactionBonusValue");
             AssertExactFields(typeof(EffectData), "id", "displayName", "durationSec", "headScale", "glowEmission", "hopHeight");
             AssertExactFields(typeof(ProductData), "id", "displayName", "baseCost", "baseValue", "maxIngredients", "harvestQuality", "scheme", "legendCapable", "lineId");
             AssertExactFields(typeof(BusinessData), "id", "displayName", "kind", "askPrice", "launderPerDay", "respectReqCharm", "intimidateDiscount", "heatOnIntimidate", "scheme", "perkId", "perkValue", "hasLab", "lineId");

@@ -538,8 +538,8 @@ namespace Underlord.UI
                 TextAnchor.MiddleLeft, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -60f, LoadingScreenUI.BarWidth, 24f);
             p.tip = UiKit.MakeText(p.panel, LoadingScreenUI.TipName, "", 18, UiKit.Cream, false,
                 TextAnchor.MiddleCenter, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -116f, 820f, 52f, true);
-            p.hint = UiKit.MakeText(p.panel, LoadingScreenUI.HintName, LoadingScreenFormat.Hint, 16, UiKit.Muted, false,
-                TextAnchor.MiddleCenter, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -176f, 820f, 24f);
+            p.hint = UiKit.MakeText(p.panel, LoadingScreenUI.HintName, LoadingScreenFormat.Hint, 17, UiKit.Muted, false,
+                TextAnchor.MiddleCenter, 0.5f, 0.5f, 0.5f, 0.5f, 0f, -176f, 820f, 26f);
 
             p.root.gameObject.SetActive(false);
             return p;

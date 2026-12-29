@@ -267,7 +267,7 @@ namespace Underlord.UI
         public const int SitDownPips = 5;
         public const string SitDownKicker = "SIT-DOWN";
         public const string SitDownHint = "[1-6] move · [Enter] confirm · [Esc] walk out";
-        public const string SitDownResultHint = "[Enter] Close";
+        public const string SitDownResultHint = "[Enter] close";
         public const string SitDownDeadlockLine = "Deadlock — neither of you blinks";
         public const string SitDownNoOpponentLine = "The boss isn't coming. The coffee's on you.";
         public const string SitDownEmptyLine = "No sit-down on the books — ask for one from the Nemesis page.";
@@ -859,7 +859,7 @@ namespace Underlord.UI
 
         public static readonly string[] EndingIds = { EndingUntouchable, EndingKingpin, EndingFall, EndingGhost };
 
-        public const string EndingHint = "[Enter] Return to title";
+        public const string EndingHint = "[Enter] return to title";
         public const string EndingReturnLabel = "Return to the title";
 
         /// <summary>Short name used in the ENDINGS strip: "Iron Don", "Legitimate Tycoon", "King of Ashes", "The Ghost".</summary>

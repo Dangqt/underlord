@@ -515,5 +515,85 @@ namespace Underlord.EditorTools
             cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();
             Debug.Log("[RenderProbe] furniture tour: " + ok + "/" + names.Length + " views into " + outDir);
         }
+
+        // ---- street dressing tour (CityDressingBuilder): 7 Ashford views + 3 City_B views into <UL_PROBE_DIR>/dress/ --
+        private static void DressProbeRig(out Camera cam, out RenderTexture rt, out Texture2D tex)
+        {
+            GameObject camGo = new GameObject("ProbeCameraDress");
+            cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.05f; cam.farClipPlane = 400f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.Skybox; cam.depth = 0;
+            UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = true; data.renderShadows = true; data.requiresColorOption = CameraOverrideOption.On; data.requiresDepthOption = CameraOverrideOption.On;
+            rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create();
+            cam.targetTexture = rt;
+            tex = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+        }
+
+        private static void ReleaseDressProbeRig(Camera cam, RenderTexture rt)
+        {
+            if (cam != null) { cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(cam.gameObject); }
+            if (rt != null) rt.Release();
+        }
+
+        private static int DressShoot(string outDir, string[] names, Vector3[] pos, Vector3[] look, float[] fov)
+        {
+            Camera cam; RenderTexture rt; Texture2D tex;
+            DressProbeRig(out cam, out rt, out tex);
+            int ok = 0;
+            try
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    cam.transform.position = pos[i];
+                    cam.transform.rotation = Quaternion.LookRotation((look[i] - pos[i]).normalized, Vector3.up);
+                    cam.fieldOfView = fov[i];
+                    cam.Render();
+                    RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                    string path = Path.Combine(outDir, "dress_" + names[i] + ".png");
+                    File.WriteAllBytes(path, tex.EncodeToPNG()); ok++;
+                    Debug.Log("[RenderProbe] wrote " + path);
+                }
+            }
+            catch (Exception e) { Debug.LogError("[RenderProbe] dressing tour failed: " + e); }
+            ReleaseDressProbeRig(cam, rt);
+            return ok;
+        }
+
+        [MenuItem("Underlord/Render Dressing Tour")]
+        public static void CaptureDressingTour()
+        {
+            string dir = Environment.GetEnvironmentVariable("UL_PROBE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
+            string outDir = Path.Combine(dir, "dress"); Directory.CreateDirectory(outDir);
+            int ok = 0, total = 0;
+
+            // ---- City_Ashford at dusk (t = 0.30) ----
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
+            Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
+            string[] aNames = { "a_street_dusk", "a_hardware_front", "a_spur_front", "a_alley_still", "a_alley_back", "a_motel_court", "a_east_lot" };
+            Vector3[] aPos = {
+                new Vector3(58.0f, 1.70f, 36.6f), new Vector3(44.0f, 1.65f, 29.5f), new Vector3(15.8f, 1.65f, 26.8f),
+                new Vector3(32.6f, 1.65f, 21.8f), new Vector3(32.9f, 1.65f, 20.4f), new Vector3(20.5f, 1.70f, 40.0f),
+                new Vector3(97.8f, 1.70f, 15.0f) };
+            Vector3[] aLook = {
+                new Vector3(26.0f, 2.2f, 23.5f), new Vector3(46.5f, 2.0f, 22.0f), new Vector3(15.4f, 2.2f, 22.0f),
+                new Vector3(32.5f, 1.2f, 9.5f), new Vector3(32.5f, 1.3f, 9.0f), new Vector3(9.0f, 2.6f, 46.5f),
+                new Vector3(105.5f, 1.3f, 18.3f) };
+            float[] aFov = { 62f, 62f, 66f, 66f, 68f, 70f, 64f };
+            total += aNames.Length;
+            ok += DressShoot(outDir, aNames, aPos, aLook, aFov);
+
+            // ---- City_B (3 views; its saved neon-dusk lighting, DayNight rig applied if present) ----
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_B.unity", OpenSceneMode.Single);
+            try { Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f); } catch (Exception e) { Debug.LogWarning("[RenderProbe] dressing tour: City_B DayNightLightingRig.ApplyAll skipped: " + e.Message); }
+            string[] bNames = { "b_storefront", "b_bar", "b_motel" };
+            Vector3[] bPos = { new Vector3(22.0f, 1.65f, 28.4f), new Vector3(77.5f, 1.65f, 27.6f), new Vector3(86.0f, 1.70f, 41.5f) };
+            Vector3[] bLook = { new Vector3(21.0f, 2.8f, 22.0f), new Vector3(77.2f, 2.2f, 22.0f), new Vector3(74.0f, 2.6f, 46.5f) };
+            float[] bFov = { 68f, 68f, 72f };
+            total += bNames.Length;
+            ok += DressShoot(outDir, bNames, bPos, bLook, bFov);
+
+            Debug.Log("[RenderProbe] dressing tour: " + ok + "/" + total + " views into " + outDir);
+        }
     }
 }

@@ -182,7 +182,19 @@ namespace Underlord.UI
             if (ui == null) ui = FindAnyObjectByType<ConfirmModalUI>(FindObjectsInactive.Include);
             if (ui == null)
             {
+                // Fallback only: host the modal under the HUD canvas so it can actually render / take clicks.
+                // Never create a bare root object without a Canvas (invisible popup that still paused time).
+                Transform host = null;
+                GameObject hud = GameObject.Find("HUD_Canvas");
+                if (hud != null) host = hud.transform;
+                if (host == null)
+                {
+                    Canvas canvas = FindAnyObjectByType<Canvas>(FindObjectsInactive.Include);
+                    if (canvas != null) host = canvas.transform;
+                }
+                if (host == null) return null;
                 GameObject go = new GameObject("ConfirmModalUI", typeof(ConfirmModalUI));
+                go.transform.SetParent(host, false);
                 ui = go.GetComponent<ConfirmModalUI>();
                 if (ui == null) ui = go.AddComponent<ConfirmModalUI>();
             }
@@ -468,8 +480,8 @@ namespace Underlord.UI
                 _rowButtons[i] = btn;
             }
 
-            _hintText = UiKit.MakeText(ft, "CONFIRM_Hint", ConfirmFormat.Hint, 15, UiKit.Muted, false, TextAnchor.MiddleCenter,
-                0.5f, 0f, 0.5f, 0f, 0f, 10f, CardWidth - 40f, 22f);
+            _hintText = UiKit.MakeText(ft, "CONFIRM_Hint", ConfirmFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,
+                0.5f, 0f, 0.5f, 0f, 0f, 10f, CardWidth - 40f, 26f);
 
             _runtimeBuilt = true;
             _rowActions = null;

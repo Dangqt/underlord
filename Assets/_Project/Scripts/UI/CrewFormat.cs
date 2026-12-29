@@ -22,7 +22,7 @@ namespace Underlord.UI
         // ---- crew page copy ----
         public const string Title = "CREW";
         public const string EmptyLine = "No crew yet — recruit Darlene at the Rusty Spur, Rosa behind the motel.";
-        public const string Hint = "C — close crew";
+        public const string Hint = "[C] close crew";
 
         /// <summary>Row slots the page provides (PHONE_Crew_Row_1..4); extra hired hands are beyond the cap.</summary>
         public const int MaxRows = 4;

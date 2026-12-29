@@ -13,9 +13,11 @@ namespace Underlord.Core
     /// ingredientIds keeps the bottle's provenance so a player-mixed bottle round-trips its recipe
     /// and effect: MixStation MixedBatch -> AddBottle(batch) -> stored -> TryTakeBottle -> ToMixedBatch()
     /// -> GameManager.Sell / MixCalculator gives the same price, recipe key and dominant effect.
-    /// Stored in canonical order (ordinal sort, duplicates kept): [hot_sauce, pickle_juice] and
-    /// [pickle_juice, hot_sauce] are the same stack. Empty list = a plain bottle (Darlene's
-    /// production and the base bottle have no ingredients).
+    /// Stored in ADDITION order (the order the ingredients were poured; null/empty entries dropped,
+    /// duplicates kept) because mixing is order-sensitive (MixCalculator O1-O3 reaction pairs,
+    /// dominant tie-break, mutation trigger order): [hot_sauce, pickle_juice] and
+    /// [pickle_juice, hot_sauce] are DIFFERENT stacks with potentially different prices/effects.
+    /// Empty list = a plain bottle (Darlene's production and the base bottle have no ingredients).
     ///
     /// qualityPercent = shake quality x 100: 80 / 100 / 120 for 0.8 / 1.0 / 1.2
     /// (helpers: MixCalculator.TryQualityPercent / QualityFromPercent / IsQualityPercent).
@@ -54,8 +56,8 @@ namespace Underlord.Core
         }
 
         /// <summary>
-        /// The MixedBatch for one of these bottles: productId + canonical ingredientIds + float
-        /// quality. Feed it to MixCalculator.EvaluateAtTick or GameManager.Sell.
+        /// The MixedBatch for one of these bottles: productId + ingredientIds in addition order +
+        /// float quality. Feed it to MixCalculator.EvaluateAtTick or GameManager.Sell.
         /// </summary>
         public MixedBatch ToMixedBatch()
         {
@@ -63,8 +65,8 @@ namespace Underlord.Core
         }
 
         /// <summary>
-        /// Builds a single-bottle BottleStock (count 1) from a MixedBatch: canonical ingredient
-        /// order, quality rounded to the nearest integer percent. Null for a null batch or an empty
+        /// Builds a single-bottle BottleStock (count 1) from a MixedBatch: addition order kept,
+        /// quality rounded to the nearest integer percent. Null for a null batch or an empty
         /// product id. Does NOT validate ids/quality — use TryFromMixedBatch(batch, cfg, out stock)
         /// or GameManager.AddBottle(batch) for validated conversion.
         /// </summary>
@@ -77,7 +79,7 @@ namespace Underlord.Core
         /// <summary>
         /// Validated conversion to a single-bottle stack (count 1): product id present, quality
         /// snaps to one of the BalanceConfig shake qualities, ingredient ids are non-empty strings
-        /// and at most cfg.maxIngredientsPerBottle. Canonical ingredient order.
+        /// and at most cfg.maxIngredientsPerBottle. Addition order kept.
         /// </summary>
         public static bool TryFromMixedBatch(MixedBatch batch, BalanceConfig cfg, out BottleStock stock)
         {
@@ -110,12 +112,16 @@ namespace Underlord.Core
 
     /// <summary>
     /// Pure list operations over flat BottleStock lists. Stacks merge per (productId,
-    /// qualityPercent, canonical ingredient set); list order is acquisition order (front of the
-    /// list is taken / collected first).
+    /// qualityPercent, ingredient ids in ADDITION order, package tier); list order is acquisition
+    /// order (front of the list is taken / collected first).
     /// </summary>
     public static class BottleStocks
     {
-        /// <summary>Copies the ingredient ids into canonical order: null/empty entries dropped, ordinal sort, duplicates kept.</summary>
+        /// <summary>
+        /// Normalises a stored recipe list: null/empty entries dropped, ADDITION ORDER PRESERVED,
+        /// duplicates kept. (Name kept for API compatibility: the canonical form of a recipe is
+        /// now the stored pour order, because MixCalculator's order layer is order-sensitive.)
+        /// </summary>
         public static List<string> CanonicalIngredients(IList<string> ingredientIds)
         {
             List<string> list = new List<string>();
@@ -125,7 +131,6 @@ namespace Underlord.Core
                 string id = ingredientIds[i];
                 if (!string.IsNullOrEmpty(id)) list.Add(id);
             }
-            list.Sort(StringComparer.Ordinal);
             return list;
         }
 
@@ -156,7 +161,7 @@ namespace Underlord.Core
             return total;
         }
 
-        /// <summary>Loose bottles of this exact recipe: product, quality and ingredient set (any order; canonical compared; loose tier only).</summary>
+        /// <summary>Loose bottles of this exact recipe in ADDITION order: product, quality and ingredient list (order-sensitive: [a, b] != [b, a]; loose tier only).</summary>
         public static int CountOf(List<BottleStock> stocks, string productId, int qualityPercent, IList<string> ingredientIds)
         {
             if (stocks == null) return 0;
@@ -179,7 +184,7 @@ namespace Underlord.Core
             Add(stocks, productId, null, qualityPercent, count);
         }
 
-        /// <summary>Adds `count` bottles of one recipe (canonical ingredient order), merging into the first matching stack or appending. Ignores count &lt;= 0.</summary>
+        /// <summary>Adds `count` bottles of one recipe (addition order kept), merging into the first matching stack or appending. Ignores count &lt;= 0.</summary>
         public static void Add(List<BottleStock> stocks, string productId, IList<string> ingredientIds, int qualityPercent, int count)
         {
             AddTiered(stocks, productId, ingredientIds, qualityPercent, PackageTiers.Loose, count);
@@ -207,7 +212,7 @@ namespace Underlord.Core
             stocks.Add(created);
         }
 
-        /// <summary>Index of the first stack with this strict key (product, canonical ingredients, quality, tier), or -1.</summary>
+        /// <summary>Index of the first stack with this strict key (product, ingredients in addition order, quality, tier), or -1.</summary>
         public static int FindIndex(List<BottleStock> stocks, string productId, IList<string> ingredientIds, int qualityPercent, string packageTier)
         {
             if (stocks == null) return -1;
@@ -352,9 +357,11 @@ namespace Underlord.Core
 
         /// <summary>
         /// Repairs a deserialised list in place: drops nulls and non-positive counts, fixes null
-        /// product ids, cleans/sorts ingredient ids into canonical order, merges duplicate stacks of
-        /// the same (productId, qualityPercent, ingredient set), keeps first-seen order.
-        /// Used by SaveMigration.Normalise.
+        /// product ids, drops null/empty ingredient ids while PRESERVING the stored addition
+        /// order, merges duplicate stacks of the same (productId, qualityPercent, ordered
+        /// ingredient list), keeps first-seen order. Old saves whose lists were stored in the
+        /// former canonical (sorted) order keep that stored order and simply evaluate as that
+        /// order. Used by SaveMigration.Normalise.
         /// </summary>
         public static void Normalise(List<BottleStock> stocks)
         {

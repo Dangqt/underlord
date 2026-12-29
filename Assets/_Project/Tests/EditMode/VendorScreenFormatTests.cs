@@ -285,7 +285,7 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("…", VendorScreenFormat.Truncate("abcdef", 1));
             Assert.AreEqual("", VendorScreenFormat.Truncate("abcdef", 0));
             Assert.AreEqual("", VendorScreenFormat.Truncate(null, 5));
-            Assert.AreEqual("[WASD/Arrows] pick · [Q/E] page · [Z/X] bulk · [Enter] buy · [Esc] close", VendorScreenFormat.Hint);
+            Assert.AreEqual("[WASD] pick · [Q/Tab] page · [Z/X] bulk · [Enter] buy · [Esc/E] close", VendorScreenFormat.Hint);
             Assert.IsTrue(VendorScreenFormat.Hint.Length <= 74, "hint fits one line: " + VendorScreenFormat.Hint.Length);
             Assert.AreEqual("[Enter] Buy", VendorScreenFormat.BuyAction);
             Assert.AreEqual("Buy", VendorScreenFormat.BuyButtonLabel);

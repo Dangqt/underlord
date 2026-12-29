@@ -15,6 +15,11 @@ namespace Underlord.Gameplay
     ///
     /// Inspector wiring: attach where Spur_DarlenePoint is restPoint; workPoint = the spot in
     /// front of Spur_Crate_Prop (e.g. the Spur_BackRoomCrate anchor).
+    ///
+    /// Movement feel (NPC movement pass): walking is the NavMeshAgent's (smooth start / stop,
+    /// faces its velocity). While Idle and standing still, the worker turns smoothly to face a
+    /// nearby player (within facePlayerRange - Darlene looks at you when you walk up to talk) and
+    /// otherwise plays the cheap idle look-around; in Work it faces workPoint.
     /// </summary>
     public sealed class WorkerBrain : NpcBrain
     {
@@ -30,6 +35,8 @@ namespace Underlord.Gameplay
         [Tooltip("Optional animator; workingBoolParam is true while in Work.")]
         [SerializeField] private Animator animator;
         [SerializeField] private string workingBoolParam = "Working";
+        [Tooltip("While Idle and standing: planar distance (m) to the player within which the worker turns to face them.")]
+        [SerializeField] private float facePlayerRange = 3.2f;
 
         private bool _returningToRest;
 
@@ -93,6 +100,7 @@ namespace Underlord.Gameplay
             switch (state)
             {
                 case NpcState.Idle:
+                    UpdateStandingPresence();
                     if (StateTime < idleDurationSec) break;
                     if (workPoint == null) break;
                     if (restPoint != null && !HasArrived()) break;
@@ -114,6 +122,7 @@ namespace Underlord.Gameplay
                     break;
 
                 case NpcState.Work:
+                    FacePoint(WorkFacingPoint(), TickDelta);
                     if (StateTime < workDurationSec) break;
                     if (restPoint != null)
                     {
@@ -126,6 +135,23 @@ namespace Underlord.Gameplay
                     }
                     break;
             }
+        }
+
+        /// <summary>Idle presence while standing: face a nearby player, else the cheap idle look-around. Both no-op while walking.</summary>
+        private void UpdateStandingPresence()
+        {
+            Transform player = NpcPlayerProbe.Player;
+            if (player != null && FlatDistance(player.position, transform.position) <= facePlayerRange)
+            {
+                FacePoint(player.position, TickDelta);
+                return;
+            }
+            IdleLookAround(TickDelta);
+        }
+
+        private Vector3 WorkFacingPoint()
+        {
+            return workPoint != null ? workPoint.position : transform.position + transform.forward;
         }
 
         private void SetWorkingAnimation(bool value)

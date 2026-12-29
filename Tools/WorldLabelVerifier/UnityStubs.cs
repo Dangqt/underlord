@@ -648,9 +648,11 @@ namespace UnityEngine
         public void SetColor(string name, Color c) { colors[name] = c; }
         public void EnableKeyword(string k) { keywords.Add(k); }
         public void DisableKeyword(string k) { keywords.Remove(k); }
+        public Texture mainTexture { get { Texture t; return textures.TryGetValue("_MainTex", out t) ? t : null; } }
     }
 
-    public class Font : Object { }
+    // Unity's Font.material is the glyph atlas material (read by WorldLabelWidget.CreateTextMaterial for its _MainTex).
+    public class Font : Object { public Material material; }
 
     public class Camera : Behaviour
     {

@@ -725,7 +725,7 @@ namespace Underlord.UI
     {
         public const string Title = "SETTINGS";
         public const string SavedFeedback = "Saved.";
-        public const string Hint = "[W/S] row · [A/D] adjust · [Tab] tab · Esc back";   // 47 chars (<= 48 footer budget; 49 with [Esc])
+        public const string Hint = "[W/S] row · [A/D] adjust · [Tab] tab · [Esc] back";   // 49 chars (<= 52 footer budget; Q/E also cycle tabs, 1-4 jump)
 
         // ---- row keys ----
         public const string KeyResolution = "resolution";

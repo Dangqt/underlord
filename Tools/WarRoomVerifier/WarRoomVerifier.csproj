@@ -48,6 +48,8 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/ConfirmFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/LawStatusFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/ReadingFormat.cs" />
+    <!-- The pure HUD minimap formatter (namespace Underlord.UI, UL.Gameplay assembly; BCL only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/MinimapFormat.cs" />
     <!-- The title screen copy (namespace Underlord.UI, UL.Gameplay assembly after the Phase 1 move from UI/ so EditMode tests can reference it; BCL only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/TitleFormat.cs" />
     <!-- The EditMode format fixture (same source Unity's Test Runner runs). -->
@@ -64,6 +66,7 @@
     <Compile Include="../../Assets/_Project/Tests/EditMode/ConfirmFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/LawStatusFormatTests.cs" />
     <Compile Include="../../Assets/_Project/Tests/EditMode/ReadingFormatTests.cs" />
+    <Compile Include="../../Assets/_Project/Tests/EditMode/MinimapFormatTests.cs" />
   </ItemGroup>
 
 </Project>

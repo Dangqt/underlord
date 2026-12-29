@@ -25,6 +25,15 @@ namespace Underlord.UI
     /// `#if ENABLE_LEGACY_INPUT_MANAGER`, i.e. Old or Both; compiled out under New-only). OnDisable
     /// hides the panel. Null refs: one warning at Start, those parts are skipped.
     ///
+    /// Key ownership (Ada UI/UX audit M-3): UIScreenStack classifies this panel as the Meta built-in
+    /// screen "world_report", but the prefab panel draws UNDER runtime-built LiveOverlay panels
+    /// (vendor / container / recipe / vehicle / map / phone) which are appended last to HUD_Canvas.
+    /// Legacy keys are therefore read only when the report is the ONLY open screen in the stack
+    /// (CanHandleLegacyKeys): never on the frame another screen closed (UIScreenStack.ClosedThisFrame),
+    /// never while another screen sits above or beneath it (a LiveOverlay panel, another Meta panel or
+    /// a System panel). The Continue button keeps working whenever the panel is actually reachable.
+    /// The WorldTicker also defers Show() while a screen above the HUD layer is open.
+    ///
     /// Prefab wiring (HudPrefabBuilder / Mika): create an object "HUD_WorldReport" under HUD_Canvas
     /// (after HUD_Toast, before modal panels; raycast off except the Continue button):
     ///   WORLDREPORT_Panel (Image #0A0B10 alpha 0.86; hidden by default)
@@ -37,6 +46,9 @@ namespace Underlord.UI
     /// </summary>
     public sealed class WorldReportUI : MonoBehaviour, IWorldReportView
     {
+        /// <summary>UIScreenStack built-in screen id (UIScreenRules.ScreenIdFor("WorldReportUI")).</summary>
+        public const string ScreenIdValue = "world_report";
+
         [Header("Panel")]
         [Tooltip("WORLDREPORT_Panel. Hidden until Show(report) is called; SetActive(true/false) on show/dismiss.")]
         [SerializeField] private GameObject panel;
@@ -107,6 +119,8 @@ namespace Underlord.UI
         private void Update()
         {
             if (!IsVisible) return;
+            // M-3: no legacy keys unless this report is the only open screen (see CanHandleLegacyKeys).
+            if (!CanHandleLegacyKeys()) return;
 #if ENABLE_LEGACY_INPUT_MANAGER
             // Legacy Input Manager enabled (Active Input Handling = Old or Both). Under New-only
             // this is compiled out: dismiss through the Continue button or Dismiss().
@@ -116,6 +130,36 @@ namespace Underlord.UI
                 Dismiss();
             }
 #endif
+        }
+
+        /// <summary>
+        /// M-3 legacy-key ownership gate: true only when the report is the sole open screen in
+        /// UIScreenStack — Meta layer on top, TopScreenId "world_report", no other screen open
+        /// (a LiveOverlay panel is drawn above this prefab panel, Meta/System panels are on top in the
+        /// stack), and never on the frame another screen closed. A hidden report is never gated here
+        /// (Update returns on !IsVisible first).
+        /// </summary>
+        private static bool CanHandleLegacyKeys()
+        {
+            try
+            {
+                if (UIScreenStack.ClosedThisFrame) return false;
+                if (UIScreenStack.CurrentLayer != UILayer.Meta) return false;
+                if (UIScreenStack.TopScreenId != ScreenIdValue) return false;
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                if (open == null) return false;
+                for (int i = 0; i < open.Count; i++)
+                {
+                    IScreen screen = open[i];
+                    if (screen == null) continue;
+                    if ((screen.ScreenId ?? "") != ScreenIdValue) return false;
+                }
+                return true;
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
         }
 
         private void BindButton()

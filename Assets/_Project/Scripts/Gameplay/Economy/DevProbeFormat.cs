@@ -30,7 +30,7 @@ namespace Underlord.UI
         public const float NoonTime = 0.55f;
         public const int TestCash = 1000;
 
-        public const string KeysLighting = "[F9] hide · [0/R] clock · [1] 0.00 [2] 0.30 [3] 0.55";
+        public const string KeysLighting = "[F9] hide · [0/R] clock · [1] 0.00 · [2] 0.30 · [3] 0.55";
         public const string KeysActions = "[C] +$1,000 clean (test) · [P] screenshot";
         public const string StatusReady = "Ready.";
         public const string NoGameLine = "no game — start a run first";

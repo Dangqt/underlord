@@ -102,6 +102,9 @@ namespace Underlord.UI
         public const string HintName = "TRIBUTE_Hint";
         public const string LaterName = "TRIBUTE_Later";
         public const string LaterLabelName = "TRIBUTE_Later_Label";
+        /// <summary>Visible exit pill top-right of the card (same action as Esc / Remind me later): label "Later".</summary>
+        public const string CloseNodeName = "TRIBUTE_Close";
+        public const string CloseLabelNodeName = "TRIBUTE_Close_Label";
         public const string OwnCanvasName = "TRIBUTE_Canvas";
 
         public const float PanelWidth = 840f;
@@ -128,6 +131,7 @@ namespace Underlord.UI
         private Image _outline, _icon, _iconRespect, _iconHeat;
         private Text _kicker, _title, _quota, _deadline, _detail, _confirm, _feedbackLabel, _hint, _laterLabel;
         private Button _later;
+        private Button _closeButton;
         private readonly Image[] _rowBack = new Image[TributePromptFormat.RowCount];
         private readonly Image[] _rowSelected = new Image[TributePromptFormat.RowCount];
         private readonly Button[] _rowButton = new Button[TributePromptFormat.RowCount];
@@ -541,11 +545,20 @@ namespace Underlord.UI
             _kicker = UiKit.MakeText(_panel, KickerName, TributePromptFormat.KickerText, 28, UiKit.Amber, true,
                 TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 92f, -20f, 480f, 34f);
             _title = UiKit.MakeText(_panel, TitleName, "", 24, UiKit.Cream, true,
-                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 92f, -52f, 520f, 32f);
-            _iconRespect = UiKit.MakeSizedImage(_panel, IconRespectName, null, UiKit.Amber, 1f, 1f, 1f, 1f, -62f, -28f, 24f, 24f);
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 92f, -52f, 500f, 32f);
+            _iconRespect = UiKit.MakeSizedImage(_panel, IconRespectName, null, UiKit.Amber, 1f, 1f, 1f, 1f, -212f, -28f, 24f, 24f);
             IconSprites.Apply(_iconRespect, "respect", UiKit.Amber, 24f);
-            _iconHeat = UiKit.MakeSizedImage(_panel, IconHeatName, null, UiKit.Red, 1f, 1f, 1f, 1f, -30f, -28f, 24f, 24f);
+            _iconHeat = UiKit.MakeSizedImage(_panel, IconHeatName, null, UiKit.Red, 1f, 1f, 1f, 1f, -180f, -28f, 24f, 24f);
             IconSprites.Apply(_iconHeat, "heat", UiKit.Red, 24f);
+            // Visible exit: "Later" pill top-right of the card — same action as Esc / the bottom Remind me later button.
+            Image closeChip = UiKit.MakeSizedImage(_panel, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -24f, -16f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Later", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
+            _closeButton.onClick.AddListener(HandleLaterClicked);
 
             _quota = UiKit.MakeText(_panel, QuotaName, "", 20, UiKit.Cream, false,
                 TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, BodyLeft, -100f, RowWidth, 28f);

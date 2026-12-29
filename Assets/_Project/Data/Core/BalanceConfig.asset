@@ -377,3 +377,7 @@ MonoBehaviour:
     vehicleRefuelUnits: 50
     vehicleRefuelCost: 40
     vehicleCheckpointInterruptPerMille: 150
+    returnHeadRespect: 60
+    returnBondMemoryRespect: 60
+    returnProofEvidenceCount: 3
+    returnProofStoryletCount: 5

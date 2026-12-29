@@ -176,10 +176,43 @@ namespace Underlord.Gameplay
 
         private void HandleSearchResolved(FriskResult result)
         {
-            if (result == null || result.outcome != "caught") return;
+            if (result == null) return;
+            if (result.outcome == "passed")
+            {
+                // Clean search: the checkpoint despawns (CheckpointSpawner) - confirm it on the HUD so the
+                // player knows the search actually happened ("Frisk: clean - on your way.").
+                int seized = result.confiscatedHotbarUnits + result.confiscatedTrunkUnits;
+                string line = LawPromptFormat.FriskOutcomeLine(result.outcome, seized, result.fine, result.jailTicks, result.newState);
+                if (!string.IsNullOrEmpty(line)) TryShowToast(line, new Color(0.60f, 0.84f, 0.63f, 1f));
+                return;
+            }
+            if (result.outcome != "caught") return;
             _pendingResult = result;
             GameManager gm = GameManager.Instance;
             if (gm != null && gm.State != null && gm.State.player != null) PollArrest(gm);
+        }
+
+        /// <summary>Shows a transient HUD toast through the duck-typed Underlord.UI.HudToastUI.Show(string, Color, float) (UL.Gameplay cannot reference UL.UI). Never throws; false when no toast UI exists.</summary>
+        private static bool TryShowToast(string message, Color color)
+        {
+            try
+            {
+                MonoBehaviour[] all = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include);
+                if (all == null) return false;
+                for (int i = 0; i < all.Length; i++)
+                {
+                    MonoBehaviour mb = all[i];
+                    if (mb == null || mb.GetType().FullName != "Underlord.UI.HudToastUI") continue;
+                    System.Reflection.MethodInfo show = mb.GetType().GetMethod("Show", new[] { typeof(string), typeof(Color), typeof(float) });
+                    if (show == null) return false;
+                    show.Invoke(mb, new object[] { message, color, 3f });
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return false;
         }
 
         // ------------------------------------------------------------------ arrest detection

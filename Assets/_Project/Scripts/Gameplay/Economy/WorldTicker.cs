@@ -140,6 +140,13 @@ namespace Underlord.Gameplay
         private bool _warnedReportUi;
         private bool _stepping;
         private long _lastSeenTick = long.MinValue;
+        // M-3 (Ada UI/UX audit): a cycle report finished while a UI screen above the HUD layer is open is
+        // deferred here and shown by Update once the screen closes. _lastCloseCounter mirrors
+        // UIScreenStackCore.Shared.CloseCounter so the report also waits one ticker frame after any close
+        // (the UL.Gameplay equivalent of UIScreenStack.ClosedThisFrame; UL.Gameplay cannot see the shell).
+        private WorldCycleReport _pendingReport;
+        private int _lastCloseCounter = -1;
+        private bool _screenClosedSinceLastUpdate;
 
         /// <summary>Raised at every cycle boundary with the finished report (after the report view is shown).</summary>
         public event Action<WorldCycleReport> CycleCompleted;
@@ -313,12 +320,18 @@ namespace Underlord.Gameplay
             _runners = null;
             _stepping = false;
             _lastSeenTick = CurrentTickOrMin();
+            _pendingReport = null;
+            _lastCloseCounter = -1;
+            _screenClosedSinceLastUpdate = false;
         }
 
         private void OnDisable()
         {
             GameEvents.OnStateReplaced -= HandleStateReplaced;
             GameEvents.OnTimeChanged -= HandleTimeChanged;
+            _pendingReport = null;
+            _lastCloseCounter = -1;
+            _screenClosedSinceLastUpdate = false;
         }
 
         /// <summary>NewGame / LoadGame: drop the partial cycle (and the cycle counter), re-seed the tick baseline.</summary>
@@ -327,6 +340,7 @@ namespace Underlord.Gameplay
             ResetPartialCycle();
             CycleCount = 0;
             LastReport = null;
+            _pendingReport = null;
             _stepping = false;
             _lastSeenTick = CurrentTickOrMin();
         }
@@ -370,6 +384,8 @@ namespace Underlord.Gameplay
 
         private void Update()
         {
+            SyncScreenCloseGate();
+            FlushPendingReport();
             if (!running) return;
             if (IsLocked) return;
             if (IsBlocked) return;
@@ -459,11 +475,79 @@ namespace Underlord.Gameplay
             CycleCount++;
             LastReport = report;
 
-            IWorldReportView view = ResolveReportView();
-            if (view != null) view.Show(report);
+            // M-3: never pop the report over an open UI screen above the HUD layer (vendor / container /
+            // recipe / vehicle / map / phone LiveOverlay panels, Meta/System panels, title). Defer it;
+            // Update shows the newest pending report once the screen closes.
+            if (ReportBlocked())
+            {
+                _pendingReport = report;
+            }
+            else
+            {
+                _pendingReport = null;
+                IWorldReportView view = ResolveReportView();
+                if (view != null) view.Show(report);
+            }
 
             Action<WorldCycleReport> handler = CycleCompleted;
             if (handler != null) handler(report);
+        }
+
+        // ------------------------------------------------------------------ M-3 report deferral
+
+        /// <summary>
+        /// True while a UI screen above the HUD layer owns the screen (UIScreenRules.WorldInputBlocked:
+        /// LiveOverlay / Meta / System on top), while the front-end (Title / boot splash) is active, or on
+        /// the first ticker Update after any screen closed (CloseCounter moved since the last Update).
+        /// </summary>
+        private bool ReportBlocked()
+        {
+            if (_screenClosedSinceLastUpdate) return true;
+            try
+            {
+                if (Underlord.UI.UIScreenRules.FrontMenuActive) return true;
+                return Underlord.UI.UIScreenRules.WorldInputBlocked;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Snapshots UIScreenStackCore.Shared.CloseCounter once per Update: a close since the last Update defers a report for this frame.</summary>
+        private void SyncScreenCloseGate()
+        {
+            try
+            {
+                Underlord.UI.UIScreenStackCore stack = Underlord.UI.UIScreenStackCore.Shared;
+                int closes = stack != null ? stack.CloseCounter : 0;
+                if (_lastCloseCounter < 0)
+                {
+                    _lastCloseCounter = closes;
+                    _screenClosedSinceLastUpdate = false;
+                }
+                else
+                {
+                    _screenClosedSinceLastUpdate = closes != _lastCloseCounter;
+                    _lastCloseCounter = closes;
+                }
+            }
+            catch (Exception)
+            {
+                _screenClosedSinceLastUpdate = false;
+            }
+        }
+
+        /// <summary>Shows a deferred cycle report once no UI screen blocks it and no other blocker holds the HUD; keeps the newest report queued otherwise.</summary>
+        private void FlushPendingReport()
+        {
+            if (_pendingReport == null) return;
+            if (ReportBlocked()) return;
+            if (IsBlocked) return;
+            IWorldReportView view = ResolveReportView();
+            WorldCycleReport report = _pendingReport;
+            _pendingReport = null;
+            if (view != null) view.Show(report);
         }
 
         // ------------------------------------------------------------------ blockers / report view

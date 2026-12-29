@@ -20,8 +20,8 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("You are here", MapScreenFormat.CurrentLabel);
             Assert.AreEqual("Unlocked", MapScreenFormat.UnlockedLabel);
             Assert.AreEqual("Locked — unlocks at level ", MapScreenFormat.LockedPrefix);
-            Assert.AreEqual("[A/D] select · [Enter] Travel · [C] City · [Esc] Back", MapScreenFormat.MapHint);
-            Assert.AreEqual("[W/S] scroll · [C] Map · [Esc] Back", MapScreenFormat.CityHint);
+            Assert.AreEqual("[A/D] select · [Enter] travel · [C] city · [Esc] back", MapScreenFormat.MapHint);
+            Assert.AreEqual("[W/S] scroll · [C] map · [Esc] back", MapScreenFormat.CityHint);
             Assert.AreEqual("[Enter] Travel", MapScreenFormat.TravelAction);
             Assert.AreEqual("Travelling…", MapScreenFormat.TravelingLine);
             Assert.AreEqual("Jailed — cannot travel", MapScreenFormat.JailedLine);

@@ -54,6 +54,9 @@ namespace Underlord.UI
         public const string RuntimePanelName = "READING_Panel";
         public const string ReadingScreenId = "reading";
         public const int DefaultSortOrder = 26;
+        /// <summary>Visible exit pill top-right of the card (same action as Esc): "Close".</summary>
+        public const string CloseNodeName = "READING_Close";
+        public const string CloseLabelNodeName = "READING_Close_Label";
         public const float CardWidth = 1000f;
         public const float CardHeight = 700f;
         public const float BackdropAlpha = 0.55f;
@@ -84,6 +87,7 @@ namespace Underlord.UI
         private Text _feedbackText;
         private Text _hintText;
         private Button _holdButton;
+        private Button _closeButton;
         private Text _holdLabel;
         private GameObject[] _stripRoots;
         private Image[] _stripOutlines;
@@ -96,6 +100,7 @@ namespace Underlord.UI
         private Text[] _fateLabels;
         private Button[] _fateButtons;
         private UnityAction _holdAction;
+        private UnityAction _closeAction;
         private UnityAction[] _fateActions;
         private bool _buttonsBound;
 
@@ -571,7 +576,15 @@ namespace Underlord.UI
             _titleText = UiKit.MakeText(ft, "READING_Title", ReadingFormat.Title, 30, UiKit.Amber, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 28f, -38f, 520f, 38f);
             _progressText = UiKit.MakeText(ft, "READING_Progress", "", 16, UiKit.Muted, false, TextAnchor.MiddleRight,
-                1f, 1f, 1f, 1f, -28f, -30f, 420f, 24f);
+                1f, 1f, 1f, 1f, -172f, -30f, 420f, 24f);
+            // Visible exit: "Close" pill top-right of the card (Esc also closes).
+            Image closeChip = UiKit.MakeSizedImage(ft, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -28f, -16f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
 
             // ---- left column: the 8 strips
             UiKit.MakeText(ft, "READING_StripsHeader", ReadingFormat.StripsHeader, 14, UiKit.Muted, true, TextAnchor.MiddleLeft,
@@ -645,8 +658,8 @@ namespace Underlord.UI
             _feedbackText = UiKit.MakeText(ft, "READING_Feedback", "", 17, UiKit.Amber, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 492f, -530f, 480f, 24f);
 
-            _hintText = UiKit.MakeText(ft, "READING_Hint", ReadingFormat.Hint, 15, UiKit.Muted, false, TextAnchor.MiddleLeft,
-                0f, 0f, 0f, 0f, 28f, 26f, 560f, 24f);
+            _hintText = UiKit.MakeText(ft, "READING_Hint", ReadingFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 0f, 0f, 0f, 28f, 26f, 560f, 26f);
 
             Image hold = UiKit.MakeSizedImage(ft, "READING_Hold", UiKit.Pill(), UiKit.Amber,
                 1f, 0f, 1f, 0f, -28f, 18f, 250f, 44f, true);
@@ -689,6 +702,12 @@ namespace Underlord.UI
                 _holdButton.onClick.RemoveListener(_holdAction);
                 _holdButton.onClick.AddListener(_holdAction);
             }
+            if (_closeButton != null)
+            {
+                if (_closeAction == null) _closeAction = delegate { Close(); };
+                _closeButton.onClick.RemoveListener(_closeAction);
+                _closeButton.onClick.AddListener(_closeAction);
+            }
             if (_fateButtons == null) return;
             if (_fateActions == null || _fateActions.Length != _fateButtons.Length) _fateActions = new UnityAction[_fateButtons.Length];
             for (int i = 0; i < _fateButtons.Length; i++)
@@ -711,6 +730,7 @@ namespace Underlord.UI
             if (!_buttonsBound) return;
             _buttonsBound = false;
             if (_holdButton != null && _holdAction != null) _holdButton.onClick.RemoveListener(_holdAction);
+            if (_closeButton != null && _closeAction != null) _closeButton.onClick.RemoveListener(_closeAction);
             if (_fateButtons == null || _fateActions == null) return;
             for (int i = 0; i < _fateButtons.Length && i < _fateActions.Length; i++)
                 if (_fateButtons[i] != null && _fateActions[i] != null) _fateButtons[i].onClick.RemoveListener(_fateActions[i]);

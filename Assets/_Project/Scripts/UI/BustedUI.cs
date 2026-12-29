@@ -82,6 +82,9 @@ namespace Underlord.UI
         public const string HintName = "BUSTED_Hint";
         public const string WakeButtonName = "BUSTED_Wake";
         public const string WakeLabelName = "BUSTED_Wake_Label";
+        /// <summary>Visible exit pill top-right of the card (same action as Esc / Wake Up): "Close".</summary>
+        public const string CloseNodeName = "BUSTED_Close";
+        public const string CloseLabelNodeName = "BUSTED_Close_Label";
         public const string OwnCanvasName = "BUSTED_Canvas";
 
         public const float PanelWidth = 820f;
@@ -107,6 +110,7 @@ namespace Underlord.UI
         private Image _outline, _icon, _iconHeat, _iconCash;
         private Text _kicker, _title, _place, _hint, _wakeLabel;
         private Button _wakeButton;
+        private Button _closeButton;
         private readonly List<Text> _linePool = new List<Text>();
         private Transform _parentOverride;
         private bool _built;
@@ -324,6 +328,11 @@ namespace Underlord.UI
             Close();
         }
 
+        private void HandleCloseClicked()
+        {
+            Close();
+        }
+
         private void EnsureBuilt()
         {
             if (_built) return;
@@ -359,15 +368,24 @@ namespace Underlord.UI
             _icon = UiKit.MakeSizedImage(_panel, IconName, null, UiKit.Red, 0f, 1f, 0f, 1f, BodyLeft, -24f, 56f, 56f);
             IconSprites.Apply(_icon, "jail", UiKit.Red, 56f);
             _kicker = UiKit.MakeText(_panel, KickerName, BustedScreenFormat.KickerBusted, 30, UiKit.Red, true,
-                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 100f, -22f, 480f, 36f);
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 100f, -22f, 460f, 36f);
             _title = UiKit.MakeText(_panel, TitleName, "", 22, UiKit.Cream, true,
-                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 100f, -56f, 560f, 30f);
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 100f, -56f, 540f, 30f);
             _place = UiKit.MakeText(_panel, PlaceName, "", 17, UiKit.Muted, false,
-                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 100f, -86f, 560f, 24f);
-            _iconHeat = UiKit.MakeSizedImage(_panel, IconHeatName, null, UiKit.Red, 1f, 1f, 1f, 1f, -64f, -28f, 26f, 26f);
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 100f, -86f, 540f, 24f);
+            _iconHeat = UiKit.MakeSizedImage(_panel, IconHeatName, null, UiKit.Red, 1f, 1f, 1f, 1f, -214f, -28f, 26f, 26f);
             IconSprites.Apply(_iconHeat, "heat", UiKit.Red, 26f);
-            _iconCash = UiKit.MakeSizedImage(_panel, IconCashName, null, UiKit.Amber, 1f, 1f, 1f, 1f, -30f, -28f, 26f, 26f);
+            _iconCash = UiKit.MakeSizedImage(_panel, IconCashName, null, UiKit.Amber, 1f, 1f, 1f, 1f, -180f, -28f, 26f, 26f);
             IconSprites.Apply(_iconCash, "dirty_cash", UiKit.Amber, 26f);
+            // Visible exit: "Close" pill top-right of the card (Esc / Enter / Wake Up also close).
+            Image closeChip = UiKit.MakeSizedImage(_panel, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -24f, -16f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
+            _closeButton.onClick.AddListener(HandleCloseClicked);
             UiKit.MakeSizedImage(_panel, DividerName, null, UiKit.Line, 0f, 1f, 0f, 1f, BodyLeft, -116f, PanelWidth - 2f * BodyLeft, 2f);
 
             _hint = UiKit.MakeText(_panel, HintName, BustedScreenFormat.Hint, 19, UiKit.Muted, false,

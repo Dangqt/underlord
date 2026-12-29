@@ -20,9 +20,29 @@ namespace Underlord.Core
     ///                 any quality in (0, shakeQualityHigh] is accepted as-is and priced with the
     ///                 same formula (e.g. a producer's bottleQuality + trait chemistryMod).
     /// Phase     = GameClock.PhaseMultiplier(tick): day 1.0, night 1.5.
-    /// Dominant  = ingredient with the highest potency. Ties are broken deterministically:
-    ///             lower effectId (StringComparison.Ordinal) wins, then lower ingredient id
-    ///             (StringComparison.Ordinal). Order of ingredientIds never changes the result.
+    ///
+    /// POUR ORDER LAYER (the batch's ingredientIds list is the addition order; the MixStation
+    /// appends each poured ingredient, bottles store that list as-is, and nothing sorts it):
+    ///   O1 Reaction pairs (data-driven on IngredientData.reactionPartnerId / reactionBonusValue):
+    ///      when ingredient A is added DIRECTLY BEFORE ingredient B (adjacent in addition order)
+    ///      and A.reactionPartnerId == B.id, A.reactionBonusValue is added to the batch value:
+    ///        value = product.baseValue + sum(valueAdd) + orderBonusValue
+    ///      (reported as MixResult.orderBonusValue; valueAddTotal stays the plain sum). Positive
+    ///      = reaction bonus, negative = clash penalty. B before A does NOT fire A's rule. An
+    ///      ingredient placed between A and B breaks adjacency. Every matching adjacent pair
+    ///      fires once and the deltas sum.
+    ///   O2 Dominant tie-break by addition order: the highest-potency ingredient dominates; on a
+    ///      potency tie the ingredient added FIRST stays dominant (no id/effectId comparison).
+    ///      So the same multiset in another order can change dominantIngredientId / effect.
+    ///   O3 Mutation chain trigger by addition order: the chain walks the batch in addition
+    ///      order, so when several ingredients can trigger the same chain step, the first-added
+    ///      one wins (mix of two triggers in either order can resolve to different effects).
+    ///
+    /// Quality is never touched by order (it is the shake result, snapped before this call).
+    /// Batches with one ingredient, or repeated ingredient lists with no matching adjacent
+    /// pair, give exactly the base formula (orderBonusValue 0, orderRuleId "").
+    ///
+    /// Dominant  = ingredient with the highest potency (ties: first added, see O2).
     /// </summary>
     public static class MixCalculator
     {
@@ -84,6 +104,7 @@ namespace Underlord.Core
             List<IngredientData> resolved = new List<IngredientData>(ids.Count);
             int valueAddTotal = 0;
             IngredientData dominant = null;
+            int dominantIndex = -1;
             for (int i = 0; i < ids.Count; i++)
             {
                 IngredientData ing = FindIngredient(ingredients, ids[i]);
@@ -93,7 +114,47 @@ namespace Underlord.Core
                 }
                 resolved.Add(ing);
                 valueAddTotal += ing.valueAdd;
-                if (dominant == null || IsStrongerDominant(ing, dominant)) dominant = ing;
+                // O2: highest potency dominates; on a potency tie the earlier-added ingredient keeps it.
+                if (dominant == null || ing.potency > dominant.potency)
+                {
+                    dominant = ing;
+                    dominantIndex = i;
+                }
+            }
+
+            // O1: adjacent reaction pairs in addition order (A directly before its partner B).
+            int orderBonus = 0;
+            int reactionBonusCount = 0;
+            int reactionClashCount = 0;
+            List<string> notes = new List<string>();
+            for (int i = 0; i + 1 < resolved.Count; i++)
+            {
+                IngredientData a = resolved[i];
+                IngredientData b = resolved[i + 1];
+                if (string.IsNullOrEmpty(a.reactionPartnerId) || a.reactionPartnerId != b.id) continue;
+                if (a.reactionBonusValue == 0) continue;
+                orderBonus += a.reactionBonusValue;
+                bool clash = a.reactionBonusValue < 0;
+                if (clash) reactionClashCount++;
+                else reactionBonusCount++;
+                notes.Add((clash ? "Clash: " : "Reaction: ") + DisplayName(a) + " before " + DisplayName(b)
+                    + " (" + (clash ? "-$" : "+$") + Math.Abs(a.reactionBonusValue).ToString(CultureInfo.InvariantCulture) + ")");
+            }
+
+            // O2 note: was the dominant ingredient chosen among equal-potency ingredients by order?
+            bool dominantTie = false;
+            if (dominant != null)
+            {
+                for (int j = 0; j < resolved.Count; j++)
+                {
+                    if (j == dominantIndex) continue;
+                    IngredientData other = resolved[j];
+                    if (other.potency != dominant.potency) continue;
+                    if (other.id == dominant.id && (other.effectId ?? "") == (dominant.effectId ?? "")) continue;
+                    dominantTie = true;
+                    break;
+                }
+                if (dominantTie) notes.Add("Tie: " + DisplayName(dominant) + " added first sets the dominant effect");
             }
 
             MixResult result = new MixResult();
@@ -106,6 +167,13 @@ namespace Underlord.Core
             result.ingredientIds = new List<string>(ids);
             result.baseValue = product.baseValue;
             result.valueAddTotal = valueAddTotal;
+            result.orderBonusValue = orderBonus;
+            List<string> ruleIds = new List<string>();
+            if (reactionBonusCount > 0) ruleIds.Add("reaction");
+            if (reactionClashCount > 0) ruleIds.Add("reaction_clash");
+            if (dominantTie) ruleIds.Add("dominant_tie");
+            result.orderRuleId = string.Join(",", ruleIds.ToArray());
+            result.orderNote = string.Join("; ", notes.ToArray());
 
             // L6 legend batches: legendCapable product + quality >= legendThreshold -> +25% value.
             if (product.legendCapable && cfg.legendThreshold > 0f && quality >= cfg.legendThreshold)
@@ -117,7 +185,8 @@ namespace Underlord.Core
             {
                 result.legendMultiplier = 1f;
             }
-            result.rawPrice = ComputeRawPrice(product.baseValue, valueAddTotal, quality, phaseMultiplier) * (double)result.legendMultiplier;
+            // Order bonus/penalty joins the value side of the formula, before quality and phase.
+            result.rawPrice = ComputeRawPrice(product.baseValue, valueAddTotal + orderBonus, quality, phaseMultiplier) * (double)result.legendMultiplier;
             result.price = RoundPrice(result.rawPrice);
             if (dominant != null)
             {
@@ -128,8 +197,8 @@ namespace Underlord.Core
 
             // L6 + Wave B mutation chemistry (chains, depth <= mutationMaxChainDepth, default 2):
             //   step 1: dominant effect + a trigger ingredient in the batch -> rule.resultingEffectId.
-            //   step 2+: the mutated effect becomes the base of the next rule (same lookup order: the
-            //            first ingredient in batch order that matches, catalog rule order), allowed
+            //   step 2+: the mutated effect becomes the base of the next rule (same lookup: first
+            //            trigger in ADDITION order that matches = O3, catalog rule order), allowed
             //            only when the batch quality reaches BalanceConfig.mutationChainMinPurity
             //            (default 1.10 = 110%) and the previous depth is below mutationMaxChainDepth.
             // Deterministic. crazeWeight accumulates (sum of each step's rule.crazeWeight).
@@ -347,7 +416,9 @@ namespace Underlord.Core
 
         /// <summary>
         /// Stable recipe identity for "first sale of a new recipe" XP: product id plus the
-        /// ingredient ids sorted ordinally (duplicates kept). Quality is not part of the recipe.
+        /// ingredient ids in ADDITION order (duplicates kept, null -> ""). Quality is not part of
+        /// the recipe. Order matters because the pour-order layer changes value and effect, so
+        /// [a, b] and [b, a] are two different recipes.
         /// </summary>
         public static string RecipeKey(MixedBatch batch)
         {
@@ -358,20 +429,14 @@ namespace Underlord.Core
             {
                 for (int i = 0; i < batch.ingredientIds.Count; i++) ids.Add(batch.ingredientIds[i] ?? "");
             }
-            ids.Sort(StringComparer.Ordinal);
             return productId + "|" + string.Join(",", ids.ToArray());
         }
 
-        private static bool IsStrongerDominant(IngredientData candidate, IngredientData current)
+        private static string DisplayName(IngredientData ingredient)
         {
-            if (candidate.potency != current.potency) return candidate.potency > current.potency;
-            string candidateEffect = candidate.effectId ?? "";
-            string currentEffect = current.effectId ?? "";
-            int effectCompare = string.CompareOrdinal(candidateEffect, currentEffect);
-            if (effectCompare != 0) return effectCompare < 0;
-            string candidateId = candidate.id ?? "";
-            string currentId = current.id ?? "";
-            return string.CompareOrdinal(candidateId, currentId) < 0;
+            if (ingredient == null) return "";
+            if (!string.IsNullOrEmpty(ingredient.displayName)) return ingredient.displayName;
+            return ingredient.id ?? "";
         }
 
         private static ProductData FindProduct(IList<ProductData> products, string id)

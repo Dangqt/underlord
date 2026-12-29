@@ -36,11 +36,12 @@ namespace Underlord.UI
     /// restore Time.timeScale = 1 (never left at 0).
     ///
     /// Panel: full-screen dimmer #000000 a0.55 (raycast target: blocks clicks to the HUD/world)
-    /// + 760x660 card #14110F a0.96 (ui_round_16) + ui_outline_16 outline; kicker "PAUSED" amber,
+    /// + 760x704 card #14110F a0.96 (ui_round_16) + ui_outline_16 outline; kicker "PAUSED" amber,
     /// title "Take a breath." cream, subtitle "Day N · HH:00 · City" muted; SIX pill rows 520x52
     /// (ui_round_8): Resume, Save Game, Load Game, Settings, Return to Main Menu, Quit — selected
     /// row amber fill + dark ink text, others panel-2 + cream; feedback line (green saved / red
-    /// error / muted unavailable); hint "[W/S] Select · [Enter] Confirm · [Esc] Resume". Legacy
+    /// error / muted unavailable); hint "[W/S] select · [Enter] confirm · [Esc] resume"; controls legend
+    /// PAUSE_Controls (two 17 px muted lines, PauseMenuFormat.ControlsLegend) between feedback and hint. Legacy
     /// keys while open: W/S or Up/Down move (wrap), Enter / KeypadEnter / Space / E confirm, Esc
     /// resume. Mouse: hover selects a row (PauseRowHover), click selects + confirms (Button.onClick).
     ///
@@ -88,7 +89,7 @@ namespace Underlord.UI
         [Header("Panel nodes (optional — leave empty to build the panel in code)")]
         [Tooltip("PAUSE_Panel (full-screen root: dimmer + card). Empty = built at runtime on Open().")]
         [SerializeField] private GameObject panelRoot;
-        [SerializeField] private Image frameImage;          // PAUSE_Frame (760x620 card, ui_round_16)
+        [SerializeField] private Image frameImage;          // PAUSE_Frame (760x704 card, ui_round_16)
         [SerializeField] private Text kickerText;           // PAUSE_Kicker ("PAUSED")
         [SerializeField] private Text titleText;            // PAUSE_Title ("Take a breath.")
         [SerializeField] private Text subtitleText;         // PAUSE_Subtitle ("Day N · HH:00 · City")
@@ -97,6 +98,9 @@ namespace Underlord.UI
         [SerializeField] private Text[] rowLabels = new Text[0];        // PAUSE_Row_n_Label
         [SerializeField] private Text feedbackText;         // PAUSE_Feedback
         [SerializeField] private Text hintText;             // PAUSE_Hint
+        // PAUSE_Controls: two-line world-hotkey legend (PauseMenuFormat.ControlsLegend). Runtime panel only
+        // (built in BuildRuntimePanel); a wired prefab panel without it simply skips the legend (null-safe).
+        private Text controlsText;
 
         [Header("Behaviour")]
         [Tooltip("When no serialized nodes are assigned, build PAUSE_Panel in code on Open().")]
@@ -234,20 +238,30 @@ namespace Underlord.UI
                     Confirm();
                 return;
             }
-            if (Input.GetKeyDown(KeyCode.Escape) && UIScreenStack.IsTop(this))
+            if (Input.GetKeyDown(KeyCode.Escape))
             {
-                PhoneController phone = OpenPhone();
-                if (phone != null)
+                string topId = UIScreenStack.TopScreenId ?? "";
+                bool phoneOnTop = topId == PhoneController.ScreenIdValue || topId == PhoneTabsUI.ScreenIdValue;
+                if (phoneOnTop)
                 {
-                    // Phone first: Esc closes the phone and never opens the pause menu in the same press.
-                    phone.Close();
+                    // Phone first: Esc closes the phone (it has no Esc key of its own) and never opens the pause menu.
+                    PhoneController phone = OpenPhone();
+                    if (phone != null && phone.IsOpen) phone.Close();
                 }
-                else if (!_blockedLastFrame)
+                else if (UIScreenStack.IsTop(this))
                 {
-                    // _blockedLastFrame: a modal that was open last frame may have consumed this Esc in its
-                    // own Update (WarRoom, report, digest, dialogue, character select, ...) earlier this frame;
-                    // never open pause on the same key press that just dismissed it.
-                    HandleEscape();
+                    PhoneController phone = OpenPhone();
+                    if (phone != null)
+                    {
+                        phone.Close();
+                    }
+                    else if (!_blockedLastFrame)
+                    {
+                        // _blockedLastFrame: a modal that was open last frame may have consumed this Esc in its
+                        // own Update (WarRoom, report, digest, dialogue, character select, ...) earlier this frame;
+                        // never open pause on the same key press that just dismissed it.
+                        HandleEscape();
+                    }
                 }
             }
             _blockedLastFrame = !CanOpen();
@@ -628,8 +642,8 @@ namespace Underlord.UI
 
         /// <summary>
         /// Builds PAUSE_Panel in code under `parent` (default this.transform): full-screen dimmer
-        /// + 760x660 card (+ ui_outline_16 outline) + PAUSE_Kicker / PAUSE_Title / PAUSE_Subtitle
-        /// + PAUSE_Row_1..6 (Button + Image + PAUSE_Row_n_Label) + PAUSE_Feedback + PAUSE_Hint.
+        /// + 760x704 card (+ ui_outline_16 outline) + PAUSE_Kicker / PAUSE_Title / PAUSE_Subtitle
+        /// + PAUSE_Row_1..6 (Button + Image + PAUSE_Row_n_Label) + PAUSE_Feedback + PAUSE_Controls + PAUSE_Hint.
         /// Fills the serialized fields so Refresh()/BindButtons work exactly as with a prefab.
         /// Idempotent.
         /// </summary>
@@ -645,12 +659,12 @@ namespace Underlord.UI
             // Full-screen dimmer: raycast target, blocks pointer input to the world and the HUD underneath.
             UiKit.MakeStretchedImage(panel.transform, "PAUSE_Dimmer", null, UiKit.Dim, true);
 
-            // Card 760 x 660 centered (6 rows), with the rounded outline overlay.
+            // Card 760 x 704 centered (6 rows + the two-line controls legend), with the rounded outline overlay.
             frameImage = UiKit.MakeSizedImage(panel.transform, "PAUSE_Frame", UiKit.Round16(), UiKit.PanelOpaque,
-                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 760f, 660f, true);
+                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 760f, 704f, true);
             Transform frame = frameImage.transform;
             UiKit.MakeSizedImage(frame, "PAUSE_Outline", UiKit.Outline16(), UiKit.Line,
-                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 760f, 660f, false);
+                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 760f, 704f, false);
 
             kickerText = UiKit.MakeText(frame, "PAUSE_Kicker", PauseMenuFormat.Kicker, 18, UiKit.Amber, true, TextAnchor.MiddleLeft,
                 0.5f, 1f, 0.5f, 1f, 0f, -36f, 660f, 26f);
@@ -681,8 +695,13 @@ namespace Underlord.UI
 
             feedbackText = UiKit.MakeText(frame, "PAUSE_Feedback", "", 18, UiKit.Green, true, TextAnchor.MiddleCenter,
                 0.5f, 1f, 0.5f, 1f, 0f, -540f, 660f, 26f);
-            hintText = UiKit.MakeText(frame, "PAUSE_Hint", PauseMenuFormat.Hint, 15, UiKit.Muted, false, TextAnchor.MiddleCenter,
-                0.5f, 0f, 0.5f, 0f, 0f, 22f, 660f, 22f);
+            // Controls legend: 640 x 46 at top-origin y -570..-616 (below the feedback band -540..-566, above
+            // PAUSE_Hint at 656..682 in the 704 card), 17 px muted, two lines, horizontal Overflow (no wrap,
+            // each line <= 80 chars / ~590 px).
+            controlsText = UiKit.MakeText(frame, "PAUSE_Controls", PauseMenuFormat.ControlsLegend, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,
+                0.5f, 1f, 0.5f, 1f, 0f, -570f, 640f, 46f);
+            hintText = UiKit.MakeText(frame, "PAUSE_Hint", PauseMenuFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleCenter,
+                0.5f, 0f, 0.5f, 0f, 0f, 22f, 660f, 26f);
 
             _runtimeBuilt = true;
             _rowActions = null;
@@ -718,6 +737,7 @@ namespace Underlord.UI
             SetText(titleText, PauseMenuFormat.Title);
             SetText(subtitleText, LocationLine());
             SetText(hintText, PauseMenuFormat.Hint);
+            SetText(controlsText, PauseMenuFormat.ControlsLegend);
             SetText(feedbackText, _feedback);
             if (feedbackText != null)
             {

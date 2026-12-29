@@ -28,6 +28,8 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/WorldTicker.cs" />
     <!-- Pure Wave B effect timeline (EffectMotion.cs, BCL only) for the numeric timeline tests. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/EffectMotion.cs" />
+    <!-- Pure NPC movement decisions (NpcMovementRules.cs, BCL only): turning, idle look, yield, side-step, queue gap. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/NpcMovementRules.cs" />
     <!-- Real MinigameDirector (H-16 production station chains; Core minigame engines are compiled via Core/Sim/**). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Minigames/MinigameDirector.cs" />
     <!-- Pure demanding-regular state machine (system 4, DemandingCustomerDirector; no Unity types). -->
@@ -69,12 +71,23 @@
     <!-- Phase 2 Weekly Tribute prompt: pure formatter + director (TributePromptUI itself is csc + temp UI harness only). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/TributePromptFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/TributeDirector.cs" />
+    <!-- Still minigame prompt copy (MinigameHudFormat) + the pure MixPrompt / ShakeStamp enums it maps (UI/MinigameHudController needs uGUI: csc only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Mixing/MixPrompt.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Mixing/MixStationState.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Mixing/ShakeStamp.cs" />
+    <!-- Pure tactile-polish math for the still pour/shake minigame (BCL only): flash / pulse / wobble / tiers / miss copy. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Mixing/MixFeel.cs" />
+    <!-- Pure runtime bottle-rig spec for the still viewmodel (BCL only): part placements, materials, light, glow rule. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Mixing/MixBottleRig.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/UI/MinigameHudFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/UI/MinigameTemplateFormat.cs" />
     <!-- Phase 4 UI pure copies: boot splash, loading screen (tips from BalanceConfig), F9 dev probe + the title copy it reuses. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/TitleFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/LoadingScreenFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/BootSplashFormat.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/DevProbeFormat.cs" />
     <!-- Real label presets (engine-free) for the Hands title parity check. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/IInteractAltHint.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelFit.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/WorldUI/WorldLabelPresets.cs" />
   </ItemGroup>

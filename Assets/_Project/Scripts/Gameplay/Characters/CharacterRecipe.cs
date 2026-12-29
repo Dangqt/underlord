@@ -470,6 +470,14 @@ namespace Underlord.Gameplay.Characters
         public string Shoes { get; set; } = CharacterPartIds.ShoesWorkBoots;
         public string Accessory { get; set; } = CharacterPartIds.AccessoryNone;
 
+        /// <summary>
+        /// Optional visual-detail accessories (comma-separated IDs from <see cref="CharacterDetails"/>, e.g.
+        /// "duty_belt,shoulder_mic,baton"); empty = none. Additive: details are appended after the ten slot
+        /// parts by CharacterKit and never change a slot part or palette slot (default "" keeps every
+        /// pre-detail recipe's mesh and triangle count identical).
+        /// </summary>
+        public string Details { get; set; } = CharacterDetails.None;
+
         public CharacterPalette Palette { get; set; } = new CharacterPalette();
         public float HeightScale { get; set; } = 1f;
         public float WidthScale { get; set; } = 1f;
@@ -531,6 +539,8 @@ namespace Underlord.Gameplay.Characters
                 Bottom = Bottom,
                 Shoes = Shoes,
                 Accessory = Accessory,
+                Details = Details,
+                ModelKey = ModelKey,
                 Palette = Palette != null ? Palette.Clone() : null,
                 HeightScale = HeightScale,
                 WidthScale = WidthScale
@@ -548,6 +558,7 @@ namespace Underlord.Gameplay.Characters
                 string slot = CharacterPartIds.SlotNames[i];
                 if (!string.Equals(GetSlot(slot), other.GetSlot(slot), StringComparison.Ordinal)) return false;
             }
+            if (!string.Equals(Details ?? "", other.Details ?? "", StringComparison.Ordinal)) return false;
             if (HeightScale != other.HeightScale || WidthScale != other.WidthScale) return false;
             if (Palette == null || other.Palette == null) return Palette == other.Palette;
             for (int i = 0; i < CharacterPalette.SlotCount; i++)
@@ -559,7 +570,7 @@ namespace Underlord.Gameplay.Characters
             return true;
         }
 
-        /// <summary>Validation messages (empty list = valid): slot IDs in the kit, palette hexes, positive scales.</summary>
+        /// <summary>Validation messages (empty list = valid): slot IDs in the kit, known detail IDs, palette hexes, positive scales.</summary>
         public List<string> Validate()
         {
             List<string> errors = new List<string>();
@@ -572,6 +583,11 @@ namespace Underlord.Gameplay.Characters
                     errors.Add("slot " + slot + " has unknown part id '" + (id ?? "null") + "'");
                 }
             }
+            string[] details = CharacterDetails.Parse(Details);
+            for (int i = 0; i < details.Length; i++)
+            {
+                if (!CharacterDetails.IsKnown(details[i])) errors.Add("unknown detail id '" + details[i] + "'");
+            }
             if (Palette == null) errors.Add("palette is null");
             else errors.AddRange(Palette.Validate());
             if (!(HeightScale > 0f) || float.IsInfinity(HeightScale)) errors.Add("HeightScale must be > 0");
@@ -581,7 +597,8 @@ namespace Underlord.Gameplay.Characters
 
         public override string ToString()
         {
-            return Archetype + " '" + DisplayName + "' seed=" + Seed + " [" + Build + "/" + Head + "/" + Hair + "/" + FacialHair + "/" + Hat + "/" + Top + "/" + Apron + "/" + Bottom + "/" + Shoes + "/" + Accessory + "] h=" + Height.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+            string details = string.IsNullOrEmpty(Details) ? "" : " +[" + Details + "]";
+            return Archetype + " '" + DisplayName + "' seed=" + Seed + " [" + Build + "/" + Head + "/" + Hair + "/" + FacialHair + "/" + Hat + "/" + Top + "/" + Apron + "/" + Bottom + "/" + Shoes + "/" + Accessory + "]" + details + " h=" + Height.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 }

@@ -146,7 +146,7 @@ namespace Underlord.Core.Tests
             c.ingredients.Add(new IngredientData { id = "hot_sauce", displayName = "Hot Sauce", cost = 2, valueAdd = 5, potency = 80, effectId = EffectBigHead, liquidColor = new ColorRGBA(0.9f, 0.1f, 0.1f, 1f) });
             c.ingredients.Add(new IngredientData { id = "cough_syrup", displayName = "Cough Syrup", cost = 4, valueAdd = 6, potency = 40, effectId = EffectHoppy, liquidColor = new ColorRGBA(0.8f, 0.2f, 0.8f, 1f) });
             c.ingredients.Add(new IngredientData { id = "pickle_juice", displayName = "Pickle Juice", cost = 1, valueAdd = 3, potency = 80, effectId = EffectHoppy, liquidColor = new ColorRGBA(0.5f, 0.7f, 0.2f, 1f) });
-            c.ingredients.Add(new IngredientData { id = "chili_honey", displayName = "Chili Honey", cost = 5, valueAdd = 7, potency = 80, effectId = EffectBigHead, liquidColor = new ColorRGBA(0.9f, 0.6f, 0.1f, 1f) });
+            c.ingredients.Add(new IngredientData { id = "chili_honey", displayName = "Chili Honey", cost = 5, valueAdd = 7, potency = 80, effectId = EffectBigHead, liquidColor = new ColorRGBA(0.9f, 0.6f, 0.1f, 1f), reactionPartnerId = "hot_sauce", reactionBonusValue = 6 });
 
             c.dialogueTrees.Add(BuildRecruitDarleneTree());
             c.dialogueTrees.Add(BuildBuyTheSpurTree());

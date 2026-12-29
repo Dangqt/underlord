@@ -711,7 +711,8 @@ namespace Underlord.HandsVerifier
             Check.True(directorSrc.Contains("GameEvents.OnStateReplaced += HandleStateReplaced") && directorSrc.Contains("GameEvents.OnStateReplaced -= HandleStateReplaced"), "subscribes/unsubscribes OnStateReplaced");
             Check.True(directorSrc.Contains("NpcState.Travel") || directorSrc.Contains("ChangeState(NpcState.Travel)"), "brain chases in NpcState.Travel");
             Check.True(directorSrc.Contains("ChangeState(NpcState.Work)"), "brain stops to demand in NpcState.Work");
-            Check.True(directorSrc.Contains("Quaternion.LookRotation("), "brain faces the player");
+            // NPC movement pass: the demanding regular turns smoothly to face the player (NpcBrain.FacePoint + NpcMovementRules.TurnStep) instead of snapping.
+            Check.True(directorSrc.Contains("FacePoint(_player.position, dt)") && !directorCode.Contains("Quaternion.LookRotation("), "brain faces the player smoothly");
             Check.True(directorSrc.Contains("CustomerEffects"), "uses CustomerEffects for the happy reaction / optional effects");
 
             string[] forbidden = { ".demanding =", ".dependence =", ".lastServedTick =", "AddDirtyCash", "AddCleanCash", "AddHeat", "gm.Sell(", "TryCompleteDeal", "RegularRules.RecordSale", "AddProductUnits", "AddBottle", "System.Random", "new Random", "Random.", "DateTime", "Guid", "PlayerPrefs", "WorldEventTypes.", "lastDemandingRefusedTick" };

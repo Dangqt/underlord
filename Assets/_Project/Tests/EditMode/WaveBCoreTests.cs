@@ -311,7 +311,7 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
-        public void Chain_Deterministic_AndOrderIndependent()
+        public void Chain_Deterministic_SameOrderSameResult()
         {
             MixResult a = Mix(_catalog, _cfg, 1.2f, "pickle_juice", "soda", "donuts");
             MixResult b = Mix(_catalog, _cfg, 1.2f, "pickle_juice", "soda", "donuts");
@@ -320,8 +320,10 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(string.Join(",", a.mutationChain.ToArray()), string.Join(",", b.mutationChain.ToArray()));
             Assert.AreEqual(a.crazeWeight, b.crazeWeight, 1e-9f);
 
-            // Different ingredient input order: same result chain (rule lookup walks batch order;
-            // the first matching trigger per step is unchanged for this batch).
+            // Reordering this particular batch still gives the same chain: the chain walks the
+            // batch in addition order (rule O3) and here the same single trigger matches for each
+            // step in both orders. (Order DOES change the chain when two triggers compete — see
+            // Chain_TriggerResolvesByAdditionOrder.)
             MixResult reordered = Mix(_catalog, _cfg, 1.2f, "donuts", "pickle_juice", "soda");
             Assert.AreEqual("explosive", reordered.mutationEffectId);
             Assert.AreEqual(2, reordered.mutationDepth);
@@ -329,9 +331,28 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
+        public void Chain_TriggerResolvesByAdditionOrder()
+        {
+            // Two ingredients can trigger the same base effect (hoppy): soda -> anti_gravity and a
+            // probe hoppy + donuts -> shrinking. The first-added trigger wins (order rule O3).
+            _catalog.mutationRules.Add(new MutationRuleData { baseEffectId = "hoppy", ingredientId = "donuts", resultingEffectId = "shrinking", crazeWeight = 0.15f });
+            MixResult sodaFirst = Mix(_catalog, _cfg, 1.2f, "pickle_juice", "soda", "donuts");
+            Assert.AreEqual("soda", sodaFirst.mutationChainIngredients[0], "soda added before donuts wins the hoppy trigger");
+            Assert.AreEqual("anti_gravity", sodaFirst.mutationChain[0]);
+            Assert.AreEqual("explosive", sodaFirst.resolvedEffectId);
+
+            MixResult donutsFirst = Mix(_catalog, _cfg, 1.2f, "pickle_juice", "donuts", "soda");
+            Assert.AreEqual("donuts", donutsFirst.mutationChainIngredients[0], "donuts added before soda wins the hoppy trigger");
+            Assert.AreEqual("shrinking", donutsFirst.mutationChain[0]);
+            Assert.AreEqual("anti_gravity", donutsFirst.resolvedEffectId, "shrinking + soda -> anti_gravity");
+            Assert.AreNotEqual(sodaFirst.resolvedEffectId, donutsFirst.resolvedEffectId, "same multiset, different pour order -> different effect");
+        }
+
+        [Test]
         public void Chain_NoMatchingRule_LeavesDepthZero()
         {
-            MixResult mix = Mix(_catalog, _cfg, 1.2f, "pickle_juice", "hot_sauce");
+            // hot_sauce first: potency 80 (big_head) dominates pickle_juice (80) by addition order (O2).
+            MixResult mix = Mix(_catalog, _cfg, 1.2f, "hot_sauce", "pickle_juice");
             Assert.IsTrue(mix.valid, mix.error);
             Assert.AreEqual("big_head", mix.dominantEffectId);
             Assert.AreEqual("", mix.mutationEffectId);

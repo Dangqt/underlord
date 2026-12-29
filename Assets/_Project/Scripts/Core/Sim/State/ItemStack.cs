@@ -58,15 +58,16 @@ namespace Underlord.Core
     /// Wave D (v9) — one stack inside a ContainerState (flat, JsonUtility-safe):
     ///   itemId        the item key: for products the productId; for ingredients the ingredient id
     ///   productId     the product id when this is a product stack ("" for a plain ingredient)
-    ///   ingredientIds the mix recipe (canonical sorted, duplicates kept) — part of the stack key
+    ///   ingredientIds the mix recipe in ADDITION order (null/empty dropped, duplicates kept) — part of the stack key
     ///   effectId      the resolved effect id the batch carries — part of the stack key
     ///   quality       quality float (stored 2 decimals in the stack key so "0.80" and "0.80" merge
     ///                 while 0.8 vs 1.0 or 0.81 vs 0.82 never do)
     ///   packageTier   PackageTiers.Loose / Baggie / Jar / Brick — part of the stack key
     ///   count         number of pack units in the stack (>= 1; <= itemStackLimit per slot)
     ///
-    /// Stack key (ItemStacks.StackKey): itemId | sorted ingredient ids | effectId | quality (2dp) |
-    /// package tier — different recipes, qualities or tiers NEVER merge into one stack.
+    /// Stack key (ItemStacks.StackKey): itemId | ingredient ids in addition order | effectId |
+    /// quality (2dp) | package tier — different recipes, ingredient orders, qualities or tiers
+    /// NEVER merge into one stack (mixing is order-sensitive, so [a, b] and [b, a] are distinct).
     /// </summary>
     [Serializable]
     public class ItemStack
@@ -107,7 +108,11 @@ namespace Underlord.Core
         /// <summary>Structural default per-slot pack limit (mirrors BalanceConfig.itemStackLimit 20).</summary>
         public const int DefaultStackLimit = 20;
 
-        /// <summary>Canonical recipe order: null/empty entries dropped, ordinal sort, duplicates kept.</summary>
+        /// <summary>
+        /// Normalises a stored recipe list: null/empty entries dropped, ADDITION ORDER PRESERVED,
+        /// duplicates kept. (Name kept for API compatibility: the canonical form of a recipe is
+        /// the stored pour order — MixCalculator's order layer is order-sensitive.)
+        /// </summary>
         public static List<string> CanonicalIngredients(IEnumerable<string> ids)
         {
             List<string> list = new List<string>();
@@ -116,7 +121,6 @@ namespace Underlord.Core
             {
                 if (!string.IsNullOrEmpty(id)) list.Add(id);
             }
-            list.Sort(StringComparer.Ordinal);
             return list;
         }
 
@@ -128,8 +132,8 @@ namespace Underlord.Core
         }
 
         /// <summary>
-        /// Strict stack key: itemId | sorted ingredient ids | effectId | quality (2dp, invariant) |
-        /// package tier. Stacks merge only when the whole key matches.
+        /// Strict stack key: itemId | ingredient ids in addition order | effectId | quality (2dp,
+        /// invariant) | package tier. Stacks merge only when the whole key matches.
         /// </summary>
         public static string StackKey(ItemStack stack)
         {
@@ -148,7 +152,7 @@ namespace Underlord.Core
             return stack == null ? 0 : stack.count * Packages.UnitsPerPack(TierOf(stack));
         }
 
-        /// <summary>Builds a product stack: itemId = productId, canonical recipe, resolved effect.</summary>
+        /// <summary>Builds a product stack: itemId = productId, recipe in addition order, resolved effect.</summary>
         public static ItemStack Product(string productId, IEnumerable<string> ingredientIds, string effectId, float quality, string packageTier, int count)
         {
             return new ItemStack(productId ?? "", productId ?? "", ingredientIds, effectId ?? "", quality, packageTier ?? PackageTiers.Loose, count);

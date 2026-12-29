@@ -29,11 +29,24 @@ namespace Underlord.UI
     ///     Toggle() / IsOpen for buttons, dialogue and tests. The legacy read sits inside
     ///     `#if ENABLE_LEGACY_INPUT_MANAGER` (Active Input Handling = Old or Both); under
     ///     New-only it is compiled out and you call Open()/Close()/Toggle() yourself.
+    ///   - Key ownership (Ada UI/UX audit M-2): the phone (PhoneController + PhoneTabsUI = one key
+    ///     space, ids "phone"/"phone_tabs") and the world map (WorldMapController, "world_map") are
+    ///     sibling LiveOverlay screens that NEVER stack. Only the top-most screen reads its own keys,
+    ///     with ONE deliberate cross-screen handoff each way: Tab while the map is the sole top
+    ///     screen closes the map and opens the phone (MapOwnsLegacyKeys), and M while the phone is
+    ///     the sole top screen closes the phone and opens the map (WorldMapController). Tab / C act
+    ///     only while the phone cluster owns the top of UIScreenStack (PhoneOwnsLegacyKeys: no screen
+    ///     closed this frame, top id is "phone" or "phone_tabs", no other screen open) — Tab may OPEN
+    ///     the phone only from the bare HUD (HudOwnsLegacyKeys: nothing open, not front-end/title,
+    ///     world input not blocked) or switch from the map. While a vendor / container / recipe panel
+    ///     or any Meta/System screen is up the phone ignores keys. Opening the phone closes an open
+    ///     map first (CloseOpenMapScreens) and WorldMapController.Open() closes an open phone first,
+    ///     so both are never visible/key-active together.
     ///   - Null references or a null GameManager: one warning at Start, then those parts no-op.
     ///   - L2 crew page (optional): an assigned CrewPageUI (hud-spec section 20) adds a second page
     ///     inside the phone; while open, crewToggleKey (default C) swaps Feed <-> Crew through
     ///     CrewPageUI.Show()/Hide(), the feed rows are hidden while the crew page shows and
-    ///     PHONE_Hint becomes "[Tab] Close · [C] Crew" / "[Tab] Close · [C] Feed". With no
+    ///     PHONE_Hint becomes "[Tab] close · [C] Crew" / "[Tab] close · [C] Feed". With no
     ///     crewPageUI everything above behaves exactly as before.
     ///
     /// Compile/run not yet verified in PlayMode by this author: legacy uGUI
@@ -41,6 +54,9 @@ namespace Underlord.UI
     /// </summary>
     public sealed class PhoneController : MonoBehaviour
     {
+        /// <summary>UIScreenStack built-in screen id (UIScreenRules.ScreenIdFor("PhoneController")).</summary>
+        public const string ScreenIdValue = "phone";
+
         [Header("Panel")]
         [Tooltip("PHONE_Panel. Hidden in Start; Tab (toggleKey) or Open()/Close()/Toggle() shows it.")]
         [SerializeField] private GameObject panelRoot;
@@ -56,7 +72,7 @@ namespace Underlord.UI
         [SerializeField] private Text xpText;         // PHONE_Xp ("Level 1 · 0 XP · 100 XP to Level 2")
         [SerializeField] private Text stockText;      // PHONE_Stock ("Stock: Energy Drink ×2 · Hot Sauce ×1" / "No ingredients"), optional
         [SerializeField] private Text[] feedRows;     // PHONE_Feed/PHONE_Feed_Row_1..6, newest at index 0
-        [SerializeField] private Text hintText;       // PHONE_Hint ("[Tab] Close"), optional
+        [SerializeField] private Text hintText;       // PHONE_Hint ("[Tab] close"), optional
 
         [Header("Crew page (L2, optional — hud-spec section 20)")]
         [Tooltip("CrewPageUI on the same HUD_Canvas root (PHONE_Crew_Page). Empty = no crew page; the phone behaves exactly as before.")]
@@ -169,29 +185,128 @@ namespace Underlord.UI
         private void Update()
         {
 #if ENABLE_LEGACY_INPUT_MANAGER
-            // Ada audit: while a Meta/System screen is above the phone (or one closed this frame), the
-            // phone ignores legacy keys so one Esc closes only the top screen.
-            if (UIScreenStack.ClosedThisFrame || UIScreenStack.CurrentLayer >= UILayer.Meta) return;
             // Legacy Input Manager enabled (Active Input Handling = Old or Both). Under New-only
             // this is compiled out: call Open()/Close()/Toggle() from a UI button or input glue.
+            // Ada UI/UX audit M-2: the phone shares the LiveOverlay key space with the map / vendor /
+            // container / recipe bench. Tab acts only while the phone cluster owns the top of the
+            // stack (PhoneOwnsLegacyKeys) or, to open the phone, while the bare HUD is up
+            // (HudOwnsLegacyKeys); any other screen on top (map, vendor, Meta, System) keeps the keys,
+            // and the frame any screen closed never re-handles the key (ClosedThisFrame).
             if (toggleKey != KeyCode.None && Input.GetKeyDown(toggleKey))
             {
-                Toggle();
+                bool allowed = IsOpen ? PhoneOwnsLegacyKeys() : (HudOwnsLegacyKeys() || MapOwnsLegacyKeys());
+                if (allowed) Toggle();
                 return;
             }
-            // L2: while the phone is open, crewToggleKey swaps the feed page for the crew page.
-            if (IsOpen && crewPageUI != null && crewToggleKey != KeyCode.None && crewToggleKey != toggleKey && Input.GetKeyDown(crewToggleKey))
+            // L2: while the phone is open and owns the keys, crewToggleKey swaps the feed page for the crew page.
+            if (IsOpen && crewPageUI != null && crewToggleKey != KeyCode.None && crewToggleKey != toggleKey
+                && Input.GetKeyDown(crewToggleKey) && PhoneOwnsLegacyKeys())
             {
                 ToggleCrewPage();
             }
 #endif
         }
 
+        /// <summary>
+        /// M-2 key ownership: true while the phone cluster (PhoneController "phone" + its tab strip
+        /// PhoneTabsUI "phone_tabs") is the top-most owner of legacy keys — no screen closed this
+        /// frame, the top screen is one of the two phone ids, nothing else is open on the stack.
+        /// False when the map, a vendor/container/recipe panel or any Meta/System screen is up.
+        /// </summary>
+        public static bool PhoneOwnsLegacyKeys()
+        {
+            try
+            {
+                if (UIScreenStack.ClosedThisFrame) return false;
+                string top = UIScreenStack.TopScreenId;
+                if (top != ScreenIdValue && top != PhoneTabsUI.ScreenIdValue) return false;
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                if (open == null || open.Count == 0) return false;
+                for (int i = 0; i < open.Count; i++)
+                {
+                    IScreen screen = open[i];
+                    if (screen == null) return false;
+                    string id = screen.ScreenId ?? "";
+                    if (id != ScreenIdValue && id != PhoneTabsUI.ScreenIdValue) return false;
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// M-2: true while the bare live HUD owns the keys — nothing open on UIScreenStack, not on
+        /// the front-end (title / character select / boot), world input not blocked. The only state
+        /// in which Tab may open the phone from the world (it never opens over the map / another screen).
+        /// </summary>
+        public static bool HudOwnsLegacyKeys()
+        {
+            try
+            {
+                if (UIScreenStack.ClosedThisFrame) return false;
+                if (UIScreenRules.FrontMenuActive) return false;
+                if (UIScreenStack.WorldInputBlocked) return false;
+                if (UIScreenStack.CurrentLayer != UILayer.WorldHud) return false;
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                return UIScreenStack.TopScreenId == "" && open != null && open.Count == 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// M-2: true while the world map ("world_map") is the sole top-most owner of the keys — no
+        /// screen closed this frame, the top id is "world_map" and nothing else is open. Tab then
+        /// performs the documented handoff: Toggle() -> Open() closes the map first (CloseOpenMapScreens)
+        /// and shows the phone instead, so the two screens never stack.
+        /// </summary>
+        public static bool MapOwnsLegacyKeys()
+        {
+            try
+            {
+                if (UIScreenStack.ClosedThisFrame) return false;
+                if (UIScreenStack.TopScreenId != WorldMapController.ScreenIdValue) return false;
+                IReadOnlyList<IScreen> open = UIScreenStack.OpenScreens;
+                if (open == null || open.Count == 0) return false;
+                for (int i = 0; i < open.Count; i++)
+                {
+                    IScreen screen = open[i];
+                    if (screen == null) return false;
+                    if ((screen.ScreenId ?? "") != WorldMapController.ScreenIdValue) return false;
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>M-2: closes any open WorldMapController so the phone and the map never stack (phone wins).</summary>
+        private static void CloseOpenMapScreens()
+        {
+            try
+            {
+                WorldMapController[] maps = FindObjectsByType<WorldMapController>(FindObjectsInactive.Include);
+                for (int i = 0; i < maps.Length; i++)
+                {
+                    if (maps[i] != null && maps[i].IsOpen) maps[i].Close();
+                }
+            }
+            catch (Exception) { }
+        }
+
         // ------------------------------------------------------------------ open / close API
 
-        /// <summary>Opens the phone and refreshes every readout from the current state.</summary>
+        /// <summary>Opens the phone (closing an open world map first — M-2: the phone and the map never stack) and refreshes every readout from the current state.</summary>
         public void Open()
         {
+            CloseOpenMapScreens();
             SetOpenInternal(true);
             if (IsOpen) RefreshAll();
         }
@@ -216,7 +331,7 @@ namespace Underlord.UI
         public void OpenCrewPage()
         {
             if (crewPageUI == null) return;
-            if (!IsOpen) SetOpenInternal(true);
+            if (!IsOpen) Open();   // closes an open map first (M-2), then opens the phone
             SetCrewPageInternal(true);
         }
 
@@ -436,10 +551,10 @@ namespace Underlord.UI
         private void ApplyHint()
         {
             if (hintText == null) return;
-            string close = toggleKey == KeyCode.None ? "" : "[" + toggleKey + "] Close";
+            string close = toggleKey == KeyCode.None ? "" : "[" + toggleKey + "] close";
             if (crewPageUI == null)
             {
-                // No crew page: the hint is exactly the pre-L2 string ("[Tab] Close", or "" without a toggle key).
+                // No crew page: the hint is exactly the pre-L2 string ("[Tab] close", or "" without a toggle key).
                 hintText.text = close;
                 return;
             }

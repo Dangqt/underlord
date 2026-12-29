@@ -24,10 +24,16 @@ namespace Underlord.UI
     /// Layout (1920 x 1080 design space): dim #0F0D0C alpha 0.86 backdrop (`RECIPE_BENCH_Panel`)
     /// + ui_outline_16 frame, title MIXING BENCH, base-product subtitle, left column: 4 input
     /// cells 96 x 96 (ui_round_8 + icons or text glyph, amber selection outline, empty "+") with
-    /// role + item label and A/D/X pills, batch-name InputField (placeholder Batch name hint);
+    /// role + item label and A/D/X pills, the pour-order hint line ("Pour order matters — some
+    /// pairs react (+$) or clash (−$)"), batch-name InputField (placeholder Batch name hint);
     /// right pane: EFFECT PREVIEW (up to 8 rows with effect icon + label, at Q100), mutation chain
-    /// line, Q110+ gate line, STASH CHECK (uses line + ingredients-in-stock line + refusal/warn
-    /// line); footer: feedback line (green / red), Start Mix pill, keycap hint.
+    /// line, Q110+ gate line, POUR ORDER line (Core's orderNote prefixed "Pour order: …" — amber
+    /// for a reaction bonus, red for a clash, muted for a tie-only rule — hidden when the batch has
+    /// no order rule), PRICE line ("Price $34 (incl. +$6 order bonus)" / "Price $22 (incl. -$4
+    /// order clash)" / "Price $28"), STASH CHECK (uses line + ingredients-in-stock line +
+    /// refusal/warn line); footer: feedback line (green / red; the success line carries the order
+    /// tag "· order +$6 · $34." / "· clash -$3 · $22." when an order rule fired), Start Mix pill,
+    /// keycap hint.
     ///
     /// Start Mix (Confirm) runs RecipeBenchActions.StartMix: the real Core mix at Q100 (the
     /// bench's direct mix through MixCalculator.Evaluate + GameManager.TryConsumeIngredient +
@@ -58,6 +64,9 @@ namespace Underlord.UI
     public sealed class RecipeBenchUI : MonoBehaviour, IScreen
     {
         public const string RuntimeScreenId = "recipe_bench";
+        /// <summary>Visible exit pill top-right inside the frame (same action as Esc): "Close".</summary>
+        public const string CloseNodeName = "BENCH_Close";
+        public const string CloseLabelNodeName = "BENCH_Close_Label";
 
         // ------------------------------------------------------------------ layout constants
 
@@ -111,6 +120,7 @@ namespace Underlord.UI
 
         private string _benchSiteId = "";
         private GameObject _panel;
+        private Button _closeButton;
         private RectTransform _leftRoot;
         private RectTransform _rightRoot;
         private Text _titleText;
@@ -121,6 +131,9 @@ namespace Underlord.UI
         private Text _chainHeading;
         private Text _chainLine;
         private Text _gateLine;
+        private Text _orderHintText;
+        private Text _orderLine;
+        private Text _priceLine;
         private Text _stockHeading;
         private Text _usesLine;
         private Text _stockLine;
@@ -547,6 +560,15 @@ namespace Underlord.UI
 
             _titleText = UiKit.MakeText(panel.transform, "RB_Title", RecipeBenchFormat.ScreenTitle, 32, UiKit.Amber, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 100f, -60f, 900f, 44f);
+            // Visible exit: "Close" pill top-right inside the frame (Esc also closes).
+            Image closeChip = UiKit.MakeSizedImage(panel.transform, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -100f, -52f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
+            _closeButton.onClick.AddListener(HandleCloseClicked);
             _subtitleText = UiKit.MakeText(panel.transform, "RB_Subtitle", RecipeBenchFormat.PickBase, 20, UiKit.Cream, false, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 100f, -104f, 900f, 28f);
 
@@ -571,6 +593,9 @@ namespace Underlord.UI
             _prevButton.onClick.AddListener(HandlePrevClicked);
             _nextButton.onClick.AddListener(HandleNextClicked);
             _removeButton.onClick.AddListener(HandleRemoveClicked);
+            // Pour-order discovery hint under the input slots ("Pour order matters — some pairs react (+) or clash (−)").
+            _orderHintText = UiKit.MakeText(_leftRoot, "RB_OrderHint", RecipeBenchFormat.OrderHint, 15, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 0f, -506f, 760f, 22f);
 
             _nameHeading = UiKit.MakeText(panel.transform, "RB_NameHeading", RecipeBenchFormat.NameHeading, 16, UiKit.Muted, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 100f, -724f, 620f, 24f);
@@ -586,8 +611,8 @@ namespace Underlord.UI
             _startImage = MakePillButton(panel.transform, "RB_Start", RecipeBenchFormat.StartLabel, 0f, 0f, 360f, 52f, UiKit.Amber, UiKit.Ink, 20, out _startButton, out _startLabel);
             UiKit.Place(UiKit.RectOf(_startImage.gameObject), 1f, 1f, 1f, 1f, -100f, -896f, 360f, 52f);
             _startButton.onClick.AddListener(HandleStartClicked);
-            _hintText = UiKit.MakeText(panel.transform, "RB_Hint", RecipeBenchFormat.Hint, 15, UiKit.Muted, false, TextAnchor.MiddleRight,
-                1f, 1f, 1f, 1f, -100f, -962f, 900f, 22f);
+            _hintText = UiKit.MakeText(panel.transform, "RB_Hint", RecipeBenchFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleRight,
+                1f, 1f, 1f, 1f, -100f, -962f, 900f, 26f);
 
             SetActiveSafe(panel, false);
         }
@@ -639,7 +664,7 @@ namespace Underlord.UI
             _nameText = UiKit.MakeText(fieldBg.transform, "RB_NameText", "", 18, UiKit.Cream, false, TextAnchor.MiddleLeft,
                 0f, 0f, 0f, 0f, 0f, 0f, 620f, 46f);
             UiKit.Stretch(UiKit.RectOf(_nameText.gameObject), 14f, 0f, 14f, 0f);
-            _namePlaceholder = UiKit.MakeText(fieldBg.transform, "RB_NamePlaceholder", RecipeBenchFormat.BatchNameHint, 16, UiKit.Muted, false, TextAnchor.MiddleLeft,
+            _namePlaceholder = UiKit.MakeText(fieldBg.transform, "RB_NamePlaceholder", RecipeBenchFormat.BatchNameHint, 17, UiKit.Muted, false, TextAnchor.MiddleLeft,
                 0f, 0f, 0f, 0f, 0f, 0f, 620f, 46f);
             UiKit.Stretch(UiKit.RectOf(_namePlaceholder.gameObject), 14f, 0f, 14f, 0f);
             _nameField = fieldBg.gameObject.AddComponent<InputField>();
@@ -684,7 +709,13 @@ namespace Underlord.UI
                 0f, 1f, 0f, 1f, 24f, chainY - 30f, 860f, 26f);
             _gateLine = UiKit.MakeText(pane, "RB_GateLine", "", 15, UiKit.Muted, false, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 24f, chainY - 58f, 860f, 22f);
-            float stockY = chainY - 94f;
+            // Pour-order note ("Pour order: Reaction: Chili Honey before Hot Sauce (+$6)") + price line incl. the order delta.
+            _orderLine = UiKit.MakeText(pane, "RB_OrderLine", "", 16, UiKit.Amber, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, chainY - 84f, 860f, 24f);
+            SetActiveSafe(_orderLine.gameObject, false);
+            _priceLine = UiKit.MakeText(pane, "RB_PriceLine", "", 17, UiKit.Cream, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, chainY - 112f, 860f, 24f);
+            float stockY = chainY - 160f;
             _stockHeading = UiKit.MakeText(pane, "RB_StockHeading", RecipeBenchFormat.StockHeading, 14, UiKit.Muted, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 24f, stockY, 420f, 20f);
             _usesLine = UiKit.MakeText(pane, "RB_UsesLine", RecipeBenchFormat.UsesNothing, 17, UiKit.Cream, false, TextAnchor.MiddleLeft,
@@ -696,6 +727,11 @@ namespace Underlord.UI
         }
 
         // ------------------------------------------------------------------ button handlers
+
+        private void HandleCloseClicked()
+        {
+            Close();
+        }
 
         private void HandlePrevClicked()
         {
@@ -833,6 +869,21 @@ namespace Underlord.UI
             _chainLine.color = prediction.valid && prediction.HasChain ? UiKit.Amber : UiKit.Muted;
             SetActiveSafe(_gateLine.gameObject, prediction.HasGate);
             _gateLine.text = prediction.HasGate ? RecipeBenchFormat.GateLine(prediction.gatePercent, prediction.gateEffectLabel) : "";
+
+            // pour order (Core order-sensitive mixing): note line + price incl. the order delta
+            RecipeOrderView order = RecipeBenchActions.OrderView(prediction);
+            SetActiveSafe(_orderLine.gameObject, order.hasNote);
+            _orderLine.text = order.line ?? "";
+            _orderLine.color = order.tone == RecipeBenchFormat.OrderToneClash
+                ? UiKit.Red
+                : (order.tone == RecipeBenchFormat.OrderToneReaction ? UiKit.Amber : UiKit.Muted);
+            bool showPrice = prediction.valid && !string.IsNullOrEmpty(order.priceLine);
+            SetActiveSafe(_priceLine.gameObject, showPrice);
+            _priceLine.text = showPrice ? order.priceLine : "";
+            _priceLine.color = order.bonus > 0 ? UiKit.Amber : (order.bonus < 0 ? UiKit.Red : UiKit.Cream);
+            _orderHintText.color = order.hasNote
+                ? (order.tone == RecipeBenchFormat.OrderToneClash ? UiKit.Red : (order.tone == RecipeBenchFormat.OrderToneReaction ? UiKit.Amber : UiKit.Muted))
+                : UiKit.Muted;
 
             // stash check
             _usesLine.text = RecipeBenchFormat.UsesLine(snapshot, chosen);

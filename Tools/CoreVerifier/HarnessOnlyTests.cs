@@ -151,7 +151,7 @@ namespace Underlord.Core.Verifier.Tests
             Assert.IsTrue(json.Contains("\"crate\":["), "crate list missing from System.Text.Json output");
             Assert.IsTrue(json.Contains("\"qualityPercent\":80"), "qualityPercent 80 missing from JSON");
             Assert.IsTrue(json.Contains("\"qualityPercent\":100"), "qualityPercent 100 missing from JSON");
-            Assert.IsTrue(json.Contains("\"ingredientIds\":[\"chili_honey\",\"hot_sauce\"]"), "recipe ingredientIds missing from JSON");
+            Assert.IsTrue(json.Contains("\"ingredientIds\":[\"hot_sauce\",\"chili_honey\"]"), "recipe ingredientIds missing from JSON (addition order preserved)");
             Assert.IsTrue(json.Contains("\"ingredientIds\":[],"), "plain Darlene bottle must serialise an empty ingredientIds list");
             Assert.IsFalse(json.Contains("\"bottles\":null"), "bottles must not serialise as null");
 
@@ -166,8 +166,8 @@ namespace Underlord.Core.Verifier.Tests
             Assert.AreEqual(0, back.player.bottles[0].ingredientIds.Count);
             Assert.AreEqual(80, back.player.bottles[1].qualityPercent);
             Assert.AreEqual(2, back.player.bottles[1].ingredientIds.Count);
-            Assert.AreEqual("chili_honey", back.player.bottles[1].ingredientIds[0]); // canonical (ordinal) order
-            Assert.AreEqual("hot_sauce", back.player.bottles[1].ingredientIds[1]);
+            Assert.AreEqual("hot_sauce", back.player.bottles[1].ingredientIds[0]); // addition order preserved (was poured hot_sauce, then chili_honey)
+            Assert.AreEqual("chili_honey", back.player.bottles[1].ingredientIds[1]);
             Assert.AreEqual(4, back.FindCity(Slice.Ashford).crate[0].count);
             // The restored bottle still yields the original MixedBatch recipe for Sell.
             MixedBatch restored = back.player.bottles[1].ToMixedBatch();

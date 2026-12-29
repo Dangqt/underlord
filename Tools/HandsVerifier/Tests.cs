@@ -63,6 +63,13 @@ namespace Underlord.HandsVerifier
             l.Add(T("Ticker_ExistingApi_And_Blockers_Unchanged", Ticker_ExistingApi_And_Blockers_Unchanged));
             l.Add(T("Ticker_NoGame_IsLockedFalse_UpdateNoOp", Ticker_NoGame_IsLockedFalse_UpdateNoOp));
             l.Add(T("Ticker_CycleRollover_Unlocked_ReportAndPause", Ticker_CycleRollover_Unlocked_ReportAndPause));
+            // --- Ada UI/UX audit M-3: deferred cycle report + WorldReportUI / CrisisModalUI key guards
+            l.Add(T("AuditM3_Ticker_ReportDeferred_WhileLiveOverlayOpen_ShownAfterClose", AuditM3_Ticker_ReportDeferred_WhileLiveOverlayOpen_ShownAfterClose));
+            l.Add(T("AuditM3_Ticker_ReportDeferred_ForFrontMenu_ShownAfter", AuditM3_Ticker_ReportDeferred_ForFrontMenu_ShownAfter));
+            l.Add(T("AuditM3_Ticker_PendingReport_DroppedOnStateReplaced", AuditM3_Ticker_PendingReport_DroppedOnStateReplaced));
+            l.Add(T("AuditM3_WorldReportUI_LegacyKeysGatedBySoleTopScreen", AuditM3_WorldReportUI_LegacyKeysGatedBySoleTopScreen));
+            l.Add(T("AuditM3_CrisisModalUI_KeysGated_AndBlockedByOpenScreen", AuditM3_CrisisModalUI_KeysGated_AndBlockedByOpenScreen));
+            l.Add(T("AuditM3_WorldTicker_DefersReport_SourceGuard", AuditM3_WorldTicker_DefersReport_SourceGuard));
             // --- WorldCycleHud instance with real ticker + Core
             l.Add(T("Hud_Locked_PausedSleep_And_LockedPhaseLine_ThenWake", Hud_Locked_PausedSleep_And_LockedPhaseLine_ThenWake));
             l.Add(T("Hud_ReportPaused_WhileUnlocked_IsPausedReport", Hud_ReportPaused_WhileUnlocked_IsPausedReport));
@@ -95,6 +102,8 @@ namespace Underlord.HandsVerifier
             l.AddRange(VehicleRuntimeTests());
             // --- Phase 3 UI: Charter & Evidence Board + Contacts & Web Dossier (pure formats + real Core views)
             l.AddRange(Phase3ScreenTests());
+            // --- NPC movement pass (pure NpcMovementRules + till lane geometry + serialized-field source guards)
+            l.AddRange(NpcMovementTests());
             // --- Phase 1 HUD hotbar view-model (HotbarFormat, real Core bottles)
             RegisterHotbar(l);
             // --- Phase 1 Sleep / End-of-Day Summary (SleepSummaryLayout + real Core Sleep + BedInteractable hook)
@@ -105,6 +114,16 @@ namespace Underlord.HandsVerifier
             RegisterTributePrompt(l);
             // --- Phase 4 UI pure formatters (boot splash, loading screen, F9 dev probe)
             RegisterPhase4(l);
+            // --- Hints pass: still minigame HOLD/TAP prompt copy + prefab placeholder sync
+            RegisterMinigameHints(l);
+            // --- HUD layering (Ada M-1): HudTitleGate hides HUD_* while a non-minigame screen >= LiveOverlay is open
+            RegisterHudGate(l);
+            // --- Ada UI/UX audit m-5: clickable Close/Later exit pill on the 11 modal screens (source guards)
+            RegisterModalClose(l);
+            // --- Ada UI/UX audit M-2 + M-4: phone/tabs/map key ownership + exclusivity, WarRoom IScreen/toggle/keys (source guards)
+            RegisterAuditM2M4(l);
+            // --- Still-mixing tactile polish (pure MixFeel: flash / pulse / wobble / tiers / miss copy)
+            RegisterMixFeel(l);
             // --- static source scans
             l.Add(T("Static_HandsSources_NoStateWrites_GatesWired", Static_HandsSources_NoStateWrites_GatesWired));
             return l;

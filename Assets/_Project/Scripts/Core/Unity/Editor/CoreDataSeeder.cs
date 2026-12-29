@@ -1171,6 +1171,22 @@ namespace Underlord.Core.UnityEditorTools
             SetIngredient(ingChantSeed, "chant_seed", "Chant Seed", 5, 2, 36, "serene", "#80CBC4", pourSfx);
             IngredientAsset ingHushPowder = LoadOrCreate<IngredientAsset>(CorePath("Ingredients", "HushPowder"));
             SetIngredient(ingHushPowder, "hush_powder", "Hush Powder", 6, 3, 44, "mellow", "#BCAAA4", pourSfx);
+
+            // ------------------------------------------------------------------ order-sensitive reactions (pour order)
+            // MixCalculator order rule O1: an ingredient poured DIRECTLY BEFORE its reaction partner
+            // adds reactionBonusValue to the batch value (positive = reaction, negative = clash).
+            // Reversing the pair, or putting a third ingredient between them, loses the reaction.
+            // Pairs are chosen so no existing seeded recipe/bot mix sits on one by accident; see
+            // docs/design/mixing-order.md for the discoverable table.
+            SetReaction(chiliHoney, "hot_sauce", 6);          // Slow Burn: Chili Honey -> Hot Sauce
+            SetReaction(blueLotus, "cloud_berry", 5);        // Lotus Fog: Blue Lotus -> Cloud Berry
+            SetReaction(ingMintShiver, "blue_lotus", 5);     // Frosted Lotus: Mint Shiver -> Blue Lotus
+            SetReaction(energyDrink, "jitter_bean", 5);      // Jitter Rush: Energy Drink -> Jitter Bean
+            SetReaction(ingGasoline, "ember_root", 5);       // Wildfire: Gasoline -> Ember Root
+            SetReaction(ingEmberRoot, "chili_honey", 4);     // Ember Honey: Ember Root -> Chili Honey
+            SetReaction(honeyResin, "bloom_tonic", 4);       // Resin Bloom: Honey Resin -> Bloom Tonic
+            SetReaction(copperSulfate, "flu_medicine", -3);  // Metallic Curdle (clash): Copper Sulfate -> Flu Medicine
+            SetReaction(ingGlowCap, "soda", -4);             // Fizz Kills the Glow (clash): Glow Cap -> Soda Pop
             MutationRuleAsset mrBigHeadFrosty = LoadOrCreate<MutationRuleAsset>(CorePath("MutationRules", "BigHeadFrosty"));
             SetMutationRule(mrBigHeadFrosty, "big_head", "mint_shiver", "frosty", 0.2f);
             MutationRuleAsset mrBigHeadFiery = LoadOrCreate<MutationRuleAsset>(CorePath("MutationRules", "BigHeadFiery"));
@@ -1607,8 +1623,19 @@ namespace Underlord.Core.UnityEditorTools
             a.effectId = effectId;
             a.liquidColor = Hex(colorHex);
             if (pourSfx != null) a.pourSfx = pourSfx;
+            // Order layer (pour order): reset every seed; reaction pairs are assigned in SetReaction below.
+            a.reactionPartnerId = "";
+            a.reactionBonusValue = 0;
             EditorUtility.SetDirty(a);
             return a;
+        }
+
+        /// <summary>Order-sensitive mixing reaction pair: `a` poured directly before `partnerId` adds bonus to the batch value (negative = clash).</summary>
+        private static void SetReaction(IngredientAsset a, string partnerId, int bonus)
+        {
+            a.reactionPartnerId = partnerId ?? "";
+            a.reactionBonusValue = bonus;
+            EditorUtility.SetDirty(a);
         }
 
         private static BusinessAsset SetBusiness(BusinessAsset a, string id, string displayName, string kind, int askPrice, int launderPerDay, int respectReqCharm, int intimidateDiscount, int heatOnIntimidate, MoneyScheme scheme)
@@ -2158,6 +2185,19 @@ namespace Underlord.Core.UnityEditorTools
                 }
             }
             if (catalog.ingredients.Count != 44) { Debug.LogError("[CoreDataSeeder] expected 44 ingredients, found " + catalog.ingredients.Count); errors++; }
+            // Order-sensitive mixing: every authored reaction partner must exist, never be the
+            // ingredient itself, and carry a non-zero value delta.
+            int reactionPairCount = 0;
+            for (int i = 0; i < catalog.ingredients.Count; i++)
+            {
+                IngredientData ing = catalog.ingredients[i];
+                if (string.IsNullOrEmpty(ing.reactionPartnerId)) { if (ing.reactionBonusValue != 0) { Debug.LogError("[CoreDataSeeder] ingredient '" + ing.id + "' has a reaction bonus without a reactionPartnerId"); errors++; } continue; }
+                if (catalog.FindIngredient(ing.reactionPartnerId) == null) { Debug.LogError("[CoreDataSeeder] ingredient '" + ing.id + "' reactionPartnerId '" + ing.reactionPartnerId + "' has no IngredientAsset"); errors++; }
+                if (ing.reactionPartnerId == ing.id) { Debug.LogError("[CoreDataSeeder] ingredient '" + ing.id + "' reacts with itself"); errors++; }
+                if (ing.reactionBonusValue == 0) { Debug.LogError("[CoreDataSeeder] ingredient '" + ing.id + "' reaction pair has a zero bonus"); errors++; }
+                reactionPairCount++;
+            }
+            if (reactionPairCount != 9) { Debug.LogError("[CoreDataSeeder] expected 9 order reaction pairs, found " + reactionPairCount); errors++; }
             if (catalog.effects.Count != 28) { Debug.LogError("[CoreDataSeeder] expected 28 effects, found " + catalog.effects.Count); errors++; }
             for (int i = 0; i < catalog.effects.Count; i++)
             {

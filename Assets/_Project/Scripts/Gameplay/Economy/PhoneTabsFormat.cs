@@ -53,6 +53,8 @@ namespace Underlord.UI
         public const string MapOpenLabel = "Open map";
         /// <summary>Extra hint on the Bank tab (W/S select one of the four rows, Enter confirms it).</summary>
         public const string BankActionHint = "[W/S] row · [Enter] confirm";
+        /// <summary>Extra hint on the Deliveries tab (W/S selects an offer/deal row, Enter accepts / completes it, D declines an offer).</summary>
+        public const string DeliveriesActionHint = "[W/S] row · [Enter] confirm";
 
         // ------------------------------------------------------------------ placeholder copy (§2.2 / copy table)
 
@@ -132,7 +134,7 @@ namespace Underlord.UI
             return m < 0 ? m + TabCount : m;
         }
 
-        /// <summary>Per-tab hint line: "Messages · [A/D] tab · [Tab] close"; the Map tab adds "[Enter] Open map" and the Bank tab "[W/S] row · [Enter] confirm".</summary>
+        /// <summary>Per-tab hint line: "Messages · [A/D] tab · [Tab] close"; the Map tab adds "[Enter] Open map", the Deliveries tab "[W/S] row · [Enter] confirm" and the Bank tab "[W/S] row · [Enter] confirm".</summary>
         public static string TabHint(int tabIndex)
         {
             return TabHint(tabIndex, false);
@@ -145,6 +147,7 @@ namespace Underlord.UI
             if (word.Length == 0) word = TabNames[0];
             string line = word + Sep + "[A/D] tab";
             if (tabIndex == TabMap) line += Sep + MapActionHint;
+            if (tabIndex == TabDeliveries) line += Sep + DeliveriesActionHint;
             if (tabIndex == TabBank) line += Sep + BankActionHint;
             if (crewAvailable) line += Sep + "[C] Crew";
             line += Sep + "[Tab] close";

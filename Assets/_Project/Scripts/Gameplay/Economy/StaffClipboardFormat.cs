@@ -184,7 +184,7 @@ namespace Underlord.UI
     /// Status words are derived exactly as documented on ClipboardStaffStatus; slot checks use
     /// BalanceConfig.productionStageTicks (floor 1) and productionMaxSlotsPerSite exactly like StaffRules.
     ///
-    /// Copy contract: every hint / line is single-line; Hint is 45 characters (&lt;= 48 footer budget).
+    /// Copy contract: every hint / line is single-line; Hint is 75 characters (&lt;= 76 footer budget).
     /// Never colour-only: every tone-coded row also carries its written word ("Working", "Station full",
     /// the bottleneck sentence, ...).
     /// </summary>
@@ -204,8 +204,8 @@ namespace Underlord.UI
         public const string Sep = " · ";
         public const string Dash = " — ";
 
-        /// <summary>Footer hint: 45 chars (&lt;= 48). U (dismiss) is on the Dismiss (U) button.</summary>
-        public const string Hint = "W/S row · Tab pane · Enter act · H hire · Esc";
+        /// <summary>Footer hint: 75 chars (&lt;= 76 footer budget). Lists every key the clipboard handles (U dismiss included).</summary>
+        public const string Hint = "[W/S] row · [Tab] pane · [Enter] act · [H] hire · [U] dismiss · [Esc] close";
 
         public const string EmptyStaffLine = "No staff hired — hire from the strip below.";
         public const string NoOwnedPropertyLine = "No owned property in this city.";

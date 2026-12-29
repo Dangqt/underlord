@@ -58,6 +58,9 @@ namespace Underlord.HandsVerifier
             l.Add(T("RecipeBench_NoGame_NullSafety_EveryEntryPoint", RecipeBench_NoGame_NullSafety_EveryEntryPoint));
             l.Add(T("RecipeBench_LabBenchHook_Reflection_Open_Decline_Flag_NoScreen", RecipeBench_LabBenchHook_Reflection_Open_Decline_Flag_NoScreen));
             l.Add(T("RecipeBench_Static_SourceGuards", RecipeBench_Static_SourceGuards));
+            // --- order-sensitive mixing (Sal): pour-order note / price breakdown / tone / feedback
+            l.Add(T("RecipeBench_Order_Format_Note_Price_Tone_And_Feedback", RecipeBench_Order_Format_Note_Price_Tone_And_Feedback));
+            l.Add(T("RecipeBench_Order_Predict_And_StartMix_RealCore", RecipeBench_Order_Predict_And_StartMix_RealCore));
             return l;
         }
 
@@ -146,6 +149,8 @@ namespace Underlord.HandsVerifier
                 ing.valueAdd = YInt(f, "valueAdd");
                 ing.potency = YInt(f, "potency");
                 ing.effectId = YStr(f, "effectId");
+                ing.reactionPartnerId = YStr(f, "reactionPartnerId");
+                ing.reactionBonusValue = YInt(f, "reactionBonusValue");
                 c.ingredients.Add(ing);
             }
             string[] effectFiles = RecipeBenchYamlFiles("Effects");
@@ -1159,6 +1164,256 @@ namespace Underlord.HandsVerifier
             Check.Equal("no active game", bench4.LastError, "no game error unchanged");
         }
 
+        // ------------------------------------------------------------------ 13b. pour order (order-sensitive mixing)
+
+        /// <summary>Real seeded catalog + the documented 9-pair reaction table applied in memory (the .asset files carry reactionPartnerId/reactionBonusValue only after main re-runs CoreDataSeeder.Seed; docs/design/mixing-order.md).</summary>
+        private static WorldCatalog RecipeBenchOrderCatalog()
+        {
+            WorldCatalog c = RecipeBenchRealCatalog();
+            RecipeBenchSetReaction(c, "chili_honey", "hot_sauce", 6);
+            RecipeBenchSetReaction(c, "blue_lotus", "cloud_berry", 5);
+            RecipeBenchSetReaction(c, "mint_shiver", "blue_lotus", 5);
+            RecipeBenchSetReaction(c, "energy_drink", "jitter_bean", 5);
+            RecipeBenchSetReaction(c, "gasoline", "ember_root", 5);
+            RecipeBenchSetReaction(c, "ember_root", "chili_honey", 4);
+            RecipeBenchSetReaction(c, "honey_resin", "bloom_tonic", 4);
+            RecipeBenchSetReaction(c, "copper_sulfate", "flu_medicine", -3);
+            RecipeBenchSetReaction(c, "glow_cap", "soda", -4);
+            return c;
+        }
+
+        private static void RecipeBenchSetReaction(WorldCatalog c, string ingredientId, string partnerId, int bonus)
+        {
+            IngredientData ing = c != null ? c.FindIngredient(ingredientId) : null;
+            Check.True(ing != null, "order fixture ingredient present: " + ingredientId);
+            if (ing == null) return;
+            ing.reactionPartnerId = partnerId;
+            ing.reactionBonusValue = bonus;
+        }
+
+        private static void RecipeBench_Order_Format_Note_Price_Tone_And_Feedback()
+        {
+            // copy / budgets
+            Check.Equal(72, RecipeBenchFormat.OrderLineMaxChars, "order line max 72");
+            Check.Equal("Pour order: ", RecipeBenchFormat.OrderLinePrefix, "order line prefix");
+            Check.Equal("Pour order matters \u2014 some pairs react (+$) or clash (\u2212$)", RecipeBenchFormat.OrderHint, "OrderHint copy");
+            Check.True(RecipeBenchFormat.OrderHint.Length <= 64, "OrderHint <= 64 chars (" + RecipeBenchFormat.OrderHint.Length + ")");
+            Check.Equal("Pour order matters \u2014 some pairs react (+$) or clash (\u2212$)".Length, RecipeBenchFormat.OrderHint.Length, "OrderHint length 56");
+
+            // reaction (+$6): note + tone + bonus line + price breakdown
+            RecipeOrderView react = RecipeBenchFormat.OrderView("Reaction: Chili Honey before Hot Sauce (+$6)", "reaction", 6, 34);
+            Check.True(react.hasOrder && react.hasNote && react.hasBonus, "reaction view flags");
+            Check.Equal(RecipeBenchFormat.OrderToneReaction, react.tone, "reaction tone");
+            Check.Equal("Pour order: Reaction: Chili Honey before Hot Sauce (+$6)", react.line, "reaction note line");
+            Check.Equal("Order bonus +$6", react.bonusLine, "reaction bonus line");
+            Check.Equal("Price $34 (incl. +$6 order bonus)", react.priceLine, "reaction price line");
+            Check.Equal(34, react.price, "price includes the bonus");
+            Check.Equal(28, react.priceWithoutOrder, "price without the order delta");
+            Check.Equal("reaction", react.orderRuleId, "rule id kept");
+
+            // clash (-$3): muted-red tone token, "Order clash -$3", "(incl. -$3 order clash)"
+            RecipeOrderView clash = RecipeBenchFormat.OrderView("Clash: Copper Sulfate before Flu Medicine (-$3)", "reaction_clash", -3, 21);
+            Check.Equal(RecipeBenchFormat.OrderToneClash, clash.tone, "clash tone");
+            Check.Equal("Pour order: Clash: Copper Sulfate before Flu Medicine (-$3)", clash.line, "clash note line");
+            Check.Equal("Order clash -$3", clash.bonusLine, "clash bonus line");
+            Check.Equal("Price $21 (incl. -$3 order clash)", clash.priceLine, "clash price line");
+            Check.Equal(24, clash.priceWithoutOrder, "clash price without the order delta");
+            Check.True(clash.hasBonus && clash.bonus == -3, "clash bonus -3");
+
+            // tie only (dominant_tie, no value change): muted tone, plain price line, note still shown
+            RecipeOrderView tie = RecipeBenchFormat.OrderView("Tie: Hot Sauce added first sets the dominant effect", "dominant_tie", 0, 28);
+            Check.Equal(RecipeBenchFormat.OrderToneTie, tie.tone, "tie tone");
+            Check.True(tie.hasOrder && tie.hasNote, "tie has order + note");
+            Check.False(tie.hasBonus, "tie: no bonus");
+            Check.Equal("", tie.bonusLine, "tie: no bonus line");
+            Check.Equal("Price $28", tie.priceLine, "tie: plain price line");
+            Check.Equal("Pour order: Tie: Hot Sauce added first sets the dominant effect", tie.line, "tie note line");
+
+            // rule-id parsing: comma-joined tokens, reaction + dominant_tie -> reaction
+            Check.Equal(RecipeBenchFormat.OrderToneReaction, RecipeBenchFormat.OrderTone("reaction,dominant_tie", 6, "Reaction: X (+$6); Tie: Y"), "reaction+tie -> reaction");
+            Check.Equal(RecipeBenchFormat.OrderToneClash, RecipeBenchFormat.OrderTone("reaction,reaction_clash", -1, "Reaction: X (+$5); Clash: Y (-$6)"), "negative bonus with both rules -> clash");
+            Check.Equal(RecipeBenchFormat.OrderToneTie, RecipeBenchFormat.OrderTone("dominant_tie", 0, "Tie: X added first sets the dominant effect"), "dominant_tie -> tie");
+            Check.Equal("", RecipeBenchFormat.OrderTone("", 0, ""), "no rule -> empty tone");
+
+            // omitted: no note / rule / bonus -> no order line, plain price line
+            RecipeOrderView none = RecipeBenchFormat.OrderView("", "", 0, 28);
+            Check.False(none.hasOrder, "no order rule: hasOrder false");
+            Check.Equal("", none.line, "no note -> empty line");
+            Check.Equal("", none.bonusLine, "no bonus -> empty bonus line");
+            Check.Equal("Price $28", none.priceLine, "no order -> plain price line");
+            Check.Equal(28, none.priceWithoutOrder, "no order -> priceWithoutOrder == price");
+            Check.Equal("", RecipeBenchFormat.OrderView("", "", 0, 0).priceLine, "price 0 -> empty price line");
+            Check.Equal("", RecipeBenchFormat.OrderLine("   "), "blank note -> empty order line");
+            Check.Equal("", RecipeBenchFormat.OrderBonusLine(0), "zero bonus -> empty bonus line");
+
+            // null safety + clipping
+            RecipeOrderView nullView = RecipeBenchFormat.OrderView(null, null, 0, 10);
+            Check.False(nullView.hasOrder, "null-safe empty order view");
+            Check.Equal("Price $10", nullView.priceLine, "null-safe plain price");
+            string longLine = RecipeBenchFormat.OrderLine("Reaction: " + new string('x', 120));
+            Check.Equal(RecipeBenchFormat.OrderLineMaxChars, longLine.Length, "order line clipped to 72");
+            Check.True(longLine.EndsWith(RecipeBenchFormat.Ellipsis), "order line clipped with ellipsis");
+
+            // feedback overload: order tag leads right after the item; no-order input = the exact 4-arg line
+            Check.Equal(RecipeBenchFormat.MixedFeedback("House Elixir", "", "Flaming \u2192 Wired", 100),
+                RecipeBenchFormat.MixedFeedback("House Elixir", "", "Flaming \u2192 Wired", 100, "", 0, 28), "feedback without order unchanged");
+            Check.Equal("Mixed 1 \u00D7 Bourbon \u00B7 order +$6 \u00B7 $34.",
+                RecipeBenchFormat.MixedFeedback("Bourbon", "", "Big Head", 100, "reaction", 6, 34), "feedback reaction tag");
+            Check.Equal("Mixed 'Spur Special' \u00B7 clash -$3 \u00B7 $21.",
+                RecipeBenchFormat.MixedFeedback("Bourbon", "Spur Special", "Heavy-Lidded", 100, "reaction_clash", -3, 21), "feedback clash tag");
+            Check.Equal("Mixed 1 \u00D7 Bourbon \u00B7 order tie \u00B7 $28.",
+                RecipeBenchFormat.MixedFeedback("Bourbon", "", "Big Head", 100, "dominant_tie", 0, 28), "feedback tie tag");
+            Check.Equal("Mixed 1 \u00D7 Small-Batch Bourbon \u00B7 order +$6 \u00B7 $34.",
+                RecipeBenchFormat.MixedFeedback("Small-Batch Bourbon", "", "Big Head", 100, "reaction", 6, 34), "long product name order feedback fits 48 exactly");
+            Check.True(RecipeBenchFormat.MixedFeedback("Small-Batch Bourbon", "", "", 100, "reaction", 6, 34).Length <= 48, "order feedback clipped to 48");
+        }
+
+        private static void RecipeBench_Order_Predict_And_StartMix_RealCore()
+        {
+            WorldCatalog catalog = RecipeBenchOrderCatalog();
+            BalanceConfig cfg = NewConfig();
+
+            // O1 reaction: [chili_honey, hot_sauce] on Small-batch bourbon (baseValue 18, valueAdd 5 + 5, order +6 -> $34)
+            RecipeBenchPrediction up = RecipeBenchActions.Predict(catalog, cfg, "bourbon", new List<string> { "chili_honey", "hot_sauce" });
+            Check.True(up.valid, "reaction order valid: " + up.error);
+            Check.Equal(34, up.price, "price incl. +$6 order bonus (18 + 10 + 6)");
+            Check.Equal(10, up.valueAddTotal, "valueAddTotal is the plain sum (bonus separate)");
+            Check.Equal(6, up.orderBonusValue, "orderBonusValue +6");
+            Check.Equal("reaction", up.orderRuleId, "orderRuleId reaction");
+            Check.Equal("Reaction: Chili Honey before Hot Sauce (+$6)", up.orderNote, "orderNote reaction copy");
+            RecipeOrderView upView = RecipeBenchActions.OrderView(up);
+            Check.True(upView.hasOrder && upView.hasNote && upView.hasBonus, "order view flags (reaction)");
+            Check.Equal("Pour order: Reaction: Chili Honey before Hot Sauce (+$6)", upView.line, "order line");
+            Check.Equal(RecipeBenchFormat.OrderToneReaction, upView.tone, "reaction tone");
+            Check.Equal("Order bonus +$6", upView.bonusLine, "bonus line");
+            Check.Equal("Price $34 (incl. +$6 order bonus)", upView.priceLine, "price line incl. order bonus");
+            Check.Equal(28, upView.priceWithoutOrder, "price without the order delta (18 + 10)");
+
+            // reversed order: the pair does not fire -> plain price, no note
+            RecipeBenchPrediction down = RecipeBenchActions.Predict(catalog, cfg, "bourbon", new List<string> { "hot_sauce", "chili_honey" });
+            Check.True(down.valid, "reversed order valid: " + down.error);
+            Check.Equal(28, down.price, "reversed price (no bonus)");
+            Check.Equal(0, down.orderBonusValue, "reversed orderBonusValue 0");
+            Check.Equal("", down.orderRuleId, "reversed orderRuleId empty");
+            Check.Equal("", down.orderNote, "reversed orderNote empty");
+            RecipeOrderView downView = RecipeBenchActions.OrderView(down);
+            Check.False(downView.hasOrder, "reversed view hasOrder false");
+            Check.Equal("", downView.line, "reversed line empty");
+            Check.Equal("Price $28", downView.priceLine, "reversed price line plain");
+
+            // O1 clash: [copper_sulfate, flu_medicine] -> -$3 (18 + 2 + 4 - 3 = 21); reversed 24
+            RecipeBenchPrediction clash = RecipeBenchActions.Predict(catalog, cfg, "bourbon", new List<string> { "copper_sulfate", "flu_medicine" });
+            Check.True(clash.valid, "clash order valid: " + clash.error);
+            Check.Equal(21, clash.price, "clash price (18 + 6 - 3)");
+            Check.Equal(-3, clash.orderBonusValue, "clash orderBonusValue -3");
+            Check.Equal("reaction_clash", clash.orderRuleId, "clash rule id");
+            Check.Equal("Clash: Copper Sulfate before Flu Medicine (-$3)", clash.orderNote, "clash note copy");
+            RecipeOrderView clashView = RecipeBenchActions.OrderView(clash);
+            Check.Equal(RecipeBenchFormat.OrderToneClash, clashView.tone, "clash tone");
+            Check.Equal("Pour order: Clash: Copper Sulfate before Flu Medicine (-$3)", clashView.line, "clash order line");
+            Check.Equal("Order clash -$3", clashView.bonusLine, "clash bonus line");
+            Check.Equal("Price $21 (incl. -$3 order clash)", clashView.priceLine, "clash price line");
+            Check.Equal(24, clashView.priceWithoutOrder, "clash price without order");
+            RecipeBenchPrediction clashRev = RecipeBenchActions.Predict(catalog, cfg, "bourbon", new List<string> { "flu_medicine", "copper_sulfate" });
+            Check.Equal(24, clashRev.price, "reversed clash price 24 (no penalty)");
+            Check.Equal("", clashRev.orderNote, "reversed clash note empty");
+
+            // O2 dominant tie: [mint_shiver, ember_root] (both potency 50) -> first added dominates, tie note, no bonus
+            RecipeBenchPrediction tieA = RecipeBenchActions.Predict(catalog, cfg, "bourbon", new List<string> { "mint_shiver", "ember_root" });
+            Check.True(tieA.valid, "tie order valid: " + tieA.error);
+            Check.Equal("frosty", tieA.dominantEffectId, "tie A: first added Mint Shiver dominates -> frosty");
+            Check.Equal("Frosty", tieA.dominantEffectLabel, "tie A effect label Frosty");
+            Check.Equal(0, tieA.orderBonusValue, "tie A: no bonus");
+            Check.Equal("dominant_tie", tieA.orderRuleId, "tie A rule id");
+            Check.Equal("Tie: Mint Shiver added first sets the dominant effect", tieA.orderNote, "tie A note copy");
+            Check.Equal(25, tieA.price, "tie A price (18 + 3 + 4)");
+            RecipeOrderView tieView = RecipeBenchActions.OrderView(tieA);
+            Check.Equal(RecipeBenchFormat.OrderToneTie, tieView.tone, "tie tone");
+            Check.Equal("Pour order: Tie: Mint Shiver added first sets the dominant effect", tieView.line, "tie order line");
+            Check.False(tieView.hasBonus, "tie: no bonus");
+            Check.Equal("", tieView.bonusLine, "tie: no bonus line");
+            Check.Equal("Price $25", tieView.priceLine, "tie: plain price line");
+            RecipeBenchPrediction tieB = RecipeBenchActions.Predict(catalog, cfg, "bourbon", new List<string> { "ember_root", "mint_shiver" });
+            Check.Equal("fiery", tieB.dominantEffectId, "tie B: first added Ember Root dominates -> fiery");
+            Check.Equal("Fiery", tieB.dominantEffectLabel, "tie B effect label Fiery");
+            Check.Equal("Tie: Ember Root added first sets the dominant effect", tieB.orderNote, "tie B note copy");
+
+            // double reaction: [mint_shiver, blue_lotus, cloud_berry] = +5 + 5 = +$10 -> 18 + 13 + 10 = 41
+            RecipeBenchPrediction chain = RecipeBenchActions.Predict(catalog, cfg, "bourbon", new List<string> { "mint_shiver", "blue_lotus", "cloud_berry" });
+            Check.True(chain.valid, "chain order valid: " + chain.error);
+            Check.Equal(10, chain.orderBonusValue, "chain orderBonusValue +10");
+            Check.Equal(41, chain.price, "chain price 41 (18 + 13 + 10)");
+            Check.Equal("Reaction: Mint Shiver before Blue Lotus (+$5); Reaction: Blue Lotus before Cloud Berry (+$5)", chain.orderNote, "chain note joins both reactions");
+            Check.Equal("reaction", chain.orderRuleId, "chain rule id reaction");
+            RecipeOrderView chainView = RecipeBenchActions.OrderView(chain);
+            Check.Equal(RecipeBenchFormat.OrderToneReaction, chainView.tone, "chain tone reaction");
+            Check.Equal("Price $41 (incl. +$10 order bonus)", chainView.priceLine, "chain price line");
+            Check.True(chainView.line.Length <= RecipeBenchFormat.OrderLineMaxChars, "long two-reaction note clipped to 72");
+
+            // StartMix: the success feedback carries the order tag; the stored bottle keeps the pour order
+            GameManager gm = new GameManager(cfg, catalog);
+            gm.NewGame();
+            SetInstance(gm);
+            Check.True(gm.AddIngredient("chili_honey", 1).success && gm.AddIngredient("hot_sauce", 1).success, "fixture stock reaction pair");
+            RecipeBenchSession s = new RecipeBenchSession();
+            s.Open();
+            s.SetBase("bourbon");
+            s.SetMixIn(1, "chili_honey");
+            s.SetMixIn(2, "hot_sauce");
+            string fb;
+            MixResult mix = RecipeBenchActions.StartMix(gm, s, out fb);
+            Check.True(mix != null, "StartMix order reaction ok: " + fb);
+            Check.Equal(6, mix.orderBonusValue, "StartMix mix.orderBonusValue 6");
+            Check.Equal("Mixed 1 \u00D7 Small-batch bourbon \u00B7 order +$6 \u00B7 $34.", fb, "StartMix feedback carries the order tag + price");
+            Check.True(fb.Length <= 48, "order feedback <= 48 (" + fb.Length + ")");
+            List<BottleStock> bottles = BenchBottles(gm);
+            Check.Equal(1, bottles.Count, "one bottle carried");
+            if (bottles.Count == 1) Check.Seq(new[] { "chili_honey", "hot_sauce" }, bottles[0].ingredientIds, "bottle keeps the pour order");
+
+            // clash feedback
+            Check.True(gm.AddIngredient("copper_sulfate", 1).success && gm.AddIngredient("flu_medicine", 1).success, "fixture stock clash pair");
+            RecipeBenchSession c = new RecipeBenchSession();
+            c.Open();
+            c.SetBase("bourbon");
+            c.SetMixIn(1, "copper_sulfate");
+            c.SetMixIn(2, "flu_medicine");
+            MixResult cm = RecipeBenchActions.StartMix(gm, c, out fb);
+            Check.True(cm != null, "StartMix clash ok: " + fb);
+            Check.Equal(-3, cm.orderBonusValue, "StartMix clash bonus -3");
+            Check.Equal("Mixed 1 \u00D7 Small-batch bourbon \u00B7 clash -$3 \u00B7 $21.", fb, "StartMix clash feedback");
+
+            // tie-only feedback
+            Check.True(gm.AddIngredient("mint_shiver", 1).success && gm.AddIngredient("ember_root", 1).success, "fixture stock tie pair");
+            RecipeBenchSession t = new RecipeBenchSession();
+            t.Open();
+            t.SetBase("bourbon");
+            t.SetMixIn(1, "mint_shiver");
+            t.SetMixIn(2, "ember_root");
+            MixResult tm = RecipeBenchActions.StartMix(gm, t, out fb);
+            Check.True(tm != null, "StartMix tie ok: " + fb);
+            Check.Equal(0, tm.orderBonusValue, "StartMix tie bonus 0");
+            Check.Equal("dominant_tie", tm.orderRuleId, "StartMix tie rule id");
+            Check.Equal("Mixed 1 \u00D7 Small-batch bourbon \u00B7 order tie \u00B7 $25.", fb, "StartMix tie feedback");
+
+            // reversed order -> the unchanged no-order feedback line
+            Check.True(gm.AddIngredient("hot_sauce", 1).success && gm.AddIngredient("chili_honey", 1).success, "fixture stock reversed pair");
+            RecipeBenchSession r = new RecipeBenchSession();
+            r.Open();
+            r.SetBase("bourbon");
+            r.SetMixIn(1, "hot_sauce");
+            r.SetMixIn(2, "chili_honey");
+            MixResult rm = RecipeBenchActions.StartMix(gm, r, out fb);
+            Check.True(rm != null, "StartMix reversed ok: " + fb);
+            Check.Equal(0, rm.orderBonusValue, "reversed: no order bonus");
+            Check.True(fb.StartsWith("Mixed 1 \u00D7 Small-batch bourbon \u2014 "), "reversed feedback is the regular no-order line: " + fb);
+
+            // invalid / null prediction -> empty order view
+            RecipeOrderView none = RecipeBenchActions.OrderView(new RecipeBenchPrediction());
+            Check.False(none.hasOrder, "invalid prediction -> hasOrder false");
+            Check.Equal("", none.priceLine, "invalid prediction -> empty price line");
+            Check.False(RecipeBenchActions.OrderView(null).hasOrder, "null prediction view null-safe");
+        }
+
         // ------------------------------------------------------------------ 14. source guards
 
         private static void RecipeBench_Static_SourceGuards()
@@ -1210,6 +1465,17 @@ namespace Underlord.HandsVerifier
             Check.True(uiSrc.Contains("UiKit.Round16()") && uiSrc.Contains("UiKit.Round8()") && uiSrc.Contains("UiKit.Outline16()") && uiSrc.Contains("UiKit.Pill()"), "uses the UiKit sprite kit");
             Check.True(uiSrc.Contains("AddComponent<InputField>()"), "legacy InputField used for the batch name");
             Check.True(uiSrc.Contains("RecipeBenchFormat.BatchNameHint"), "placeholder uses BatchNameHint");
+            // order-sensitive mixing surfaced in the bench (Ada/user follow-up): hint line under the slots + note + price line
+            Check.True(uiSrc.Contains("RecipeBenchFormat.OrderHint"), "bench shows the pour-order hint line (RB_OrderHint)");
+            Check.True(uiSrc.Contains("\"RB_OrderLine\""), "right pane has the pour-order note line RB_OrderLine");
+            Check.True(uiSrc.Contains("\"RB_PriceLine\""), "right pane has the price line RB_PriceLine");
+            Check.True(uiSrc.Contains("RecipeBenchActions.OrderView(prediction)"), "UI builds the order view from the prediction");
+            Check.True(uiSrc.Contains("RecipeBenchFormat.OrderToneClash") && uiSrc.Contains("RecipeBenchFormat.OrderToneReaction"), "order line coloured by tone (clash red / reaction amber)");
+            Check.True(actionsSrc.Contains("p.orderBonusValue = mix.orderBonusValue") && actionsSrc.Contains("p.orderRuleId = mix.orderRuleId") && actionsSrc.Contains("p.orderNote = mix.orderNote"), "Predict carries Core's order fields");
+            Check.True(actionsSrc.Contains("public static RecipeOrderView OrderView(RecipeBenchPrediction prediction)"), "RecipeBenchActions.OrderView(prediction)");
+            Check.True(actionsSrc.Contains("mix.orderRuleId") && actionsSrc.Contains("mix.orderBonusValue"), "StartMix feedback uses the real MixResult order fields");
+            Check.True(formatSrc.Contains("public sealed class RecipeOrderView"), "pure RecipeOrderView view-model");
+            Check.True(formatSrc.Contains("public const string OrderHint") && formatSrc.Contains("public const string OrderLinePrefix"), "order copy constants in RecipeBenchFormat");
             Check.True(uiSrc.Contains("IPointerClickHandler"), "mouse clicks via EventSystem pointer handler");
             Check.True(uiSrc.Contains("IconSprites.Get("), "icons through IconSprites.Get");
             Check.True(uiSrc.Contains("public static string[] IconCandidates") || formatSrc.Contains("public static string[] IconCandidates"), "icon candidates in the formatter");

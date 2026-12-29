@@ -21,6 +21,8 @@ namespace Underlord.Gameplay.WorldUI
     ///     Subtitle characterSize 0.0143 -> 0.0400 m/char -> 44 chars = 1.76 m   (SubtitleMaxChars = 44)
     ///     Pill     characterSize 0.0176 -> 0.0493 m/char -> 32 chars = 1.58 m + 0.32 m padding = 1.90 m
     ///             including the "[E] " prefix -> 36 chars total                       (PillMaxChars = 36)
+    ///     AltHint  characterSize 0.0121 -> 0.0339 m/char -> 56 chars = 1.90 m, no padding
+    ///             (WorldLabelStyle.AltHintScale 0.55; LawPromptFormat.AltKeysLine is 48) (AltHintMaxChars = 56)
     ///   docs/narrative/world-labels-spec.md §7 (Nadia) states the copy rule "title <= 16, subtitle <= 44,
     ///   pill <= 36 (including [E] )". Subtitle and pill match the geometry; the 16-char title rule is a copy
     ///   guideline and is NOT enforced: 7 of the 37 live scene titles (City_Ashford 22 + City_B 15) are 21-30 chars
@@ -38,6 +40,8 @@ namespace Underlord.Gameplay.WorldUI
         public const int SubtitleMaxChars = 44;
         /// <summary>Max characters of a whole pill line including the "[E] " prefix (32 text chars + 0.32 m padding = 1.90 m; equals the §7 copy rule).</summary>
         public const int PillMaxChars = 36;
+        /// <summary>Max characters of the alt-hint line under the pill (0.55x title size: 0.0339 m/char -> 56 chars = 1.90 m; the checkpoint AltKeysLine is 48).</summary>
+        public const int AltHintMaxChars = 56;
         /// <summary>§7 copy-rule title length (a copywriting guideline, deliberately NOT enforced: see the class remarks).</summary>
         public const int CopyRuleTitleMaxChars = 16;
         /// <summary>§7 copy-rule subtitle length (equals <see cref="SubtitleMaxChars"/>).</summary>
@@ -68,6 +72,15 @@ namespace Underlord.Gameplay.WorldUI
 
         /// <summary>Normalise a subtitle line and fit it into <paramref name="maxChars"/> (default <see cref="SubtitleMaxChars"/>).</summary>
         public static string Subtitle(string text, int maxChars = SubtitleMaxChars)
+        {
+            return FitNormalized(Normalize(text), maxChars);
+        }
+
+        /// <summary>
+        /// Normalise an alt-hint line (the small line under the interact pill, e.g. "[E] Cooperate · [R] Run · [F] Shove ·
+        /// [G] Strike") and fit it into <paramref name="maxChars"/> (default <see cref="AltHintMaxChars"/>). Null / whitespace -> "".
+        /// </summary>
+        public static string AltHint(string text, int maxChars = AltHintMaxChars)
         {
             return FitNormalized(Normalize(text), maxChars);
         }

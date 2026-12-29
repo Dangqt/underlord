@@ -63,6 +63,9 @@ namespace Underlord.UI
         private const float ContainerGapY = 16f;
         private const int ContainerCols = ContainerScreenFormat.ContainerColumnsCount;
         private const float BackdropAlpha = 0.86f;
+        /// <summary>Visible exit pill top-right inside STG_Frame (same action as Esc): "Close".</summary>
+        public const string CloseNodeName = "STG_Close";
+        public const string CloseLabelNodeName = "STG_Close_Label";
 
         private static readonly KeyCode[] ScreenKeys = new KeyCode[]
         {
@@ -94,6 +97,7 @@ namespace Underlord.UI
 
         private ContainerState _container;
         private GameObject _panel;
+        private Button _closeButton;
         private RectTransform _hotbarGrid;
         private RectTransform _containerGrid;
         private Text _titleText;
@@ -282,6 +286,11 @@ namespace Underlord.UI
         }
 
         /// <summary>Toggles open/closed (re-opens on the last container when there is one).</summary>
+        private void HandleCloseClicked()
+        {
+            Close();
+        }
+
         public void Toggle()
         {
             if (IsOpen)
@@ -433,7 +442,16 @@ namespace Underlord.UI
             _titleText = UiKit.MakeText(panel.transform, "STG_Title", ContainerScreenFormat.TitleDefault, 32, UiKit.Amber, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 100f, -64f, 700f, 44f);
             _headerText = UiKit.MakeText(panel.transform, "STG_Header", "", 20, UiKit.Cream, false, TextAnchor.MiddleRight,
-                1f, 1f, 1f, 1f, -100f, -66f, 900f, 36f);
+                1f, 1f, 1f, 1f, -244f, -66f, 900f, 36f);
+            // Visible exit: "Close" pill top-right inside STG_Frame (Esc also closes).
+            Image closeChip = UiKit.MakeSizedImage(panel.transform, CloseNodeName, UiKit.Pill(), UiKit.Panel2,
+                1f, 1f, 1f, 1f, -60f, -56f, 132f, 44f, true);
+            _closeButton = closeChip.gameObject.AddComponent<Button>();
+            _closeButton.targetGraphic = closeChip;
+            Text closeLabel = UiKit.MakeText(closeChip.transform, CloseLabelNodeName, "Close", 16, UiKit.Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
+            UiKit.Stretch(UiKit.RectOf(closeLabel.gameObject), 4f, 2f, 4f, 2f);
+            _closeButton.onClick.AddListener(HandleCloseClicked);
             _hotbarLabel = UiKit.MakeText(panel.transform, "STG_HotbarLabel", "HOTBAR", 16, UiKit.Muted, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 100f, -120f, 640f, 24f);
             _containerLabel = UiKit.MakeText(panel.transform, "STG_ContainerLabel", "", 16, UiKit.Muted, true, TextAnchor.MiddleLeft,
@@ -455,7 +473,7 @@ namespace Underlord.UI
                 0f, 1f, 0f, 1f, 24f, -42f, 1200f, 24f);
             _feedbackText = UiKit.MakeText(detail.transform, "STG_Feedback", "", 16, UiKit.Green, true, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 24f, -76f, 980f, 24f);
-            _hintText = UiKit.MakeText(detail.transform, "STG_Hint", "", 15, UiKit.Muted, false, TextAnchor.MiddleRight,
+            _hintText = UiKit.MakeText(detail.transform, "STG_Hint", "", 17, UiKit.Muted, false, TextAnchor.MiddleRight,
                 1f, 1f, 1f, 1f, -24f, -76f, 680f, 24f);
 
             SetActiveSafe(panel, false);

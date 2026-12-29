@@ -126,10 +126,13 @@ namespace Underlord.Core.Tests
             Assert.AreNotEqual(ItemStacks.StackKey(a), ItemStacks.StackKey(Stack("bourbon", PackageTiers.Loose, 1, 1.0f, "hoppy", new[] { "hot_sauce" })), "different resolved effect");
             Assert.AreNotEqual(ItemStacks.StackKey(a), ItemStacks.StackKey(Stack("bourbon", PackageTiers.Loose, 1, 1.1f, "big_head", new[] { "hot_sauce" })), "different quality");
             Assert.AreNotEqual(ItemStacks.StackKey(a), ItemStacks.StackKey(Stack("bourbon", PackageTiers.Jar, 1, 1.0f, "big_head", new[] { "hot_sauce" })), "different packaging tier");
-            // Recipe order is canonical; quality is compared at 2 decimals.
+            // Recipe order is part of the key (mixing is order-sensitive: [a, b] != [b, a]); quality is compared at 2 decimals.
             ItemStack ordered = Stack("bourbon", PackageTiers.Loose, 1, 1.0f, "big_head", new[] { "pickle_juice", "hot_sauce" });
             ItemStack reordered = Stack("bourbon", PackageTiers.Loose, 1, 1.0f, "big_head", new[] { "hot_sauce", "pickle_juice" });
-            Assert.AreEqual(ItemStacks.StackKey(ordered), ItemStacks.StackKey(reordered), "ingredient order never changes the key");
+            Assert.AreNotEqual(ItemStacks.StackKey(ordered), ItemStacks.StackKey(reordered), "ingredient order changes the stack key");
+            Assert.IsTrue(ItemStacks.StackKey(ordered).Contains("|pickle_juice,hot_sauce|"), ItemStacks.StackKey(ordered));
+            ItemStack sameOrder = Stack("bourbon", PackageTiers.Loose, 1, 1.0f, "big_head", new[] { "pickle_juice", "hot_sauce" });
+            Assert.AreEqual(ItemStacks.StackKey(ordered), ItemStacks.StackKey(sameOrder), "same order -> same key (count ignored)");
             ItemStack q1 = Stack("bourbon", PackageTiers.Loose, 1, 0.801f);
             ItemStack q2 = Stack("bourbon", PackageTiers.Loose, 1, 0.804f);
             ItemStack q3 = Stack("bourbon", PackageTiers.Loose, 1, 0.81f);
@@ -151,14 +154,21 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
-        public void ItemStacks_CanonicalIngredients_SortsAndDropsEmpty()
+        public void ItemStacks_CanonicalIngredients_KeepsOrderAndDropsEmpty()
         {
+            // Order-sensitive mixing: the helper drops null/empty ids but PRESERVES addition order
+            // (it no longer sorts; the canonical recipe is the stored pour order).
             List<string> ids = ItemStacks.CanonicalIngredients(new[] { "pickle_juice", "", "hot_sauce", null, "pickle_juice" });
             Assert.AreEqual(3, ids.Count);
-            Assert.AreEqual("hot_sauce", ids[0]);
-            Assert.AreEqual("pickle_juice", ids[1]);
+            Assert.AreEqual("pickle_juice", ids[0]);
+            Assert.AreEqual("hot_sauce", ids[1]);
             Assert.AreEqual("pickle_juice", ids[2], "duplicates kept");
             Assert.AreEqual(0, ItemStacks.CanonicalIngredients(null).Count);
+
+            List<string> bottles = BottleStocks.CanonicalIngredients(new[] { "pickle_juice", "", "hot_sauce", null, "pickle_juice" });
+            Assert.AreEqual("pickle_juice", bottles[0], "BottleStocks helper preserves addition order too");
+            Assert.AreEqual("hot_sauce", bottles[1]);
+            Assert.AreEqual("pickle_juice", bottles[2]);
         }
 
         [Test]
@@ -352,7 +362,7 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
-        public void Hotbar_DifferentRecipesNeverMerge_SameRecipeReorderedMerges()
+        public void Hotbar_DifferentRecipesNeverMerge_DifferentOrderNeverMerges()
         {
             GameManager gm = NewGame();
             Assert.IsTrue(gm.AddBottle(new MixedBatch(Slice.ProductBourbon, new[] { "hot_sauce" }, 1.0f)).success);
@@ -360,14 +370,18 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(2, gm.Bottles.Count, "different recipes own slots");
             Assert.IsTrue(gm.AddBottle(Slice.ProductBourbon, 1.0f).success);
             Assert.AreEqual(3, gm.Bottles.Count, "the plain base is its own recipe too");
-            // Same recipe, different batch ingredient order + quality -> merges into the existing stack.
+            // Same recipe (same order) -> merges into the existing stack.
             Assert.IsTrue(gm.AddBottle(new MixedBatch(Slice.ProductBourbon, new[] { "hot_sauce" }, 1.0f)).success);
             Assert.AreEqual(3, gm.Bottles.Count);
             Assert.AreEqual(2, gm.Bottles[0].count);
+            // Order-sensitive mixing: [hot_sauce, pickle_juice] and [pickle_juice, hot_sauce] are two recipes.
             Assert.IsTrue(gm.AddProductUnits("herb", 1.0f, new[] { "hot_sauce", "pickle_juice" }, 1).success);
             Assert.IsTrue(gm.AddProductUnits("herb", 1.0f, new[] { "pickle_juice", "hot_sauce" }, 1).success);
-            Assert.AreEqual(4, gm.Bottles.Count, "canonical recipe order merges herb+hot+pickle into one slot");
-            Assert.AreEqual(2, gm.Bottles[3].count);
+            Assert.AreEqual(5, gm.Bottles.Count, "reversed ingredient order opens its own slot");
+            Assert.AreEqual(1, gm.Bottles[3].count);
+            Assert.AreEqual(1, gm.Bottles[4].count);
+            Assert.IsTrue(gm.AddProductUnits("herb", 1.0f, new[] { "hot_sauce", "pickle_juice" }, 1).success);
+            Assert.AreEqual(2, gm.Bottles[3].count, "same order merges");
         }
 
         [Test]

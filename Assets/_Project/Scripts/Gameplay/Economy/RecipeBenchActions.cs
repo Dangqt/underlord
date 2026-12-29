@@ -36,9 +36,17 @@ namespace Underlord.UI
         public string gateEffectLabel = "";
         public int qualityPercent = 100;
         public int gatePercent = 110;
-        /// <summary>MixCalculator price at the bench quality and phase 1.0 (day rate) — informational.</summary>
+        /// <summary>MixCalculator price at the bench quality and phase 1.0 (day rate) — includes orderBonusValue.</summary>
         public int price;
         public float quality = 1f;
+        /// <summary>Plain sum of the mix-in valueAdd (MixResult.valueAddTotal; excludes the order delta).</summary>
+        public int valueAddTotal;
+        /// <summary>Pour-order reaction sum from MixCalculator (MixResult.orderBonusValue: + bonus, - clash, 0 none).</summary>
+        public int orderBonusValue;
+        /// <summary>Pour-order rule ids that applied (MixResult.orderRuleId: "" | "reaction" | "reaction_clash" | "dominant_tie", comma-joined).</summary>
+        public string orderRuleId = "";
+        /// <summary>Player-facing pour-order explanation from MixResult.orderNote ("Reaction: Chili Honey before Hot Sauce (+$6)"); "" when no order rule applied.</summary>
+        public string orderNote = "";
 
         public bool HasChain { get { return chainEffectIds != null && chainEffectIds.Count > 0; } }
         public bool HasGate { get { return !string.IsNullOrEmpty(gateEffectId); } }
@@ -264,8 +272,12 @@ namespace Underlord.UI
     ///                icon ids with aliases).
     ///   Predict    — MixCalculator.Evaluate(MixedBatch(..., gx.shakeQualityStandard), cfg,
     ///                catalog, 1f): dominant effect, mutation chain at Q100, the effect a bottle
-    ///                resolves to, the purity-gate step (probe at shakeQualityHigh) and the
-    ///                product's mix-in cap. Read-only.
+    ///                resolves to, the purity-gate step (probe at shakeQualityHigh), the product's
+    ///                mix-in cap AND the pour-order result (orderBonusValue / orderRuleId /
+    ///                orderNote — the slot order is passed into MixCalculator, so predictions are
+    ///                order-correct). Read-only.
+    ///   OrderView  — RecipeOrderView for the bench right pane (note line + tone + bonus line +
+    ///                price breakdown "Price $34 (incl. +$6 order bonus)").
     ///   Validate   — refusal copy in order: no run -> pick base -> add mix-in -> recipe valid
     ///                (Core error / too many mix-ins) -> ingredient stock -> hotbar room.
     ///   StartMix   — the bench's direct mix at Q100 (a "Good" shake):
@@ -392,6 +404,10 @@ namespace Underlord.UI
             p.quality = mix.quality;
             p.qualityPercent = BottleStock.QualityPercentOf(mix.quality);
             p.price = mix.price;
+            p.valueAddTotal = mix.valueAddTotal;
+            p.orderBonusValue = mix.orderBonusValue;
+            p.orderRuleId = mix.orderRuleId ?? "";
+            p.orderNote = mix.orderNote ?? "";
             p.dominantEffectId = mix.dominantEffectId ?? "";
             p.dominantEffectLabel = EffectLabel(catalog, p.dominantEffectId);
             p.resolvedEffectId = mix.resolvedEffectId ?? "";
@@ -429,6 +445,18 @@ namespace Underlord.UI
         {
             if (session == null) return new RecipeBenchPrediction();
             return Predict(catalog, cfg, session.BaseProductId, session.ChosenIngredients());
+        }
+
+        /// <summary>
+        /// Pour-order view-model (note line / tone / bonus line / price breakdown) for a prediction,
+        /// from Core's orderNote / orderRuleId / orderBonusValue and the predicted price (already
+        /// includes the order delta). Invalid prediction -> price 0 and an empty order block. Null-safe.
+        /// </summary>
+        public static RecipeOrderView OrderView(RecipeBenchPrediction prediction)
+        {
+            if (prediction == null) return RecipeBenchFormat.OrderView("", "", 0, 0);
+            return RecipeBenchFormat.OrderView(prediction.orderNote, prediction.orderRuleId, prediction.orderBonusValue,
+                prediction.valid ? prediction.price : 0);
         }
 
         // ------------------------------------------------------------------ stock + hotbar helpers
@@ -594,7 +622,12 @@ namespace Underlord.UI
             MixResult mix = MixCalculator.Evaluate(batch, gm.Config, gm.Catalog, 1f);
             string summary = mix.valid ? RecipeBenchFormat.EffectSummary(snapshot, mix.dominantEffectId, mix.mutationChain) : "";
             int qualityPercent = mix.valid ? BottleStock.QualityPercentOf(mix.quality) : prediction.qualityPercent;
-            feedback = RecipeBenchFormat.MixedFeedback(prediction.baseProductName, batchName, summary, qualityPercent);
+            // Order-sensitive mixing: when a pour-order rule fired the success line carries the order tag
+            // ("· order +$6 · $34." / "· clash -$3 · $22." / "· order tie · $30."); otherwise the unchanged line.
+            string orderRuleId = mix.valid ? (mix.orderRuleId ?? "") : "";
+            int orderBonus = mix.valid ? mix.orderBonusValue : 0;
+            int price = mix.valid ? mix.price : prediction.price;
+            feedback = RecipeBenchFormat.MixedFeedback(prediction.baseProductName, batchName, summary, qualityPercent, orderRuleId, orderBonus, price);
             return mix;
         }
 

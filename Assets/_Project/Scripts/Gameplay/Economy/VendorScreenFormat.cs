@@ -102,7 +102,7 @@ namespace Underlord.UI
         // ------------------------------------------------------------------ copy
 
         /// <summary>Footer hint for the vendor screen keys.</summary>
-        public const string Hint = "[WASD/Arrows] pick · [Q/E] page · [Z/X] bulk · [Enter] buy · [Esc] close";
+        public const string Hint = "[WASD] pick · [Q/Tab] page · [Z/X] bulk · [Enter] buy · [Esc/E] close";
         /// <summary>Inventory panel header.</summary>
         public const string InventoryTitle = "YOUR INVENTORY";
         /// <summary>Inventory panel line when the player carries nothing.</summary>

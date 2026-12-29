@@ -509,10 +509,13 @@ namespace Underlord.Gameplay
     ///   Idle   - before BeginDemand
     ///   Travel - chases the player: NavMesh destination = player position, re-issued when the path
     ///            finished or the player moved more than repathDistance from the last destination
-    ///   Work   - within stopDistance of the player: stopped, turning to face the player; back to
-    ///            Travel when the player gets beyond resumeDistance
+    ///   Work   - within stopDistance of the player: stopped, turning smoothly to face the player
+    ///            (NpcBrain.FacePoint, shortest-arc at turnSpeedDeg); back to Travel when the
+    ///            player gets beyond resumeDistance.
     /// The director despawns the root; this brain never moves the root by hand (only SetDestination /
-    /// StopMoving + a yaw-only rotation to face the player while demanding) and never writes state.
+    /// StopMoving + a yaw-only smooth rotation to face the player while demanding) and never
+    /// writes state. YieldToPlayer is off: the regular walks up to its stopDistance on purpose
+    /// and stops there (2.2 m default, well outside the player capsule).
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class DemandingCustomerBrain : NpcBrain
@@ -541,6 +544,7 @@ namespace Underlord.Gameplay
 
         protected override void OnAwake()
         {
+            YieldToPlayer = false;
             if (_effects == null) _effects = GetComponent<CustomerEffects>();
             ChangeState(NpcState.Idle);
         }
@@ -601,7 +605,6 @@ namespace Underlord.Gameplay
             else if (state == NpcState.Work)
             {
                 StopMoving();
-                FacePlayer();
             }
         }
 
@@ -627,7 +630,7 @@ namespace Underlord.Gameplay
             }
             else if (state == NpcState.Work)
             {
-                FacePlayer();
+                FacePlayer(TickDelta);
                 if (PlanarDistance(transform.position, _player.position) > _resumeDistance) ChangeState(NpcState.Travel);
             }
         }
@@ -642,13 +645,10 @@ namespace Underlord.Gameplay
             SetDestination(target);
         }
 
-        private void FacePlayer()
+        private void FacePlayer(float dt)
         {
             if (_player == null) return;
-            Vector3 to = _player.position - transform.position;
-            to.y = 0f;
-            if (to.sqrMagnitude < 0.0001f) return;
-            transform.rotation = Quaternion.LookRotation(to.normalized, Vector3.up);
+            FacePoint(_player.position, dt);
         }
 
         /// <summary>Planar (x/z) distance in metres between two positions.</summary>

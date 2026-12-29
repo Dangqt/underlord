@@ -23,6 +23,8 @@ namespace Underlord.Gameplay.WorldUI
     ///         SubtitleOutline         TextMesh, dark copy behind Subtitle
     ///         Prompt                  TextMesh, bold, cream idle / amber #F2B84B focused ("[E] Talk to Darlene")
     ///         PromptOutline           TextMesh, dark copy behind Prompt
+    ///         AltHint                 TextMesh, optional small line under the pill (IInteractAltHint.AltHintLine), 0.55x title size, muted #BEC8D8 idle / amber #F2B84B focused
+    ///         AltHintOutline          TextMesh, dark copy behind AltHint
     ///
     /// Rules (all numbers in <see cref="WorldLabelStyle"/>, tag fields win where present):
     ///   - title + subtitle: opacity 1 inside titleNearMeters (5 m), linear fade to 0 at titleFarMeters (9 m),
@@ -30,14 +32,19 @@ namespace Underlord.Gameplay.WorldUI
     ///   - interact pill: only when the tag allows it (showPrompt), a bound IInteractable is alive, the viewer is
     ///     within promptRange (tag value, default 3.4 m) and its GetPromptText() is non-empty. The prompt is polled
     ///     at ~5 Hz and immediately when focus (PlayerInteractor.CurrentTarget) changes — never every frame.
-    ///   - focused = bound interactable is ReferenceEquals(PlayerInteractor.CurrentTarget): amber prompt text +
-    ///     focused pill texture + pill scale x1.06.
+    ///   - alt hint: some interactables (IInteractAltHint, e.g. SearchInteractable: "[E] Cooperate · [R] Run ·
+    ///     [F] Shove · [G] Strike") add a second, smaller line centred under the pill. Polled together with the
+    ///     prompt (~5 Hz + on focus change), fitted through WorldLabelFit.AltHint (cap 56 chars, 48-char checkpoint
+    ///     line unchanged), drawn only while the pill is visible, no backdrop (dark outline copy shifted
+    ///     (+0.010, -0.010, +0.003) m), hidden and renderers off with the pill. Same alpha fade as the pill.
+    ///   - focused = bound interactable is ReferenceEquals(PlayerInteractor.CurrentTarget): amber prompt text + amber
+    ///     alt-hint text + focused pill texture + pill scale x1.06.
     ///   - viewer: viewCamera, else playerOverride, else Camera.main (cached, retried every 0.5 s while missing).
     ///     No viewer -> hidden. Never shown for the player's own body (viewer inside the label root's hierarchy).
     ///   - anchor: ProceduralCharacter.HeadAnchor / child named "HeadAnchor" (characters), else the top of the
     ///     root's colliders, else root position + heightOffset.
-    ///   - text fit: title / subtitle / pill are normalised and best-fitted through <see cref="WorldLabelFit"/>
-    ///     (caps 30 / 44 / 36 chars; ellipsis only when over the cap, so short and live labels are unchanged).
+    ///   - text fit: title / subtitle / pill / alt hint are normalised and best-fitted through <see cref="WorldLabelFit"/>
+    ///     (caps 30 / 44 / 36 / 56 chars; ellipsis only when over the cap, so short and live labels are unchanged).
     ///   - steady state: no allocations, no string building, colour/rotation/position/scale written only on change.
     ///     Reads WorldState/GameManager never; materials, textures and the pill mesh it creates are destroyed in
     ///     OnDestroy.
@@ -85,6 +92,8 @@ namespace Underlord.Gameplay.WorldUI
         private string _subtitle = string.Empty;
         private string _promptText = string.Empty;
         private string _promptLine = string.Empty;
+        private string _altHintText = string.Empty;
+        private string _altHintLine = string.Empty;
         private bool _promptDirty = true;
         private float _nextPromptPollTime;
 
@@ -93,6 +102,7 @@ namespace Underlord.Gameplay.WorldUI
         private bool _titleVisible;
         private bool _subtitleVisible;
         private bool _pillVisible;
+        private bool _altHintVisible;
         private bool _labelOn;
         private bool _focused;
         private float _labelAlpha;
@@ -106,6 +116,7 @@ namespace Underlord.Gameplay.WorldUI
         private bool _subtitleWasOn;
         private bool _pillWasOn;
         private bool _promptColourApplied;
+        private bool _altHintColourApplied;
         private bool _pillVisualsApplied;
         private bool _hasFocusApplied;
         private bool _focusApplied;
@@ -141,12 +152,16 @@ namespace Underlord.Gameplay.WorldUI
         private TextMesh _subtitleOutline;
         private TextMesh _promptMesh;
         private TextMesh _promptOutline;
+        private TextMesh _altHintMesh;
+        private TextMesh _altHintOutline;
         private Renderer _titleR;
         private Renderer _titleOutlineR;
         private Renderer _subtitleR;
         private Renderer _subtitleOutlineR;
         private Renderer _promptR;
         private Renderer _promptOutlineR;
+        private Renderer _altHintR;
+        private Renderer _altHintOutlineR;
         private MeshRenderer _pillRenderer;
         private MeshFilter _pillFilter;
         private Mesh _pillMesh;
@@ -174,6 +189,15 @@ namespace Underlord.Gameplay.WorldUI
 
         /// <summary>True while the interact pill (background + "[E] ..." text) is actually drawn.</summary>
         public bool IsPromptVisible { get { return _pillVisible; } }
+
+        /// <summary>Alt-hint line currently cached (fitted, trimmed, never null; empty = no alt hint).</summary>
+        public string AltHintLine { get { return _altHintLine; } }
+
+        /// <summary>True when the alive interactable exposes a non-empty IInteractAltHint.AltHintLine (last poll).</summary>
+        public bool HasAltHint { get { return _interactableAlive && _altHintLine.Length > 0; } }
+
+        /// <summary>True while the alt-hint line (AltHint + AltHintOutline) is actually drawn under the pill.</summary>
+        public bool IsAltHintVisible { get { return _altHintVisible; } }
 
         /// <summary>True when the bound interactable is the PlayerInteractor's current target (raw reference match).</summary>
         public bool IsFocused { get { return _focused; } }
@@ -271,6 +295,7 @@ namespace Underlord.Gameplay.WorldUI
             _nextInteractorRetryTime = 0f;
             _hasTextAlpha = false;
             _promptColourApplied = false;
+            _altHintColourApplied = false;
             _pillVisualsApplied = false;
             _hasFocusApplied = false;
             _anchorScanAttempts = 0;
@@ -300,6 +325,7 @@ namespace Underlord.Gameplay.WorldUI
             _hasLastParentScale = false;
             _hasTextAlpha = false;
             _promptColourApplied = false;
+            _altHintColourApplied = false;
             _pillVisualsApplied = false;
             _hasFocusApplied = false;
         }
@@ -310,18 +336,22 @@ namespace Underlord.Gameplay.WorldUI
             _titleVisible = false;
             _subtitleVisible = false;
             _pillVisible = false;
+            _altHintVisible = false;
             _labelAlpha = 0f;
             _pillWasOn = false;
             _titleWasOn = false;
             _subtitleWasOn = false;
             _hasTextAlpha = false;
             _appliedTextAlpha = -1f;
+            _altHintColourApplied = false;
             SetRenderer(_titleR, false);
             SetRenderer(_titleOutlineR, false);
             SetRenderer(_subtitleR, false);
             SetRenderer(_subtitleOutlineR, false);
             SetRenderer(_promptR, false);
             SetRenderer(_promptOutlineR, false);
+            SetRenderer(_altHintR, false);
+            SetRenderer(_altHintOutlineR, false);
             SetRenderer(_pillRenderer, false);
             _hasLastAngles = false;
         }
@@ -391,6 +421,8 @@ namespace Underlord.Gameplay.WorldUI
             _subtitleOutline = CreateText("SubtitleOutline", WorldLabelStyle.SubtitleOutlineSortingOrder, WorldLabelStyle.SubtitleCharacterSize, WorldLabelStyle.OutlineColor);
             _promptMesh = CreateText("Prompt", WorldLabelStyle.PromptSortingOrder, WorldLabelStyle.PromptCharacterSize, WorldLabelStyle.PromptIdleColor);
             _promptOutline = CreateText("PromptOutline", WorldLabelStyle.PromptOutlineSortingOrder, WorldLabelStyle.PromptCharacterSize, WorldLabelStyle.OutlineColor);
+            _altHintMesh = CreateText("AltHint", WorldLabelStyle.AltHintSortingOrder, WorldLabelStyle.AltHintCharacterSize, WorldLabelStyle.AltHintIdleColor);
+            _altHintOutline = CreateText("AltHintOutline", WorldLabelStyle.AltHintOutlineSortingOrder, WorldLabelStyle.AltHintCharacterSize, WorldLabelStyle.OutlineColor);
 
             _titleR = _titleMesh.GetComponent<Renderer>();
             _titleOutlineR = _titleOutline.GetComponent<Renderer>();
@@ -398,6 +430,8 @@ namespace Underlord.Gameplay.WorldUI
             _subtitleOutlineR = _subtitleOutline.GetComponent<Renderer>();
             _promptR = _promptMesh.GetComponent<Renderer>();
             _promptOutlineR = _promptOutline.GetComponent<Renderer>();
+            _altHintR = _altHintMesh.GetComponent<Renderer>();
+            _altHintOutlineR = _altHintOutline.GetComponent<Renderer>();
 
             Relayout();
         }
@@ -444,7 +478,7 @@ namespace Underlord.Gameplay.WorldUI
             return s;
         }
 
-        /// <summary>Shared overlay material for the six TextMeshes (glyph atlas texture, RGB from TextMesh colour, always-on-top).</summary>
+        /// <summary>Shared overlay material for the eight TextMeshes (glyph atlas texture, RGB from TextMesh colour, always-on-top).</summary>
         private Material CreateTextMaterial(Font f)
         {
             Shader overlay = ResolveOverlayShader();
@@ -574,6 +608,12 @@ namespace Underlord.Gameplay.WorldUI
             _promptMesh.transform.localPosition = new Vector3(0f, pillY, 0f);
             _promptOutline.transform.localPosition = new Vector3(WorldLabelStyle.OutlineOffsetMeters, pillY - WorldLabelStyle.OutlineOffsetMeters, WorldLabelStyle.OutlineDepthMeters);
 
+            // alt-hint line: directly under the pill's bottom edge, centred, no backdrop (outline copy only).
+            // Single line, so its box height is the constant AltHintLineHeightMeters (never re-measured per text).
+            float altY = WorldLabelStyle.CenterBelow(pillY - WorldLabelStyle.PillHeightMeters * 0.5f, WorldLabelStyle.AltHintGapMeters, WorldLabelStyle.AltHintLineHeightMeters);
+            _altHintMesh.transform.localPosition = new Vector3(0f, altY, 0f);
+            _altHintOutline.transform.localPosition = new Vector3(WorldLabelStyle.OutlineOffsetMeters, altY - WorldLabelStyle.OutlineOffsetMeters, WorldLabelStyle.OutlineDepthMeters);
+
             float textW = MeasureWidth(_promptMesh, _promptLine.Length, WorldLabelStyle.PromptCharacterSize);
             float w = WorldLabelStyle.PillWidth(textW, WorldLabelStyle.PillPaddingHorizontalMeters, WorldLabelStyle.PillMinWidthMeters);
             if (_pillMesh != null && Mathf.Abs(w - _pillWidth) > 0.0005f)
@@ -647,6 +687,11 @@ namespace Underlord.Gameplay.WorldUI
                     _promptText = string.Empty;
                     SetPromptLine(string.Empty);
                 }
+                if (_altHintText.Length != 0 || _altHintLine.Length != 0)
+                {
+                    _altHintText = string.Empty;
+                    SetAltHintLine(string.Empty);
+                }
             }
             else if (_promptDirty || now >= _nextPromptPollTime)
             {
@@ -658,6 +703,15 @@ namespace Underlord.Gameplay.WorldUI
                 {
                     _promptText = raw;
                     SetPromptLine(raw);
+                }
+                // alt hint: same ~5 Hz poll as the prompt; an interactable without IInteractAltHint clears it
+                IInteractAltHint altSource = _interactable as IInteractAltHint;
+                string altRaw = altSource != null ? altSource.AltHintLine : null;
+                altRaw = altRaw == null ? string.Empty : altRaw.Trim();
+                if (!string.Equals(altRaw, _altHintText, StringComparison.Ordinal))
+                {
+                    _altHintText = altRaw;
+                    SetAltHintLine(altRaw);
                 }
             }
 
@@ -697,12 +751,14 @@ namespace Underlord.Gameplay.WorldUI
             bool subtitleOn = labelOn && _subtitle.Length > 0;
             bool pillOn = labelOn && showPrompt && _interactableAlive && _promptLine.Length > 0
                           && WorldLabelStyle.PromptInRange(distance, range);
+            bool altOn = WorldLabelStyle.AltHintVisible(pillOn, _altHintLine);
 
             _labelOn = labelOn;
             _labelAlpha = labelOn ? alpha : 0f;
             _titleVisible = titleOn;
             _subtitleVisible = subtitleOn;
             _pillVisible = pillOn;
+            _altHintVisible = altOn;
 
             SetRenderer(_titleR, titleOn);
             SetRenderer(_titleOutlineR, titleOn);
@@ -710,6 +766,8 @@ namespace Underlord.Gameplay.WorldUI
             SetRenderer(_subtitleOutlineR, subtitleOn);
             SetRenderer(_promptR, pillOn);
             SetRenderer(_promptOutlineR, pillOn);
+            SetRenderer(_altHintR, altOn);
+            SetRenderer(_altHintOutlineR, altOn);
             SetRenderer(_pillRenderer, pillOn && _pillMaterial != null);
 
             if (!labelOn)
@@ -720,6 +778,7 @@ namespace Underlord.Gameplay.WorldUI
                 _subtitleWasOn = false;
                 _pillWasOn = false;
                 _promptColourApplied = false;
+                _altHintColourApplied = false;
                 _pillVisualsApplied = false;
                 _hasFocusApplied = false;
                 return;
@@ -730,10 +789,10 @@ namespace Underlord.Gameplay.WorldUI
             if (pillOn != _pillWasOn)
             {
                 _pillWasOn = pillOn;
-                if (pillOn) { _promptColourApplied = false; _pillVisualsApplied = false; }
+                if (pillOn) { _promptColourApplied = false; _altHintColourApplied = false; _pillVisualsApplied = false; }
             }
 
-            ApplyVisuals(titleOn, subtitleOn, pillOn);
+            ApplyVisuals(titleOn, subtitleOn, pillOn, altOn);
             PlaceAndBillboard(anchorPos, viewerPos, dx, dz);
         }
 
@@ -748,6 +807,21 @@ namespace Underlord.Gameplay.WorldUI
         }
 
         /// <summary>
+        /// Write the alt-hint TextMeshes only on change. The line sits at a fixed spot under the pill (its position
+        /// does not depend on its text or on the pill's width), so no Relayout is needed; a new non-empty line forces
+        /// a fresh colour write on the next evaluation (alpha / focus may have moved while it was hidden).
+        /// </summary>
+        private void SetAltHintLine(string altHintText)
+        {
+            string line = altHintText.Length == 0 ? string.Empty : WorldLabelFit.AltHint(altHintText);
+            if (string.Equals(line, _altHintLine, StringComparison.Ordinal)) return;
+            _altHintLine = line;
+            _altHintColourApplied = false;
+            if (_altHintMesh != null) _altHintMesh.text = line;
+            if (_altHintOutline != null) _altHintOutline.text = line;
+        }
+
+        /// <summary>
         /// "[E] prompt" fitted into WorldLabelFit.PillMaxChars (36, prefix included): the "[E] " prefix is always kept,
         /// the prompt text is best-fitted with a word-boundary ellipsis only when the line is too long.
         /// </summary>
@@ -757,7 +831,7 @@ namespace Underlord.Gameplay.WorldUI
             return WorldLabelFit.Pill(key, promptText, WorldLabelFit.PillMaxChars);
         }
 
-        private void ApplyVisuals(bool titleOn, bool subtitleOn, bool pillOn)
+        private void ApplyVisuals(bool titleOn, bool subtitleOn, bool pillOn, bool altOn)
         {
             float a = _labelAlpha;
             bool alphaChanged = !_hasTextAlpha || Mathf.Abs(a - _appliedTextAlpha) >= WorldLabelStyle.OpacityWriteEpsilon;
@@ -784,6 +858,13 @@ namespace Underlord.Gameplay.WorldUI
                 _promptMesh.color = WithAlpha(promptBase, a);
                 _promptOutline.color = WithAlpha(WorldLabelStyle.OutlineColor, a);
                 _promptColourApplied = true;
+            }
+            if (altOn && (alphaChanged || focusChanged || !_altHintColourApplied))
+            {
+                Color altBase = _focused ? WorldLabelStyle.AltHintFocusedColor : WorldLabelStyle.AltHintIdleColor;
+                _altHintMesh.color = WithAlpha(altBase, a);
+                _altHintOutline.color = WithAlpha(WorldLabelStyle.OutlineColor, a);
+                _altHintColourApplied = true;
             }
             if (pillOn && (alphaChanged || focusChanged || !_pillVisualsApplied))
             {
@@ -821,6 +902,7 @@ namespace Underlord.Gameplay.WorldUI
             _titleVisible = false;
             _subtitleVisible = false;
             _pillVisible = false;
+            _altHintVisible = false;
             _labelAlpha = 0f;
             _titleWasOn = false;
             _subtitleWasOn = false;
@@ -828,6 +910,7 @@ namespace Underlord.Gameplay.WorldUI
             _hasTextAlpha = false;
             _appliedTextAlpha = -1f;
             _promptColourApplied = false;
+            _altHintColourApplied = false;
             _pillVisualsApplied = false;
             _hasFocusApplied = false;
             SetRenderer(_titleR, false);
@@ -836,6 +919,8 @@ namespace Underlord.Gameplay.WorldUI
             SetRenderer(_subtitleOutlineR, false);
             SetRenderer(_promptR, false);
             SetRenderer(_promptOutlineR, false);
+            SetRenderer(_altHintR, false);
+            SetRenderer(_altHintOutlineR, false);
             SetRenderer(_pillRenderer, false);
         }
 
