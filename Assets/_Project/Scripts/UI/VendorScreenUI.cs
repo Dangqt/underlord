@@ -439,6 +439,7 @@ namespace Underlord.UI
             _eventsSubscribed = true;
             GameEvents.OnBottlesChanged += HandleBottlesChanged;
             GameEvents.OnIngredientsChanged += HandleIngredientsChanged;
+            GameEvents.OnFurnitureChanged += HandleFurnitureChanged;
             GameEvents.OnStateReplaced += HandleStateReplaced;
         }
 
@@ -448,7 +449,13 @@ namespace Underlord.UI
             _eventsSubscribed = false;
             GameEvents.OnBottlesChanged -= HandleBottlesChanged;
             GameEvents.OnIngredientsChanged -= HandleIngredientsChanged;
+            GameEvents.OnFurnitureChanged -= HandleFurnitureChanged;
             GameEvents.OnStateReplaced -= HandleStateReplaced;
+        }
+
+        private void HandleFurnitureChanged(string furnitureId, int newCount)
+        {
+            if (IsVisible) Refresh();
         }
 
         private void HandleBottlesChanged(int carriedBottles, int crateBottles)
@@ -579,7 +586,8 @@ namespace Underlord.UI
             if (!gm.IsShopOpenNow) return false;
             int count = counter.OfferCount;
             if (count <= 0) return false;
-            VendorItemOffer[] offers = new VendorItemOffer[count];
+            IReadOnlyList<FurnitureItemDef> furn = FurnitureCatalog.All;
+            VendorItemOffer[] offers = new VendorItemOffer[count + furn.Count];
             for (int i = 0; i < count; i++)
             {
                 ShopCounterInteractable.VendorOffer o = counter.GetOffer(i);
@@ -587,9 +595,22 @@ namespace Underlord.UI
                 v.id = o.id;
                 v.name = o.name;
                 v.isIngredient = o.isIngredient;
+                v.isFurniture = o.isFurniture;
                 v.unitCost = o.cost;
                 v.quality = o.quality;
                 offers[i] = v;
+            }
+            for (int j = 0; j < furn.Count; j++)
+            {
+                FurnitureItemDef f = furn[j];
+                VendorItemOffer v = new VendorItemOffer();
+                v.id = f.Id;
+                v.name = f.DisplayName;
+                v.isIngredient = false;
+                v.isFurniture = true;
+                v.unitCost = f.Cost;
+                v.quality = 1f;
+                offers[count + j] = v;
             }
             bool opened = Open(gm, counter.VendorKind, "", offers);
             if (opened) _counter = counter;
@@ -767,14 +788,15 @@ namespace Underlord.UI
             _selected = ClampIndex(_selected);
             VendorItemOffer offer = _offers[_selected];
             int bulk = VendorScreenFormat.BulkCount(_bulkIndex);
-            bool bottle = !offer.isIngredient;
-            int owned = bottle ? gm.BottleCount : gm.GetIngredientCount(offer.id);
-            int cap = bottle ? gm.BottleCapacity : gm.IngredientCapacityPerKind;
+            bool furniture = offer.isFurniture;
+            bool bottle = !offer.isIngredient && !furniture;
+            int owned = furniture ? gm.GetFurnitureCount(offer.id) : (bottle ? gm.BottleCount : gm.GetIngredientCount(offer.id));
+            int cap = furniture ? 0 : (bottle ? gm.BottleCapacity : gm.IngredientCapacityPerKind);
             int wallet = gm.State.player.cleanCash + gm.State.player.dirtyCash;
             // Bottles in hotbar slot mode: room = same-key stack space + free slots x itemStackLimit
             // (clamped by BottleCapacity) — the same rule Core.TryAddToHotbar enforces.
             bool slotMode = bottle && gm.Config.hotbarSlots > 0;
-            int room = slotMode ? BottleCapacityOf(gm, offer).room : VendorScreenFormat.RoomFor(owned, cap);
+            int room = furniture ? bulk : (slotMode ? BottleCapacityOf(gm, offer).room : VendorScreenFormat.RoomFor(owned, cap));
             int affordable = VendorScreenFormat.AffordableUnits(offer.unitCost, wallet);
             int attempt = Math.Min(bulk, Math.Min(room, affordable));
             int needTotal = offer.unitCost > 0 ? offer.unitCost * Math.Max(1, bulk) : 0;
@@ -786,7 +808,7 @@ namespace Underlord.UI
 
             int bought;
             string error;
-            if (_counter != null)
+            if (_counter != null && !offer.isFurniture)
             {
                 bought = _counter.BuyOffer(gm, _selected, attempt);
                 error = _counter.LastError ?? "";
@@ -817,7 +839,7 @@ namespace Underlord.UI
             }
             else
             {
-                string where = bottle ? VendorScreenFormat.WhereHotbar : VendorScreenFormat.WhereMixIns;
+                string where = furniture ? "build [B]" : (bottle ? VendorScreenFormat.WhereHotbar : VendorScreenFormat.WhereMixIns);
                 SetFeedback(VendorScreenFormat.BoughtLineWithWhere(bought, offer.name, paid, where), false);
             }
             Refresh();
@@ -838,7 +860,9 @@ namespace Underlord.UI
                     error = "not enough cash";
                     break;
                 }
-                CoreResult added = offer.isIngredient ? gm.AddIngredient(offer.id, 1) : gm.AddBottle(offer.id, quality);
+                CoreResult added = offer.isFurniture
+                    ? gm.AddFurniture(offer.id, 1)
+                    : (offer.isIngredient ? gm.AddIngredient(offer.id, 1) : gm.AddBottle(offer.id, quality));
                 if (!added.success)
                 {
                     int paidDirty = dirtyBefore - gm.State.player.dirtyCash;
@@ -951,9 +975,10 @@ namespace Underlord.UI
             else
             {
                 VendorItemOffer offer = _offers[_selected];
-                bool bottle = !offer.isIngredient;
-                int owned = hasGame ? (bottle ? gm.BottleCount : gm.GetIngredientCount(offer.id)) : 0;
-                int cap = hasGame ? (bottle ? gm.BottleCapacity : gm.IngredientCapacityPerKind) : 0;
+                bool furniture = offer.isFurniture;
+                bool bottle = !offer.isIngredient && !furniture;
+                int owned = hasGame ? (furniture ? gm.GetFurnitureCount(offer.id) : (bottle ? gm.BottleCount : gm.GetIngredientCount(offer.id))) : 0;
+                int cap = hasGame ? (furniture ? 0 : (bottle ? gm.BottleCapacity : gm.IngredientCapacityPerKind)) : 0;
                 int clean = hasGame ? Math.Max(0, gm.State.player.cleanCash) : 0;
                 int dirty = hasGame ? Math.Max(0, gm.State.player.dirtyCash) : 0;
                 int wallet = clean + dirty;
@@ -1080,6 +1105,18 @@ namespace Underlord.UI
                     if (s == null || s.count <= 0) continue;
                     string id = s.ingredientId ?? "";
                     raw.Add(VendorScreenFormat.MakeStackEntry(id, IngredientName(gm, id), s.count, true, 0, ""));
+                }
+            }
+            List<FurnitureStock> furniture = gm.State.player.furnitureItems;
+            if (furniture != null)
+            {
+                for (int i = 0; i < furniture.Count; i++)
+                {
+                    FurnitureStock f = furniture[i];
+                    if (f == null || f.count <= 0) continue;
+                    FurnitureItemDef def = FurnitureCatalog.Find(f.furnitureId);
+                    string fname = def != null ? def.DisplayName : f.furnitureId;
+                    raw.Add(VendorScreenFormat.MakeStackEntry(f.furnitureId, fname + " [B]", f.count, true, 0, ""));
                 }
             }
             List<InventoryEntry> rows = VendorScreenFormat.NormalizeInventory(raw);
@@ -1266,9 +1303,10 @@ namespace Underlord.UI
             VendorItemOffer offer = _offers[index];
             GameManager gm = EffectiveGame();
             bool hasGame = gm != null && gm.State != null && gm.State.player != null && gm.Config != null;
-            bool bottle = !offer.isIngredient;
-            int owned = hasGame ? (bottle ? gm.BottleCount : gm.GetIngredientCount(offer.id)) : 0;
-            int cap = hasGame ? (bottle ? gm.BottleCapacity : gm.IngredientCapacityPerKind) : 0;
+            bool furniture = offer.isFurniture;
+            bool bottle = !offer.isIngredient && !furniture;
+            int owned = hasGame ? (furniture ? gm.GetFurnitureCount(offer.id) : (bottle ? gm.BottleCount : gm.GetIngredientCount(offer.id))) : 0;
+            int cap = hasGame ? (furniture ? 0 : (bottle ? gm.BottleCapacity : gm.IngredientCapacityPerKind)) : 0;
             int wallet = hasGame ? gm.State.player.cleanCash + gm.State.player.dirtyCash : 0;
             return VendorScreenFormat.BuildView(offer, owned, cap, _bulkIndex, wallet);
         }

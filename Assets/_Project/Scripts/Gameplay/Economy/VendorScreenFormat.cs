@@ -44,8 +44,9 @@ namespace Underlord.UI
         public string id;
         public string name;
         public bool isIngredient;
+        public bool isFurniture;
         public int unitCost;
-        /// <summary>Shake quality of a bottle offer (1.0 = standard; ignored for ingredients).</summary>
+        /// <summary>Shake quality of a bottle offer (1.0 = standard; ignored for ingredients/furniture).</summary>
         public float quality;
     }
 

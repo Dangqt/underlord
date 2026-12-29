@@ -54,6 +54,10 @@ namespace Underlord.Core
         public static event Action OnReturnTrackChanged;
         /// <summary>Phase 3 (v13): the contacts web dossier changed — re-read GameManager.Contacts. Raised on changes and once on NewGame/LoadGame.</summary>
         public static event Action OnContactsChanged;
+        /// <summary>Raised when carried boxed furniture stock changes (furnitureId, newCount).</summary>
+        public static event Action<string, int> OnFurnitureChanged;
+        /// <summary>Raised when furniture is placed on or picked up from a property's interior grid (siteId).</summary>
+        public static event Action<string> OnPropertyGridChanged;
 
         /// <summary>Unsubscribes every listener. Called on SubsystemRegistration (Unity) and in tests.</summary>
         public static void Reset()
@@ -73,6 +77,8 @@ namespace Underlord.Core
             OnRunEnded = null;
             OnIngredientsChanged = null;
             OnStoryStepChanged = null;
+            OnFurnitureChanged = null;
+            OnPropertyGridChanged = null;
             OnCrewChanged = null;
             OnReturnTrackChanged = null;
             OnContactsChanged = null;
@@ -192,6 +198,18 @@ namespace Underlord.Core
         {
             Action<string, int, int> handler = OnCrewChanged;
             if (handler != null) handler(underlingId ?? "", loyalty, daysUnpaid);
+        }
+
+        public static void RaiseFurnitureChanged(string furnitureId, int newCount)
+        {
+            Action<string, int> handler = OnFurnitureChanged;
+            if (handler != null) handler(furnitureId ?? "", newCount);
+        }
+
+        public static void RaisePropertyGridChanged(string siteId)
+        {
+            Action<string> handler = OnPropertyGridChanged;
+            if (handler != null) handler(siteId ?? "");
         }
     }
 }

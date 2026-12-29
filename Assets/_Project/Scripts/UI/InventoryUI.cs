@@ -399,6 +399,7 @@ namespace Underlord.UI
             _subscribed = true;
             GameEvents.OnBottlesChanged += HandleBottlesChanged;
             GameEvents.OnIngredientsChanged += HandleIngredientsChanged;
+            GameEvents.OnFurnitureChanged += HandleFurnitureChanged;
             GameEvents.OnCashChanged += HandleCashChanged;
             GameEvents.OnStateReplaced += HandleStateReplaced;
         }
@@ -409,8 +410,14 @@ namespace Underlord.UI
             _subscribed = false;
             GameEvents.OnBottlesChanged -= HandleBottlesChanged;
             GameEvents.OnIngredientsChanged -= HandleIngredientsChanged;
+            GameEvents.OnFurnitureChanged -= HandleFurnitureChanged;
             GameEvents.OnCashChanged -= HandleCashChanged;
             GameEvents.OnStateReplaced -= HandleStateReplaced;
+        }
+
+        private void HandleFurnitureChanged(string furnitureId, int newCount)
+        {
+            if (_visible) Refresh();
         }
 
         private void HandleBottlesChanged(int carried, int crate)
@@ -628,6 +635,20 @@ namespace Underlord.UI
                     _allIngredients.Add(InventoryFormat.MakeIngredientRow(id, IngredientName(gm, id), s.count, cap));
                     _ingredientStacks++;
                     _ingredientCount += s.count;
+                }
+            }
+            List<FurnitureStock> furniture = gm.State.player.furnitureItems;
+            if (furniture != null)
+            {
+                for (int i = 0; i < furniture.Count; i++)
+                {
+                    FurnitureStock f = furniture[i];
+                    if (f == null || f.count <= 0) continue;
+                    FurnitureItemDef def = FurnitureCatalog.Find(f.furnitureId);
+                    string fname = def != null ? def.DisplayName + " [B]" : (f.furnitureId + " [B]");
+                    _allIngredients.Add(InventoryFormat.MakeIngredientRow(f.furnitureId, fname, f.count, 0));
+                    _ingredientStacks++;
+                    _ingredientCount += f.count;
                 }
             }
             _ingredientHidden = InventoryFormat.IngredientHidden(_allIngredients.Count, InventoryFormat.IngredientMaxVisible);

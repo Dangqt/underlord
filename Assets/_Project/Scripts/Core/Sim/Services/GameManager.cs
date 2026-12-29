@@ -4407,6 +4407,149 @@ namespace Underlord.Core
             GameEvents.RaiseBottlesChanged(TotalCarriedBottles(), TotalCrateBottles());
         }
 
+        // ===================================================================== interior grid & placeable furniture
+
+        private void EnsureFurnitureLists()
+        {
+            if (State.player.furnitureItems == null) State.player.furnitureItems = new List<FurnitureStock>();
+            if (State.player.motelFurniture == null) State.player.motelFurniture = new List<PlacedFurniture>();
+        }
+
+        /// <summary>True when the player can place/pick up furniture inside `siteId` (Motel Room is always buildable; business sites require Player ownership).</summary>
+        public bool IsSiteBuildable(string siteId)
+        {
+            EnsureState();
+            if (string.IsNullOrEmpty(siteId)) return false;
+            if (string.Equals(siteId, FurnitureCatalog.MotelRoomSiteId, StringComparison.Ordinal)) return true;
+            CityState city;
+            BusinessState biz = State.FindBusiness(siteId, out city);
+            return biz != null && string.Equals(biz.owner, OwnerIds.Player, StringComparison.Ordinal);
+        }
+
+        /// <summary>Count of carried boxed units of `furnitureId` in PlayerProgress.furnitureItems.</summary>
+        public int GetFurnitureCount(string furnitureId)
+        {
+            EnsureState();
+            EnsureFurnitureLists();
+            return PropertyGridRules.CountOf(State.player.furnitureItems, furnitureId);
+        }
+
+        /// <summary>Total carried boxed furniture units across all types.</summary>
+        public int TotalFurnitureCount()
+        {
+            EnsureState();
+            EnsureFurnitureLists();
+            return PropertyGridRules.Total(State.player.furnitureItems);
+        }
+
+        /// <summary>Adds `count` boxed furniture/tool units to PlayerProgress.furnitureItems (validates id against FurnitureCatalog).</summary>
+        public CoreResult AddFurniture(string furnitureId, int count = 1)
+        {
+            EnsureState();
+            EnsureFurnitureLists();
+            if (count <= 0) return CoreResult.Fail("count must be >= 1");
+            FurnitureItemDef def = FurnitureCatalog.Find(furnitureId);
+            if (def == null) return CoreResult.Fail("unknown furniture: '" + (furnitureId ?? "") + "'");
+            PropertyGridRules.AddStock(State.player.furnitureItems, def.Id, count);
+            GameEvents.RaiseFurnitureChanged(def.Id, PropertyGridRules.CountOf(State.player.furnitureItems, def.Id));
+            return CoreResult.Ok();
+        }
+
+        /// <summary>Read-only list of placed furniture inside `siteId` (Motel Room or a business site); null when site is unknown.</summary>
+        public List<PlacedFurniture> GetPlacedFurnitureList(string siteId)
+        {
+            EnsureState();
+            EnsureFurnitureLists();
+            if (string.Equals(siteId, FurnitureCatalog.MotelRoomSiteId, StringComparison.Ordinal))
+                return State.player.motelFurniture;
+            CityState city;
+            BusinessState biz = State.FindBusiness(siteId, out city);
+            if (biz == null) return null;
+            if (biz.placedFurniture == null) biz.placedFurniture = new List<PlacedFurniture>();
+            return biz.placedFurniture;
+        }
+
+        /// <summary>
+        /// Places 1 carried boxed `furnitureId` onto `(gridX, gridZ)` with `rotationSteps` inside
+        /// `siteId` (bounds `gridW x gridD`). Validates ownership, carried stock, bounds &amp; collisions,
+        /// creates a backing ContainerState for Storage items, persists to WorldState, and raises events.
+        /// </summary>
+        public CoreResult TryPlaceFurniture(string siteId, string furnitureId, int gridX, int gridZ, int rotationSteps, int gridW, int gridD, out PlacedFurniture placed)
+        {
+            placed = null;
+            EnsureState();
+            EnsureFurnitureLists();
+            if (!IsSiteBuildable(siteId)) return CoreResult.Fail("you must own this property to place furniture");
+            FurnitureItemDef def = FurnitureCatalog.Find(furnitureId);
+            if (def == null) return CoreResult.Fail("unknown furniture: '" + (furnitureId ?? "") + "'");
+            if (PropertyGridRules.CountOf(State.player.furnitureItems, def.Id) < 1)
+                return CoreResult.Fail("none in inventory — buy at the Hardware Store");
+            List<PlacedFurniture> list = GetPlacedFurnitureList(siteId);
+            if (list == null) return CoreResult.Fail("unknown property: '" + (siteId ?? "") + "'");
+            int rot = PropertyGridRules.NormalizeRotation(rotationSteps);
+            string err;
+            if (!PropertyGridRules.CanPlace(list, def, gridX, gridZ, rot, gridW, gridD, out err))
+                return CoreResult.Fail(err);
+
+            if (!PropertyGridRules.TryConsumeStock(State.player.furnitureItems, def.Id, 1))
+                return CoreResult.Fail("none in inventory");
+
+            string instanceId = "furn_" + State.tickIndex.ToString(CultureInfo.InvariantCulture) + "_" + (list.Count + 1).ToString(CultureInfo.InvariantCulture) + "_" + gridX.ToString(CultureInfo.InvariantCulture) + "_" + gridZ.ToString(CultureInfo.InvariantCulture);
+            string containerId = "";
+            if (def.FunctionKind == FurnitureFunctionKind.Storage && def.ContainerSlots > 0)
+            {
+                string cityId = State.player.currentCityId ?? "";
+                string containerSite = string.Equals(siteId, FurnitureCatalog.MotelRoomSiteId, StringComparison.Ordinal) ? "" : siteId;
+                CoreResult cr = TryCreateContainer(ContainerKinds.Rack, cityId, containerSite, out string createdId, def.ContainerSlots);
+                if (cr.success && !string.IsNullOrEmpty(createdId))
+                {
+                    containerId = createdId;
+                }
+            }
+
+            placed = new PlacedFurniture
+            {
+                instanceId = instanceId,
+                furnitureId = def.Id,
+                gridX = gridX,
+                gridZ = gridZ,
+                rotationSteps = rot,
+                containerId = containerId
+            };
+            list.Add(placed);
+            GameEvents.RaiseFurnitureChanged(def.Id, PropertyGridRules.CountOf(State.player.furnitureItems, def.Id));
+            GameEvents.RaisePropertyGridChanged(siteId);
+            return CoreResult.Ok();
+        }
+
+        /// <summary>
+        /// Picks up a placed furniture item (`instanceId`) from `siteId` and returns +1 boxed item
+        /// back into PlayerProgress.furnitureItems so the player can relocate it anywhere.
+        /// </summary>
+        public CoreResult TryPickupFurniture(string siteId, string instanceId)
+        {
+            EnsureState();
+            EnsureFurnitureLists();
+            if (!IsSiteBuildable(siteId)) return CoreResult.Fail("you do not own this property");
+            List<PlacedFurniture> list = GetPlacedFurnitureList(siteId);
+            if (list == null) return CoreResult.Fail("unknown property");
+            for (int i = 0; i < list.Count; i++)
+            {
+                PlacedFurniture p = list[i];
+                if (p == null || !string.Equals(p.instanceId, instanceId, StringComparison.Ordinal)) continue;
+                string fid = p.furnitureId;
+                list.RemoveAt(i);
+                if (!string.IsNullOrEmpty(fid))
+                {
+                    PropertyGridRules.AddStock(State.player.furnitureItems, fid, 1);
+                    GameEvents.RaiseFurnitureChanged(fid, PropertyGridRules.CountOf(State.player.furnitureItems, fid));
+                }
+                GameEvents.RaisePropertyGridChanged(siteId);
+                return CoreResult.Ok();
+            }
+            return CoreResult.Fail("furniture not found");
+        }
+
         // ===================================================================== fresh-run signature
 
         /// <summary>

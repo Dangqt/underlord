@@ -24,5 +24,7 @@ namespace Underlord.Core
         public int care = 100;
         /// <summary>Wave A2 (v6): tactile multi-stage production slots on this site (ProductionSlot; max BalanceConfig.productionMaxSlotsPerSite; CultivationRules / CookRules).</summary>
         public List<ProductionSlot> productionSlots = new List<ProductionSlot>();
+        /// <summary>Interior grid-placed furniture, storage compartments, and scheme tools owned inside this property.</summary>
+        public List<PlacedFurniture> placedFurniture = new List<PlacedFurniture>();
     }
 }

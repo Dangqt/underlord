@@ -60,6 +60,7 @@ namespace Underlord.Gameplay
         private struct Offer
         {
             public bool isIngredient;
+            public bool isFurniture;
             public string id;
             public string name;
             public string label;
@@ -70,6 +71,7 @@ namespace Underlord.Gameplay
         public struct VendorOffer
         {
             public bool isIngredient;
+            public bool isFurniture;
             public string id;
             public string name;
             public int cost;
@@ -158,6 +160,7 @@ namespace Underlord.Gameplay
             if (index < 0 || index >= _offers.Count) return result;
             Offer offer = _offers[index];
             result.isIngredient = offer.isIngredient;
+            result.isFurniture = offer.isFurniture;
             result.id = offer.id;
             result.name = offer.name;
             result.cost = offer.cost;
@@ -328,6 +331,7 @@ namespace Underlord.Gameplay
                 _offers.Add(new Offer
                 {
                     isIngredient = true,
+                    isFurniture = false,
                     id = ingredient.id,
                     name = IngredientName(ingredient),
                     label = IngredientName(ingredient) + " — $" + cost.ToString(CultureInfo.InvariantCulture),
@@ -388,8 +392,29 @@ namespace Underlord.Gameplay
 
         private bool TryBuy(GameManager manager, Offer offer, out bool skipOffer)
         {
+            if (offer.isFurniture) return TryBuyFurniture(manager, offer, out skipOffer);
             if (offer.isIngredient) return TryBuyIngredient(manager, offer, out skipOffer);
             return TryBuyBase(manager, offer, out skipOffer);
+        }
+
+        private bool TryBuyFurniture(GameManager manager, Offer offer, out bool skipOffer)
+        {
+            skipOffer = false;
+            int dirtyBefore = manager.State.player.dirtyCash;
+            int cleanBefore = manager.State.player.cleanCash;
+            if (!manager.TrySpend(offer.cost))
+            {
+                LastError = NotEnoughCash(offer.cost, dirtyBefore, cleanBefore);
+                return false;
+            }
+            CoreResult added = manager.AddFurniture(offer.id, 1);
+            if (!added.success)
+            {
+                RefundSplit(manager, dirtyBefore, cleanBefore);
+                LastError = added.error;
+                return false;
+            }
+            return true;
         }
 
         private bool TryBuyBase(GameManager manager, Offer offer, out bool skipOffer)

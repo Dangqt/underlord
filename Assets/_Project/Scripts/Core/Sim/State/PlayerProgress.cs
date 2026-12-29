@@ -128,6 +128,10 @@ namespace Underlord.Core
         public long tributeStallDueTick = 0;
         /// <summary>Phase 3 (v13): the Return track behind the Charter &amp; Evidence Board (ReturnTrackState; ReturnTrackRules).</summary>
         public ReturnTrackState returnTrack = new ReturnTrackState();
+        /// <summary>Carried boxed furniture and scheme tools bought at the Hardware Store (FurnitureStock).</summary>
+        public List<FurnitureStock> furnitureItems = new List<FurnitureStock>();
+        /// <summary>Furniture &amp; scheme tools placed on the player's own Motel Room interior grid.</summary>
+        public List<PlacedFurniture> motelFurniture = new List<PlacedFurniture>();
     }
 
     /// <summary>
