@@ -50,6 +50,8 @@ namespace Underlord.UI
         public const string ScreenIdValue = "world_report";
 
         [Header("Panel")]
+        [Tooltip("When false, periodic cycle reports stay in the Phone feed instead of interrupting live gameplay with a popup modal.")]
+        [SerializeField] private bool showPopupModal = false;
         [Tooltip("WORLDREPORT_Panel. Hidden until Show(report) is called; SetActive(true/false) on show/dismiss.")]
         [SerializeField] private GameObject panel;
 
@@ -192,7 +194,7 @@ namespace Underlord.UI
         /// </summary>
         public void Show(WorldCycleReport report)
         {
-            if (report == null)
+            if (report == null || !showPopupModal)
             {
                 Dismiss();
                 return;

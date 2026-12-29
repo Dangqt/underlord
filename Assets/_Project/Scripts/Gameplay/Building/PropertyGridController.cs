@@ -442,6 +442,22 @@ namespace Underlord.Gameplay
                 GameObject model = Instantiate(prefab, root.transform);
                 model.transform.localPosition = Vector3.zero;
                 model.transform.localRotation = Quaternion.identity;
+                // Ground the model flush onto zone.floorY using its combined Renderer bounds so
+                // prefabs with centered or elevated pivots never levitate above the floor.
+                Renderer[] renderers = model.GetComponentsInChildren<Renderer>(true);
+                if (renderers != null && renderers.Length > 0)
+                {
+                    float minY = float.PositiveInfinity;
+                    for (int i = 0; i < renderers.Length; i++)
+                    {
+                        if (renderers[i] != null && renderers[i].bounds.min.y < minY)
+                            minY = renderers[i].bounds.min.y;
+                    }
+                    if (!float.IsInfinity(minY))
+                    {
+                        model.transform.position += new Vector3(0f, zone.floorY - minY, 0f);
+                    }
+                }
             }
             else
             {

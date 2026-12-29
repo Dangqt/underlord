@@ -45,6 +45,10 @@ namespace Underlord.UI
         /// <summary>Poll interval (unscaled seconds) used to notice a pending crisis or a blocker change.</summary>
         public const float PollSeconds = 0.25f;
 
+        [Header("Behaviour")]
+        [Tooltip("When false, pending crises wait quietly in the War Room ([N]) instead of popping up randomly while walking.")]
+        [SerializeField] private bool autoPopupInWorld = false;
+
         [Header("Panel (CRISIS_Panel, hidden by default)")]
         [Tooltip("CRISIS_Panel: the full-screen dimmer + CRISIS_Frame parent. Toggled with SetActive.")]
         [SerializeField] private GameObject panelRoot;
@@ -208,6 +212,7 @@ namespace Underlord.UI
         /// <summary>True while another modal screen holds the screen (any open UIScreenStack screen above the HUD: vendor / container / recipe / vehicle / map / phone LiveOverlay panels, War Room / Tribute / Busted / other Meta panels, Pause / Settings / Confirm System panels; plus minigame, dialogue, cycle report, away digest).</summary>
         public bool IsBlocked()
         {
+            if (!autoPopupInWorld) return true;
             // Main menu hygiene: never pop the crisis modal over the Title screen / boot splash (a save auto-loaded at boot
             // can carry a pending crisis; it waits until the player is in the world).
             if (UIScreenRules.FrontMenuActive) return true;

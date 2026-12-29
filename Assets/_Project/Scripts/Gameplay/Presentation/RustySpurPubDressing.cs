@@ -154,15 +154,22 @@ namespace Underlord.Gameplay
             BuildNeonPlaque(root, "NeonSign_North", new Vector3(24.5f, 2.60f, 11.24f), Quaternion.identity, 1.80f, 0.64f, _neonCyan, _neonAmber);
             BuildNeonPlaque(root, "NeonSign_East", new Vector3(29.75f, 2.55f, 16.8f), Quaternion.Euler(0f, -90f, 0f), 1.55f, 0.58f, _neonAmber, _neonRed);
 
-            // 5. Classic green-felt Pool Table on west lounge side (x = 8.8, z = 17.6) + billiard lamp
-            BuildPoolTable(root, new Vector3(8.8f, 0.10f, 17.5f));
+            // 5. Overhead billiard lamp centered above the existing Spur_PoolTable (8.75, 0.80, 17.30)
+            BuildBilliardLamp(root, new Vector3(8.75f, 0.10f, 17.30f));
 
-            // 6. Warm tabletop candle lanterns on the 3 oak pub tables
-            float[] tableX = { 13.0f, 17.2f, 21.4f };
-            for (int i = 0; i < tableX.Length; i++)
+            // 6. Warm tabletop candle lanterns grounded directly onto the 3 real oak pub tables
+            //    (Spur_Table_1 @ 11.0,19.4 · Spur_Table_2 @ 15.5,19.6 · Spur_Table_3 @ 20.0,19.4; top y = 0.855)
+            Vector3[] tableTops =
             {
-                Cyl(root, "CandleBase_" + i, new Vector3(tableX[i], 0.90f, 19.4f), new Vector3(0.11f, 0.03f, 0.11f), _brassMat);
-                Sph(root, "CandleFlame_" + i, new Vector3(tableX[i], 0.98f, 19.4f), new Vector3(0.08f, 0.11f, 0.08f), _bulbGlow);
+                new Vector3(11.0f, 0.855f, 19.4f),
+                new Vector3(15.5f, 0.855f, 19.6f),
+                new Vector3(20.0f, 0.855f, 19.4f)
+            };
+            for (int i = 0; i < tableTops.Length; i++)
+            {
+                Vector3 tp = tableTops[i];
+                Cyl(root, "CandleBase_" + i, tp + new Vector3(0f, 0.025f, 0f), new Vector3(0.11f, 0.025f, 0.11f), _brassMat);
+                Sph(root, "CandleFlame_" + i, tp + new Vector3(0f, 0.095f, 0f), new Vector3(0.07f, 0.09f, 0.07f), _bulbGlow);
             }
 
             // 7. Brass dartboard + framed vintage art on east wall
@@ -171,31 +178,21 @@ namespace Underlord.Gameplay
             Cyl(root, "Dartboard_Bull", new Vector3(29.72f, 1.75f, 13.6f), new Vector3(0.10f, 0.045f, 0.10f), _feltGreen, Quaternion.Euler(0f, 0f, 90f));
         }
 
-        private void BuildPoolTable(Transform parent, Vector3 basePos)
+        private void BuildBilliardLamp(Transform parent, Vector3 basePos)
         {
-            GameObject pt = new GameObject("Pub_PoolTable");
-            pt.transform.SetParent(parent, false);
-            pt.transform.position = basePos;
-            Transform t = pt.transform;
+            GameObject lamp = new GameObject("Pub_BilliardLamp");
+            lamp.transform.SetParent(parent, false);
+            lamp.transform.position = basePos;
+            Transform t = lamp.transform;
 
-            Box(t, "Bed", new Vector3(0f, 0.80f, 0f), new Vector3(1.52f, 0.12f, 2.52f), _woodDark);
-            Box(t, "Felt", new Vector3(0f, 0.87f, 0f), new Vector3(1.30f, 0.02f, 2.30f), _feltGreen);
-            // 4 legs
-            Box(t, "Leg1", new Vector3(-0.62f, 0.38f, -1.06f), new Vector3(0.14f, 0.76f, 0.14f), _woodDark);
-            Box(t, "Leg2", new Vector3(0.62f, 0.38f, -1.06f), new Vector3(0.14f, 0.76f, 0.14f), _woodDark);
-            Box(t, "Leg3", new Vector3(-0.62f, 0.38f, 1.06f), new Vector3(0.14f, 0.76f, 0.14f), _woodDark);
-            Box(t, "Leg4", new Vector3(0.62f, 0.38f, 1.06f), new Vector3(0.14f, 0.76f, 0.14f), _woodDark);
-            // Overhead billiard lamp
-            Box(t, "LampBar", new Vector3(0f, 2.45f, 0f), new Vector3(0.12f, 0.06f, 1.65f), _brassMat);
-            Cyl(t, "ShadeA", new Vector3(0f, 2.32f, -0.55f), new Vector3(0.42f, 0.10f, 0.42f), _feltGreen);
-            Cyl(t, "ShadeB", new Vector3(0f, 2.32f, 0.55f), new Vector3(0.42f, 0.10f, 0.42f), _feltGreen);
-            Sph(t, "BulbA", new Vector3(0f, 2.22f, -0.55f), new Vector3(0.12f, 0.12f, 0.12f), _bulbGlow);
-            Sph(t, "BulbB", new Vector3(0f, 2.22f, 0.55f), new Vector3(0.12f, 0.12f, 0.12f), _bulbGlow);
-
-            // Solid collider so player doesn't walk through the pool table
-            BoxCollider col = pt.AddComponent<BoxCollider>();
-            col.center = new Vector3(0f, 0.46f, 0f);
-            col.size = new Vector3(1.54f, 0.92f, 2.54f);
+            // Hanging brass billiard lamp centered over the existing Spur_PoolTable (aligned along X)
+            Cyl(t, "CordL", new Vector3(-0.55f, 3.25f, 0f), new Vector3(0.025f, 0.80f, 0.025f), _woodDark);
+            Cyl(t, "CordR", new Vector3(0.55f, 3.25f, 0f), new Vector3(0.025f, 0.80f, 0.025f), _woodDark);
+            Box(t, "LampBar", new Vector3(0f, 2.45f, 0f), new Vector3(1.65f, 0.06f, 0.12f), _brassMat);
+            Cyl(t, "ShadeA", new Vector3(-0.55f, 2.32f, 0f), new Vector3(0.42f, 0.10f, 0.42f), _feltGreen);
+            Cyl(t, "ShadeB", new Vector3(0.55f, 2.32f, 0f), new Vector3(0.42f, 0.10f, 0.42f), _feltGreen);
+            Sph(t, "BulbA", new Vector3(-0.55f, 2.22f, 0f), new Vector3(0.12f, 0.12f, 0.12f), _bulbGlow);
+            Sph(t, "BulbB", new Vector3(0.55f, 2.22f, 0f), new Vector3(0.12f, 0.12f, 0.12f), _bulbGlow);
         }
 
         private void BuildNeonPlaque(Transform parent, string name, Vector3 pos, Quaternion rot, float w, float h, Material borderMat, Material innerMat)

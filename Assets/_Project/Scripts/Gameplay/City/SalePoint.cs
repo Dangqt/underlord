@@ -459,16 +459,27 @@ namespace Underlord.Gameplay
         {
             Transform anchor = counterBottleAnchor != null ? counterBottleAnchor : transform;
             Vector3 basePos = anchor.position;
-            // Line bottles neatly along the bar top (X axis, centered around anchor, Y slightly above bar top).
+            // Ensure bottles sit flush on the Rusty Spur bar counter top (y = 1.28) rather than
+            // floating or sitting on the floor if the anchor transform is at floor height.
+            float counterTopY = basePos.y < 0.6f ? 1.28f : basePos.y;
             float offsetX = ((slotIndex % 6) - 2.5f) * 0.24f;
             float offsetZ = (slotIndex / 6) * 0.22f;
-            Vector3 worldPos = basePos + new Vector3(offsetX, 0.02f, offsetZ);
+            Vector3 worldPos = new Vector3(basePos.x + offsetX, counterTopY, basePos.z + offsetZ);
 
             GameObject prefab = Resources.Load<GameObject>("Props/Bar/Prop_Bottle_Bourbon");
             GameObject go;
             if (prefab != null)
             {
                 go = Instantiate(prefab, worldPos, Quaternion.Euler(0f, (slotIndex * 37f) % 360f, 0f));
+                Renderer[] rs = go.GetComponentsInChildren<Renderer>(true);
+                if (rs != null && rs.Length > 0)
+                {
+                    float minY = float.PositiveInfinity;
+                    for (int i = 0; i < rs.Length; i++)
+                        if (rs[i] != null && rs[i].bounds.min.y < minY) minY = rs[i].bounds.min.y;
+                    if (!float.IsInfinity(minY))
+                        go.transform.position += new Vector3(0f, counterTopY - minY, 0f);
+                }
             }
             else
             {
