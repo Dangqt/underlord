@@ -112,7 +112,7 @@ namespace Underlord.EditorTools
         public const float SmoothFloor = 0.20f, SmoothDust = 0.18f, SmoothMasonry = 0.24f, SmoothWood = 0.26f, SmoothMetal = 0.50f, SmoothRust = 0.48f;
 
         // ---- proc texture import ----
-        public const int ProcMaxSize = 512, ProcAniso = 4;
+        public const int ProcMaxSize = 1024, ProcAniso = 4;
 
         // ---- SSAO (renderer feature m_Settings + volume override) ----
         public const float SsaoIntensity = 1.4f, SsaoRadius = 0.45f, SsaoFalloff = 0.35f, SsaoDirect = 0.35f;
@@ -335,33 +335,31 @@ namespace Underlord.EditorTools
         }
 
         // =====================================================================================================
-        //  PROC TEXTURES (Base sRGB, Normal NormalMap, MRA linear + derived Occlusion (G = AO))
+        //  PROC TEXTURES (Base sRGB, Normal NormalMap, MetSmooth linear [R=Metallic, A=Smoothness], Occ linear [G=AO])
         // =====================================================================================================
         private static string ImportProcTextures(ref int warnings)
         {
-            int baseOk = 0, normalOk = 0, mraOk = 0, occOk = 0, reimported = 0, occWritten = 0;
+            int baseOk = 0, normalOk = 0, metSmoothOk = 0, occOk = 0, reimported = 0;
             List<string> missing = new List<string>();
             for (int i = 0; i < SurfaceNames.Length; i++)
             {
                 string s = SurfaceNames[i];
                 string basePath = ProcFolder + "/T_PN_" + s + "_Base.png";
                 string normalPath = ProcFolder + "/T_PN_" + s + "_Normal.png";
-                string mraPath = ProcFolder + "/T_PN_" + s + "_MRA.png";
+                string metSmoothPath = ProcFolder + "/T_PN_" + s + "_MetSmooth.png";
                 string occPath = ProcFolder + "/T_PN_" + s + "_Occ.png";
                 if (!File.Exists(FullPath(basePath))) { missing.Add(s + " Base"); } else if (ConfigureTexture(basePath, false, true, ref reimported)) baseOk++;
                 if (!File.Exists(FullPath(normalPath))) { missing.Add(s + " Normal"); } else if (ConfigureTexture(normalPath, true, false, ref reimported)) normalOk++;
-                if (!File.Exists(FullPath(mraPath))) { missing.Add(s + " MRA"); } else if (ConfigureTexture(mraPath, false, false, ref reimported)) mraOk++;
-                bool occ = EnsureOcclusionMap(s, ref occWritten);
-                if (occ && ConfigureTexture(occPath, false, false, ref reimported)) occOk++;
-                else if (!occ) missing.Add(s + " Occ (MRA unreadable)");
+                if (!File.Exists(FullPath(metSmoothPath))) { missing.Add(s + " MetSmooth"); } else if (ConfigureTexture(metSmoothPath, false, false, ref reimported)) metSmoothOk++;
+                if (!File.Exists(FullPath(occPath))) { missing.Add(s + " Occ"); } else if (ConfigureTexture(occPath, false, false, ref reimported)) occOk++;
             }
             if (missing.Count > 0) { warnings += missing.Count; Debug.LogWarning("[VisualTone] proc textures missing/unreadable: " + string.Join(", ", missing.ToArray())); }
-            return SurfaceNames.Length + " surfaces (30 source PNGs): Base sRGB " + baseOk + "/" + SurfaceNames.Length + ", Normal NormalMap " + normalOk + "/" + SurfaceNames.Length
-                + ", MRA linear " + mraOk + "/" + SurfaceNames.Length + ", Occ (G = MRA.R AO) " + occOk + "/" + SurfaceNames.Length + " (" + occWritten + " written from MRA) - Repeat, mips, aniso " + ProcAniso
-                + ", max " + ProcMaxSize + ", CompressedHQ; " + reimported + " importer(s) updated";
+            return SurfaceNames.Length + " surfaces (40 PNGs): Base sRGB " + baseOk + "/" + SurfaceNames.Length + ", Normal NormalMap " + normalOk + "/" + SurfaceNames.Length
+                + ", MetSmooth linear (R=Metallic, A=Smoothness) " + metSmoothOk + "/" + SurfaceNames.Length + ", Occ linear (G=AO) " + occOk + "/" + SurfaceNames.Length
+                + " - Repeat, mips, aniso " + ProcAniso + ", max " + ProcMaxSize + ", CompressedHQ; " + reimported + " importer(s) updated";
         }
 
-        /// <summary>One proc texture importer: Base = Default + sRGB, Normal = NormalMap, MRA / Occ = Default + linear.</summary>
+        /// <summary>One proc texture importer: Base = Default + sRGB, Normal = NormalMap, MetSmooth / Occ = Default + linear.</summary>
         private static bool ConfigureTexture(string assetPath, bool normalMap, bool srgb, ref int reimported)
         {
             TextureImporter ti = AssetImporter.GetAtPath(assetPath) as TextureImporter;
@@ -384,59 +382,8 @@ namespace Underlord.EditorTools
             return true;
         }
 
-        /// <summary>URP Lit samples occlusion from the G channel; the main-authored MRA layout is R = AO, G = roughness,
-        /// B = 0, A = smoothness. Derive T_PN_&lt;S&gt;_Occ.png with R = G = B = MRA.R (cavity AO) for _OcclusionMap.</summary>
-        private static bool EnsureOcclusionMap(string surface, ref int written)
-        {
-            string mraPath = ProcFolder + "/T_PN_" + surface + "_MRA.png";
-            string occPath = ProcFolder + "/T_PN_" + surface + "_Occ.png";
-            string mraFull = FullPath(mraPath), occFull = FullPath(occPath);
-            if (!File.Exists(mraFull)) return false;
-            Texture2D src = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            bool loaded = false;
-            try
-            {
-                loaded = ImageConversion.LoadImage(src, File.ReadAllBytes(mraFull), false);
-                if (!loaded) return false;
-                Color32[] px = src.GetPixels32();
-                for (int i = 0; i < px.Length; i++)
-                {
-                    byte ao = px[i].r; // MRA R = ambient occlusion (cavity)
-                    px[i] = new Color32(ao, ao, ao, 255); // G = what URP Lit reads; R / B kept = AO for readability
-                }
-                src.SetPixels32(px);
-                byte[] png = ImageConversion.EncodeToPNG(src);
-                bool write = !File.Exists(occFull);
-                if (!write)
-                {
-                    byte[] old = File.ReadAllBytes(occFull);
-                    if (old.Length != png.Length) write = true;
-                    else
-                    {
-                        for (int i = 0; i < old.Length; i++) if (old[i] != png[i]) { write = true; break; }
-                    }
-                }
-                if (write)
-                {
-                    File.WriteAllBytes(occFull, png);
-                    AssetDatabase.ImportAsset(occPath, ImportAssetOptions.ForceUpdate);
-                    written++;
-                }
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[VisualTone] could not derive occlusion map for " + surface + ": " + ex.GetType().Name + ": " + ex.Message);
-                return false;
-            }
-            finally
-            {
-                if (src != null) UnityEngine.Object.DestroyImmediate(src);
-            }
-        }
-
         // =====================================================================================================
-        //  WORLD / HOME MATERIALS -> URP Lit + Base / Normal / Occ / MRA
+        //  WORLD / HOME MATERIALS -> URP Lit + Base / Normal / Occ / MetSmooth
         // =====================================================================================================
         private static readonly string[] StaleLitKeywords =
         {
@@ -464,32 +411,34 @@ namespace Underlord.EditorTools
                 string s = SurfaceNames[(int)spec.Surface];
                 Texture baseTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + s + "_Base.png");
                 Texture nrmTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + s + "_Normal.png");
-                Texture mraTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + s + "_MRA.png");
+                Texture metSmoothTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + s + "_MetSmooth.png");
                 Texture occTex = AssetDatabase.LoadAssetAtPath<Texture>(ProcFolder + "/T_PN_" + s + "_Occ.png");
-                if (baseTex == null || nrmTex == null || mraTex == null || occTex == null)
+                if (baseTex == null || nrmTex == null || metSmoothTex == null || occTex == null)
                 {
                     warnings++;
                     Debug.LogWarning("[VisualTone] " + spec.Name + ": proc textures for surface " + s + " missing - skipped");
                     continue;
                 }
                 if (mat.shader != lit) mat.shader = lit; // Simple Lit (greybox) -> URP Lit
-                // CC0 normalisation pass (docs/art/visual-tone.md sec. 12.3): the MRA is NOT a metallic mask - its R
-                // channel is the CC0 ambient occlusion (0.6..1.0). URP 17 Lit reads metallic = _MetallicGlossMap.r
-                // directly when _METALLICSPECGLOSSMAP is on (MetallicSpecGloss.hlsl: specGloss.r, the _Metallic scalar is
-                // ignored with a map) and smoothness = MRA.A x _Smoothness, so binding the MRA made every non-metal
-                // material metallic ~AO with up to 0.81 smoothness -> mirror-glossy floors. The MRA stays the source of
-                // the derived Occ map only; metallic + smoothness are plain scalars here.
-                float smooth = spec.Smoothness > 0.0001f ? spec.Smoothness : SmoothnessFor(spec.Surface);
+                // URP 17 Lit metallic workflow with _MetallicGlossMap (T_PN_<S>_MetSmooth.png: R = metallic mask,
+                // A = calibrated per-pixel smoothness). With _METALLICSPECGLOSSMAP on and _SmoothnessTextureChannel = 0,
+                // URP computes metallic = map.r (0 for dielectrics, per-pixel metal/rust mask for Corrugated/MetalRust)
+                // and smoothness = map.a * _Smoothness (1.0 preserves the calibrated surface mean; per-spec overrides
+                // scale proportionally around the surface target).
+                float surfaceDefaultSmooth = SmoothnessFor(spec.Surface);
+                float smoothScale = (spec.Smoothness > 0.0001f && surfaceDefaultSmooth > 0.0001f)
+                    ? Mathf.Clamp(spec.Smoothness / surfaceDefaultSmooth, 0.2f, 1.5f)
+                    : 1f;
                 mat.SetTexture("_BaseMap", baseTex);
                 mat.SetTextureScale("_BaseMap", new Vector2(spec.TileX, spec.TileY));
                 mat.SetTexture("_BumpMap", nrmTex);
                 mat.SetFloat("_BumpScale", spec.Bump);
                 mat.SetTexture("_OcclusionMap", occTex);
                 mat.SetFloat("_OcclusionStrength", spec.Occlusion);
-                mat.SetTexture("_MetallicGlossMap", null);
+                mat.SetTexture("_MetallicGlossMap", metSmoothTex);
                 mat.SetFloat("_Metallic", spec.Metallic > 0.0001f ? spec.Metallic : 0f);
-                mat.SetFloat("_Smoothness", smooth);
-                mat.SetFloat("_SmoothnessTextureChannel", 0f); // no albedo-alpha smoothness; _Smoothness scalar only
+                mat.SetFloat("_Smoothness", smoothScale);
+                mat.SetFloat("_SmoothnessTextureChannel", 0f); // Metallic Alpha channel
                 mat.SetFloat("_WorkflowMode", 1f);              // metallic workflow
                 mat.SetFloat("_SpecularHighlights", 1f);
                 mat.SetFloat("_EnvironmentReflections", 1f);
@@ -497,7 +446,7 @@ namespace Underlord.EditorTools
                 mat.SetFloat("_Surface", 0f);
                 mat.EnableKeyword("_NORMALMAP");
                 mat.EnableKeyword("_OCCLUSIONMAP");
-                mat.DisableKeyword("_METALLICSPECGLOSSMAP");
+                mat.EnableKeyword("_METALLICSPECGLOSSMAP");
                 for (int k = 0; k < StaleLitKeywords.Length; k++) mat.DisableKeyword(StaleLitKeywords[k]);
                 EditorUtility.SetDirty(mat);
                 mapped++;
@@ -513,7 +462,7 @@ namespace Underlord.EditorTools
                 List<string> list = families[familyOrder[f]];
                 sb.Append(familyOrder[f]).Append(" ").Append(list.Count).Append(" [").Append(string.Join(", ", list.ToArray())).Append("]");
             }
-            sb.Append(" | scalar _Metallic / _Smoothness (MRA not bound as _MetallicGlossMap, _METALLICSPECGLOSSMAP off): non-metals metallic 0, floors 0.18-0.20, masonry / wood / siding / roof 0.24-0.26, corrugated / rust 0.48-0.50, metal families metallic 0.25-0.65")
+            sb.Append(" | URP _MetallicGlossMap = T_PN_<S>_MetSmooth.png (_METALLICSPECGLOSSMAP on, _SmoothnessTextureChannel 0): per-pixel smoothness + metallic mask (0 for dielectrics, metal/rust mask for Corrugated/MetalRust)")
               .Append(" | skipped (left untouched): Sky_Ashford_Dusk, Sky_Day, Sky_Dusk, Ashford_Sign_Neon, CityB_Sign_Neon, Kit_Glow_Warm, Kit_Glass_Dark, M_House_Glass_Dark, M_House_Glass_Lit (sky / emissive / glass) + 18 Growroom materials (left alone; albedo clamp only)");
             return sb.ToString();
         }

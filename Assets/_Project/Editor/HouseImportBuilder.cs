@@ -361,7 +361,8 @@ namespace Underlord.EditorTools
             importer.importLights = false;
             importer.importBlendShapes = false;
             importer.isReadable = false;
-            importer.meshCompression = ModelImporterMeshCompression.Off;
+            importer.meshCompression = ModelImporterMeshCompression.Medium;
+            importer.generateSecondaryUV = true;
             importer.importNormals = ModelImporterNormals.Import;
             importer.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
             importer.bakeAxisConversion = false; // the FBX already carries the axis conversion

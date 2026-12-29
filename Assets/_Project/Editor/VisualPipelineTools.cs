@@ -1,0 +1,455 @@
+// VisualPipelineTools.cs - UNDERLORD Visual Pipeline Orchestrator & Asset Auditor (Antigravity).
+//
+// Menus:
+//   Underlord/Rebuild Visual Pipeline   (-executeMethod Underlord.EditorTools.VisualPipelineTools.RebuildVisualPipeline)
+//   Underlord/Audit Assets              (-executeMethod Underlord.EditorTools.VisualPipelineTools.AuditAssets)
+//
+// Batch helpers:
+//   Underlord.EditorTools.VisualPipelineTools.ApplyPhase12PreBake   (importers + Lighting + VisualTone + DayNightRig + ForceText, no bake)
+//   Underlord.EditorTools.VisualPipelineTools.ApplyStaticFbxImportSettings
+//
+// Ownership: Antigravity visual pipeline. Never touches SceneWiringBuilder / HudPrefabBuilder / StoreFurnitureBuilder /
+// CityDressingBuilder / Scripts / Tests; preserves City_Dressing and Store_Furniture roots when saving City_Ashford.unity.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using Unity.AI.Navigation;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace Underlord.EditorTools
+{
+    public static class VisualPipelineTools
+    {
+        public const string AshfordScenePath = "Assets/_Project/Scenes/City_Ashford.unity";
+        public const string TexturesRoot = "Assets/_Project/Art/Textures";
+        public const string ProcTexturesRoot = "Assets/_Project/Art/Textures/Proc";
+        public const string SkyEquirectPath = "Assets/_Project/Art/Textures/T_Sky_Dusk_Equirect.png";
+        public const string AudioRoot = "Assets/_Project/Audio";
+        public const string StaticFbxBuildingsRoot = "Assets/_Project/Resources/Buildings";
+        public const string StaticFbxPropsRoot = "Assets/_Project/Resources/Props";
+        public const string CharacterFbxRoot = "Assets/_Project/Resources/Characters";
+
+        // =====================================================================================================
+        //  MENU: REBUILD VISUAL PIPELINE (strict dependency order)
+        // =====================================================================================================
+        [MenuItem("Underlord/Rebuild Visual Pipeline", false, 80)]
+        public static void RebuildVisualPipeline()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                Debug.LogWarning("[VisualPipeline] Exit Play Mode before rebuilding the visual pipeline.");
+                return;
+            }
+
+            Debug.Log("[VisualPipeline] === Starting visual pipeline rebuild (safe, keeps calibrated lightmaps) ===");
+            ApplyPhase12PreBake();
+            AuditAssets();
+            Debug.Log("[VisualPipeline] === Visual pipeline rebuild complete (run 'Underlord/Rebuild Visual Pipeline (With Lightmap Bake)' to also re-bake GI) ===");
+        }
+
+        [MenuItem("Underlord/Rebuild Visual Pipeline (With Lightmap Bake)", false, 82)]
+        public static void RebuildVisualPipelineWithBake()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                Debug.LogWarning("[VisualPipeline] Exit Play Mode before rebuilding the visual pipeline.");
+                return;
+            }
+
+            Debug.Log("[VisualPipeline] === Starting full visual pipeline rebuild + lightmap bake ===");
+            ApplyPhase12PreBake();
+            Debug.Log("[VisualPipeline] Step 6/6: BakeBuilder.BakeLighting (preserving ReflectionProbe-0.exr)...");
+            BakeBuilder.BakeLighting();
+            EnsureAshfordForceTextAndRoots();
+            AuditAssets();
+            Debug.Log("[VisualPipeline] === Full visual pipeline rebuild + bake complete ===");
+        }
+
+        /// <summary>
+        /// Runs the visual pipeline up to DayNightRigBuilder + ForceText scene save without running Lightmapping.Bake(),
+        /// so before/after probes can isolate material/texture/FBX changes from the lightmap re-bake.
+        /// </summary>
+        public static void ApplyPhase12PreBake()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                Debug.LogWarning("[VisualPipeline] Exit Play Mode before running ApplyPhase12PreBake.");
+                return;
+            }
+
+            AssetDatabase.Refresh();
+            EnsureForceTextSerialization();
+            ApplyStaticFbxImportSettings();
+            Debug.Log("[VisualPipeline] Step 3/6: LightingPassBuilder.Apply...");
+            LightingPassBuilder.Apply();
+            Debug.Log("[VisualPipeline] Step 4/6: VisualToneBuilder.Apply...");
+            VisualToneBuilder.Apply();
+            Debug.Log("[VisualPipeline] Step 5/6: DayNightRigBuilder.Build...");
+            DayNightRigBuilder.Build();
+            EnsureAshfordForceTextAndRoots();
+        }
+
+        // =====================================================================================================
+        //  STATIC GI FBX IMPORTER SETTINGS (secondary UVs + Medium compression; characters excluded)
+        // =====================================================================================================
+        public static void ApplyStaticFbxImportSettings()
+        {
+            string[] roots = { StaticFbxBuildingsRoot, StaticFbxPropsRoot };
+            int scanned = 0, updated = 0, skipped = 0;
+            for (int r = 0; r < roots.Length; r++)
+            {
+                if (!AssetDatabase.IsValidFolder(roots[r])) continue;
+                string[] guids = AssetDatabase.FindAssets("t:Model", new[] { roots[r] });
+                Array.Sort(guids, StringComparer.Ordinal);
+                for (int i = 0; i < guids.Length; i++)
+                {
+                    string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                    if (string.IsNullOrEmpty(path) || !path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)) continue;
+                    ModelImporter imp = AssetImporter.GetAtPath(path) as ModelImporter;
+                    if (imp == null) { skipped++; continue; }
+                    scanned++;
+                    bool dirty = false;
+                    if (!imp.generateSecondaryUV) { imp.generateSecondaryUV = true; dirty = true; }
+                    if (imp.meshCompression != ModelImporterMeshCompression.Medium) { imp.meshCompression = ModelImporterMeshCompression.Medium; dirty = true; }
+                    if (dirty)
+                    {
+                        imp.SaveAndReimport();
+                        updated++;
+                    }
+                }
+            }
+            Debug.Log("[VisualPipeline] static GI FBXs: scanned=" + scanned + " updated=" + updated + " skipped=" + skipped
+                + " (generateSecondaryUV=true, meshCompression=Medium; Characters untouched)");
+        }
+
+        public static void EnsureForceTextSerialization()
+        {
+            if (EditorSettings.serializationMode != SerializationMode.ForceText)
+            {
+                EditorSettings.serializationMode = SerializationMode.ForceText;
+                AssetDatabase.SaveAssets();
+                Debug.Log("[VisualPipeline] EditorSettings.serializationMode -> ForceText");
+            }
+            else
+            {
+                Debug.Log("[VisualPipeline] EditorSettings.serializationMode: already ForceText");
+            }
+        }
+
+        public static void EnsureAshfordForceTextAndRoots()
+        {
+            EnsureForceTextSerialization();
+            Scene scene = EditorSceneManager.OpenScene(AshfordScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid() || !scene.isLoaded)
+            {
+                Debug.LogError("[VisualPipeline] could not open " + AshfordScenePath);
+                return;
+            }
+            bool hasDressing = false, hasFurniture = false;
+            int rootCount = 0, navExternalized = 0;
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                rootCount++;
+                if (root.name == "City_Dressing") hasDressing = true;
+                if (root.name == "Store_Furniture") hasFurniture = true;
+                // Externalize any scene-embedded NavMeshData so Unity serializes City_Ashford.unity as ForceText YAML.
+                NavMeshSurface[] surfaces = root.GetComponentsInChildren<NavMeshSurface>(true);
+                for (int i = 0; i < surfaces.Length; i++)
+                {
+                    NavMeshSurface s = surfaces[i];
+                    if (s == null || s.navMeshData == null) continue;
+                    string p = AssetDatabase.GetAssetPath(s.navMeshData);
+                    if (string.IsNullOrEmpty(p) || p.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+                    {
+                        BakeBuilder.ExternalizeNavMeshData(scene, s, s.gameObject.name);
+                        navExternalized++;
+                    }
+                }
+            }
+            EditorSceneManager.MarkSceneDirty(scene);
+            bool saved = EditorSceneManager.SaveScene(scene, AshfordScenePath);
+            bool isYaml = FileStartsWithYaml(AshfordScenePath);
+            if (!isYaml)
+            {
+                AssetDatabase.ForceReserializeAssets(new[] { AshfordScenePath }, ForceReserializeAssetsOptions.ReserializeAssets);
+                isYaml = FileStartsWithYaml(AshfordScenePath);
+            }
+            Debug.Log("[VisualPipeline] Ashford save: saved=" + saved + " forceTextYaml=" + isYaml
+                + " navExternalized=" + navExternalized + " roots=" + rootCount
+                + " City_Dressing=" + hasDressing + " Store_Furniture=" + hasFurniture);
+            if (!hasDressing || !hasFurniture)
+            {
+                Debug.LogWarning("[VisualPipeline] WARNING: expected scene root missing (City_Dressing=" + hasDressing + ", Store_Furniture=" + hasFurniture + ")");
+            }
+        }
+
+        // =====================================================================================================
+        //  MENU: AUDIT ASSETS (non-destructive table report)
+        // =====================================================================================================
+        [MenuItem("Underlord/Audit Assets", false, 81)]
+        public static void AuditAssets()
+        {
+            int fails = 0;
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("[AssetAudit] ===========================================================================");
+            sb.AppendLine("[AssetAudit] CHECK                              | STATUS | DETAILS");
+            sb.AppendLine("[AssetAudit] -----------------------------------+--------+------------------------------");
+
+            // 1. Unused textures under Art/Textures
+            List<string> unusedTex = FindUnusedTextures();
+            string uStatus = unusedTex.Count == 0 ? "PASS" : "FAIL";
+            if (unusedTex.Count > 0) fails++;
+            AppendRow(sb, "Unused textures (Art/Textures)", uStatus,
+                unusedTex.Count == 0 ? "0 unused" : unusedTex.Count + " unused: " + string.Join(", ", unusedTex.ToArray()));
+
+            // 2. Legacy MRA textures remaining
+            string[] mraFiles = Directory.Exists(FullPath(ProcTexturesRoot))
+                ? Directory.GetFiles(FullPath(ProcTexturesRoot), "*_MRA.png")
+                : new string[0];
+            string mraStatus = mraFiles.Length == 0 ? "PASS" : "FAIL";
+            if (mraFiles.Length > 0) fails++;
+            AppendRow(sb, "Legacy *_MRA.png removed", mraStatus, mraFiles.Length + " remaining");
+
+            // 3. PN materials binding non-null _MetallicGlossMap + _METALLICSPECGLOSSMAP
+            int pnTotal = 0, pnBound = 0, pnKw = 0;
+            List<string> pnMissing = new List<string>();
+            AuditPnMaterials(out pnTotal, out pnBound, out pnKw, pnMissing);
+            bool pnOk = pnTotal > 0 && pnBound == pnTotal && pnKw == pnTotal;
+            if (!pnOk) fails++;
+            AppendRow(sb, "PN mats _MetallicGlossMap", pnOk ? "PASS" : "FAIL",
+                pnBound + "/" + pnTotal + " bound, " + pnKw + "/" + pnTotal + " _METALLICSPECGLOSSMAP"
+                + (pnMissing.Count > 0 ? " (missing: " + string.Join(", ", pnMissing.ToArray()) + ")" : ""));
+
+            // 4. Hero T_PN_* textures 1024x1024 + Skybox 2048x1024
+            int procTotal = 0, proc1k = 0;
+            if (Directory.Exists(FullPath(ProcTexturesRoot)))
+            {
+                string[] pngs = Directory.GetFiles(FullPath(ProcTexturesRoot), "T_PN_*.png");
+                for (int i = 0; i < pngs.Length; i++)
+                {
+                    procTotal++;
+                    int w, h;
+                    if (ReadPngDimensions(pngs[i], out w, out h) && w >= 1024 && h >= 1024) proc1k++;
+                }
+            }
+            int skyW, skyH;
+            bool skyOk = ReadPngDimensions(FullPath(SkyEquirectPath), out skyW, out skyH) && skyW == 2048 && skyH == 1024;
+            bool resOk = procTotal >= 40 && proc1k == procTotal && skyOk;
+            if (!resOk) fails++;
+            AppendRow(sb, "Hero textures 1K + Sky 2048x1024", resOk ? "PASS" : "FAIL",
+                "Proc " + proc1k + "/" + procTotal + " at 1024x1024; Sky " + skyW + "x" + skyH);
+
+            // 5. Static GI FBXs secondary UVs + Medium compression
+            int staticTotal = 0, staticUv2 = 0, staticComp = 0;
+            AuditFbxFolder(StaticFbxBuildingsRoot, ref staticTotal, ref staticUv2, ref staticComp);
+            AuditFbxFolder(StaticFbxPropsRoot, ref staticTotal, ref staticUv2, ref staticComp);
+            bool staticOk = staticTotal > 0 && staticUv2 == staticTotal && staticComp == staticTotal;
+            if (!staticOk) fails++;
+            AppendRow(sb, "Static GI FBX UV2 + Compression", staticOk ? "PASS" : "FAIL",
+                "UV2 " + staticUv2 + "/" + staticTotal + ", MediumComp " + staticComp + "/" + staticTotal);
+
+            // 6. Character FBXs keep secondary UV off
+            int charTotal = 0, charUv2 = 0, charComp = 0;
+            AuditFbxFolder(CharacterFbxRoot, ref charTotal, ref charUv2, ref charComp);
+            bool charOk = charUv2 == 0;
+            if (!charOk) fails++;
+            AppendRow(sb, "Character FBX UV2 off", charOk ? "PASS" : "FAIL",
+                charTotal + " models, UV2 on=" + charUv2 + ", MediumComp=" + charComp);
+
+            // 7. City_Ashford.unity text YAML + preserved roots
+            bool ashYaml = FileStartsWithYaml(AshfordScenePath);
+            bool hasDress = false, hasFurn = false;
+            if (ashYaml)
+            {
+                string txt = File.ReadAllText(FullPath(AshfordScenePath));
+                hasDress = txt.Contains("m_Name: City_Dressing");
+                hasFurn = txt.Contains("m_Name: Store_Furniture");
+            }
+            bool ashOk = ashYaml && hasDress && hasFurn;
+            if (!ashOk) fails++;
+            AppendRow(sb, "City_Ashford.unity YAML + roots", ashOk ? "PASS" : "FAIL",
+                "YAML=" + ashYaml + ", City_Dressing=" + hasDress + ", Store_Furniture=" + hasFurn);
+
+            // 8. Long WAVs (>= 5s) DecompressOnLoad check (informational while audio is disabled in Phase 1-2)
+            int longWavs = 0, longDecomp = 0;
+            List<string> badWavs = new List<string>();
+            if (AssetDatabase.IsValidFolder(AudioRoot))
+            {
+                string[] guids = AssetDatabase.FindAssets("t:AudioClip", new[] { AudioRoot });
+                for (int i = 0; i < guids.Length; i++)
+                {
+                    string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                    AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+                    AudioImporter ai = AssetImporter.GetAtPath(path) as AudioImporter;
+                    if (clip == null || ai == null) continue;
+                    if (clip.length >= 5f)
+                    {
+                        longWavs++;
+                        if (ai.defaultSampleSettings.loadType == AudioClipLoadType.DecompressOnLoad)
+                        {
+                            longDecomp++;
+                            badWavs.Add(Path.GetFileName(path) + "(" + clip.length.ToString("F0") + "s)");
+                        }
+                    }
+                }
+            }
+            AppendRow(sb, "Long WAVs not DecompressOnLoad", longDecomp == 0 ? "PASS" : "WARN",
+                longDecomp == 0 ? ("0/" + longWavs + " DecompressOnLoad")
+                : (longDecomp + "/" + longWavs + " DecompressOnLoad [Phase 2]: " + string.Join(", ", badWavs.ToArray())));
+
+            sb.AppendLine("[AssetAudit] ===========================================================================");
+            sb.AppendLine("[AssetAudit] Summary: fails=" + fails + " (audio long-WAV check is WARN while m_DisableAudio=1)");
+            Debug.Log(sb.ToString());
+        }
+
+        // =====================================================================================================
+        //  AUDIT HELPERS
+        // =====================================================================================================
+        private static void AppendRow(StringBuilder sb, string check, string status, string details)
+        {
+            sb.Append("[AssetAudit] ").Append(check.PadRight(34)).Append(" | ").Append(status.PadRight(6)).Append(" | ").AppendLine(details);
+        }
+
+        private static List<string> FindUnusedTextures()
+        {
+            List<string> unused = new List<string>();
+            string fullRoot = FullPath(TexturesRoot);
+            if (!Directory.Exists(fullRoot)) return unused;
+
+            string[] pngs = Directory.GetFiles(fullRoot, "*.png", SearchOption.AllDirectories);
+            Array.Sort(pngs, StringComparer.Ordinal);
+
+            // Read all candidate referencing files once
+            string projectRoot = FullPath("Assets/_Project");
+            List<string> refContents = new List<string>();
+            string[] patterns = { "*.mat", "*.unity", "*.prefab", "*.asset", "*.cs", "*.json", "*.shader" };
+            for (int p = 0; p < patterns.Length; p++)
+            {
+                string[] files = Directory.GetFiles(projectRoot, patterns[p], SearchOption.AllDirectories);
+                for (int i = 0; i < files.Length; i++)
+                {
+                    // Skip legacy greybox PixelTextures generator and this auditor itself
+                    string fn = Path.GetFileName(files[i]);
+                    if (fn == "PixelTextures.cs" || fn == "VisualPipelineTools.cs") continue;
+                    try { refContents.Add(File.ReadAllText(files[i])); } catch { }
+                }
+            }
+
+            for (int i = 0; i < pngs.Length; i++)
+            {
+                string rel = ToAssetPath(pngs[i]);
+                string guid = AssetDatabase.AssetPathToGUID(rel);
+                string fileName = Path.GetFileName(rel);
+                string stem = Path.GetFileNameWithoutExtension(rel);
+                bool found = false;
+                for (int r = 0; r < refContents.Count; r++)
+                {
+                    string blob = refContents[r];
+                    if ((!string.IsNullOrEmpty(guid) && blob.IndexOf(guid, StringComparison.Ordinal) >= 0)
+                        || blob.IndexOf(fileName, StringComparison.Ordinal) >= 0
+                        || blob.IndexOf(stem, StringComparison.Ordinal) >= 0)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) unused.Add(rel.Substring(TexturesRoot.Length + 1));
+            }
+            return unused;
+        }
+
+        private static void AuditPnMaterials(out int total, out int bound, out int kw, List<string> missing)
+        {
+            total = 0; bound = 0; kw = 0;
+            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { VisualToneBuilder.MatFolder });
+            Array.Sort(guids, StringComparer.Ordinal);
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (mat == null || !mat.HasProperty("_BaseMap")) continue;
+                Texture baseTex = mat.GetTexture("_BaseMap");
+                if (baseTex == null || !baseTex.name.StartsWith("T_PN_", StringComparison.Ordinal)) continue;
+                total++;
+                Texture mg = mat.HasProperty("_MetallicGlossMap") ? mat.GetTexture("_MetallicGlossMap") : null;
+                bool hasMap = mg != null;
+                bool hasKw = mat.IsKeywordEnabled("_METALLICSPECGLOSSMAP");
+                if (hasMap) bound++;
+                if (hasKw) kw++;
+                if (!hasMap || !hasKw) missing.Add(mat.name);
+            }
+        }
+
+        private static void AuditFbxFolder(string folder, ref int total, ref int uv2, ref int comp)
+        {
+            if (!AssetDatabase.IsValidFolder(folder)) return;
+            string[] guids = AssetDatabase.FindAssets("t:Model", new[] { folder });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                if (string.IsNullOrEmpty(path) || !path.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)) continue;
+                ModelImporter imp = AssetImporter.GetAtPath(path) as ModelImporter;
+                if (imp == null) continue;
+                total++;
+                if (imp.generateSecondaryUV) uv2++;
+                if (imp.meshCompression == ModelImporterMeshCompression.Medium) comp++;
+            }
+        }
+
+        private static bool FileStartsWithYaml(string assetPath)
+        {
+            string full = FullPath(assetPath);
+            if (!File.Exists(full)) return false;
+            try
+            {
+                byte[] buf = new byte[16];
+                using (FileStream fs = File.OpenRead(full))
+                {
+                    int n = fs.Read(buf, 0, buf.Length);
+                    if (n < 5) return false;
+                    return Encoding.ASCII.GetString(buf, 0, n).StartsWith("%YAML", StringComparison.Ordinal);
+                }
+            }
+            catch { return false; }
+        }
+
+        private static bool ReadPngDimensions(string fullPath, out int w, out int h)
+        {
+            w = 0; h = 0;
+            if (!File.Exists(fullPath)) return false;
+            try
+            {
+                byte[] buf = new byte[24];
+                using (FileStream fs = File.OpenRead(fullPath))
+                {
+                    if (fs.Read(buf, 0, 24) < 24) return false;
+                }
+                if (buf[0] != 0x89 || buf[1] != 0x50 || buf[2] != 0x4E || buf[3] != 0x47) return false;
+                w = (buf[16] << 24) | (buf[17] << 16) | (buf[18] << 8) | buf[19];
+                h = (buf[20] << 24) | (buf[21] << 16) | (buf[22] << 8) | buf[23];
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static string FullPath(string assetPath)
+        {
+            string projectRoot = Path.GetDirectoryName(Application.dataPath);
+            return Path.Combine(projectRoot, assetPath);
+        }
+
+        private static string ToAssetPath(string fullPath)
+        {
+            string projectRoot = Path.GetDirectoryName(Application.dataPath).Replace('\\', '/').TrimEnd('/');
+            string norm = fullPath.Replace('\\', '/');
+            if (norm.StartsWith(projectRoot + "/", StringComparison.OrdinalIgnoreCase))
+                return norm.Substring(projectRoot.Length + 1);
+            return norm;
+        }
+    }
+}
