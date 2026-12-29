@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Underlord.Core;
+using Underlord.Gameplay;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -173,7 +174,7 @@ namespace Underlord.UI
             IsVisible = false;
             ReleaseTimeScale();
             UIScreenStack.Unregister(this);
-            if (_root != null && _root.gameObject.activeSelf) _root.gameObject.SetActive(false);
+            if (_root != null) { UiTransition.Hide(_root.gameObject); if (_root.gameObject.activeSelf) _root.gameObject.SetActive(false); }
             if (ReferenceEquals(Instance, this)) Instance = null;
         }
 
@@ -219,13 +220,35 @@ namespace Underlord.UI
             EnsureBuilt();
             if (_root == null || _panel == null) return false;
 
+            bool wasVisible = IsVisible;
             Info = info;
             Apply(info);
             IsVisible = true;
-            if (!_root.gameObject.activeSelf) _root.gameObject.SetActive(true);
+            if (!_root.gameObject.activeSelf) { _root.gameObject.SetActive(true); UiTransition.Show(_root.gameObject, _panel); }
             AcquireTimeScale();
             UIScreenStack.Sync(this);
+            // Camera feel: a subtle knock when the Busted screen OPENS (not on a same-screen refresh).
+            // PlayerController plays it on unscaled time, so it still runs while this screen holds
+            // Time.timeScale at 0; it is skipped when AccessibilityState.CameraBob is off.
+            if (!wasVisible) TriggerBustedImpulse();
             return true;
+        }
+
+        /// <summary>Busted knock (view only): CameraFeel.BustedImpulse* (0.12 m, 18 Hz, 0.35 s vertical decaying sine) on the scene's PlayerController, if any.</summary>
+        private static void TriggerBustedImpulse()
+        {
+            try
+            {
+                PlayerController controller = FindAnyObjectByType<PlayerController>(FindObjectsInactive.Include);
+                if (controller != null)
+                {
+                    controller.AddCameraImpulse(CameraFeel.BustedImpulseAmplitude, CameraFeel.BustedImpulseFrequencyHz, CameraFeel.BustedImpulseDuration);
+                }
+            }
+            catch (Exception)
+            {
+                // camera feel is cosmetic: never let it break opening the Busted screen
+            }
         }
 
         /// <summary>
@@ -274,7 +297,7 @@ namespace Underlord.UI
         {
             bool wasOpen = IsVisible;
             IsVisible = false;
-            if (_root != null && _root.gameObject.activeSelf) _root.gameObject.SetActive(false);
+            if (_root != null) { UiTransition.Hide(_root.gameObject); if (_root.gameObject.activeSelf) _root.gameObject.SetActive(false); }
             ReleaseTimeScale();
             UIScreenStack.Sync(this);
             if (wasOpen)

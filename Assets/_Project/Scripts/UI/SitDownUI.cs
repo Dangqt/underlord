@@ -121,7 +121,7 @@ namespace Underlord.UI
         private void Awake()
         {
             IsVisible = false;
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void OnEnable()
@@ -156,7 +156,7 @@ namespace Underlord.UI
             _resultOutcome = "";
             _log.Clear();
             _logOwner = "";
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void Update()
@@ -291,7 +291,7 @@ namespace Underlord.UI
             {
                 FillResult(gm, sit);
                 IsVisible = true;
-                SetActiveSafe(panelRoot, true);
+                UiTransition.Activate(panelRoot);
                 RenderError();
                 return;
             }
@@ -303,7 +303,7 @@ namespace Underlord.UI
                 _resultOutcome = "";
                 FillResult(gm, sit);
                 IsVisible = true;
-                SetActiveSafe(panelRoot, true);
+                UiTransition.Activate(panelRoot);
                 RenderError();
                 return;
             }
@@ -333,7 +333,7 @@ namespace Underlord.UI
             FillLog();
             if (confirmButton != null) confirmButton.interactable = true;
             IsVisible = true;
-            SetActiveSafe(panelRoot, true);
+            UiTransition.Activate(panelRoot);
             RenderError();
         }
 
@@ -407,7 +407,7 @@ namespace Underlord.UI
             confirmButton = confirm;
             BindButtons();
             ApplyStaticText();
-            if (!IsVisible) SetActiveSafe(panelRoot, false);
+            if (!IsVisible) UiTransition.Deactivate(panelRoot);
         }
 
         // ------------------------------------------------------------------ events
@@ -513,7 +513,7 @@ namespace Underlord.UI
         private void Hide()
         {
             IsVisible = false;
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void ApplyStaticText()

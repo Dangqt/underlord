@@ -86,7 +86,7 @@ namespace Underlord.UI
         private void Awake()
         {
             IsVisible = false;
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void OnEnable()
@@ -118,7 +118,7 @@ namespace Underlord.UI
             UnbindButtons();
             IsVisible = false;
             _shownCrisisId = "";
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void Update()
@@ -190,7 +190,7 @@ namespace Underlord.UI
                 Fill(crisis);
             }
             IsVisible = true;
-            SetActiveSafe(panelRoot, true);
+            UiTransition.Activate(panelRoot);
         }
 
         /// <summary>Refresh only when the pending crisis id / blocker state / visibility would change (4 Hz poll).</summary>
@@ -305,7 +305,7 @@ namespace Underlord.UI
             hintText = hint;
             BindButtons();
             ApplyStaticText();
-            if (!IsVisible) SetActiveSafe(panelRoot, false);
+            if (!IsVisible) UiTransition.Deactivate(panelRoot);
         }
 
         // ------------------------------------------------------------------ events
@@ -347,7 +347,7 @@ namespace Underlord.UI
         {
             IsVisible = false;
             _shownCrisisId = "";
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void ApplyStaticText()

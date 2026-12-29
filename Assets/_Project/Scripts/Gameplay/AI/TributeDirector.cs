@@ -26,6 +26,11 @@ namespace Underlord.Gameplay
     ///     reference UL.UI): a MonoBehaviour whose full type name is "Underlord.UI.TributePromptUI"
     ///     (else Type.GetType("Underlord.UI.TributePromptUI, UL.UI")) → static bool
     ///     ShowFor(GameManager). No panel / a throw → nothing shown, retried on the next Poll.
+    ///   - Payment presentation: listens to GameEvents.OnWorldEvent for Core's tribute_paid
+    ///     event (WorldEventTypes.TributePaid - raised by GameManager.TryPayTributeClean and by
+    ///     the weekly tick payment) and plays one VFX_CashBurst (VfxSpawner) near the player,
+    ///     1.2 m up. One burst per event (same-frame duplicate guarded); VfxSpawner no-ops
+    ///     silently when Resources/VFX/VFX_CashBurst is not present yet.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class TributeDirector : MonoBehaviour
@@ -36,11 +41,19 @@ namespace Underlord.Gameplay
         /// <summary>A snoozed prompt re-opens (once) when ticksLeft &lt;= this many ticks.</summary>
         public const int SnoozeDeadlineTicks = 6;
 
+        /// <summary>Height above the player root where the tribute cash burst plays (metres).</summary>
+        public const float TributeFxHeight = 1.2f;
+
         private long _announcedDueTick;
         private bool _snoozed;
         private int _snoozeHour = -1;
         private bool _deadlinePrompted;
         private bool _panelOpenTracked;
+
+        // Tribute cash-burst presentation (tribute_paid world event -> VFX_CashBurst).
+        private Transform _fxPlayerProbe;
+        private float _fxPlayerProbeRetry;
+        private int _lastFxFrame = -1;
 
         /// <summary>True while a prompt has been shown (or adopted) for the current due period.</summary>
         public bool Announced { get; private set; }
@@ -86,9 +99,50 @@ namespace Underlord.Gameplay
             _panelOpenTracked = false;
         }
 
+        private void OnEnable()
+        {
+            GameEvents.OnWorldEvent -= HandleWorldEvent;
+            GameEvents.OnWorldEvent += HandleWorldEvent;
+        }
+
+        private void OnDisable()
+        {
+            GameEvents.OnWorldEvent -= HandleWorldEvent;
+        }
+
         private void Update()
         {
             Poll();
+        }
+
+        /// <summary>
+        /// Presentation hook for Core's real payment event: WorldEventTypes.TributePaid
+        /// ("tribute_paid", logged by TributeRules.PayCore when the weekly quota is paid -
+        /// manually through TryPayTributeClean or by the weekly tick). Plays one VFX_CashBurst
+        /// near the player, TributeFxHeight metres up. Other events, null events, a missing
+        /// player/camera and repeated events in the same frame are ignored. Never throws.
+        /// </summary>
+        private void HandleWorldEvent(WorldEvent worldEvent)
+        {
+            if (worldEvent == null || worldEvent.type != WorldEventTypes.TributePaid) return;
+            int frame = Time.frameCount;
+            if (frame == _lastFxFrame) return;
+            Transform player = ResolveFxPlayer();
+            if (player == null) return;
+            _lastFxFrame = frame;
+            VfxSpawner.Play("VFX_CashBurst", player.position + Vector3.up * TributeFxHeight);
+        }
+
+        /// <summary>The player root: parent of Camera.main (same rule as the NPC / SalePoint probes), cached; a missing camera is retried at most every 0.5 s.</summary>
+        private Transform ResolveFxPlayer()
+        {
+            if (_fxPlayerProbe != null) return _fxPlayerProbe;
+            float now = Time.time;
+            if (now < _fxPlayerProbeRetry) return null;
+            _fxPlayerProbeRetry = now + 0.5f;
+            Camera cam = Camera.main;
+            if (cam != null && cam.transform != null && cam.transform.parent != null) _fxPlayerProbe = cam.transform.parent;
+            return _fxPlayerProbe;
         }
 
         /// <summary>One reconciliation pass (Update calls this; tests / EditMode call it directly). Never throws.</summary>

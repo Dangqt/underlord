@@ -220,7 +220,7 @@ namespace Underlord.UI
         {
             Instance = this;
             UIScreenStack.Register(this);
-            if (!_visible && _panelRoot != null) SetActiveSafe(_panelRoot, false);
+            if (!_visible && _panelRoot != null) UiTransition.Deactivate(_panelRoot);
         }
 
         private void OnDisable()
@@ -231,7 +231,7 @@ namespace Underlord.UI
             UnbindButtons();
             ReleaseTimeScale();
             UIScreenStack.Unregister(this);
-            if (_panelRoot != null) SetActiveSafe(_panelRoot, false);
+            if (_panelRoot != null) UiTransition.Deactivate(_panelRoot);
             if (Instance == this) Instance = null;
         }
 
@@ -275,7 +275,7 @@ namespace Underlord.UI
             _selected = ConfirmFormat.DefaultSelected(request);
             _visible = true;
             AcquireTimeScale();
-            SetActiveSafe(_panelRoot, true);
+            UiTransition.Activate(_panelRoot);
             ApplyTexts();
             UIScreenStack.Sync(this);
             return true;
@@ -302,7 +302,7 @@ namespace Underlord.UI
             _request = default(ConfirmRequest);
             Answer = confirmed;
             ReleaseTimeScale();
-            if (_panelRoot != null) SetActiveSafe(_panelRoot, false);
+            if (_panelRoot != null) UiTransition.Deactivate(_panelRoot);
             ClosedFrame = Time.frameCount;
             UIScreenStack.Sync(this);
 
@@ -487,7 +487,7 @@ namespace Underlord.UI
             _rowActions = null;
             _buttonsBound = false;
             BindButtons();
-            SetActiveSafe(_panelRoot, false);
+            UiTransition.Deactivate(_panelRoot);
         }
 
         private void EnsureUi()

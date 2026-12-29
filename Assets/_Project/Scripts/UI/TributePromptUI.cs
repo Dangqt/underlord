@@ -211,7 +211,7 @@ namespace Underlord.UI
             IsVisible = false;
             ReleaseTimeScale();
             UIScreenStack.Unregister(this);
-            if (_root != null && _root.gameObject.activeSelf) _root.gameObject.SetActive(false);
+            if (_root != null) { UiTransition.Hide(_root.gameObject); if (_root.gameObject.activeSelf) _root.gameObject.SetActive(false); }
             if (ReferenceEquals(Instance, this)) Instance = null;
         }
 
@@ -264,7 +264,7 @@ namespace Underlord.UI
             _resolved = false;
             LastClosedSnoozed = false;
             IsVisible = true;
-            if (!_root.gameObject.activeSelf) _root.gameObject.SetActive(true);
+            if (!_root.gameObject.activeSelf) { _root.gameObject.SetActive(true); UiTransition.Show(_root.gameObject, _panel); }
             AcquireTimeScale();
             Apply();
             UIScreenStack.Sync(this);
@@ -397,7 +397,7 @@ namespace Underlord.UI
             IsVisible = false;
             LastClosedSnoozed = wasOpen && !_resolved;
             _resolved = false;
-            if (_root != null && _root.gameObject.activeSelf) _root.gameObject.SetActive(false);
+            if (_root != null) { UiTransition.Hide(_root.gameObject); if (_root.gameObject.activeSelf) _root.gameObject.SetActive(false); }
             ReleaseTimeScale();
             UIScreenStack.Sync(this);
             if (wasOpen)

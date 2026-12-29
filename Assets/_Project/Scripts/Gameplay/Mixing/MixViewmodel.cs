@@ -69,6 +69,18 @@ namespace Underlord.Gameplay
     ///   lock flash    ShakeLocked starts an unscaled flash pulse (MixFeel.Flash01, 0.45 / 0.34 / 0.42 s
     ///                 for Perfect / Good / Miss) exposed as LockFlash01 for the HUD/light pulse.
     ///
+    /// VFX hooks (Frankie's Underlord.Gameplay.VfxSpawner — one-shot Play / looping Attach; both are
+    /// no-ops when Resources/VFX/<name> is missing, and VfxSpawner itself is null-safe):
+    ///   pour splash   rising edge of MixStation.Pouring -> VfxSpawner.Play("VFX_PourSplash", pour point
+    ///                 world position) ONCE per pour (not every frame): the pour point is streamRoot.position
+    ///                 when wired, else bottleRoot.position, else this transform + forward * 0.45 m.
+    ///   still steam   rising edge of the minigame window (state BaseLoaded / Adding / Shaking / first
+    ///                 readyHoldSeconds of Ready) -> VfxSpawner.Attach("VFX_StillSteam", station.transform,
+    ///                 (0, 1.45, 0), 1, stillSteamLifetimeSeconds) ONCE per window, only when station != null.
+    ///                 The attach lifetime is stillSteamLifetimeSeconds (serialized, default 15 s = a normal
+    ///                 pour + shake round + margin) so the looping steam ends on its own when the window
+    ///                 closes; lifetime 0 would leave it on the station until the station is destroyed.
+    ///
     /// Null-safe: every reference is optional and skipped when missing; with no station the
     /// viewmodel behaves as if the station were Empty. Station events are subscribed in
     /// OnEnable / unsubscribed in OnDisable, and synced again on each Update so a station
@@ -120,6 +132,10 @@ namespace Underlord.Gameplay
         [SerializeField] private float focusFov = 52f;
         [SerializeField] private float fovBlendSeconds = 0.2f;
 
+        [Header("VFX (VfxSpawner; missing Resources/VFX prefabs are silent no-ops)")]
+        [Tooltip("Seconds the VFX_StillSteam attach lives after the minigame window opens (one attach per window; 0 = until the station is destroyed).")]
+        [SerializeField] private float stillSteamLifetimeSeconds = 15f;
+
         [Header("Shake burst (on ShakeLocked)")]
         [SerializeField] private float shakeBurstSeconds = 0.35f;
         [SerializeField] private float shakeBurstAmplitude = 0.04f;
@@ -155,6 +171,14 @@ namespace Underlord.Gameplay
         private bool _pourLoopPlaying;
         private float _pourPitchDropUntil;
         private MixStation _subscribedStation;
+
+        // VFX hooks (view only; rising-edge latches so Play / Attach fire once per pour / window)
+        public const string PourSplashVfxName = "VFX_PourSplash";
+        public const string StillSteamVfxName = "VFX_StillSteam";
+        public const float StillSteamHeight = 1.45f;
+        private static readonly Vector3 StillSteamLocalOffset = new Vector3(0f, StillSteamHeight, 0f);
+        private bool _pourSplashLatched;
+        private bool _stillSteamLatched;
 
         // tactile polish state (view only)
         private Renderer[] _tintRenderers;
@@ -207,6 +231,8 @@ namespace Underlord.Gameplay
             _sway01 = 0f;
             _swayTime = 0f;
             ApplyBottleVisibility(false);
+            _pourSplashLatched = false;
+            _stillSteamLatched = false;
         }
 
         private void OnDestroy()
@@ -260,6 +286,9 @@ namespace Underlord.Gameplay
             // Renderers + quality light off, runtime rig root inactive -> nothing at the spawn / under
             // a pause menu, no stray light. Re-enabled the frame the window opens (it then rises in).
             ApplyBottleVisibility(windowOpen || _window01 > 0.0001f);
+
+            // ---- VFX hooks (one-shot on the rising edges only; VfxSpawner no-ops when the prefab is absent)
+            UpdateVfxHooks(pouring, windowOpen);
 
             // Optional camera FOV nudge toward the still while the minigame window is open. The PlayerController owns
             // Camera.fieldOfView (single writer): send the eased zoom as an additive relative offset (focusFov - restingFov,
@@ -829,6 +858,37 @@ namespace Underlord.Gameplay
             if (_activeApplied && lastState == active) return;
             lastState = active;
             if (target.gameObject != null) target.gameObject.SetActive(active);
+        }
+
+        // ------------------------------------------------------------------ VFX hooks
+
+        /// <summary>
+        /// VfxSpawner calls on the rising edges: VFX_PourSplash once per pour (Play at the pour point),
+        /// VFX_StillSteam once per minigame window (Attach to the station at (0, 1.45, 0), lifetime
+        /// stillSteamLifetimeSeconds). Missing prefabs / no station are skipped (VfxSpawner is null-safe
+        /// for missing Resources/VFX/&lt;name&gt; prefabs, station == null skips the steam attach).
+        /// </summary>
+        private void UpdateVfxHooks(bool pouring, bool windowOpen)
+        {
+            if (pouring && !_pourSplashLatched)
+            {
+                VfxSpawner.Play(PourSplashVfxName, PourSplashWorldPosition());
+            }
+            _pourSplashLatched = pouring;
+
+            if (windowOpen && !_stillSteamLatched && station != null)
+            {
+                VfxSpawner.Attach(StillSteamVfxName, station.transform, StillSteamLocalOffset, 1f, stillSteamLifetimeSeconds);
+            }
+            _stillSteamLatched = windowOpen;
+        }
+
+        /// <summary>World position the pour splash plays at: the stream mesh when wired, else the bottle root, else 0.45 m ahead of the viewmodel.</summary>
+        private Vector3 PourSplashWorldPosition()
+        {
+            if (streamRoot != null) return streamRoot.position;
+            if (bottleRoot != null) return bottleRoot.position;
+            return transform.position + transform.forward * 0.45f;
         }
 
         private void UpdatePourAudio(bool pouring, float fill01)

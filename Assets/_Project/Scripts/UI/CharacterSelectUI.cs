@@ -259,7 +259,7 @@ namespace Underlord.UI
             GameEvents.OnStateReplaced -= HandleStateReplaced;
             UnbindButtons();
             IsVisible = false;
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
             HidePreview();
         }
 
@@ -335,7 +335,7 @@ namespace Underlord.UI
             _selectedId = loaded ? EnsureSelection() : "";
             if (panelRoot == null) return;
             IsVisible = true;
-            SetActiveSafe(panelRoot, true);
+            UiTransition.Activate(panelRoot);
             Refresh();
         }
 
@@ -343,7 +343,7 @@ namespace Underlord.UI
         public void Close()
         {
             IsVisible = false;
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
             HidePreview();
         }
 
@@ -735,7 +735,7 @@ namespace Underlord.UI
             backButton = back;
             backLabel = backText;
             BindButtons();
-            if (!IsVisible) SetActiveSafe(panelRoot, false);
+            if (!IsVisible) UiTransition.Deactivate(panelRoot);
         }
 
         /// <summary>Binds one column (0 O'Kane, 1 Beaumont, 2 Halloran): root, header and up to 7 row roots / texts / buttons.</summary>
@@ -946,7 +946,7 @@ namespace Underlord.UI
 
             _runtimeBuilt = true;
             BindButtons();
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void SetRowSlot(int column, int row, GameObject root, Text text, Button button)

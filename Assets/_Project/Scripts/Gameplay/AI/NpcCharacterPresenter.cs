@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using Underlord.Core;
 using Underlord.Gameplay.Characters;
 using UnityEngine;
 
@@ -46,11 +49,28 @@ namespace Underlord.Gameplay
     ///   CharacterAssembler.Spawn(BuildCustomModelRecipe(...)) — a Customer base recipe that only
     ///   carries ModelKey = the fixed key, DisplayName = customDisplayName and the optional height
     ///   (clamped 1.50-1.95; 0 keeps the 1.76 m default for the capsule / HeadAnchor sizing). The
-    ///   model is static (root Body + Head, 2 renderers — no walk animator) and its colours are baked
+    ///   model is static (root Body + Head, 2 renderers — the assembler adds no walk animator; the
+    ///   presence layer may add an inert one lazily) and its colours are baked
     ///   in the FBX (nothing to paint); DefaultHeight("Char_*") is 0 so it renders at scale 1 (its
     ///   authored height). A key with no imported model falls back to the procedural Customer body
     ///   (same as every other missing model). Programmatic: ConfigureCustomModel(...).
     ///   Precedence: customModelKey > useCustomRecipe > preset.
+    ///
+    /// Presence layer (alive NPCs - player look-at + gestures + shop sale reaction):
+    ///   The presenter lazily resolves the CharacterWalkAnimator on its character body (adding one
+    ///   when the body has none yet) and drives it through the pure NpcPresenceRules:
+    ///     - look-at: player within 4.5 m -> SetLookAtTarget(player); released beyond 5.5 m
+    ///       (hysteresis) or on disable -> ClearLookAtTarget(). Head/torso only - the brain /
+    ///       face-player yaw turn is untouched.
+    ///     - sale: one static hook per active SalePoint (Sold is an instance event); the Shopkeeper
+    ///       preset within 8 m of the serve position, else the nearest presenter within 8 m, plays
+    ///       PlayGesture("sale") once.
+    ///     - dialogue: while this object's DialogueRunner.IsOpen, PlayGesture("talk") every ~1.4 s
+    ///       (phase-staggered per instance, waits for a playing gesture to finish).
+    ///     - greet: player's first step inside 3.0 m (exit 3.4 m) -> PlayGesture("wave"), at most
+    ///       once per 20 s.
+    ///   presenceAnimation / greetPlayer toggle the layer; view-only, no Core writes, no per-frame
+    ///   allocations; everything is null-safe and inert when the body has no animatable parts.
     /// </summary>
     public sealed class NpcCharacterPresenter : MonoBehaviour
     {
@@ -86,9 +106,37 @@ namespace Underlord.Gameplay
         [Tooltip("Degrees per second of the smooth face-the-player turn.")]
         [SerializeField] private float faceTurnSpeedDeg = 300f;
 
+        [Header("Presence animation (look-at + gestures; CharacterWalkAnimator on the body)")]
+        [Tooltip("When set, the NPC looks at a nearby player (starts within ~4.5 m, released past ~5.5 m), speaks with a 'talk' gesture while its DialogueRunner is open and plays 'sale' when a nearby SalePoint completes a sale.")]
+        [SerializeField] private bool presenceAnimation = true;
+        [Tooltip("Wave once when the player first comes within ~3 m (at most once every ~20 s).")]
+        [SerializeField] private bool greetPlayer = true;
+
         private ProceduralCharacter _character;
         private NpcBrain _brain;
         private bool _brainResolved;
+
+        // --- presence layer (view only; reset on disable)
+        private CharacterWalkAnimator _animator;
+        private ProceduralCharacter _animatorOwner;
+        private DialogueRunner _dialogue;
+        private bool _dialogueLookupDone;
+        private float _nextDialogueLookupAt;
+        private Transform _lookTarget;
+        private CharacterWalkAnimator _lookAnimator;
+        private bool _lookingAtPlayer;
+        private bool _playerNear;
+        private float _lastGreetAt = -NpcPresenceRules.GreetCooldownSeconds;
+        private float _nextTalkAt;
+        private bool _talking;
+        private int _instanceKey;
+        private static int _nextInstanceKey;
+
+        private static readonly List<NpcCharacterPresenter> ActivePresenters = new List<NpcCharacterPresenter>();
+        private static readonly List<SalePoint> SalePointHooks = new List<SalePoint>();
+        private static readonly List<Action<SaleResult>> SalePointHandlers = new List<Action<SaleResult>>();
+        private static float _nextSaleScanAt;
+        private static int _lastSaleScanFrame = -1;
 
         /// <summary>Preset this presenter builds (used when UseCustomRecipe is false).</summary>
         public NpcCharacterPreset Preset { get { return preset; } }
@@ -110,6 +158,15 @@ namespace Underlord.Gameplay
 
         /// <summary>True when the presenter builds the fixed model key <see cref="CustomModelKey"/> (NPC bonds, Char_* models).</summary>
         public bool UseCustomModel { get { return !string.IsNullOrEmpty(customModelKey); } }
+
+        /// <summary>True while the body is looking at the player (CharacterWalkAnimator look-at).</summary>
+        public bool IsLookingAtPlayer { get { return _lookingAtPlayer; } }
+
+        /// <summary>True while an open DialogueRunner on this object drives the "talk" gesture loop.</summary>
+        public bool IsTalking { get { return _talking; } }
+
+        /// <summary>True when the presence layer (look-at + gestures) is enabled on this presenter.</summary>
+        public bool PresenceEnabled { get { return presenceAnimation; } }
 
         /// <summary>Display name of the preset ("Darlene", "Randy", "Shopkeeper", "Rosa").</summary>
         public static string DisplayNameFor(NpcCharacterPreset which)
@@ -205,13 +262,69 @@ namespace Underlord.Gameplay
             EnsureCharacter();
         }
 
+        private void OnEnable()
+        {
+            if (!ActivePresenters.Contains(this)) ActivePresenters.Add(this);
+            _instanceKey = ++_nextInstanceKey;
+            _playerNear = false;
+            _talking = false;
+            if (ActivePresenters.Count == 1)
+            {
+                _nextSaleScanAt = 0f;
+                _lastSaleScanFrame = -1;
+            }
+        }
+
+        private void OnDisable()
+        {
+            ActivePresenters.Remove(this);
+            ClearLookAt();
+            _talking = false;
+            _playerNear = false;
+            _dialogueLookupDone = false;
+            if (ActivePresenters.Count == 0) UnhookAllSalePoints();
+        }
+
         /// <summary>
-        /// Standing presence for dialogue NPCs without a brain (Randy, Shopkeeper, Rosa, the
-        /// recruits): turn the root smoothly toward a nearby player (shortest arc at
-        /// faceTurnSpeedDeg, yaw only). Cheap: one cached brain check, one planar distance test.
-        /// The presenter never moves the root; a brain on the same object (Darlene) owns facing.
+        /// Per-frame presence tick (no allocations, no scene lookups): one planar distance² to the
+        /// player, then the pure NpcPresenceRules decisions drive the look-at target, the dialogue
+        /// talk loop and the greet wave. Sale gestures arrive through the static SalePoint hook
+        /// (HandleSale), never from here. The face-player turn below is the legacy standing
+        /// presence for brain-less dialogue NPCs (Randy, Shopkeeper, Rosa, the recruits): turn the
+        /// root smoothly toward a nearby player (shortest arc at faceTurnSpeedDeg, yaw only). The
+        /// presenter never moves the root; a brain on the same object (Darlene) owns facing.
         /// </summary>
         private void Update()
+        {
+            Transform player = NpcPlayerProbe.Player;
+            float distSq = float.PositiveInfinity;
+            if (player != null)
+            {
+                Vector3 pp = player.position;
+                Vector3 sp = transform.position;
+                distSq = NpcPresenceRules.PlanarDistanceSqr(pp.x, pp.z, sp.x, sp.z);
+            }
+            float now = Time.time;
+
+            if (presenceAnimation)
+            {
+                RefreshSaleHooks(now);
+                UpdateLookAt(player, distSq);
+                UpdateDialogue(now);
+                if (greetPlayer) UpdateGreet(distSq, now);
+                else _playerNear = false;
+            }
+            else
+            {
+                if (_lookingAtPlayer || _lookTarget != null) ClearLookAt();
+                _talking = false;
+                _playerNear = false;
+            }
+
+            UpdateFacePlayer(player, distSq);
+        }
+
+        private void UpdateFacePlayer(Transform player, float distSq)
         {
             if (!facePlayerInRange) return;
             if (!_brainResolved)
@@ -220,15 +333,198 @@ namespace Underlord.Gameplay
                 _brain = GetComponent<NpcBrain>();
             }
             if (_brain != null) return;
-            Transform player = NpcPlayerProbe.Player;
             if (player == null) return;
+            if (distSq > facePlayerRange * facePlayerRange || distSq < 0.0001f) return;
             float dx = player.position.x - transform.position.x;
             float dz = player.position.z - transform.position.z;
-            float sqr = dx * dx + dz * dz;
-            if (sqr > facePlayerRange * facePlayerRange || sqr < 0.0001f) return;
             float target = NpcMovementRules.YawToward(0f, 0f, dx, dz);
             float next = NpcMovementRules.TurnStep(transform.eulerAngles.y, target, faceTurnSpeedDeg, Time.deltaTime);
             transform.rotation = Quaternion.Euler(0f, next, 0f);
+        }
+
+        // ------------------------------------------------------------------ presence layer
+
+        /// <summary>
+        /// The body's CharacterWalkAnimator (walk + alive-NPC look-at / gestures). Resolved lazily
+        /// through ProceduralCharacter.EnsureWalkAnimator, which returns the animator attached at
+        /// build time (limb models) or adds and configures one on the character GameObject (static
+        /// FBX / procedural fallback; single instance by [DisallowMultipleComponent]); null for the
+        /// playable body or before the character is built. Re-resolved when the body or its
+        /// animator was replaced.
+        /// </summary>
+        private CharacterWalkAnimator ResolveAnimator()
+        {
+            ProceduralCharacter ch = _character;
+            if (ch == null) return null;
+            if (_animator != null && _animatorOwner == ch) return _animator;
+            _animatorOwner = ch;
+            _animator = ch.EnsureWalkAnimator();
+            return _animator;
+        }
+
+        private void ClearLookAt()
+        {
+            _lookTarget = null;
+            _lookAnimator = null;
+            _lookingAtPlayer = false;
+            if (_animator != null) _animator.ClearLookAtTarget();
+        }
+
+        private void UpdateLookAt(Transform player, float distSq)
+        {
+            bool shouldLook = player != null && NpcPresenceRules.ShouldLookAt(_lookingAtPlayer, distSq);
+            if (!shouldLook)
+            {
+                if (_lookingAtPlayer || _lookTarget != null) ClearLookAt();
+                return;
+            }
+            CharacterWalkAnimator anim = ResolveAnimator();
+            if (anim == null)
+            {
+                _lookTarget = null;
+                _lookAnimator = null;
+                _lookingAtPlayer = false;
+                return;
+            }
+            if (_lookingAtPlayer && _lookTarget == player && _lookAnimator == anim) return; // already bound to this animator
+            anim.SetLookAtTarget(player);
+            _lookTarget = player;
+            _lookAnimator = anim;
+            _lookingAtPlayer = true;
+        }
+
+        private DialogueRunner ResolveDialogueRunner(float now)
+        {
+            if (_dialogue != null) return _dialogue;
+            if (_dialogueLookupDone && now < _nextDialogueLookupAt) return null;
+            _dialogueLookupDone = true;
+            _nextDialogueLookupAt = now + NpcPresenceRules.RetrySeconds;
+            _dialogue = GetComponent<DialogueRunner>();
+            return _dialogue;
+        }
+
+        private void UpdateDialogue(float now)
+        {
+            DialogueRunner runner = ResolveDialogueRunner(now);
+            bool open = runner != null && runner.IsOpen;
+            if (!open)
+            {
+                _talking = false;
+                return;
+            }
+            if (!_talking)
+            {
+                _talking = true;
+                float stagger = NpcPresenceRules.TalkStaggerSeconds(_instanceKey, NpcPresenceRules.TalkGesturePeriodSeconds);
+                _nextTalkAt = NpcPresenceRules.OpenTalkSchedule(now, stagger, NpcPresenceRules.TalkGesturePeriodSeconds);
+            }
+            if (!NpcPresenceRules.ShouldTalk(open, now, _nextTalkAt)) return;
+            CharacterWalkAnimator anim = ResolveAnimator();
+            if (anim == null) return;
+            if (anim.IsPlayingGesture) return; // let the current gesture finish; the talk tick stays due
+            anim.PlayGesture(NpcPresenceRules.TalkGestureKind);
+            _nextTalkAt = NpcPresenceRules.NextTalkTime(now, _nextTalkAt, NpcPresenceRules.TalkGesturePeriodSeconds);
+        }
+
+        private void UpdateGreet(float distSq, float now)
+        {
+            bool wasNear = _playerNear;
+            _playerNear = NpcPresenceRules.IsNearForGreet(wasNear, distSq);
+            if (!_playerNear) return;
+            DialogueRunner runner = _dialogue;
+            bool dialogueOpen = runner != null && runner.IsOpen;
+            CharacterWalkAnimator anim = ResolveAnimator();
+            bool playing = anim != null && anim.IsPlayingGesture;
+            if (!NpcPresenceRules.ShouldGreet(wasNear, dialogueOpen, playing, distSq, now - _lastGreetAt)) return;
+            if (anim == null) return;
+            anim.PlayGesture(NpcPresenceRules.GreetGestureKind);
+            _lastGreetAt = now;
+        }
+
+        private bool IsShopkeeperPreset
+        {
+            get { return NpcPresenceRules.IsShopkeeperPreset(preset == NpcCharacterPreset.Shopkeeper, useCustomRecipe, UseCustomModel); }
+        }
+
+        // --- shop sale broadcast (SalePoint.Sold is an instance event: one static hook per active SalePoint)
+
+        private static void RefreshSaleHooks(float now)
+        {
+            if (ActivePresenters.Count == 0) return;
+            if (Time.frameCount == _lastSaleScanFrame) return;
+            _lastSaleScanFrame = Time.frameCount;
+            if (now < _nextSaleScanAt) return;
+            _nextSaleScanAt = now + NpcPresenceRules.RetrySeconds;
+
+            for (int i = SalePointHooks.Count - 1; i >= 0; i--)
+            {
+                if (SalePointHooks[i] != null) continue;
+                SalePointHooks.RemoveAt(i);
+                SalePointHandlers.RemoveAt(i);
+            }
+            SalePoint[] found = FindObjectsByType<SalePoint>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < found.Length; i++)
+            {
+                SalePoint sp = found[i];
+                if (sp == null || SalePointHooks.Contains(sp)) continue;
+                SalePoint captured = sp;
+                Action<SaleResult> handler = delegate(SaleResult result) { HandleSale(captured, result); };
+                SalePointHooks.Add(captured);
+                SalePointHandlers.Add(handler);
+                captured.Sold += handler;
+            }
+        }
+
+        private static void UnhookAllSalePoints()
+        {
+            for (int i = 0; i < SalePointHooks.Count; i++)
+            {
+                SalePoint sp = SalePointHooks[i];
+                if (sp != null) sp.Sold -= SalePointHandlers[i];
+            }
+            SalePointHooks.Clear();
+            SalePointHandlers.Clear();
+            _nextSaleScanAt = 0f;
+            _lastSaleScanFrame = -1;
+        }
+
+        /// <summary>
+        /// A sale completed at <paramref name="point"/>: the best presenter within 8 m of the
+        /// serve position (Shopkeeper preset first inside the range, else the nearest) plays its
+        /// "sale" gesture once. Event-driven - never called from Update.
+        /// </summary>
+        private static void HandleSale(SalePoint point, SaleResult result)
+        {
+            if (result != null && !result.success) return;
+            if (ActivePresenters.Count == 0) return;
+            Vector3 at = point != null ? point.ServePosition : Vector3.zero;
+            NpcCharacterPresenter best = null;
+            bool bestShop = false;
+            float bestSq = 0f;
+            for (int i = ActivePresenters.Count - 1; i >= 0; i--)
+            {
+                NpcCharacterPresenter candidate = ActivePresenters[i];
+                if (candidate == null)
+                {
+                    ActivePresenters.RemoveAt(i);
+                    continue;
+                }
+                if (!candidate.isActiveAndEnabled) continue;
+                Vector3 cp = candidate.transform.position;
+                float sq = NpcPresenceRules.PlanarDistanceSqr(cp.x, cp.z, at.x, at.z);
+                bool shop = candidate.IsShopkeeperPreset;
+                if (NpcPresenceRules.IsBetterSaleTarget(shop, sq, best != null, bestShop, bestSq))
+                {
+                    best = candidate;
+                    bestShop = shop;
+                    bestSq = sq;
+                }
+            }
+            if (best != null)
+            {
+                CharacterWalkAnimator anim = best.ResolveAnimator();
+                if (anim != null) anim.PlayGesture(NpcPresenceRules.SaleGestureKind);
+            }
         }
 
         /// <summary>Builds the body once (idempotent). Returns the ProceduralCharacter or null.</summary>

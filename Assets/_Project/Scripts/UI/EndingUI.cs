@@ -142,7 +142,7 @@ namespace Underlord.UI
         {
             IsVisible = false;
             _endingId = "";
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void OnEnable()
@@ -171,7 +171,7 @@ namespace Underlord.UI
             UnbindButtons();
             IsVisible = false;
             _endingId = "";
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void Update()
@@ -216,7 +216,7 @@ namespace Underlord.UI
             _endingId = outcome;
             Fill(gm, outcome);
             IsVisible = true;
-            SetActiveSafe(panelRoot, true);
+            UiTransition.Activate(panelRoot);
         }
 
         /// <summary>Refresh only when the ending / visibility would change (4 Hz poll).</summary>
@@ -298,7 +298,7 @@ namespace Underlord.UI
             characterEpilogueText = charEpilogueBody;
             BindButtons();
             ApplyStaticText();
-            if (!IsVisible) SetActiveSafe(panelRoot, false);
+            if (!IsVisible) UiTransition.Deactivate(panelRoot);
         }
 
         // ------------------------------------------------------------------ events
@@ -416,7 +416,7 @@ namespace Underlord.UI
             CharacterEpilogueText = "";
             SetActiveSafe(characterEpilogueHeaderText != null ? characterEpilogueHeaderText.gameObject : null, false);
             SetActiveSafe(characterEpilogueText != null ? characterEpilogueText.gameObject : null, false);
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void ApplyStaticText()

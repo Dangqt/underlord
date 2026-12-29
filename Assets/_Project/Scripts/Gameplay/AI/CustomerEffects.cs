@@ -43,6 +43,16 @@ namespace Underlord.Gameplay
     ///                    at the torso; after (0.82..1): rest pose, normal motion resumes. The
     ///                    burst is non-damaging (no collider, no gameplay code) and is destroyed
     ///                    at the end of the pop and in RestoreNow / OnDisable (cleanup on despawn).
+    /// Starting-effect VFX (VfxSpawner, Resources/VFX/*; silent no-op while a prefab is absent):
+    /// a matching EffectData.id starts its prefab ONCE per Apply (never per frame):
+    ///   "big_head"  -> one-shot VFX_Effect_BigHead at the head (parented to this customer
+    ///                  root; headTransform.position, or root + 1.6 m when unwired)
+    ///   "neon_glow" -> VFX_Effect_NeonGlow attached to this customer root at the torso offset
+    ///                  NeonGlowOffset (0, 1.1, 0), lifetime NeonGlowLifetimeSeconds (6 s), and
+    ///                  stopped in RestoreNow
+    ///   "hoppy"     -> one-shot VFX_Effect_Hoppy at the feet (hopTransform.position, or root)
+    /// The ids are the Core EffectData ids seeded by CoreDataSeeder (big_head / neon_glow / hoppy).
+    ///
     /// When a Wave B visual matches, it owns hopTransform's position / rotation / scale for the
     /// duration: a hopHeight on the same EffectData is ignored (the legacy Hoppy hop stays for
     /// every other id). headScale / glowEmission still apply alongside any effect.
@@ -68,6 +78,17 @@ namespace Underlord.Gameplay
         private const string EmissionColorProperty = "_EmissionColor";
         private const string EmissionKeyword = "_EMISSION";
         private const string BurstObjectName = "UL_EffectBurst";
+
+        // Starting-effect ids (Core EffectData.id, CoreDataSeeder) and the VFX prefab wiring.
+        public const string BigHeadEffectId = "big_head";
+        public const string NeonGlowEffectId = "neon_glow";
+        public const string HoppyEffectId = "hoppy";
+        /// <summary>Local offset (torso) of the attached VFX_Effect_NeonGlow emitter on the customer root.</summary>
+        public static readonly Vector3 NeonGlowOffset = new Vector3(0f, 1.1f, 0f);
+        /// <summary>Seconds before an attached VFX_Effect_NeonGlow cleans itself up (also stopped in RestoreNow).</summary>
+        public const float NeonGlowLifetimeSeconds = 6f;
+        /// <summary>Head height above the customer root used when no headTransform is wired (metres).</summary>
+        public const float DefaultHeadHeight = 1.6f;
 
         // URP shaders used to build the cached emissive variant when no template material is assigned.
         private static readonly string[] LitShaderNames = { "Universal Render Pipeline/Lit", "Universal Render Pipeline/Simple Lit" };
@@ -123,6 +144,10 @@ namespace Underlord.Gameplay
         private float _colliderBaseRadius;
         private float _colliderBaseHeight;
         private GameObject _burst;
+
+        // Starting-effect VFX instance attached on the customer root (Neon Glow); owned here so
+        // RestoreNow / OnDisable stop it with the effect.
+        private GameObject _glowFx;
 
         /// <summary>True while an applied effect is waiting out its duration.</summary>
         public bool IsActive { get { return _active; } }
@@ -239,6 +264,7 @@ namespace Underlord.Gameplay
             _active = true;
             if (data.durationSec > 0f)
             {
+                PlayEffectFx(data);
                 _running = StartCoroutine(RunEffect(data.durationSec));
             }
             else
@@ -293,6 +319,7 @@ namespace Underlord.Gameplay
             _hopCollider = null;
 
             DestroyBurst();
+            StopEffectFx();
 
             _hasHopBase = false;
             _hopHeight = 0f;
@@ -305,6 +332,45 @@ namespace Underlord.Gameplay
         private void OnDisable()
         {
             RestoreNow();
+        }
+
+        // ------------------------------------------------------------------ starting-effect VFX
+
+        /// <summary>
+        /// Starts the VFX prefab matching the three starting EffectData ids, once per activation
+        /// (called from Apply, after the visual channels are set up). Unknown / Wave B ids are a
+        /// no-op; VfxSpawner returns null silently when its prefab is not in Resources/VFX yet.
+        /// </summary>
+        private void PlayEffectFx(EffectData data)
+        {
+            string id = data != null ? (data.id ?? "").Trim() : "";
+            if (id.Length == 0) return;
+            if (string.Equals(id, BigHeadEffectId, StringComparison.OrdinalIgnoreCase))
+            {
+                Vector3 headPos = headTransform != null ? headTransform.position : transform.position + Vector3.up * DefaultHeadHeight;
+                VfxSpawner.Play("VFX_Effect_BigHead", headPos, transform, 1f);
+            }
+            else if (string.Equals(id, NeonGlowEffectId, StringComparison.OrdinalIgnoreCase))
+            {
+                _glowFx = VfxSpawner.Attach("VFX_Effect_NeonGlow", transform, NeonGlowOffset, 1f, NeonGlowLifetimeSeconds);
+            }
+            else if (string.Equals(id, HoppyEffectId, StringComparison.OrdinalIgnoreCase))
+            {
+                Vector3 feetPos = hopTransform != null ? hopTransform.position : transform.position;
+                VfxSpawner.Play("VFX_Effect_Hoppy", feetPos, transform, 1f);
+            }
+        }
+
+        private void StopEffectFx()
+        {
+            if (_glowFx == null)
+            {
+                _glowFx = null;
+                return;
+            }
+            GameObject fx = _glowFx;
+            _glowFx = null;
+            VfxSpawner.Stop(fx);
         }
 
         // ------------------------------------------------------------------ Wave B motion

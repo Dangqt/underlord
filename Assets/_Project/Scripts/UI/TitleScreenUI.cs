@@ -160,7 +160,7 @@ namespace Underlord.UI
             BindButtons();
             ApplyStaticText();
             IsShown = false;
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void Start()
@@ -172,7 +172,7 @@ namespace Underlord.UI
             if (!showOnStart || !HasRequiredRefs())
             {
                 IsShown = false;
-                SetActiveSafe(panelRoot, false);
+                UiTransition.Deactivate(panelRoot);
                 return;
             }
             Show();
@@ -182,7 +182,7 @@ namespace Underlord.UI
         {
             UnbindButtons();
             IsShown = false;
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         private void Update()
@@ -241,7 +241,7 @@ namespace Underlord.UI
             if (!HasRequiredRefs())
             {
                 IsShown = false;
-                SetActiveSafe(panelRoot, false);
+                UiTransition.Deactivate(panelRoot);
                 return;
             }
             EnsureMenu();
@@ -264,7 +264,7 @@ namespace Underlord.UI
             _feedbackOk = true;
             Refresh();
             IsShown = true;
-            SetActiveSafe(panelRoot, true);
+            UiTransition.Activate(panelRoot);
         }
 
         /// <summary>
@@ -275,7 +275,7 @@ namespace Underlord.UI
         {
             bool wasShown = IsShown;
             IsShown = false;
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
             if (!wasShown) return;
             Action handler = Dismissed;
             if (handler != null) handler();
@@ -425,7 +425,7 @@ namespace Underlord.UI
                 // Dismissed (the run has not started yet); CharacterSelectUI.ConfirmSelected
                 // calls GameManager.NewGame(characterId).
                 IsShown = false;
-                SetActiveSafe(panelRoot, false);
+                UiTransition.Deactivate(panelRoot);
                 characterSelect.Open();
                 return true;
             }

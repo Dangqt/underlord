@@ -141,7 +141,7 @@ namespace Underlord.UI
         {
             Subscribe();
             UIScreenStack.Register(this);
-            SetActiveSafe(_panel, false);
+            UiTransition.Deactivate(_panel);
         }
 
         private void OnDisable()
@@ -219,7 +219,7 @@ namespace Underlord.UI
             _state.Open(k, container != null ? container.id : "", hotbarSlots, containerSlots);
             IsOpen = true;
             if (!runActive) _state.SetFeedback(ContainerScreenFormat.NoRunActive, true);
-            SetActiveSafe(_panel, true);
+            UiTransition.Activate(_panel);
             UIScreenStack.Sync(this);
             Refresh();
         }
@@ -281,7 +281,7 @@ namespace Underlord.UI
         {
             _state.Close();
             IsOpen = false;
-            SetActiveSafe(_panel, false);
+            UiTransition.Deactivate(_panel);
             UIScreenStack.Sync(this);
         }
 

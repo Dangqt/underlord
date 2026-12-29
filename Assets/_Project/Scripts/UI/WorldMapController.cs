@@ -226,7 +226,7 @@ namespace Underlord.UI
             ApplyStaticText();
             if (!IsOpen)
             {
-                SetActiveSafe(panelRoot, false);
+                UiTransition.Deactivate(panelRoot);
                 SetError("");
             }
             Refresh();
@@ -381,7 +381,7 @@ namespace Underlord.UI
             _cityViewScroll = 0;
             SetError("");
             _selected = DefaultSelection(GameManager.Instance);
-            SetActiveSafe(panelRoot, true);
+            UiTransition.Activate(panelRoot);
             Refresh();
         }
 
@@ -392,7 +392,7 @@ namespace Underlord.UI
             _cityView = false;
             _cityViewScroll = 0;
             SetError("");
-            if (panelRoot != null) SetActiveSafe(panelRoot, false);
+            if (panelRoot != null) UiTransition.Deactivate(panelRoot);
         }
 
         /// <summary>Toggles the map open/closed.</summary>

@@ -24,12 +24,17 @@
     <!-- Real Wave A hands-loop interactables + their pure formatter. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Interactables/Hands/*.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/HandsPromptFormat.cs" />
+    <!-- VFX spawner static helper (Presentation/VfxSpawner.cs): Play/Attach/Has/Stop/ClearCache contract + TributeDirector hook. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Presentation/VfxSpawner.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/InvestigationProbe.cs" />
     <!-- Real ticker + pure report formatter. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/WorldTicker.cs" />
     <!-- Pure Wave B effect timeline (EffectMotion.cs, BCL only) for the numeric timeline tests. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/EffectMotion.cs" />
     <!-- Pure NPC movement decisions (NpcMovementRules.cs, BCL only): turning, idle look, yield, side-step, queue gap. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/NpcMovementRules.cs" />
+    <!-- Pure alive-NPC presence decisions (NpcPresenceRules.cs, BCL only): look-at hysteresis, greet edge, talk cadence, sale target pick. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/NpcPresenceRules.cs" />
     <!-- Real MinigameDirector (H-16 production station chains; Core minigame engines are compiled via Core/Sim/**). -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Minigames/MinigameDirector.cs" />
     <!-- Pure demanding-regular state machine (system 4, DemandingCustomerDirector; no Unity types). -->

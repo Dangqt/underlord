@@ -280,7 +280,7 @@ namespace Underlord.UI
             UIScreenStack.Register(this);
             GameEvents.OnStateReplaced += HandleStateReplaced;
             GameEvents.OnWorldEvent += HandleWorldEvent;
-            if (!IsVisible) SetActiveSafe(_panelRoot, false);
+            if (!IsVisible) UiTransition.Deactivate(_panelRoot);
         }
 
         private void OnDisable()
@@ -293,7 +293,7 @@ namespace Underlord.UI
             _feedbackTone = FeedbackNone;
             ReleaseTimeScale();
             UIScreenStack.Unregister(this);
-            SetActiveSafe(_panelRoot, false);
+            UiTransition.Deactivate(_panelRoot);
             if (Instance == this) Instance = null;
         }
 
@@ -348,7 +348,7 @@ namespace Underlord.UI
             ClampSelection();
             IsVisible = true;
             AcquireTimeScale();
-            SetActiveSafe(_panelRoot, true);
+            UiTransition.Activate(_panelRoot);
             ApplyWidgets();
             UIScreenStack.Sync(this);
             return true;
@@ -362,7 +362,7 @@ namespace Underlord.UI
             _feedback = "";
             _feedbackTone = FeedbackNone;
             ReleaseTimeScale();
-            if (_panelRoot != null) SetActiveSafe(_panelRoot, false);
+            if (_panelRoot != null) UiTransition.Deactivate(_panelRoot);
             if (!wasOpen) return;
             UIScreenStack.Sync(this);
             Action closed = OnClosed;
@@ -927,7 +927,7 @@ namespace Underlord.UI
             _runtimeBuilt = true;
             _buttonsBound = false;
             BindButtons();
-            SetActiveSafe(_panelRoot, false);
+            UiTransition.Deactivate(_panelRoot);
         }
 
         private static Image MakeTopLeftImage(Transform parent, string name, Sprite sprite, Color color, float x, float y, float w, float h, bool raycast)

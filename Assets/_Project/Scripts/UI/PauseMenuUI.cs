@@ -202,7 +202,7 @@ namespace Underlord.UI
             Instance = this;
             BindButtons();
             UIScreenStack.Register(this);
-            if (!IsVisible) SetActiveSafe(panelRoot, false);
+            if (!IsVisible) UiTransition.Deactivate(panelRoot);
         }
 
         private void OnDisable()
@@ -212,7 +212,7 @@ namespace Underlord.UI
             _feedback = "";
             ReleaseTimeScale();
             UIScreenStack.Unregister(this);
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
             if (Instance == this) Instance = null;
         }
 
@@ -402,7 +402,7 @@ namespace Underlord.UI
                 UIScreenStack.ExternalTimeScaleOwner = true;   // this component holds Time.timeScale (stack must not fight it)
                 Time.timeScale = 0f;
             }
-            SetActiveSafe(panelRoot, true);
+            UiTransition.Activate(panelRoot);
             Refresh();
             UIScreenStack.Sync(this);
             return true;
@@ -415,7 +415,7 @@ namespace Underlord.UI
             _feedback = "";
             _feedbackMuted = false;
             ReleaseTimeScale();
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
             UIScreenStack.Sync(this);
         }
 
@@ -632,7 +632,7 @@ namespace Underlord.UI
             _rowActions = null;
             _buttonsBound = false;
             BindButtons();
-            if (!IsVisible) SetActiveSafe(panelRoot, false);
+            if (!IsVisible) UiTransition.Deactivate(panelRoot);
         }
 
         /// <summary>True once the runtime panel was built by BuildRuntimePanel (tests / builder read-out).</summary>
@@ -707,7 +707,7 @@ namespace Underlord.UI
             _rowActions = null;
             _buttonsBound = false;
             BindButtons();
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
         }
 
         // ------------------------------------------------------------------ internals

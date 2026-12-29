@@ -319,19 +319,37 @@ namespace Underlord.CharacterVerifier
             float amp = rig.animator.Amplitude;
             float swing = 28f * amp * (float)Math.Sin(phase);
 
+            // alive-NPC layer: idle terms are scaled by (1 - amplitude); phase offset 0 (1-arg Configure)
+            float idleW = 1f - amp;
+            float theta = CharacterAnimRules.BreathOmega * 0.05f;
+            float idleArm = CharacterAnimRules.ArmIdleSwayDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.ArmIdleLag);
+            float idleArmOut = CharacterAnimRules.ArmIdleOutDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.ArmIdleLag);
+            float chestPitch = CharacterAnimRules.ChestPitchDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.ChestPitchPhase);
+            float chestRoll = CharacterAnimRules.ChestRollDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.ChestRollPhase);
+            float chestYaw = CharacterAnimRules.ChestYawDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.ChestYawPhase);
+
             AngleNear(rig.legL.localRotation, baseLegL * Quaternion.Euler(swing, 0f, 0f), 0.1f, "LegL = rest rotation * swing");
-            AngleNear(rig.armR.localRotation, baseArmR * Quaternion.Euler(swing * 0.65f, 0f, 0f), 0.1f, "ArmR = rest rotation * swing");
-            AngleNear(rig.model.localRotation, baseModelRot * Quaternion.Euler(3.5f * amp, 0f, 0f), 0.1f, "Model rotation = rest * lean");
+            AngleNear(rig.armR.localRotation, baseArmR * Quaternion.Euler(swing * 0.65f - idleArm, 0f, idleArmOut), 0.1f, "ArmR = rest rotation * (walk swing + idle sway)");
+            AngleNear(rig.model.localRotation, baseModelRot * Quaternion.Euler(3.5f * amp + chestPitch, chestYaw, chestRoll), 0.15f, "Model rotation = rest * (lean + chest sway)");
 
             double bob = 0.035 * amp * (0.5 - 0.5 * Math.Cos(2.0 * phase));
-            double breath = (1.0 - amp) * 0.006 * Math.Sin(0.05 * 1.6);
-            NearVec(rig.model.localPosition, baseModelPos + new Vector3(0f, (float)(bob + breath), 0f), 2e-4f, "Model position = rest + bob + breath");
+            float breath = CharacterAnimRules.BreathOffset(0.05f, 0f, CharacterAnimRules.LimbedChestBreathMeters) * idleW;
+            NearVec(rig.model.localPosition, baseModelPos + new Vector3(0f, (float)bob + breath, 0f), 2e-4f, "Model position = rest + bob + limb-rig breath");
+            Transform head = CharacterWalkAnimator.FindDeep(rig.model, "Head");
+            float headBob = CharacterAnimRules.HeadBobMeters * idleW * (float)Math.Sin(theta + CharacterAnimRules.HeadBobLag);
+            Near(head.localPosition.y, 1.40f + headBob, 1e-4f, "Head y = rest + idle head bob");
+            AngleNear(head.localRotation, Quaternion.Euler(
+                CharacterAnimRules.HeadPitchDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.HeadPitchPhase),
+                CharacterAnimRules.HeadYawDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.HeadYawPhase),
+                CharacterAnimRules.HeadRollDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.HeadRollPhase)), 0.1f, "Head micro sway at partial amplitude");
 
             rig.animator.ResetPose();
             AngleNear(rig.legL.localRotation, baseLegL, 0.01f, "ResetPose restores the non-identity LegL rest rotation");
             AngleNear(rig.armR.localRotation, baseArmR, 0.01f, "ResetPose restores the non-identity ArmR rest rotation");
             AngleNear(rig.model.localRotation, baseModelRot, 0.01f, "ResetPose restores the model rest rotation");
             NearVec(rig.model.localPosition, baseModelPos, 1e-5f, "ResetPose restores the model rest position");
+            Near(head.localPosition.y, 1.40f, 1e-5f, "ResetPose restores the Head position");
+            AngleNear(head.localRotation, Quaternion.identity, 0.01f, "ResetPose restores the Head rotation");
         }
 
         [Test]
@@ -352,33 +370,52 @@ namespace Underlord.CharacterVerifier
             Near(rig.model.localPosition.z, basePos.z, 1e-6f, "bob is purely vertical (z)");
             AngleNear(rig.model.localRotation, baseRot * Quaternion.Euler(3.5f, 0f, 0f), 0.02f, "forward lean 3.5 deg at full amplitude");
 
-            // idle: 4 steps at speed 0 -> amplitude 1 -> 0, limbs back at rest, only idle breath remains
+            // idle: 4 steps at speed 0 -> amplitude 1 -> 0: legs back at rest, arms only idle-sway, the chest
+            // breathes at 0.25 Hz (limb rigs: 0.006 m) and the Head bobs +-0.004 m with micro sway
             for (int i = 0; i < 4; i++) rig.animator.Step(0.05f, 0f);
             Check.Equal(0f, rig.animator.Amplitude, "amplitude 0 after 4 idle steps");
             float idlePhase = rig.animator.Phase;
             Near(idlePhase, phase, 1e-5f, "phase frozen while idle");
             AngleNear(rig.legL.localRotation, Quaternion.identity, 0.01f, "LegL back at rest when amplitude 0");
             AngleNear(rig.legR.localRotation, Quaternion.identity, 0.01f, "LegR back at rest when amplitude 0");
-            AngleNear(rig.armL.localRotation, Quaternion.identity, 0.01f, "ArmL back at rest when amplitude 0");
-            AngleNear(rig.armR.localRotation, Quaternion.identity, 0.01f, "ArmR back at rest when amplitude 0");
-            AngleNear(rig.model.localRotation, baseRot, 0.01f, "no lean when idle");
+            Transform head = CharacterWalkAnimator.FindDeep(rig.model, "Head");
             float time = 8f * 0.05f; // 8 Steps total
-            float expectedBreath = 0.006f * (float)Math.Sin(time * 1.6f);
-            Check.True(expectedBreath > 0.002f, "idle breath is non-zero at t = 0.4 s");
-            Near(rig.model.localPosition.y - basePos.y, expectedBreath, 1e-4f, "idle breath = 0.006 * sin(time * 1.6)");
+            float theta = CharacterAnimRules.BreathOmega * time;
+            float expectedBreath = CharacterAnimRules.BreathOffset(time, 0f, CharacterAnimRules.LimbedChestBreathMeters);
+            Near(rig.model.localPosition.y - basePos.y, expectedBreath, 1e-4f, "limb-rig idle breath = LimbedChestBreathMeters (0.006 m) * sin(omega * t)");
+            Check.Equal(CharacterAnimRules.ChestBreathMeters > CharacterAnimRules.LimbedChestBreathMeters, true, "limbless chest breath (0.010) > limb-rig breath (0.006)");
+            Check.InRange(CharacterAnimRules.BreathHz, 0.22f, 0.28f, "breath frequency in the 0.22-0.28 Hz band");
+            // arms: idle sway bounded by ArmIdleSwayDeg (2 deg), alternating
+            float sinLag = (float)Math.Sin(theta + CharacterAnimRules.ArmIdleLag);
+            AngleNear(rig.armL.localRotation, Quaternion.Euler(CharacterAnimRules.ArmIdleSwayDeg * sinLag, 0f, -CharacterAnimRules.ArmIdleOutDeg * sinLag), 0.05f, "ArmL idle sway (no walk swing when idle)");
+            AngleNear(rig.armR.localRotation, Quaternion.Euler(-CharacterAnimRules.ArmIdleSwayDeg * sinLag, 0f, CharacterAnimRules.ArmIdleOutDeg * sinLag), 0.05f, "ArmR idle sway (no walk swing when idle)");
+            Check.InRange(Quaternion.Angle(rig.armL.localRotation, rig.armR.localRotation), 0f, 4.5f, "idle arm sway stays within +-2 deg per arm (<= ~4.3 deg between the arms)");
+            // chest: micro sway only (no 3.5 deg walk lean)
+            Check.InRange(Quaternion.Angle(rig.model.localRotation, baseRot), 0f, 1.2f, "idle chest sway is micro (<= ~1 deg), no walk lean");
+            // head: bob + micro rotation
+            float expectedHeadBob = CharacterAnimRules.HeadBobMeters * (float)Math.Sin(theta + CharacterAnimRules.HeadBobLag);
+            Near(head.localPosition.y, 1.40f + expectedHeadBob, 1e-4f, "idle head bob = +-0.004 m, lagging the chest");
+            Check.InRange(Quaternion.Angle(Quaternion.identity, head.localRotation), 0.01f, 1.7f, "idle head micro sway in (0, ~1.6] deg");
+            Check.InRange(CharacterAnimRules.HeadBobMeters, 0.0035f, 0.0045f, "head bob amplitude 0.4 cm");
 
-            // breath moves over time, stays within +-0.006 m
+            // breath moves over time, stays within +-0.006 m (limb rig); head bob within +-0.004 m
             rig.animator.Step(0.05f, 0f);
-            float expectedBreath2 = 0.006f * (float)Math.Sin(0.45f * 1.6f);
+            float expectedBreath2 = CharacterAnimRules.BreathOffset(0.45f, 0f, CharacterAnimRules.LimbedChestBreathMeters);
             Near(rig.model.localPosition.y - basePos.y, expectedBreath2, 1e-4f, "idle breath advances with time");
-            float peak = 0f;
-            for (int i = 0; i < 100; i++)
+            float peak = 0f, headPeak = 0f, armPeak = 0f;
+            for (int i = 0; i < 120; i++)
             {
                 rig.animator.Step(0.05f, 0f);
                 float dy = Math.Abs(rig.model.localPosition.y - basePos.y);
                 if (dy > peak) peak = dy;
+                float hdy = Math.Abs(head.localPosition.y - 1.40f);
+                if (hdy > headPeak) headPeak = hdy;
+                float aa = Quaternion.Angle(rig.armL.localRotation, rig.armR.localRotation);
+                if (aa > armPeak) armPeak = aa;
             }
-            Check.InRange(peak, 0.0055f, 0.00601f, "idle breath peak == 0.006 m");
+            Check.InRange(peak, 0.0055f, 0.00601f, "limb-rig idle breath peak == 0.006 m");
+            Check.InRange(headPeak, 0.0037f, 0.00401f, "head bob peak == 0.004 m");
+            Check.InRange(armPeak, 3.9f, 4.4f, "idle arm sway peak ~ 4.3 deg between the arms (2 deg sway + 0.8 deg out each)");
             Near(rig.model.localPosition.x, basePos.x, 1e-6f, "breath is purely vertical (x)");
             Near(rig.model.localPosition.z, basePos.z, 1e-6f, "breath is purely vertical (z)");
 
@@ -387,26 +424,58 @@ namespace Underlord.CharacterVerifier
             half.animator.Step(0.05f, 1.3f); // amp 0.3, time 0.05
             float pHalf = half.animator.Phase;
             float aHalf = half.animator.Amplitude;
-            double total = 0.035 * aHalf * (0.5 - 0.5 * Math.Cos(2.0 * pHalf)) + (1.0 - aHalf) * 0.006 * Math.Sin(0.05 * 1.6);
+            double total = 0.035 * aHalf * (0.5 - 0.5 * Math.Cos(2.0 * pHalf)) + (1.0 - aHalf) * CharacterAnimRules.BreathOffset(0.05f, 0f, CharacterAnimRules.LimbedChestBreathMeters);
             Near(half.model.localPosition.y, (float)total, 1e-4f, "bob and breath combine at partial amplitude");
         }
 
         [Test]
-        private void Step_NoLimbs_DoesNothingAtAll()
+        private void Step_NoLimbs_WalkLayerInert_IdleLayerAnimatesRootAndHead()
         {
-            Rig none = MakeRig(false, false, true); // only Head under the model root
+            // Limbless rig (only Model wrapper + Head under it, e.g. Randy / Shopkeeper static FBX). Alive-NPC pass:
+            // the walk layer stays inert (no phase, no amplitude, no speed, no leg swing) but the idle layer
+            // breathes on the Model wrapper (+-0.010 m, 0.25 Hz), bobs the Head (+-0.004 m) and adds micro sway.
+            Rig none = MakeRig(false, false, false);
             none.model.localPosition = new Vector3(0.02f, 0.03f, 0.04f);
             none.model.localRotation = Quaternion.Euler(0f, 10f, 0f);
-            Quaternion headRot = CharacterWalkAnimator.FindDeep(none.model, "Head").localRotation;
+            none.animator.Configure(none.model); // rest pose = the offset wrapper
+            Transform head = CharacterWalkAnimator.FindDeep(none.model, "Head");
+            Vector3 headBasePos = head.localPosition;
+            Quaternion headRot = head.localRotation;
+            Vector3 baseModelPos = none.model.localPosition;
+            Quaternion baseModelRot = none.model.localRotation;
 
-            for (int i = 0; i < 10; i++) none.animator.Step(0.05f, 1.8f);
+            float peakRoot = 0f, peakHead = 0f;
+            for (int i = 0; i < 40; i++) // 2 s: half a breath cycle at 0.25 Hz
+            {
+                none.animator.Step(0.05f, 1.8f);
+                float dy = Math.Abs(none.model.localPosition.y - baseModelPos.y);
+                if (dy > peakRoot) peakRoot = dy;
+                float hdy = Math.Abs(head.localPosition.y - headBasePos.y);
+                if (hdy > peakHead) peakHead = hdy;
+            }
             Check.False(none.animator.HasLimbs, "HasLimbs false without limb children");
             Check.Equal(0f, none.animator.Phase, "no phase advance without limbs");
             Check.Equal(0f, none.animator.Amplitude, "no amplitude without limbs");
             Check.Equal(0f, none.animator.CurrentSpeed, "no speed tracking without limbs");
-            NearVec(none.model.localPosition, new Vector3(0.02f, 0.03f, 0.04f), 1e-7f, "Model position untouched without limbs (no bob, no breath)");
-            AngleNear(none.model.localRotation, Quaternion.Euler(0f, 10f, 0f), 1e-4f, "Model rotation untouched without limbs (no lean)");
-            AngleNear(CharacterWalkAnimator.FindDeep(none.model, "Head").localRotation, headRot, 1e-4f, "Head untouched");
+            Near(none.model.localPosition.x, baseModelPos.x, 1e-6f, "idle breathing is purely vertical (x)");
+            Near(none.model.localPosition.z, baseModelPos.z, 1e-6f, "idle breathing is purely vertical (z)");
+            Check.InRange(peakRoot, 0.006f, CharacterAnimRules.ChestBreathMeters + 1e-4f, "limbless Model wrapper breathes at the chest breath budget (0.010 m)");
+            Check.InRange(peakHead, 0.002f, CharacterAnimRules.HeadBobMeters + 1e-4f, "Head bobs within its 4 mm budget");
+            Check.InRange(Quaternion.Angle(baseModelRot, none.model.localRotation), 0.01f, 1.5f, "limbless chest sways gently (micro rotation)");
+            Check.InRange(Quaternion.Angle(headRot, head.localRotation), 0.01f, 1.8f, "Head micro sway on the limbless rig");
+            Check.Equal(0f, none.animator.HeadTransform.localScale.x - 1f, "head local scale untouched");
+
+            // the component's own transform (character root) is never moved by the idle layer
+            Check.Equal(0f, none.animator.transform.localPosition.x, "animator never moves its own transform");
+
+            // detached (Configure(null)): truly inert
+            none.animator.Configure(null);
+            none.model.localPosition = new Vector3(0.02f, 0.03f, 0.04f);
+            none.model.localRotation = Quaternion.Euler(0f, 10f, 0f);
+            none.animator.Step(0.05f, 1.8f);
+            NearVec(none.model.localPosition, new Vector3(0.02f, 0.03f, 0.04f), 1e-7f, "detached animator leaves the Model alone");
+            Check.False(none.animator.IsConfigured, "detached animator is not configured");
+            Check.Equal(null, none.animator.HeadTransform, "detached animator has no Head");
 
             // a fresh component that was never configured is inert and never throws
             GameObject freshGo = new GameObject("Unconfigured");
@@ -418,23 +487,32 @@ namespace Underlord.CharacterVerifier
             Check.False(fresh.HasLimbs, "unconfigured animator has no limbs");
             Check.Equal(0, fresh.LimbCount, "unconfigured LimbCount 0");
             Check.Equal(string.Empty, fresh.LimbNames, "unconfigured LimbNames empty");
+            Check.False(fresh.IsConfigured, "unconfigured animator is not configured");
             NearVec(freshGo.transform.localPosition, Vector3.zero, 1e-7f, "unconfigured animator leaves its own transform alone");
 
-            // LateUpdate on a no-limb animator is also a no-op
+            // LateUpdate on a limbless animator: still no walk speed, but it advances the idle clock (breathing)
             Time.deltaTime = 0.05f;
             try
             {
-                none.character.transform.position = new Vector3(1f, 0f, 0f);
-                InvokeLateUpdate(none.animator);
-                none.character.transform.position = new Vector3(1.5f, 0f, 0f);
-                InvokeLateUpdate(none.animator);
+                Rig live = MakeRig(false, false, true);
+                Transform liveHead = CharacterWalkAnimator.FindDeep(live.model, "Head");
+                float before = live.model.localPosition.y;
+                float headBefore = liveHead.localPosition.y;
+                bool moved = false;
+                for (int i = 0; i < 6; i++)
+                {
+                    InvokeLateUpdate(live.animator);
+                    if (Math.Abs(live.model.localPosition.y - before) > 1e-4f || Math.Abs(liveHead.localPosition.y - headBefore) > 1e-5f) moved = true;
+                }
+                Check.Equal(0f, live.animator.CurrentSpeed, "LateUpdate without limbs records no walk speed");
+                Check.Equal(0f, live.animator.Phase, "LateUpdate without limbs never advances the walk phase");
+                Check.True(moved, "LateUpdate without limbs animates the idle layer (breath / head bob)");
+                Check.InRange(Math.Abs(live.model.localPosition.y - before), 0f, CharacterAnimRules.ChestBreathMeters + 1e-4f, "limbless LateUpdate breath stays within 0.010 m");
             }
             finally
             {
                 Time.deltaTime = 0.016f;
             }
-            Check.Equal(0f, none.animator.CurrentSpeed, "LateUpdate without limbs records no speed");
-            NearVec(none.model.localPosition, new Vector3(0.02f, 0.03f, 0.04f), 1e-7f, "LateUpdate without limbs never moves the Model");
         }
 
         [Test]

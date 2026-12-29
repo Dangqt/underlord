@@ -56,6 +56,21 @@ namespace Underlord.EditorTools
         }
 
         private static readonly Dictionary<string, Material> Mats = new Dictionary<string, Material>();
+        // Emissive window / room materials (depth pass): created on Underlord/EmissiveGlow (the project's unlit HDR glow
+        // shader - URP 17 Lit strips the _EMISSION keyword on import, see DayNightRigBuilder.ApplyEmissiveGlow).
+        // _BaseColor is white; _EmissionColor is the HDR colour below. No realtime lights are added for any of these.
+        private static readonly Dictionary<string, Color> GlowSpecs = new Dictionary<string, Color>
+        {
+            { "D_Room_Dim",          new Color(0.135f, 0.085f, 0.050f, 1f) },   // unlit room: dim warm brown
+            { "D_Room_Warm",         new Color(0.285f, 0.180f, 0.095f, 1f) },   // room with an ambient lamp (dusk warmth, not lit)
+            { "D_Room_Lit_Soft",     new Color(0.520f, 0.335f, 0.175f, 1f) },   // softly lit window
+            { "D_Room_Lit",          new Color(0.980f, 0.580f, 0.240f, 1f) },   // lit window, amber glow (peak 0.98 < bloom 1.1)
+            { "D_CurtainLit_Cream",  new Color(0.660f, 0.460f, 0.250f, 1f) },   // curtains back-lit by a lit window
+            { "D_CurtainLit_Rust",   new Color(0.580f, 0.270f, 0.130f, 1f) },
+            { "D_CurtainLit_Teal",   new Color(0.240f, 0.380f, 0.380f, 1f) },
+            { "D_CurtainLit_Rose",   new Color(0.560f, 0.310f, 0.310f, 1f) },
+            { "D_BlindLit",          new Color(0.560f, 0.440f, 0.290f, 1f) },
+        };
         private static readonly List<Bounds> _parts = new List<Bounds>();
         private static readonly List<Bounds> _colliders = new List<Bounds>();
         private static readonly List<NamedBox> StrictKeep = new List<NamedBox>();
@@ -202,6 +217,15 @@ namespace Underlord.EditorTools
         {
             Material m;
             if (Mats.TryGetValue(name, out m) && m != null) return m;
+            // on-demand emissive room / window materials (EmissiveGlow, unlit HDR glow) - checked first so a rebuild
+            // always syncs their _EmissionColor with GlowSpecs (never returns the stale asset from the dirs scan below)
+            Color glowCol;
+            if (GlowSpecs.TryGetValue(name, out glowCol))
+            {
+                m = GlowMaterial(name, glowCol);
+                Mats[name] = m;
+                return m;
+            }
             string[] dirs = { MatDir, MatDir + "/Furniture", MatDir + "/Bar", MatDir + "/Growroom", MatDir + "/Dressing", MatDir + "/Signs" };
             for (int i = 0; i < dirs.Length; i++)
             {
@@ -238,6 +262,43 @@ namespace Underlord.EditorTools
                 m.shader = sh;
             }
             Mats[name] = m;
+            return m;
+        }
+
+        private static Material GlowMaterial(string name, Color emission)
+        {
+            Shader glow = Shader.Find("Underlord/EmissiveGlow");
+            if (glow == null) glow = AssetDatabase.LoadAssetAtPath<Shader>("Assets/_Project/Shaders/EmissiveGlow.shader");
+            if (glow == null)
+            {
+                Debug.LogError("[CityDressing] Underlord/EmissiveGlow shader not found - emissive room material '" + name + "' falls back to URP/Lit (may not glow)");
+                glow = _lit != null ? _lit : Shader.Find("Standard");
+            }
+            if (!AssetDatabase.IsValidFolder(DressMatDir))
+            {
+                if (!AssetDatabase.IsValidFolder(MatDir)) AssetDatabase.CreateFolder("Assets/_Project/Art", "Materials");
+                AssetDatabase.CreateFolder(MatDir, "Dressing");
+            }
+            string path = DressMatDir + "/" + name + ".mat";
+            Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(glow);
+                m.name = name;
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+                if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", emission);
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.25f);
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+                AssetDatabase.CreateAsset(m, path);
+            }
+            else
+            {
+                bool dirty = false;
+                if (m.shader != glow) { m.shader = glow; dirty = true; }
+                if (m.HasProperty("_BaseColor") && m.GetColor("_BaseColor") != Color.white) { m.SetColor("_BaseColor", Color.white); dirty = true; }
+                if (m.HasProperty("_EmissionColor") && m.GetColor("_EmissionColor") != emission) { m.SetColor("_EmissionColor", emission); dirty = true; }
+                if (dirty) EditorUtility.SetDirty(m);
+            }
             return m;
         }
 
@@ -299,6 +360,21 @@ namespace Underlord.EditorTools
                 case "D_Cardboard_Dark": c = Hex(0x80613F); smooth = 0.10f; return true;
                 case "D_Packing_Tape": c = Hex(0xB89E70); smooth = 0.35f; return true;
                 case "D_Vending_Cream": c = Hex(0xC2B79E); smooth = 0.35f; metal = 0.10f; return true;
+                // depth pass: window casings, mullions, curtains, blinds, silhouettes, mats
+                case "D_Window_Casing": c = Hex(0xC8B28A); smooth = 0.28f; return true;
+                case "D_Window_Mullion": c = Hex(0x24211E); smooth = 0.35f; return true;
+                case "D_Silhouette": c = Hex(0x1E1814); smooth = 0.08f; return true;
+                case "D_Silhouette_Warm": c = Hex(0x46331F); smooth = 0.10f; return true;
+                case "D_Silhouette_Accent": c = Hex(0x7A3A22); smooth = 0.14f; return true;
+                case "D_Curtain_Cream": c = Hex(0xC9B890); smooth = 0.12f; return true;
+                case "D_Curtain_Rust": c = Hex(0x8E4A2C); smooth = 0.12f; return true;
+                case "D_Curtain_Teal": c = Hex(0x3D676A); smooth = 0.12f; return true;
+                case "D_Curtain_Rose": c = Hex(0x96595C); smooth = 0.12f; return true;
+                case "D_Curtain_Blue": c = Hex(0x41597A); smooth = 0.12f; return true;
+                case "D_Curtain_Olive": c = Hex(0x74704A); smooth = 0.12f; return true;
+                case "D_Blind": c = Hex(0xB6A98C); smooth = 0.18f; return true;
+                case "D_Blind_Dark": c = Hex(0x7A705C); smooth = 0.18f; return true;
+                case "D_Mat_Coir": c = Hex(0x4E3D2B); smooth = 0.06f; return true;
                 default: return false;
             }
         }
@@ -734,6 +810,23 @@ namespace Underlord.EditorTools
                 Box(t, "Stripe" + i, sx, yTop - drop * 0.5f, depth * 0.5f, sw, 0.04f, len, i % 2 == 0 ? matA : matB, false, ang);
             }
             Box(t, "Valance", 0, yTop - drop - 0.085f, depth, width, 0.17f, 0.035f, matA);
+            // depth pass: visible rafters under the canopy (2-4 by width), front edge bar, wall ledger, end trims, 2 diagonal braces
+            float nrmY = -Mathf.Cos(ang * Mathf.Deg2Rad) * 0.058f, nrmZ = -Mathf.Sin(ang * Mathf.Deg2Rad) * 0.058f;
+            float cyR = yTop - drop * 0.5f + nrmY, czR = depth * 0.5f + nrmZ;
+            float[] rx = width >= 6f ? new[] { -width * 0.5f + 0.30f, -width * 0.16f, width * 0.16f, width * 0.5f - 0.30f }
+                       : width >= 2.4f ? new[] { -width * 0.34f, 0f, width * 0.34f }
+                       : new[] { -width * 0.30f, width * 0.30f };
+            for (int i = 0; i < rx.Length; i++)
+                Box(t, "Rafter" + i, rx[i], cyR, czR, 0.055f, 0.075f, len + 0.02f, "Kit_Wood_Dark", false, ang);
+            Box(t, "EdgeBar", 0f, yTop - drop - 0.028f, depth - 0.035f, width, 0.055f, 0.055f, "Kit_Wood_Dark", false);
+            Box(t, "Ledger", 0f, yTop + 0.012f, 0.032f, width + 0.10f, 0.11f, 0.064f, "Kit_Wood_Dark");
+            for (int s = 0; s < 2; s++)
+            {
+                float ex = s == 0 ? -(width * 0.5f + 0.005f) : (width * 0.5f + 0.005f);
+                Box(t, "EndTrim" + s, ex, cyR + 0.004f, czR, 0.045f, 0.105f, len + 0.02f, "Kit_Wood_Dark", false, ang);
+                float bx = s == 0 ? -(width * 0.5f - 0.14f) : (width * 0.5f - 0.14f);
+                Tube(t, "Brace" + s, new Vector3(bx, yTop - 0.56f, 0.045f), new Vector3(bx, yTop - drop - 0.035f, depth - 0.08f), 0.05f, "Kit_Wood_Dark", false, true);
+            }
         }
 
         private static void WallAC(Transform g, string name, float x, float y, float wallZ, float yaw)
@@ -1086,14 +1179,278 @@ namespace Underlord.EditorTools
         }
 
         // =====================================================================================================
+        //  Depth pass: framed windows (reveal + mullions + warm room backing), awning structure, fascias,
+        //  motel walkway architecture, Spur door porch. All parts sit on the facade wall plane (local z = 0 at the
+        //  wall, outward = local +Z for yaw 0, outward = -Z for yaw 180) and protrude >= 2 cm past the old flat panes.
+        // =====================================================================================================
+
+        // Framed window assembly. Opening w x (y1 - y0) centred at cx.
+        //   style 0 = 2x2 (centre mullion + transom), 1 = 3-pane (two mullions + transom), 2 = 2-pane (one mullion, no transom)
+        //   dress 0 = plain room backing, 1 = one side curtain (dir -1 left / +1 right, frac of the opening width),
+        //         2 = curtains both sides (frac each side), 3 = venetian blind from the top (frac of the height),
+        //         4 = store shelves + goods silhouette, 5 = store shelves silhouette + blind, 6 = store shelves silhouette + side curtain
+        //   zBase lifts the whole assembly outward (CarWash office / City_B storefront panes are already 5 cm proud).
+        private const float WinFrameDepth = 0.11f, WinCaseW = 0.105f, WinBackZ = 0.040f, WinBackT = 0.010f, WinMullZ = 0.050f, WinMullD = 0.038f;
+
+        private static void FramedWindow(Transform g, string name, float cx, float wallZ, float yaw, float w, float y0, float y1,
+            int style, string backMat, string casingMat, int dress, string curtainMat, float frac, int dir, int seed, float zBase = 0f)
+        {
+            Transform t = Group(g, name, cx, 0f, wallZ, yaw);
+            float zf = zBase + WinFrameDepth, zs = zBase + 0.165f, za = zBase + 0.045f;
+            float hw = w * 0.5f, ch = y1 - y0, yc = (y0 + y1) * 0.5f;
+            // outer casing (11 cm deep: its inner faces are the reveal around the recessed glass plane)
+            Box(t, "Head", 0f, y1 + WinCaseW * 0.5f, zf * 0.5f, w + WinCaseW * 2f, WinCaseW, zf, casingMat);
+            Box(t, "JambL", -(hw + WinCaseW * 0.5f), yc, zf * 0.5f, WinCaseW, ch, zf, casingMat);
+            Box(t, "JambR", (hw + WinCaseW * 0.5f), yc, zf * 0.5f, WinCaseW, ch, zf, casingMat);
+            Box(t, "Sill", 0f, y0 - 0.028f, zs * 0.5f, w + WinCaseW * 2f + 0.10f, 0.075f, zs, casingMat);
+            Box(t, "Apron", 0f, y0 - 0.115f, za * 0.5f, w + WinCaseW * 2f - 0.04f, 0.095f, za, casingMat);
+            // warm interior backing (EmissiveGlow: dim / warm / lit room), recessed 6 cm behind the casing front
+            float zb = zBase + WinBackZ;
+            Box(t, "Backing", 0f, yc, zb + WinBackT * 0.5f, w, ch, WinBackT, backMat, false, 0f, 0f, 0f, false);
+            float zd = zb + WinBackT;                     // back plane of the dressing layer (in front of the backing)
+            float zr = zBase + WinMullZ + WinMullD * 0.5f; // centre of the mullions (front at zBase + 0.088, 2.2 cm behind the casing front)
+            // mullions + transom
+            if (style == 0 || style == 1)
+            {
+                if (style == 0) Box(t, "MullV", 0f, yc, zr, 0.05f, ch, WinMullD, "D_Window_Mullion", false, 0f, 0f, 0f, false);
+                else
+                {
+                    Box(t, "MullV1", -w / 6f, yc, zr, 0.05f, ch, WinMullD, "D_Window_Mullion", false, 0f, 0f, 0f, false);
+                    Box(t, "MullV2", w / 6f, yc, zr, 0.05f, ch, WinMullD, "D_Window_Mullion", false, 0f, 0f, 0f, false);
+                }
+                Box(t, "Transom", 0f, y0 + ch * 0.64f, zr, w, 0.045f, WinMullD, "D_Window_Mullion", false, 0f, 0f, 0f, false);
+            }
+            else Box(t, "MullV", 0f, yc, zr, 0.055f, ch, WinMullD, "D_Window_Mullion", false, 0f, 0f, 0f, false);
+            // dressings in front of the backing, behind the mullion face
+            var rnd = new System.Random(seed * 733 + 29);
+            if (dress == 1 || dress == 2)
+            {
+                if (dress == 2)
+                {
+                    CurtainPanel(t, "CurtainL", -1, frac, w, y0, y1, zd, curtainMat);
+                    CurtainPanel(t, "CurtainR", 1, frac, w, y0, y1, zd, curtainMat);
+                }
+                else CurtainPanel(t, "Curtain" + (dir < 0 ? "L" : "R"), dir < 0 ? -1 : 1, frac, w, y0, y1, zd, curtainMat);
+                CylC(t, "Rod", 0f, y1 - 0.035f, zBase + WinMullZ + 0.008f, 0.022f, w, "Kit_Trim_Dark", 0f, 0f, 90f, false, false);
+            }
+            else if (dress == 3) BlindSlats(t, w, y0, y1, zd, frac, curtainMat, "BlindRail");
+            else if (dress == 4 || dress == 5 || dress == 6)
+            {
+                StoreSilhouette(t, w, y0, y1, zd, seed);
+                if (dress == 5) BlindSlats(t, w, y0, y1, zd, frac, curtainMat, "BlindRail");
+                else if (dress == 6) CurtainPanel(t, "CurtainL", -1, frac < 0.05f ? 0.30f : frac, w, y0, y1, zd, curtainMat);
+            }
+        }
+
+        private static void CurtainPanel(Transform t, string name, int dir, float frac, float w, float y0, float y1, float zd, string mat)
+        {
+            float cw = w * frac, hw = w * 0.5f, ch = y1 - y0;
+            float xc = dir < 0 ? -hw + cw * 0.5f : hw - cw * 0.5f;
+            Box(t, name, xc, (y0 + y1) * 0.5f, zd + 0.004f, cw, ch, 0.008f, mat, false, 0f, 0f, 0f, false);
+            // two vertical fold strips on the inner edge give the curtain a pleated read
+            for (int k = 0; k < 2; k++)
+            {
+                float fx = dir < 0 ? -hw + cw - 0.045f - k * 0.075f : hw - cw + 0.045f + k * 0.075f;
+                if (Mathf.Abs(fx) > hw - 0.02f) continue;
+                Box(t, name + "_Fold" + k, fx, (y0 + y1) * 0.5f, zd + 0.014f, 0.030f, ch - 0.02f, 0.012f, mat, false, 0f, 0f, 0f, false);
+            }
+        }
+
+        private static void BlindSlats(Transform t, float w, float y0, float y1, float zd, float frac, string mat, string railName)
+        {
+            float ch = y1 - y0, bh = Mathf.Max(0.35f, ch * frac);
+            int slats = Mathf.Max(3, Mathf.RoundToInt(bh / 0.085f));
+            const float rail = 0.055f;
+            Box(t, railName, 0f, y1 - rail * 0.5f, zd + 0.022f, w, rail, 0.030f, mat, false, 0f, 0f, 0f, false);
+            float step = (bh - rail - 0.03f) / slats;
+            for (int s = 0; s < slats; s++)
+                Box(t, "Slat" + s, 0f, y1 - rail - 0.04f - s * step, zd + 0.016f, w - 0.02f, 0.034f, 0.014f, mat, false, 14f, 0f, 0f, false);
+        }
+
+        // Store-window silhouette: two shelf bars with goods boxes behind the glass (dark URP/Lit shapes against the lit backing).
+        private static void StoreSilhouette(Transform t, float w, float y0, float y1, float zd, int seed)
+        {
+            var rnd = new System.Random(seed * 577 + 41);
+            float ch = y1 - y0, hw = w * 0.5f;
+            float[] sy = { y0 + ch * 0.24f, y0 + ch * 0.56f };
+            for (int s = 0; s < sy.Length; s++)
+            {
+                Box(t, "SilShelf" + s, 0f, sy[s], zd + 0.008f, w - 0.10f, 0.045f, 0.016f, "D_Silhouette", false, 0f, 0f, 0f, false);
+                int n = Mathf.Max(3, Mathf.RoundToInt(w / 0.34f));
+                for (int i = 0; i < n; i++)
+                {
+                    float gx = -hw + 0.20f + (i + 0.5f) * (w - 0.40f) / n + ((float)rnd.NextDouble() - 0.5f) * 0.06f;
+                    float gh = 0.13f + (float)rnd.NextDouble() * 0.20f;
+                    float gw = 0.11f + (float)rnd.NextDouble() * 0.13f;
+                    double pick = rnd.NextDouble();
+                    string gm = pick < 0.70 ? "D_Silhouette" : (pick < 0.86 ? "D_Silhouette_Warm" : "D_Silhouette_Accent");
+                    Box(t, "SilGoods" + s + "_" + i, gx, sy[s] + 0.022f + gh * 0.5f, zd + 0.014f, gw, gh, 0.020f, gm, false, 0f, 0f, 0f, false);
+                }
+            }
+        }
+
+        // Storefront display bay (City_B nail salon bays): casing + kick panel + kick plinth + 5-pane mullion grid +
+        // warm backing + shelf/goods silhouettes + projecting header shadow bar.
+        private static void DisplayBay(Transform g, string name, float xa, float xb, float wallZ, float y0, float y1,
+            string casingMat, string accentMat, string backMat, int dress, string curtainMat, int seed)
+        {
+            const float zb0 = 0.035f, C = 0.12f;
+            Transform t = Group(g, name, (xa + xb) * 0.5f, 0f, wallZ, 0f);
+            float hw = (xb - xa) * 0.5f, ch = y1 - y0, yc = (y0 + y1) * 0.5f;
+            float zf = zb0 + 0.11f, zs = zb0 + 0.155f, zb = zb0 + 0.030f;
+            Box(t, "Head", 0f, y1 + C * 0.5f, zf * 0.5f, (xb - xa) + C * 2f, C, zf, casingMat);
+            Box(t, "JambL", -(hw + C * 0.5f), yc, zf * 0.5f, C, ch, zf, casingMat);
+            Box(t, "JambR", (hw + C * 0.5f), yc, zf * 0.5f, C, ch, zf, casingMat);
+            Box(t, "Plinth", 0f, y0 + 0.035f, zs * 0.5f, (xb - xa) + C * 2f + 0.08f, 0.09f, zs, casingMat);
+            // warm backing (EmissiveGlow) at z 0.065..0.075 (2.5 cm proud of the old bay pane face at z 0.04)
+            Box(t, "Backing", 0f, yc, zb + 0.005f, (xb - xa), ch, 0.010f, backMat, false, 0f, 0f, 0f, false);
+            float zd = zb + 0.010f;
+            // kick panel (wood base below the glass line, in front of the backing)
+            float kickTop = y0 + 0.67f;
+            Box(t, "Kick", 0f, (y0 + 0.08f + kickTop) * 0.5f, 0.105f, (xb - xa) - 0.04f, kickTop - y0 - 0.08f, 0.05f, "Kit_Wood_Dark", false, 0f, 0f, 0f, false);
+            Box(t, "KickRail", 0f, kickTop + 0.025f, 0.112f, (xb - xa) - 0.04f, 0.05f, 0.06f, casingMat, false, 0f, 0f, 0f, false);
+            // 5-pane mullion grid (4 verticals + transom) at z 0.078..0.138 (recessed 7 mm behind the casing front 0.145)
+            float zr = 0.108f;
+            for (int i = 1; i <= 4; i++)
+                Box(t, "MullV" + i, -hw + i * (xb - xa) / 5f, yc, zr, 0.06f, ch, 0.060f, "D_Window_Mullion", false, 0f, 0f, 0f, false);
+            Box(t, "Transom", 0f, y1 - 0.60f, zr, (xb - xa), 0.06f, 0.060f, "D_Window_Mullion", false, 0f, 0f, 0f, false);
+            // display: shelves + goods + accent goods above the kick line
+            var rnd = new System.Random(seed * 811 + 17);
+            string[] accentGoods = { accentMat, "D_Cardboard_Dark", "M_Furniture_Cardboard" };
+            float[] sy = { kickTop + 0.42f, kickTop + 1.18f };
+            for (int s = 0; s < sy.Length; s++)
+            {
+                Box(t, "SilShelf" + s, 0f, sy[s], zd + 0.010f, (xb - xa) - 0.16f, 0.055f, 0.020f, "D_Silhouette", false, 0f, 0f, 0f, false);
+                for (int i = 0; i < 8; i++)
+                {
+                    float gx = -hw + 0.42f + (i + 0.5f) * ((xb - xa) - 0.84f) / 8f + ((float)rnd.NextDouble() - 0.5f) * 0.10f;
+                    float gh = 0.16f + (float)rnd.NextDouble() * 0.30f;
+                    float gw = 0.20f + (float)rnd.NextDouble() * 0.20f;
+                    double pick = rnd.NextDouble();
+                    string gm = pick < 0.58 ? "D_Silhouette" : (pick < 0.78 ? "D_Silhouette_Warm" : accentGoods[(int)(pick * 1000) % accentGoods.Length]);
+                    Box(t, "SilGoods" + s + "_" + i, gx, sy[s] + 0.027f + gh * 0.5f, zd + 0.020f, gw, gh, 0.026f, gm, false, 0f, 0f, 0f, false);
+                }
+            }
+            if (dress == 1) BlindSlats(t, (xb - xa) - 0.04f, y1 - 0.95f, y1, zd, 0.95f, curtainMat, "BlindRail");
+            else if (dress == 2)
+            {
+                CurtainPanel(t, "CurtainL", -1, 0.10f, (xb - xa), y0, y1, zd, curtainMat);
+                CurtainPanel(t, "CurtainR", 1, 0.10f, (xb - xa), y0, y1, zd, curtainMat);
+            }
+            // projecting header bar / shadow bar under the awning + accent fascia strip
+            float hy = y1 + C + 0.13f;
+            Box(t, "HeaderBar", 0f, hy, (zb0 + 0.20f) * 0.5f, (xb - xa) + 0.24f, 0.22f, zb0 + 0.20f, "Kit_Wood_Dark");
+            Box(t, "HeaderAccent", 0f, hy, zb0 + 0.206f, (xb - xa) - 0.30f, 0.07f, 0.012f, accentMat, false, 0f, 0f, 0f, false);
+        }
+
+        // Facade cornice / fascia board: board + painted accent band + cap moulding + base moulding + corbel blocks.
+        // corbelX = local x offsets from cx (null = no corbels).
+        private static void Cornice(Transform g, string name, float cx, float wallZ, float yaw, float width, float y0, float y1, float depth,
+            string boardMat, string accentMat, string capMat, float[] corbelX)
+        {
+            Transform t = Group(g, name, cx, 0f, wallZ, yaw);
+            Box(t, name + "_Board", 0f, (y0 + y1) * 0.5f, depth * 0.5f, width, y1 - y0, depth, boardMat);
+            float accentH = Mathf.Min(0.14f, (y1 - y0) * 0.32f);
+            Box(t, name + "_Accent", 0f, y1 - accentH * 0.5f - 0.02f, depth + 0.008f, width - 0.02f, accentH, 0.016f, accentMat, false, 0f, 0f, 0f, false);
+            Box(t, name + "_Cap", 0f, y1 + 0.05f, depth * 0.5f + 0.06f, width + 0.10f, 0.10f, depth + 0.12f, capMat);
+            Box(t, name + "_Base", 0f, y0 - 0.035f, depth * 0.5f + 0.04f, width + 0.04f, 0.07f, depth + 0.08f, capMat);
+            if (corbelX != null)
+                for (int i = 0; i < corbelX.Length; i++)
+                    Box(t, name + "_Corbel" + i, corbelX[i], y0 - 0.12f, depth * 0.35f, 0.16f, 0.18f, depth * 0.70f, boardMat);
+        }
+
+        // Motel walkway architecture (both cities): beam under the canopy edge, post knee braces, canopy fascia + accent
+        // stripe + gutter + end spouts, main-roof edge trim, room number plates, wall lanterns (Kit_Glow_Warm, no lights),
+        // doormat insets. Room 1 / room 8 (player) use the same trim; rooms without a door in City_B are skipped.
+        private static void MotelWalkwayDepth(Transform g, bool cityB)
+        {
+            float x0 = cityB ? 70f : 4f, x1 = cityB ? 110f : 44f;
+            float[] postX = cityB ? new[] { 70.3f, 83.5f, 96.5f, 109.7f } : new[] { 4.3f, 14f, 24f, 34f, 43.7f };
+            float[] roomC = cityB ? new[] { 72.5f, 82.5f, 92.5f, 102.5f } : new[] { 6.5f, 11.5f, 16.5f, 21.5f, 26.5f, 31.5f, 36.5f, 41.5f };
+            int[] roomNo = cityB ? new[] { 1, 3, 5, 7 } : new[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+            string accent = cityB ? "CityB_Accent_A" : "D_Awning_Rust";
+            // Ashford: House_54's solid volume (x 41.71..52.61, z 38.76..48.50) takes the east 2.4 m of the walkway, so the
+            // beam / fascia / gutter / roof trim / east spout / the post-5 braces stop at x 41.6 (before the house wall).
+            float tx1 = cityB ? x1 : 41.6f;
+            float xc = (x0 + tx1) * 0.5f, w = tx1 - x0;
+            // beam under the canopy front edge + knee braces from the posts
+            Box(g, "CD_Motel_WalkBeam", xc, 2.59f, 47.51f, w, 0.14f, 0.17f, "Kit_Wood_Dark");
+            for (int i = 0; i < postX.Length; i++)
+            {
+                float px = postX[i];
+                if (px > tx1 - 0.80f) continue;
+                for (int s = 0; s < 2; s++)
+                {
+                    float sx = s == 0 ? -1f : 1f;
+                    float bx = Mathf.Clamp(px + sx * 0.58f, x0 + 0.14f, tx1 - 0.14f);
+                    float ax = Mathf.Clamp(px + sx * 0.07f, x0 + 0.07f, tx1 - 0.07f);
+                    Tube(g, "CD_Motel_PostBrace_" + (i + 1) + (sx < 0 ? "L" : "R"), new Vector3(ax, 2.14f, 47.52f), new Vector3(bx, 2.52f, 47.52f), 0.055f, "Kit_Wood_Dark", false, true);
+                }
+            }
+            // canopy fascia + accent stripe + gutter + spouts
+            Box(g, "CD_Motel_CanopyFascia", xc, 2.80f, 47.285f, w + 0.06f, 0.28f, 0.055f, "Kit_Wood_Dark");
+            Box(g, "CD_Motel_CanopyFasciaStripe", xc, 2.905f, 47.252f, w + 0.04f, 0.055f, 0.02f, accent, false, 0f, 0f, 0f, false);
+            Box(g, "CD_Motel_CanopyGutter", xc, 2.63f, 47.22f, w + 0.06f, 0.085f, 0.09f, "D_Galvanized");
+            Downpipe(g, "CD_Motel_GutterSpout_W", x0 + 0.10f, 47.26f, F, 2.58f, 180f);
+            Downpipe(g, "CD_Motel_GutterSpout_E", tx1 - 0.10f, 47.26f, F, 2.58f, 180f);
+            // main-roof front edge trim
+            Box(g, "CD_Motel_RoofTrim", xc, 3.44f, 49.60f, w + 0.30f, 0.32f, 0.10f, "Kit_Wood_Dark");
+            Box(g, "CD_Motel_RoofTrimStripe", xc, 3.36f, 49.548f, w + 0.26f, 0.06f, 0.02f, accent, false, 0f, 0f, 0f, false);
+            // per-room trim: number plate (right of the door, before the window casing), wall lantern (left of the door)
+            for (int r = 0; r < roomC.Length; r++)
+            {
+                float c = roomC[r]; int no = roomNo[r];
+                Transform p = Group(g, "CD_Motel_Plate_Room" + no, c + 0.63f, 0f, 50.0f, 180f);
+                Box(p, "Plate", 0f, 1.70f, 0.016f, 0.20f, 0.15f, 0.032f, "D_Window_Casing");
+                Box(p, "PlateNum", 0f, 1.70f, 0.037f, 0.11f, 0.075f, 0.012f, "Kit_Trim_Dark", false, 0f, 0f, 0f, false);
+                Box(p, "PlateNumBar", 0f, 1.70f, 0.043f, 0.04f, 0.048f, 0.010f, "D_Awning_Cream", false, 0f, 0f, 0f, false);
+                Transform l = Group(g, "CD_Motel_Lantern_Room" + no, c - 0.68f, 0f, 50.0f, 180f);
+                Box(l, "BackPlate", 0f, 1.975f, 0.015f, 0.11f, 0.20f, 0.030f, "D_Window_Mullion");
+                Box(l, "Arm", 0f, 1.99f, 0.065f, 0.045f, 0.045f, 0.11f, "Kit_Trim_Dark");
+                Box(l, "Glow", 0f, 1.955f, 0.125f, 0.115f, 0.15f, 0.11f, "Kit_Glow_Warm", false, 0f, 0f, 0f, false);
+                Box(l, "Hood", 0f, 2.075f, 0.125f, 0.17f, 0.035f, 0.16f, "Kit_Trim_Dark");
+                Box(l, "Base", 0f, 1.865f, 0.125f, 0.14f, 0.03f, 0.13f, "Kit_Trim_Dark");
+            }
+        }
+
+        // Small shed porch over the Rusty Spur street door: striped roof from the wall to the front beam, two posts
+        // (no colliders - they stand outside the doorway corridor), knee braces, rafter tails, ledger. Sits below the
+        // real Sign_Spur_Board (y 2.61..3.49) and above the 2.30 m door.
+        private static void SpurPorch(Transform g)
+        {
+            Transform t = Group(g, "CD_Spur_Porch", 27.15f, 0f, 22.0f, 0f);
+            const float w = 3.4f, drop = 0.13f, depth = 0.96f, yWall = 2.585f;
+            float ang = Mathf.Atan2(drop, depth) * Mathf.Rad2Deg;
+            float len = Mathf.Sqrt(drop * drop + depth * depth);
+            int stripes = 4; float sw = w / stripes;
+            for (int i = 0; i < stripes; i++)
+                Box(t, "Stripe" + i, -w * 0.5f + sw * (i + 0.5f), yWall - drop * 0.5f, 0.06f + depth * 0.5f, sw, 0.05f, len, i % 2 == 0 ? "D_Awning_Rust" : "D_Awning_Cream", false, ang);
+            Box(t, "Valance", 0f, yWall - drop - 0.07f, 0.06f + depth, w, 0.12f, 0.035f, "D_Awning_Rust");
+            Box(t, "Beam", 0f, 2.40f, 0.95f, w + 0.06f, 0.12f, 0.09f, "Kit_Wood_Dark");
+            Box(t, "Ledger", 0f, 2.56f, 0.055f, w + 0.04f, 0.07f, 0.06f, "Kit_Wood_Dark");
+            Box(t, "PostL", -w * 0.5f + 0.11f, F + 1.15f, 0.93f, 0.09f, 2.30f, 0.09f, "Kit_Wood_Dark");
+            Box(t, "PostR", w * 0.5f - 0.11f, F + 1.15f, 0.93f, 0.09f, 2.30f, 0.09f, "Kit_Wood_Dark");
+            Box(t, "PostBaseL", -w * 0.5f + 0.11f, F + 0.07f, 0.93f, 0.15f, 0.14f, 0.15f, "Kit_Wood_Dark");
+            Box(t, "PostBaseR", w * 0.5f - 0.11f, F + 0.07f, 0.93f, 0.15f, 0.14f, 0.15f, "Kit_Wood_Dark");
+            for (int i = 0; i < 2; i++)
+                Box(t, "Rafter" + i, i == 0 ? -0.85f : 0.85f, yWall - drop * 0.5f - 0.045f, 0.06f + depth * 0.5f, 0.055f, 0.06f, len, "Kit_Wood_Dark", false, ang);
+            Tube(t, "BraceL", new Vector3(-w * 0.5f + 0.14f, 2.25f, 0.93f), new Vector3(-w * 0.5f + 0.62f, 2.40f, 0.93f), 0.045f, "Kit_Wood_Dark", false, true);
+            Tube(t, "BraceR", new Vector3(w * 0.5f - 0.14f, 2.25f, 0.93f), new Vector3(w * 0.5f - 0.62f, 2.40f, 0.93f), 0.045f, "Kit_Wood_Dark", false, true);
+        }
+
+        // =====================================================================================================
         //  ASHFORD layout
         // =====================================================================================================
         private static void DressingAshford()
         {
             // keep-out zones measured from AshfordGreyboxBuilder / SceneWiringBuilder / SignageBuilder
             KeepStrict("Hardware door", 43.55f, 48.45f, 22.22f, 23.2f);
-            KeepStrict("Spur door", 25.4f, 28.9f, 22.22f, 23.2f);
-            KeepStrict("Motel room 8 door", 40.0f, 42.6f, 48.8f, 52.0f);
+            // depth pass: the strict boxes protect the doorway corridor itself (walk keep for colliders below unchanged);
+            // the Spur door box was narrowed from 25.4..28.9 so the porch posts at x 25.56 / 28.74 (no colliders) stand
+            // outside the 2.1 m corridor; the motel room-8 box from 40.0..42.6 to the 1.0 m door aperture so the wall
+            // lantern (40.82) and number plate (42.13) on the wall plane beside the door are outside it.
+            KeepStrict("Spur door", 26.2f, 28.3f, 22.22f, 23.2f);
+            KeepStrict("Motel room 8 door", 41.0f, 42.0f, 49.4f, 52.0f);
             KeepStrict("Alley mouth", 30.2f, 33.8f, 21.2f, 23.4f);
             KeepStrict("Alley still 2.5m", 30.1f, 33.95f, 9.7f, 14.55f);
             KeepStrict("Diner board", 58.5f, 61.5f, 21.3f, 22.2f);
@@ -1170,6 +1527,15 @@ namespace Underlord.EditorTools
         private static void AshfordSpurFront()
         {
             Transform g = Group(_root, "CD_Spur_Front", 0, 0, 0, 0f);
+            // depth pass: framed windows with recessed warm-room backings + curtains / blinds, door porch, cornice fascia, east downpipe
+            FramedWindow(g, "CD_Spur_Window_1", 10.6f, 22.0f, 0f, 2.4f, 1.15f, 2.55f, 1, "D_Room_Warm", "D_Window_Casing", 1, "D_Curtain_Cream", 0.34f, 1, 21);
+            FramedWindow(g, "CD_Spur_Window_2", 14.0f, 22.0f, 0f, 2.4f, 1.15f, 2.55f, 1, "D_Room_Lit_Soft", "D_Window_Casing", 1, "D_CurtainLit_Rust", 0.30f, -1, 22);
+            FramedWindow(g, "CD_Spur_Window_3", 18.8f, 22.0f, 0f, 2.4f, 1.15f, 2.55f, 1, "D_Room_Warm", "D_Window_Casing", 2, "D_Curtain_Rust", 0.17f, 0, 23);
+            FramedWindow(g, "CD_Spur_Window_4", 28.8f, 22.0f, 0f, 1.2f, 1.15f, 2.55f, 0, "D_Room_Dim", "D_Window_Casing", 3, "D_Blind", 0.50f, 0, 24);
+            SpurPorch(g);
+            Cornice(g, "CD_Spur_Fascia", 18.0f, 22.0f, 0f, 19.7f, 4.13f, 4.21f, 0.10f, "Kit_Wood_Dark", "D_Awning_Cream", "Kit_Wood_Dark",
+                new[] { -11.4f, -8.4f, -5.4f, -2.4f, 0.4f, 9.4f, 11.3f });
+            Downpipe(g, "CD_Spur_Downpipe_E", 29.78f, 22.0f, 0.10f, 4.24f);
             Awning(g, "CD_Awning_Spur_West", 12.3f, 2.98f, 22.0f, 0f, 6.2f, 0.95f, 0.30f, "D_Awning_Rust", "D_Awning_Cream", 4);
             Awning(g, "CD_Awning_Spur_East", 18.8f, 2.96f, 22.0f, 0f, 2.7f, 0.85f, 0.28f, "D_Awning_Rust", "D_Awning_Cream", 2);
             WallAC(g, "CD_Spur_AC_West", 7.55f, 2.62f, 22.0f, 0f);
@@ -1194,6 +1560,14 @@ namespace Underlord.EditorTools
         private static void AshfordHardwareFront()
         {
             Transform g = Group(_root, "CD_Hardware_Front", 0, 0, 0, 0f);
+            // depth pass: framed 3x2 windows under both awnings, cornice over the greybox sign bars, west downpipe
+            FramedWindow(g, "CD_HW_Window_1", 38.0f, 22.0f, 0f, 3.2f, 1.10f, 2.90f, 1, "D_Room_Warm", "D_Window_Casing", 4, null, 0f, 0, 11);
+            FramedWindow(g, "CD_HW_Window_2", 41.8f, 22.0f, 0f, 3.2f, 1.10f, 2.90f, 1, "D_Room_Lit_Soft", "D_Window_Casing", 4, null, 0f, 0, 12);
+            FramedWindow(g, "CD_HW_Window_3", 50.2f, 22.0f, 0f, 3.2f, 1.10f, 2.90f, 1, "D_Room_Warm", "D_Window_Casing", 4, null, 0f, 0, 13);
+            FramedWindow(g, "CD_HW_Window_4", 54.2f, 22.0f, 0f, 3.2f, 1.10f, 2.90f, 1, "D_Room_Dim", "D_Window_Casing", 3, "D_Blind", 0.50f, 0, 14);
+            Cornice(g, "CD_Hardware_Cornice", 46.0f, 22.0f, 0f, 12.5f, 3.66f, 4.58f, 0.30f, "Kit_Wood_Dark", "D_Awning_Rust", "D_Awning_Cream",
+                new[] { -5.7f, -3.8f, -1.9f, 1.9f, 3.8f, 5.7f });
+            Downpipe(g, "CD_Hardware_Downpipe_W", 34.12f, 22.0f, 0.10f, 5.05f);
             Awning(g, "CD_Awning_Hardware_West", 39.85f, 3.02f, 22.0f, 0f, 7.2f, 0.95f, 0.30f, "D_Awning_Rust", "D_Awning_Cream", 4);
             Awning(g, "CD_Awning_Hardware_East", 52.2f, 3.02f, 22.0f, 0f, 7.3f, 0.95f, 0.30f, "D_Awning_Rust", "D_Awning_Cream", 4);
             BladeSign(g, "CD_Hardware_BladeSign", 57.45f, 4.05f, 22.0f, 0f, 0.80f, 0.95f, "Ashford_Accent_Dust", "Ashford_Sign_Neon");
@@ -1224,6 +1598,8 @@ namespace Underlord.EditorTools
         private static void AshfordCarWashFront()
         {
             Transform g = Group(_root, "CD_CarWash_Front", 0, 0, 0, 0f);
+            // depth pass: framed coin-office window (existing pane is 5 cm proud of the wall -> zBase 0.035)
+            FramedWindow(g, "CD_CarWash_OfficeWin", 63.8f, 22.0f, 0f, 1.6f, 1.10f, 2.60f, 0, "D_Room_Warm", "D_Window_Casing", 4, null, 0f, 0, 31, 0.035f);
             float[] bayX = { 65f, 73f, 81f };
             for (int b = 0; b < 3; b++)
             {
@@ -1265,7 +1641,20 @@ namespace Underlord.EditorTools
                 float c = 4f + (r - 0.5f) * 5f;
                 WallAC(g, "CD_Motel_AC_Room" + r, c + 1.5f, 0.50f, 50.0f, 180f);
                 Flat(g, "CD_Motel_Mat_Room" + r, c, 49.55f, F, 0.85f, 0.50f, "Kit_Trim_Dark", 0f, 0.02f);
+                Flat(g, "CD_Motel_MatInset_Room" + r, c, 49.55f, F + 0.020f, 0.66f, 0.32f, "D_Mat_Coir", 0f, 0.008f);
             }
+            // depth pass: framed 2x2 windows with warm backings + varied curtains / blinds (2 lit: rooms 3, 7), walkway architecture
+            string[] mBack = { "D_Room_Warm", "D_Room_Dim", "D_Room_Lit", "D_Room_Dim", "D_Room_Warm", "D_Room_Dim", "D_Room_Lit_Soft", "D_Room_Warm" };
+            int[] mDress = { 1, 3, 1, 1, 2, 2, 1, 1 };
+            string[] mCurt = { "D_Curtain_Cream", "D_Blind", "D_CurtainLit_Rust", "D_Curtain_Teal", "D_Curtain_Rose", "D_Curtain_Olive", "D_CurtainLit_Cream", "D_Curtain_Blue" };
+            float[] mFrac = { 0.38f, 0.55f, 0.36f, 0.44f, 0.20f, 0.20f, 0.42f, 0.40f };
+            int[] mDir = { -1, 0, 1, -1, 0, 0, -1, 1 };
+            for (int r = 0; r < 8; r++)
+            {
+                float c = 4f + (r + 0.5f) * 5f;
+                FramedWindow(g, "CD_Motel_Window_Room" + (r + 1), c + 1.5f, 50.0f, 180f, 1.2f, 1.20f, 2.20f, 0, mBack[r], "D_Window_Casing", mDress[r], mCurt[r], mFrac[r], mDir[r], 40 + r);
+            }
+            MotelWalkwayDepth(g, false);
             // parking court (top y 0.02)
             PylonSign(g, "CD_Motel_PylonSign", 5.4f, 38.98f, Court, 180f, "Ashford_Accent_Rust", "Ashford_Accent_Dust", "Kit_Trim_Dark", "Ashford_Sign_Neon");
             Tree(g, "CD_Motel_Tree_A", 13.5f, 38.78f, Court, 0.95f, 1);
@@ -1318,7 +1707,8 @@ namespace Underlord.EditorTools
             KeepStrict("Hardware door", 47.55f, 52.45f, 22.22f, 23.2f);
             KeepStrict("Bar door", 65.8f, 69.3f, 22.22f, 23.2f);
             KeepStrict("Storefront service door", 30.2f, 33.7f, 22.22f, 23.2f);
-            KeepStrict("Motel room 1 door", 71.4f, 73.6f, 48.8f, 52.0f);
+            // depth pass: doorway corridor only (walk keep for colliders below unchanged) - see Ashford note
+            KeepStrict("Motel room 1 door", 72.0f, 73.0f, 49.4f, 52.0f);
             KeepStrict("Alley mouth", 34.2f, 37.8f, 21.2f, 23.4f);
             KeepStrict("Alley still 2.5m", 34.05f, 37.95f, 9.7f, 14.55f);
             KeepStrict("Civic desks", 73.6f, 78.0f, 22.65f, 23.35f);
@@ -1396,13 +1786,17 @@ namespace Underlord.EditorTools
             Awning(g, "CD_Awning_Store_Bay2", 19.95f, 4.32f, 22.0f, 0f, 4.60f, 1.00f, 0.32f, "D_Awning_Coral", "D_Awning_Cream", 4);
             Awning(g, "CD_Awning_Store_Bay3", 27.6f, 4.32f, 22.0f, 0f, 4.60f, 1.00f, 0.32f, "D_Awning_Teal", "D_Awning_Cream", 4);
             Awning(g, "CD_Awning_Store_Office", 7.8f, 3.05f, 22.0f, 0f, 1.9f, 0.70f, 0.22f, "D_Awning_Coral", "D_Awning_Cream", 3);
-            float[] bayX = { 10f, 17.5f, 25f };
-            for (int b = 0; b < 3; b++)
-            {
-                for (int i = 0; i < 2; i++) Box(g, "CD_Bay" + (b + 1) + "_Slat" + i, bayX[b] + 2.5f, 1.15f + i * 1.35f, 22.05f, 4.70f, 0.07f, 0.03f, "Kit_Trim_Dark");
-                Box(g, "CD_Bay" + (b + 1) + "_Plate", bayX[b] + 2.5f, 3.86f, 22.10f, 0.36f, 0.28f, 0.03f, "CityB_Accent_A");
-                Box(g, "CD_Bay" + (b + 1) + "_PlateBar", bayX[b] + 2.5f, 3.86f, 22.12f, 0.22f, 0.10f, 0.012f, "Kit_Trim_Dark", false, 0, 0, 0, false);
-            }
+            // depth pass: the three roller bays become framed display windows (5-pane mullion grid, kick panel, warm
+            // backing, shelf + goods silhouettes, projecting header shadow bar) - replaces the old black slat/plate overlay.
+            DisplayBay(g, "CD_Store_Bay1", 10f, 15f, 22.0f, 0.10f, 3.70f, "D_Window_Casing", "CityB_Accent_A", "D_Room_Warm", 0, null, 61);
+            DisplayBay(g, "CD_Store_Bay2", 17.5f, 22.5f, 22.0f, 0.10f, 3.70f, "D_Window_Casing", "CityB_Accent_B", "D_Room_Lit_Soft", 1, "D_BlindLit", 62);
+            DisplayBay(g, "CD_Store_Bay3", 25f, 30f, 22.0f, 0.10f, 3.70f, "D_Window_Casing", "CityB_Accent_A", "D_Room_Dim", 2, "D_Curtain_Teal", 63);
+            // framed office window (old pane is 5 cm proud -> zBase 0.035) + parapet cornices left and right of the sign tower
+            FramedWindow(g, "CD_Store_OfficeWin", 7.8f, 22.0f, 0f, 1.6f, 1.10f, 2.60f, 0, "D_Room_Warm", "D_Window_Casing", 5, "D_Blind", 0.45f, 0, 64, 0.035f);
+            Cornice(g, "CD_Store_Cornice_W", 12.475f, 22.0f, 0f, 12.85f, 4.62f, 5.34f, 0.16f, "Kit_Wood_Dark", "CityB_Accent_A", "D_Awning_Cream",
+                new[] { -5.875f, -2.775f, -0.075f, 2.725f, 5.425f, 6.025f });
+            Cornice(g, "CD_Store_Cornice_E", 32.5f, 22.0f, 0f, 2.9f, 4.62f, 5.34f, 0.16f, "Kit_Wood_Dark", "CityB_Accent_B", "D_Awning_Cream",
+                new[] { -0.9f, 0f, 0.9f });
             VendingMachine(g, "CD_Store_Vending", 23.75f, 22.40f, F, 0f, "D_Vending_Cream", "CityB_Accent_A", "CityB_Sign_Neon");
             NewspaperBox(g, "CD_Store_NewsA", 16.05f, 22.23f, F, 0f, "Furniture_Blue");
             // roof line (body top 5.60)
@@ -1416,6 +1810,12 @@ namespace Underlord.EditorTools
             // Blue Lantern x 66..90, z 2..22; door x 67..68.1 (leaf 68.1..69.15), windows 74..76.4 / 84..86.4,
             // sign prop x 66.5..73 y 3.05..4.05
             Transform g = Group(_root, "CD_Bar_Front", 0, 0, 0, 0f);
+            // depth pass: framed 3-pane windows under both awnings, cornice fascia, west downpipe
+            FramedWindow(g, "CD_Bar_Window_1", 75.2f, 22.0f, 0f, 2.4f, 1.15f, 2.55f, 1, "D_Room_Lit_Soft", "D_Window_Casing", 1, "D_CurtainLit_Rust", 0.30f, -1, 71);
+            FramedWindow(g, "CD_Bar_Window_2", 85.2f, 22.0f, 0f, 2.4f, 1.15f, 2.55f, 1, "D_Room_Warm", "D_Window_Casing", 2, "D_Curtain_Teal", 0.17f, 0, 72);
+            Cornice(g, "CD_Bar_Fascia", 78.0f, 22.0f, 0f, 23.6f, 4.14f, 4.24f, 0.10f, "Kit_Wood_Dark", "CityB_Accent_B", "D_Awning_Cream",
+                new[] { -4.0f, -0.5f, 3.0f, 6.5f, 10.0f, 11.4f });
+            Downpipe(g, "CD_Bar_Downpipe_W", 66.14f, 22.0f, 0.10f, 4.24f);
             Awning(g, "CD_Awning_Bar_W1", 75.2f, 2.98f, 22.0f, 0f, 2.7f, 0.85f, 0.28f, "D_Awning_Teal", "D_Awning_Coral", 3);
             Awning(g, "CD_Awning_Bar_W2", 85.2f, 2.98f, 22.0f, 0f, 2.7f, 0.85f, 0.28f, "D_Awning_Teal", "D_Awning_Coral", 3);
             WallAC(g, "CD_Bar_AC_Mid", 80.0f, 2.55f, 22.0f, 0f);
@@ -1438,6 +1838,12 @@ namespace Underlord.EditorTools
             // x 38..62, z 4..22; door 48.75..51.25 (leaves 47.5..48.7 / 51.3..52.5), windows 40.4..43.6 / 53.6..56.8,
             // sign prop x 44..56 y 3.7..4.7
             Transform g = Group(_root, "CD_Hardware_Front", 0, 0, 0, 0f);
+            // depth pass: framed 3x2 windows, cornice over the greybox sign bars, west downpipe
+            FramedWindow(g, "CD_HW_Window_1", 42.0f, 22.0f, 0f, 3.2f, 1.10f, 2.90f, 1, "D_Room_Warm", "D_Window_Casing", 4, null, 0f, 0, 81);
+            FramedWindow(g, "CD_HW_Window_2", 55.2f, 22.0f, 0f, 3.2f, 1.10f, 2.90f, 1, "D_Room_Lit_Soft", "D_Window_Casing", 4, null, 0f, 0, 82);
+            Cornice(g, "CD_Hardware_Cornice", 50.0f, 22.0f, 0f, 12.5f, 3.66f, 4.58f, 0.30f, "Kit_Wood_Dark", "CityB_Accent_A", "D_Awning_Cream",
+                new[] { -5.8f, -3.4f, -0.6f, 1.6f, 4.0f, 5.8f });
+            Downpipe(g, "CD_Hardware_Downpipe_W", 38.12f, 22.0f, 0.10f, 5.05f);
             WallAC(g, "CD_Hardware_AC_W", 41.9f, 3.05f, 22.0f, 0f);
             Downpipe(g, "CD_Hardware_Downpipe_E", 61.86f, 22.0f, 0.10f, 5.05f);
             PropaneCage(g, "CD_Hardware_PropaneCage", 38.85f, 22.33f, F, 0f);
@@ -1488,7 +1894,17 @@ namespace Underlord.EditorTools
                 float c = rc[i];
                 WallAC(g, "CD_Motel_AC_Room" + (i * 2 + 1), c + 1.5f, 0.50f, 50.0f, 180f);
                 Flat(g, "CD_Motel_Mat_Room" + (i * 2 + 1), c, 49.55f, F, 0.85f, 0.50f, "Kit_Trim_Dark", 0f, 0.02f);
+                Flat(g, "CD_Motel_MatInset_Room" + (i * 2 + 1), c, 49.55f, F + 0.020f, 0.66f, 0.32f, "D_Mat_Coir", 0f, 0.008f);
             }
+            // depth pass: framed 2x2 windows on rooms 1/3/5/7 (2 lit: rooms 3, 7) + walkway architecture
+            string[] mBack = { "D_Room_Warm", "D_Room_Lit", "D_Room_Dim", "D_Room_Lit_Soft" };
+            int[] mDress = { 1, 1, 3, 1 };
+            string[] mCurt = { "D_Curtain_Teal", "D_CurtainLit_Cream", "D_Blind", "D_CurtainLit_Teal" };
+            float[] mFrac = { 0.38f, 0.36f, 0.55f, 0.42f };
+            int[] mDir = { -1, 1, 0, -1 };
+            for (int i = 0; i < 4; i++)
+                FramedWindow(g, "CD_Motel_Window_Room" + (i * 2 + 1), rc[i] + 1.5f, 50.0f, 180f, 1.2f, 1.20f, 2.20f, 0, mBack[i], "D_Window_Casing", mDress[i], mCurt[i], mFrac[i], mDir[i], 90 + i);
+            MotelWalkwayDepth(g, true);
             Box(g, "CD_Motel_IceSign", 91.05f, 1.06f, 49.185f, 0.70f, 0.28f, 0.03f, "D_Paint_White");
             Box(g, "CD_Motel_IceSignBar", 91.05f, 1.06f, 49.167f, 0.42f, 0.09f, 0.012f, "CityB_Accent_A", false, 0, 0, 0, false);
             // court (top 0.02)

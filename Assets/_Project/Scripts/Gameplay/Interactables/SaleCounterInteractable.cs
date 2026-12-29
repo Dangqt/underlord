@@ -41,6 +41,12 @@ namespace Underlord.Gameplay
         [Tooltip("Optional one-shot on SalePoint.Sold (SFX_CashRegister when the clip exists).")]
         [SerializeField] private AudioClip soldClip;
 
+        [Header("Sale VFX (optional; Resources/VFX/VFX_CashBurst)")]
+        [Tooltip("Where the cash burst plays (the register / till). Empty: this transform.")]
+        [SerializeField] private Transform fxAnchor;
+        [Tooltip("Metres above the anchor where the cash burst plays (a slight lift over the counter top).")]
+        [SerializeField] private float cashBurstHeight = 1f;
+
         /// <summary>Why the last Interact did not sell ("" after a completed sale).</summary>
         public string LastError { get; private set; } = "";
 
@@ -51,6 +57,7 @@ namespace Underlord.Gameplay
         public int LastSoldPrice { get; private set; }
 
         private SalePoint _subscribedSalePoint;
+        private int _lastFxFrame = -1;
 
         public string GetPromptText()
         {
@@ -148,6 +155,22 @@ namespace Underlord.Gameplay
             if (sale == null || !sale.success) return;
             LastSoldPrice = sale.price;
             if (audioSource != null && soldClip != null) audioSource.PlayOneShot(soldClip);
+            PlaySaleFx();
+        }
+
+        /// <summary>
+        /// One cash burst per completed sale (SalePoint.Sold fires once per sale, whether it was
+        /// completed by Interact or by SalePoint's autoServe). The frame guard stops a second
+        /// burst if the same sale is ever reported twice in one frame. VfxSpawner.Play is a
+        /// silent no-op when the prefab is missing, so no null check is needed here.
+        /// </summary>
+        private void PlaySaleFx()
+        {
+            int frame = Time.frameCount;
+            if (frame == _lastFxFrame) return;
+            _lastFxFrame = frame;
+            Transform anchor = fxAnchor != null ? fxAnchor : transform;
+            VfxSpawner.Play("VFX_CashBurst", anchor.position + Vector3.up * cashBurstHeight);
         }
 
         // ------------------------------------------------------------------ helpers

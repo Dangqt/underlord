@@ -484,19 +484,46 @@ namespace Underlord.EditorTools
             string dir = Environment.GetEnvironmentVariable("UL_PROBE_DIR");
             if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
             string outDir = Path.Combine(dir, "furn"); Directory.CreateDirectory(outDir);
+            int ok = 0, total = 0;
+
+            // ---- City_Ashford interiors at dusk (t = 0.30): 6 original views + 4 depth-pass views ----
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
             Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
-            string[] names = { "hw_door", "hw_west", "hw_east", "spur_front", "spur_pool", "spur_dart" };
-            Vector3[] pos = { new Vector3(46f, 1.65f, 20.6f), new Vector3(45.5f, 1.6f, 16.6f), new Vector3(50.5f, 1.6f, 15.6f), new Vector3(26f, 1.65f, 20.2f), new Vector3(12.8f, 1.65f, 18.0f), new Vector3(11.8f, 1.6f, 15.8f) };
-            Vector3[] look = { new Vector3(46f, 1.15f, 6f), new Vector3(36.2f, 1.0f, 16.5f), new Vector3(57.6f, 1.1f, 13.5f), new Vector3(9f, 1.0f, 15f), new Vector3(7.9f, 0.85f, 16.9f), new Vector3(8.0f, 1.5f, 11.2f) };
-            float[] fov = { 74f, 72f, 70f, 74f, 68f, 68f };
+            string[] names = { "hw_door", "hw_west", "hw_east", "spur_front", "spur_pool", "spur_dart", "hw_paint", "hw_counter", "spur_bar", "spur_back" };
+            Vector3[] pos = {
+                new Vector3(46f, 1.65f, 20.6f), new Vector3(45.5f, 1.6f, 16.6f), new Vector3(50.5f, 1.6f, 15.6f),
+                new Vector3(26f, 1.65f, 20.2f), new Vector3(12.8f, 1.65f, 18.0f), new Vector3(11.8f, 1.6f, 15.8f),
+                new Vector3(51.0f, 1.6f, 9.0f), new Vector3(46.5f, 1.65f, 16.2f), new Vector3(13.0f, 1.65f, 18.6f), new Vector3(17.2f, 1.6f, 9.6f) };
+            Vector3[] look = {
+                new Vector3(46f, 1.15f, 6f), new Vector3(36.2f, 1.0f, 16.5f), new Vector3(57.6f, 1.1f, 13.5f),
+                new Vector3(9f, 1.0f, 15f), new Vector3(7.9f, 0.85f, 16.9f), new Vector3(8.0f, 1.5f, 11.2f),
+                new Vector3(57.6f, 1.45f, 13.6f), new Vector3(46.0f, 2.1f, 10.6f), new Vector3(15.5f, 1.95f, 13.4f), new Vector3(8.6f, 1.15f, 2.9f) };
+            float[] fov = { 74f, 72f, 70f, 74f, 68f, 68f, 66f, 70f, 72f, 72f };
+            total += names.Length;
+            ok += FurnShoot(outDir, names, pos, look, fov);
+
+            // ---- City_B (Blue Lantern / hardware) depth-pass clutter views ----
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_B.unity", OpenSceneMode.Single);
+            try { Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f); } catch (Exception e) { Debug.LogWarning("[RenderProbe] furniture tour: City_B DayNightLightingRig.ApplyAll skipped: " + e.Message); }
+            string[] bNames = { "cb_hw_east", "cb_hw_mid", "cb_bar_front", "cb_bar_back", "cb_bar_dart" };
+            Vector3[] bPos = { new Vector3(53.0f, 1.6f, 15.0f), new Vector3(51.0f, 1.65f, 16.2f), new Vector3(84.5f, 1.65f, 19.2f), new Vector3(79.5f, 1.6f, 9.8f), new Vector3(72.4f, 1.6f, 15.5f) };
+            Vector3[] bLook = { new Vector3(61.6f, 1.3f, 19.2f), new Vector3(50.0f, 2.1f, 10.6f), new Vector3(79.5f, 1.95f, 13.4f), new Vector3(69.2f, 1.15f, 2.9f), new Vector3(69.4f, 1.6f, 11.2f) };
+            float[] bFov = { 68f, 70f, 72f, 72f, 66f };
+            total += bNames.Length;
+            ok += FurnShoot(outDir, bNames, bPos, bLook, bFov);
+            Debug.Log("[RenderProbe] furniture tour: " + ok + "/" + total + " views into " + outDir);
+        }
+
+        private static int FurnShoot(string outDir, string[] names, Vector3[] pos, Vector3[] look, float[] fov)
+        {
             GameObject camGo = new GameObject("ProbeCameraFurn");
             Camera cam = camGo.AddComponent<Camera>();
             cam.nearClipPlane = 0.05f; cam.farClipPlane = 400f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.Skybox; cam.depth = 0;
             UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
             data.renderPostProcessing = true; data.renderShadows = true; data.requiresColorOption = CameraOverrideOption.On; data.requiresDepthOption = CameraOverrideOption.On;
             const int w = 1280, h = 720;
-            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create(); cam.targetTexture = rt;
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create();
+            cam.targetTexture = rt;
             Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
             int ok = 0;
             try
@@ -508,15 +535,17 @@ namespace Underlord.EditorTools
                     cam.fieldOfView = fov[i];
                     cam.Render();
                     RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
-                    File.WriteAllBytes(Path.Combine(outDir, "furn_" + names[i] + ".png"), tex.EncodeToPNG()); ok++;
+                    string path = Path.Combine(outDir, "furn_" + names[i] + ".png");
+                    File.WriteAllBytes(path, tex.EncodeToPNG()); ok++;
+                    Debug.Log("[RenderProbe] wrote " + path);
                 }
             }
             catch (Exception e) { Debug.LogError("[RenderProbe] furniture tour failed: " + e); }
             cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();
-            Debug.Log("[RenderProbe] furniture tour: " + ok + "/" + names.Length + " views into " + outDir);
+            return ok;
         }
 
-        // ---- street dressing tour (CityDressingBuilder): 7 Ashford views + 3 City_B views into <UL_PROBE_DIR>/dress/ --
+        // ---- street dressing tour (CityDressingBuilder): 13 Ashford views + 8 City_B views into <UL_PROBE_DIR>/dress/ --
         private static void DressProbeRig(out Camera cam, out RenderTexture rt, out Texture2D tex)
         {
             GameObject camGo = new GameObject("ProbeCameraDress");
@@ -570,26 +599,37 @@ namespace Underlord.EditorTools
             // ---- City_Ashford at dusk (t = 0.30) ----
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
             Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
-            string[] aNames = { "a_street_dusk", "a_hardware_front", "a_spur_front", "a_alley_still", "a_alley_back", "a_motel_court", "a_east_lot" };
+            string[] aNames = { "a_street_dusk", "a_hardware_front", "a_spur_front", "a_alley_still", "a_alley_back", "a_motel_court", "a_east_lot",
+                "a_motel_walkway", "a_motel_rooms", "a_hardware_windows", "a_spur_windows", "a_spur_door", "a_carwash_office" };
             Vector3[] aPos = {
                 new Vector3(58.0f, 1.70f, 36.6f), new Vector3(44.0f, 1.65f, 29.5f), new Vector3(15.8f, 1.65f, 26.8f),
                 new Vector3(32.6f, 1.65f, 21.8f), new Vector3(32.9f, 1.65f, 20.4f), new Vector3(20.5f, 1.70f, 40.0f),
-                new Vector3(97.8f, 1.70f, 15.0f) };
+                new Vector3(97.8f, 1.70f, 15.0f),
+                new Vector3(10.0f, 1.60f, 44.2f), new Vector3(24.5f, 1.60f, 44.5f), new Vector3(46.0f, 1.65f, 30.0f),
+                new Vector3(16.2f, 1.65f, 28.8f), new Vector3(27.0f, 1.65f, 27.5f), new Vector3(63.6f, 1.65f, 27.0f) };
             Vector3[] aLook = {
                 new Vector3(26.0f, 2.2f, 23.5f), new Vector3(46.5f, 2.0f, 22.0f), new Vector3(15.4f, 2.2f, 22.0f),
                 new Vector3(32.5f, 1.2f, 9.5f), new Vector3(32.5f, 1.3f, 9.0f), new Vector3(9.0f, 2.6f, 46.5f),
-                new Vector3(105.5f, 1.3f, 18.3f) };
-            float[] aFov = { 62f, 62f, 66f, 66f, 68f, 70f, 64f };
+                new Vector3(105.5f, 1.3f, 18.3f),
+                new Vector3(17.5f, 1.90f, 50.0f), new Vector3(30.5f, 2.00f, 50.0f), new Vector3(46.0f, 2.15f, 21.9f),
+                new Vector3(16.0f, 2.05f, 22.0f), new Vector3(27.2f, 1.90f, 22.0f), new Vector3(63.8f, 1.90f, 22.0f) };
+            float[] aFov = { 62f, 62f, 66f, 66f, 68f, 70f, 64f, 66f, 62f, 60f, 64f, 60f, 58f };
             total += aNames.Length;
             ok += DressShoot(outDir, aNames, aPos, aLook, aFov);
 
             // ---- City_B (3 views; its saved neon-dusk lighting, DayNight rig applied if present) ----
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_B.unity", OpenSceneMode.Single);
             try { Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f); } catch (Exception e) { Debug.LogWarning("[RenderProbe] dressing tour: City_B DayNightLightingRig.ApplyAll skipped: " + e.Message); }
-            string[] bNames = { "b_storefront", "b_bar", "b_motel" };
-            Vector3[] bPos = { new Vector3(22.0f, 1.65f, 28.4f), new Vector3(77.5f, 1.65f, 27.6f), new Vector3(86.0f, 1.70f, 41.5f) };
-            Vector3[] bLook = { new Vector3(21.0f, 2.8f, 22.0f), new Vector3(77.2f, 2.2f, 22.0f), new Vector3(74.0f, 2.6f, 46.5f) };
-            float[] bFov = { 68f, 68f, 72f };
+            string[] bNames = { "b_storefront", "b_bar", "b_motel", "b_storefront_bays", "b_storefront_bay3", "b_motel_walkway", "b_bar_windows", "b_hardware_windows" };
+            Vector3[] bPos = {
+                new Vector3(22.0f, 1.65f, 28.4f), new Vector3(77.5f, 1.65f, 27.6f), new Vector3(86.0f, 1.70f, 41.5f),
+                new Vector3(20.0f, 1.65f, 31.5f), new Vector3(12.4f, 1.65f, 28.2f), new Vector3(74.5f, 1.60f, 44.3f),
+                new Vector3(78.0f, 1.65f, 28.6f), new Vector3(50.0f, 1.65f, 30.0f) };
+            Vector3[] bLook = {
+                new Vector3(21.0f, 2.8f, 22.0f), new Vector3(77.2f, 2.2f, 22.0f), new Vector3(74.0f, 2.6f, 46.5f),
+                new Vector3(20.0f, 2.2f, 22.0f), new Vector3(12.4f, 2.0f, 22.0f), new Vector3(82.5f, 1.9f, 50.0f),
+                new Vector3(79.5f, 2.0f, 22.0f), new Vector3(50.0f, 2.15f, 21.9f) };
+            float[] bFov = { 68f, 68f, 72f, 68f, 64f, 66f, 66f, 60f };
             total += bNames.Length;
             ok += DressShoot(outDir, bNames, bPos, bLook, bFov);
 

@@ -28,7 +28,14 @@ namespace Underlord.Gameplay
     ///     Renderer.SetPropertyBlock (one reused MaterialPropertyBlock, GetPropertyBlock first). The shared materials
     ///     are never mutated.
     /// NOT touched here: Lightmapping / LightmapSettings.lightmaps, LightingSettings.indirectScale, baked light probes,
-    /// reflection probe resolution / probes, the URP Volume post profile, fog, skybox. Baked GI and probes stay baked.
+    /// reflection probe resolution / probes, the URP Volume post profile, fog. Baked GI and probes stay baked.
+    ///
+    /// Optional skybox blend (default off): when skyBlendMaterial (an Underlord/SkyboxBlend material) AND all three
+    /// sky textures (skyDayTexture / skyDuskTexture / skyNightTexture) are assigned, ApplyNormalizedTime also
+    /// pushes the textures + _BlendDusk / _BlendNight from SkyboxBlend.Weights(TimeOfDay01) (pure phase -> weights,
+    /// smoothstep night -> dusk -> day -> dusk -> night) into that material and makes it RenderSettings.skybox.
+    /// While any of the four fields is null NOTHING skybox-related happens: RenderSettings.skybox (the current
+    /// Sky_Ashford_Dusk material) is left completely untouched, so existing scenes behave exactly as before.
     ///
     /// Calibration reference t = 0.30 (the Linear-tuned dusk look, VT-01 / VT-06 retune + lifted ambient floor): the
     /// curves / gradients / ceilings below reproduce that look at ApplyNormalizedTime(0.30f).
@@ -69,6 +76,11 @@ namespace Underlord.Gameplay
         public const float DefaultTimeOfDay01 = ReferenceTime;
 
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        private static readonly int SkyDayTexId = Shader.PropertyToID("_DayTex");
+        private static readonly int SkyDuskTexId = Shader.PropertyToID("_DuskTex");
+        private static readonly int SkyNightTexId = Shader.PropertyToID("_NightTex");
+        private static readonly int BlendDuskId = Shader.PropertyToID("_BlendDusk");
+        private static readonly int BlendNightId = Shader.PropertyToID("_BlendNight");
 
         [Header("Sun / moon")]
         [Tooltip("The one directional sun/moon light (Lighting_Dusk/Dusk_Sun).")]
@@ -107,6 +119,16 @@ namespace Underlord.Gameplay
         [Tooltip("Renderers whose _EmissionColor is scaled through a MaterialPropertyBlock (M_Sign_* emissive faces under Signage, Ashford_Sign_Neon / *Neon* greybox renderers).")]
         [SerializeField] private Renderer[] neonRenderers = new Renderer[0];
 
+        [Header("Skybox blend (optional — ALL four fields must be set; empty = current skybox untouched)")]
+        [Tooltip("An Underlord/SkyboxBlend material. Used only when this AND skyDayTexture / skyDuskTexture / skyNightTexture are all assigned.")]
+        [SerializeField] private Material skyBlendMaterial;
+        [Tooltip("Day sky texture (SkyboxBlend _DayTex) — equirect imported as a Cubemap / 'Cube' texture, or a cubemap.")]
+        [SerializeField] private Texture skyDayTexture;
+        [Tooltip("Dusk sky texture (SkyboxBlend _DuskTex).")]
+        [SerializeField] private Texture skyDuskTexture;
+        [Tooltip("Night sky texture (SkyboxBlend _NightTex).")]
+        [SerializeField] private Texture skyNightTexture;
+
         [Header("Clock")]
         [Tooltip("Follow the game clock (GameClock.HourOf(State.tickIndex, Config) / hoursPerDay); only re-applies when the hour changes.")]
         [SerializeField] private bool followGameClock = true;
@@ -115,6 +137,16 @@ namespace Underlord.Gameplay
 
         /// <summary>Current normalized time of day 0..1 (0 = midnight, 0.30 = dusk reference, 0.55 = noon).</summary>
         public float TimeOfDay01 { get; private set; }
+
+        /// <summary>True when skyBlendMaterial and all three sky textures are assigned (the skybox blend is applied on every ApplyNormalizedTime).</summary>
+        public bool SkyboxBlendReady { get { return skyBlendMaterial != null && skyDayTexture != null && skyDuskTexture != null && skyNightTexture != null; } }
+
+        /// <summary>Day weight of the last skybox blend applied (0..1; 1 when not ready — default).</summary>
+        public float SkyBlendDay { get; private set; }
+        /// <summary>Dusk weight of the last skybox blend applied (0..1).</summary>
+        public float SkyBlendDusk { get; private set; }
+        /// <summary>Night weight of the last skybox blend applied (0..1).</summary>
+        public float SkyBlendNight { get; private set; }
 
         private Color[] _neonBase;
         private MaterialPropertyBlock _neonBlock;
@@ -139,6 +171,9 @@ namespace Underlord.Gameplay
         {
             _initialised = true;
             TimeOfDay01 = Mathf.Repeat(timeOfDay01, 1f);
+            SkyBlendDay = 1f;
+            SkyBlendDusk = 0f;
+            SkyBlendNight = 0f;
             CacheNeonBase();
         }
 
@@ -213,6 +248,32 @@ namespace Underlord.Gameplay
 
             // ---- neon emission: base * Lerp(neonMinBoost, neonMaxBoost, indoorNorm) via MaterialPropertyBlock only ----
             ApplyNeon(Mathf.Lerp(neonMinBoost, neonMaxBoost, indoor));
+
+            // ---- optional skybox blend (default off: no-op unless material + all three textures are assigned) ----
+            ApplySkybox(t);
+        }
+
+        /// <summary>
+        /// Optional day / dusk / night skybox blend. No-op unless skyBlendMaterial and all three sky
+        /// textures are assigned (SkyboxBlendReady): the current RenderSettings.skybox (Sky_Ashford_Dusk)
+        /// is then left completely untouched. When ready: pushes the three textures and
+        /// _BlendDusk / _BlendNight = SkyboxBlend.Weights(t) into skyBlendMaterial and assigns it as
+        /// RenderSettings.skybox. Read-outs SkyBlendDay / SkyBlendDusk / SkyBlendNight hold the weights.
+        /// </summary>
+        private void ApplySkybox(float t)
+        {
+            if (!SkyboxBlendReady) return;
+            float wDay, wDusk, wNight;
+            SkyboxBlend.Weights(t, out wDay, out wDusk, out wNight);
+            SkyBlendDay = wDay;
+            SkyBlendDusk = wDusk;
+            SkyBlendNight = wNight;
+            skyBlendMaterial.SetTexture(SkyDayTexId, skyDayTexture);
+            skyBlendMaterial.SetTexture(SkyDuskTexId, skyDuskTexture);
+            skyBlendMaterial.SetTexture(SkyNightTexId, skyNightTexture);
+            skyBlendMaterial.SetFloat(BlendDuskId, wDusk);
+            skyBlendMaterial.SetFloat(BlendNightId, wNight);
+            if (!ReferenceEquals(RenderSettings.skybox, skyBlendMaterial)) RenderSettings.skybox = skyBlendMaterial;
         }
 
         /// <summary>Applies normalized time t to every rig in the loaded scenes (probes / tests / drivers).</summary>

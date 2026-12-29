@@ -182,7 +182,7 @@ namespace Underlord.UI
             Instance = this;
             Subscribe();
             UIScreenStack.Register(this);
-            if (!IsOpen) SetActiveSafe(_panel, false);
+            if (!IsOpen) UiTransition.Deactivate(_panel);
         }
 
         private void OnDisable()
@@ -277,7 +277,7 @@ namespace Underlord.UI
                 _session.Select(sel < 0 ? 0 : sel, rows.Count);
             }
             IsOpen = true;
-            SetActiveSafe(_panel, true);
+            UiTransition.Activate(_panel);
             UIScreenStack.Sync(this);
             Refresh();
             return true;
@@ -294,7 +294,7 @@ namespace Underlord.UI
         {
             _session.Close();
             IsOpen = false;
-            SetActiveSafe(_panel, false);
+            UiTransition.Deactivate(_panel);
             UIScreenStack.Sync(this);
             if (raiseClosed)
             {
@@ -486,7 +486,7 @@ namespace Underlord.UI
             _hintText = UiKit.MakeText(_panel.transform, HintNodeName, VehicleFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 28f, -580f, 764f, 24f);
 
-            SetActiveSafe(_panel, false);
+            UiTransition.Deactivate(_panel);
         }
 
         private RowCell CreateRowCell(Transform parent, int index)

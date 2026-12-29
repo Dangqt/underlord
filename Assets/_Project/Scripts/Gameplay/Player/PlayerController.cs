@@ -13,9 +13,25 @@ namespace Underlord.Gameplay
     /// Movement is acceleration-based on the ground (CharacterController.Move only, no Rigidbody):
     /// a horizontal planar velocity is eased toward wish * speed with groundAcceleration /
     /// groundDeceleration (airAcceleration while airborne) — walkSpeed 3.9 m/s, sprint x1.6.
-    /// Head bob and a sprint FOV kick are view polish on the child camera transform only:
-    /// localPosition (base + offset, never accumulated) and fieldOfView; pitch stays on the
-    /// camera's localRotation.
+    /// Head bob, camera impulses and a sprint FOV kick are view polish on the child camera transform
+    /// only: localPosition (base + bob + impulses, never accumulated) and fieldOfView; pitch stays on
+    /// the camera's localRotation.
+    ///
+    /// AAA camera feel (pure maths in CameraFeel.cs, BCL):
+    ///   Sprint FOV: the kick is scaled by CameraFeel.SprintFovFactor(planarSpeed, walkSpeed,
+    ///     sprintMultiplier, IsSprinting) — 0 at rest / walking, smoothstepping up to 1 at full sprint
+    ///     speed while Sprint is held and moving; the actual FOV eases toward base + sprintFovKick *
+    ///     factor with fovSmooth as before (gentle push on walk->sprint, gentle ease-back on stop /
+    ///     release). Sole writer contract unchanged: Camera.fieldOfView = eased(base + kick) + FovOffset.
+    ///   Camera impulses: AddCameraImpulse(amplitudeMeters, frequencyHz, durationSec) queues a vertical
+    ///     decaying-sine knock (CameraFeel.DecaySine); AddCameraPulse(amplitudeMeters, durationSec, axis)
+    ///     queues a one-way half-sine dip + return (CameraFeel.Pulse, e.g. the 2.5 cm forward interact
+    ///     dip). Up to CameraFeel.MaxImpulses (4) stack (oldest slot recycled), the summed offset per
+    ///     axis is clamped to +/- CameraFeel.MaxImpulseOffsetMeters (0.25 m) and added to the camera's
+    ///     localPosition on top of base + bob. Impulses advance on Time.unscaledDeltaTime (clamped 0..0.05)
+    ///     so a knock still plays while a modal screen holds Time.timeScale at 0 (Busted screen).
+    ///     CameraBob accessibility OFF skips impulses as well as bob (Add* returns without queuing,
+    ///     active impulses are cleared and the offset is 0 — impulses are camera motion).
     ///
     /// This component holds view state only (yaw/pitch, planar and vertical velocity, bob phase,
     /// cursor lock). It touches no gameplay state and never references GameManager. plan.html
@@ -35,9 +51,9 @@ namespace Underlord.Gameplay
     ///   InvertY negates the vertical (pitch) look input only — mouse and right stick;
     ///   Fov (60..110, default 80) is the base camera field of view; the sprint kick still adds
     ///     sprintFovKick on top and the settled-at-base "don't overwrite other FOV nudges" rule is kept.
-    /// Access tab (Phase 4): AccessibilityState.CameraBob gates the head bob (false = the camera stays at its
-    /// base local position; switching it off mid-bob snaps back at once via AccessibilityState.Changed).
-    /// Defaults (true / published-at-boot) keep the pre-Phase-4 bob exactly.
+    /// Access tab (Phase 4): AccessibilityState.CameraBob gates the head bob AND the camera impulses (false =
+    /// the camera stays at its base local position; switching it off mid-bob / mid-impulse snaps back at once
+    /// via AccessibilityState.Changed). Defaults (true / published-at-boot) keep the pre-Phase-4 bob exactly.
     /// Before the first publish (HasPublished == false: EditMode tests / a scene without
     /// GameSettings.Load()) sensitivity is 1, InvertY false and the base FOV stays the camera's own
     /// serialized fieldOfView — i.e. the pre-settings behaviour. In the game GameSettings.Load() runs
@@ -138,6 +154,9 @@ namespace Underlord.Gameplay
         private bool _cursorLocked;
         private bool _unlockedByEscape;
         private bool _missingAssetLogged;
+        private readonly CameraImpulse[] _impulses = new CameraImpulse[CameraFeel.MaxImpulses];
+        private int _impulseCursor;
+        private Vector3 _impulseOffset;
 
         /// <summary>True while the cursor is locked and look/move input is being read.</summary>
         public bool CursorLocked { get { return _cursorLocked; } }
@@ -177,6 +196,80 @@ namespace Underlord.Gameplay
         public void SetFovOffset(float degrees)
         {
             _fovOffset = degrees;
+        }
+
+        /// <summary>Number of camera impulses still playing (0..CameraFeel.MaxImpulses). Always 0 while CameraBob is off.</summary>
+        public int ActiveImpulseCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _impulses.Length; i++) if (_impulses[i].Active) n++;
+                return n;
+            }
+        }
+
+        /// <summary>Camera-local impulse offset applied on top of base + head bob this frame, in metres (x lateral, y vertical, z forward; each clamped to +/- CameraFeel.MaxImpulseOffsetMeters).</summary>
+        public Vector3 ImpulseOffset { get { return _impulseOffset; } }
+
+        /// <summary>
+        /// Queues a vertical decaying-sine camera knock: amplitudeMeters * sin(2*pi*frequencyHz*age) *
+        /// (1 - age/durationSec)^2 along the camera-local up axis, played on unscaled time and stacked
+        /// with any other active impulses (summed offset clamped to +/- CameraFeel.MaxImpulseOffsetMeters,
+        /// oldest slot recycled past CameraFeel.MaxImpulses). Skipped (no-op) when AccessibilityState.CameraBob
+        /// is off or the arguments are invalid. Used by BustedUI (Busted knock) and other view scripts.
+        /// </summary>
+        public void AddCameraImpulse(float amplitudeMeters, float frequencyHz, float durationSec)
+        {
+            AddImpulse(amplitudeMeters, frequencyHz, durationSec, CameraImpulseAxis.Vertical, CameraImpulseShape.DecaySine);
+        }
+
+        /// <summary>
+        /// Queues a one-way camera pulse: amplitudeMeters * sin(pi * age/durationSec) along `axis`
+        /// (default Forward = camera-local +Z, the 2.5 cm interact dip). Smallest at the ends (0) and
+        /// peak amplitude at the midpoint. Skipped when AccessibilityState.CameraBob is off or invalid.
+        /// </summary>
+        public void AddCameraPulse(float amplitudeMeters, float durationSec, CameraImpulseAxis axis = CameraImpulseAxis.Forward)
+        {
+            AddImpulse(amplitudeMeters, 0f, durationSec, axis, CameraImpulseShape.Pulse);
+        }
+
+        /// <summary>Clears every active camera impulse and the applied offset (next polish puts the camera back at base + bob).</summary>
+        public void ClearCameraImpulses()
+        {
+            ClearImpulses();
+            _impulseOffset = Vector3.zero;
+        }
+
+        private bool AddImpulse(float amplitudeMeters, float frequencyHz, float durationSec, CameraImpulseAxis axis, CameraImpulseShape shape)
+        {
+            if (!CameraFeel.IsValidImpulse(amplitudeMeters, frequencyHz, durationSec)) return false;
+            if (!AccessibilityState.CameraBob) return false;   // Access tab: no camera motion when Camera Bob is off
+            int slot = -1;
+            for (int i = 0; i < _impulses.Length; i++)
+            {
+                if (!_impulses[i].Active) { slot = i; break; }
+            }
+            if (slot < 0)
+            {
+                slot = _impulseCursor % _impulses.Length;
+                _impulseCursor = (slot + 1) % _impulses.Length;
+            }
+            CameraImpulse impulse = new CameraImpulse();
+            impulse.amplitude = amplitudeMeters;
+            impulse.frequencyHz = frequencyHz < 0f ? 0f : frequencyHz;
+            impulse.durationSec = durationSec;
+            impulse.age = 0f;
+            impulse.axis = axis;
+            impulse.shape = shape;
+            _impulses[slot] = impulse;
+            return true;
+        }
+
+        private void ClearImpulses()
+        {
+            for (int i = 0; i < _impulses.Length; i++) _impulses[i] = default(CameraImpulse);
+            _impulseCursor = 0;
         }
 
         private void Awake()
@@ -245,6 +338,8 @@ namespace Underlord.Gameplay
         {
             if (AccessibilityState.CameraBob) return;
             _bobAmplitude = 0f;
+            ClearImpulses();
+            _impulseOffset = Vector3.zero;
             if (cameraTransform != null && cameraTransform != transform) cameraTransform.localPosition = _cameraBaseLocalPosition;
         }
 
@@ -504,6 +599,8 @@ namespace Underlord.Gameplay
         {
             _bobPhase = 0f;
             _bobAmplitude = 0f;
+            ClearImpulses();
+            _impulseOffset = Vector3.zero;
             if (cameraTransform != null && cameraTransform != transform)
             {
                 cameraTransform.localPosition = _cameraBaseLocalPosition;
@@ -545,16 +642,51 @@ namespace Underlord.Gameplay
                 float lateral = Mathf.Sin(_bobPhase) * bobLateral * _bobAmplitude;
                 offset = Vector3.up * vertical + transform.right * lateral;
             }
-            cameraTransform.localPosition = _cameraBaseLocalPosition + offset;
+
+            // Camera impulses (CameraFeel): stacked decaying sines / pulses on UNSCALED time so a knock
+            // still plays while a screen holds Time.timeScale at 0 (Busted). CameraBob off = no camera motion.
+            Vector3 impulse = Vector3.zero;
+            if (AccessibilityState.CameraBob)
+            {
+                float udt = Time.unscaledDeltaTime;
+                if (udt < 0f) udt = 0f;
+                if (udt > MaxStepDeltaTime) udt = MaxStepDeltaTime;
+                for (int i = 0; i < _impulses.Length; i++)
+                {
+                    if (!_impulses[i].Active) continue;
+                    float sample = _impulses[i].Sample();
+                    switch (_impulses[i].axis)
+                    {
+                        case CameraImpulseAxis.Forward: impulse.z += sample; break;
+                        case CameraImpulseAxis.Lateral: impulse.x += sample; break;
+                        default: impulse.y += sample; break;
+                    }
+                    _impulses[i].Advance(udt);
+                }
+                impulse.x = CameraFeel.ClampImpulse(impulse.x);
+                impulse.y = CameraFeel.ClampImpulse(impulse.y);
+                impulse.z = CameraFeel.ClampImpulse(impulse.z);
+            }
+            else if (ActiveImpulseCount > 0)
+            {
+                ClearImpulses();
+            }
+            _impulseOffset = impulse;
+            cameraTransform.localPosition = _cameraBaseLocalPosition + offset + impulse;
 
             if (_camera != null)
             {
                 // PlayerController is the single writer of Camera.fieldOfView. The sprint kick eases between base and
-                // base + sprintFovKick; other view scripts (MixViewmodel's minigame focus zoom) contribute an additive
-                // FovOffset instead of writing the camera themselves. Before this, MixViewmodel forced the camera to its
-                // own captured rest FOV (60) every frame while this script kept base 80: the camera sat at 60 and snapped
-                // to 80..85 the moment a sprint kick made this script write again (the "camera zoom when sprinting").
-                float targetFov = _baseFieldOfView + (sprintFovKickEnabled && IsSprinting ? sprintFovKick : 0f);
+                // base + sprintFovKick * speed factor; other view scripts (MixViewmodel's minigame focus zoom) contribute
+                // an additive FovOffset instead of writing the camera themselves. Before this, MixViewmodel forced the
+                // camera to its own captured rest FOV (60) every frame while this script kept base 80: the camera sat at
+                // 60 and snapped to 80..85 the moment a sprint kick made this script write again (the "camera zoom when
+                // sprinting"). The kick factor (CameraFeel.SprintFovFactor) is 0 at rest / walking, smoothsteps up to 1
+                // at full sprint speed while Sprint is held and moving: a gentle push on walk -> sprint, eased back on stop.
+                float kickFactor = sprintFovKickEnabled
+                    ? CameraFeel.SprintFovFactor(planarSpeed, walkSpeed, sprintMultiplier, IsSprinting)
+                    : 0f;
+                float targetFov = _baseFieldOfView + sprintFovKick * kickFactor;
                 float smooth = fovSmooth > 0f ? fovSmooth : 0f;
                 _currentFieldOfView = smooth > 0f ? Mathf.MoveTowards(_currentFieldOfView, targetFov, smooth * dt) : targetFov;
                 float applied = _currentFieldOfView + _fovOffset;

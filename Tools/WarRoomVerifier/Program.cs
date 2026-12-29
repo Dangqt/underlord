@@ -86,8 +86,12 @@ namespace Underlord.WarRoomVerifier
             RunFixture(typeof(Underlord.Core.Tests.MinimapFormatTests));
             // Inventory screen ("DUFFEL BAG") copy / rows / detail / slot grid (InventoryFormat)
             RunFixture(typeof(Underlord.Core.Tests.InventoryFormatTests));
+            // Camera feel (sprint FOV factor, decaying-sine impulses, interact pulse) + SkyboxBlend weights
+            RunFixture(typeof(Underlord.Core.Tests.CameraFeelTests));
             // Away digest personality + pending-crisis decision copy (AwayDigestFormat)
             RunFixture(typeof(Underlord.Core.Tests.AwayDigestFormatTests));
+            // Shared panel open-transition math (UiTransitionFormat)
+            RunFixture(typeof(Underlord.Core.Tests.UiTransitionFormatTests));
             // 4) real Core-backed L8-L10 flow (nemesis, sit-down, shells, case file, storylets, endings, finale)
             Run("Syndicate flow", SyndicateFlow);
             // 5) real Core-backed character select flow (20 playable characters: NewGame(characterId), start city, rivals, boons)

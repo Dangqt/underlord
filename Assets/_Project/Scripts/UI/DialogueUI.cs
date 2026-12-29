@@ -539,7 +539,9 @@ namespace Underlord.UI
 
         private void SetPanelActive(bool visible)
         {
-            if (panelRoot != null && panelRoot.activeSelf != visible) panelRoot.SetActive(visible);
+            if (panelRoot == null) return;
+            if (visible) UiTransition.Activate(panelRoot);
+            else UiTransition.Deactivate(panelRoot);
         }
 
         private void WarnMissingRefsOnce()

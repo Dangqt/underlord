@@ -167,7 +167,7 @@ namespace Underlord.UI
             Instance = this;
             BindButtons();
             UIScreenStack.Register(this);
-            if (!IsVisible) SetActiveSafe(_panelRoot, false);
+            if (!IsVisible) UiTransition.Deactivate(_panelRoot);
         }
 
         private void OnDisable()
@@ -177,7 +177,7 @@ namespace Underlord.UI
             _feedback = "";
             ReleaseTimeScale();
             UIScreenStack.Unregister(this);
-            SetActiveSafe(_panelRoot, false);
+            UiTransition.Deactivate(_panelRoot);
         }
 
         private void OnDestroy()
@@ -236,7 +236,7 @@ namespace Underlord.UI
                 UIScreenStack.ExternalTimeScaleOwner = true;   // this component holds Time.timeScale (stack must not fight it)
                 Time.timeScale = 0f;
             }
-            SetActiveSafe(_panelRoot, true);
+            UiTransition.Activate(_panelRoot);
             Refresh();
             UIScreenStack.Sync(this);
             return true;
@@ -249,7 +249,7 @@ namespace Underlord.UI
             IsVisible = false;
             _feedback = "";
             ReleaseTimeScale();
-            SetActiveSafe(_panelRoot, false);
+            UiTransition.Deactivate(_panelRoot);
             if (!wasOpen) return;
             UIScreenStack.Sync(this);
             Action closed = OnClosed;
@@ -548,7 +548,7 @@ namespace Underlord.UI
             _runtimeBuilt = true;
             _buttonsBound = false;
             BindButtons();
-            SetActiveSafe(_panelRoot, false);
+            UiTransition.Deactivate(_panelRoot);
         }
 
         // ------------------------------------------------------------------ refresh

@@ -31,6 +31,13 @@ namespace UnityEngine
         public static Vector2 one { get { return new Vector2(1f, 1f); } }
     }
 
+    public struct Vector3
+    {
+        public float x, y, z;
+        public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
+        public static Vector3 one { get { return new Vector3(1f, 1f, 1f); } }
+    }
+
     public struct Color
     {
         public float r, g, b, a;
@@ -53,12 +60,22 @@ namespace UnityEngine
 
     public class Behaviour : Component { public bool enabled = true; }
 
+    public class CanvasGroup : Behaviour
+    {
+        public float alpha = 1f;
+        public bool interactable = true;
+        public bool blocksRaycasts = true;
+    }
+
     public class MonoBehaviour : Behaviour { }
 
     public class Transform : Component
     {
         public Transform parent;
         public readonly List<Transform> children = new List<Transform>();
+        public Vector3 localScale = Vector3.one;
+        public int childCount { get { return children.Count; } }
+        public Transform GetChild(int index) { return index >= 0 && index < children.Count ? children[index] : null; }
         public void SetParent(Transform p, bool worldPositionStays)
         {
             if (parent != null) parent.children.Remove(this);
@@ -141,6 +158,7 @@ namespace UnityEngine
     {
         public static int frameCount = 1;
         public static float timeScale = 1f;
+        public static float unscaledDeltaTime = 0f;
     }
 
     public static class Debug
@@ -220,6 +238,12 @@ namespace Underlord.UI
 {
     using UnityEngine;
     using UnityEngine.UI;
+
+    /// <summary>Stub of AccessibilityState (SettingsFormat.cs): only CameraBob is read by UiTransition (reduced motion).</summary>
+    public static class AccessibilityState
+    {
+        public static bool CameraBob = true;
+    }
 
     /// <summary>Stub of the real UiKit (Scripts/UI/UiKit.cs): same signatures, plain node creation + rect math.</summary>
     public static class UiKit

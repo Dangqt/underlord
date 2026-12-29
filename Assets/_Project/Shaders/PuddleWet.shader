@@ -1,11 +1,20 @@
 // VT-02 (Rocco): rain puddles on a dusk street — procedural ripples + planar reflection + caustics.
-// URP 17 (Unity 6) unlit transparent shader; single pass, Core.hlsl only (no lighting, no keywords).
+// URP 17 (Unity 6) unlit transparent shader; single pass, no lighting (Core.hlsl + DistanceFog.hlsl).
 //   _ReflectionTex : planar mirror RT rendered by Underlord.Gameplay.PlanarReflectionSurface
 //                    (sampled with the MAIN camera's screen-space UV + ripple distortion).
 //   ripple noise   : 2-octave value noise + 2 layers of expanding rain-drop rings (no textures).
 //   caustics       : two scrolling ridged-noise layers multiplied -> bright cyan network.
 //   Fresnel        : view vs world up (0,1,0); puddle darker in the middle, more mirror at grazing.
-// Fog is intentionally not applied (small ground decals).
+//   _EdgeSoftness  : soft radial alpha edge mask — alpha fades smoothly to 0 as the UV distance from
+//                    the quad centre approaches 1 (quad edge midpoint: 0 at the edge; corners ~1.414
+//                    are fully transparent). Range 0.01..1, default 0.35: full opacity out to radius
+//                    0.65, fading 0.65 -> 1.0 (no hard square edge on the puddle quad; 1.0 would
+//                    fade from the centre). Existing materials without the property get the default.
+//   _FogAmount     : 0..1 multiplier on URP distance fog (default 1 = full fog). Fog keywords come
+//                    from multi_compile_fog; the blend itself is URP 17's BlendDistanceFog(color,
+//                    positionCS) (DistanceFog.hlsl — MixFog/ComputeFogFactor are the deprecated
+//                    two-stage API in Fog.deprecated.hlsl and are not used here). Fogged RGB only;
+//                    the alpha (edge mask) is unchanged. With fog disabled keywords it is a no-op.
 Shader "Underlord/PuddleWet"
 {
     Properties
@@ -22,6 +31,8 @@ Shader "Underlord/PuddleWet"
         _CausticsSpeed ("Caustics Speed", Range(0, 2)) = 0.25
         _FresnelPower ("Fresnel Power", Range(0.5, 8)) = 2.5
         _FresnelBoost ("Fresnel Boost", Range(0, 4)) = 1.2
+        _EdgeSoftness ("Edge Softness", Range(0.01, 1)) = 0.35
+        _FogAmount ("Fog Amount", Range(0, 1)) = 1
     }
 
     SubShader
@@ -49,8 +60,10 @@ Shader "Underlord/PuddleWet"
             #pragma target 2.0
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_fog
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DistanceFog.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _Tint;
@@ -64,6 +77,8 @@ Shader "Underlord/PuddleWet"
                 float _CausticsSpeed;
                 float _FresnelPower;
                 float _FresnelBoost;
+                float _EdgeSoftness;
+                float _FogAmount;
             CBUFFER_END
 
             TEXTURE2D(_ReflectionTex);
@@ -189,6 +204,22 @@ Shader "Underlord/PuddleWet"
 
                 // 5) Alpha: base opacity in the middle, closing to opaque mirror at grazing angles.
                 float alpha = saturate(_Alpha + (1.0 - _Alpha) * fres * _FresnelBoost);
+
+                // 6) Soft radial edge mask: fade the alpha to 0 toward the quad edges (UV distance from
+                //    the centre: 0 centre, 1 edge midpoints, ~1.414 corners) so the puddle has no hard
+                //    square silhouette. _EdgeSoftness = width of the fade band (default 0.35 -> full
+                //    opacity inside radius 0.65, 0 at the edge).
+                float soft = clamp(_EdgeSoftness, 0.001, 1.0);
+                float2 centred = (input.uv - 0.5) * 2.0;
+                float edgeDist = length(centred);
+                float edgeMask = 1.0 - smoothstep(1.0 - soft, 1.0, edgeDist);
+                alpha *= edgeMask;
+
+                // 7) URP distance fog (keywords from multi_compile_fog; BlendDistanceFog reads
+                //    SV_POSITION). _FogAmount 0..1 lerps between unfogged and fully fogged RGB; the
+                //    alpha is untouched. No-op when no fog keyword is enabled.
+                float3 fogged = BlendDistanceFog(color, input.positionCS);
+                color = lerp(color, fogged, saturate(_FogAmount));
 
                 return half4(color, alpha) * _BaseColor; // _BaseColor is white (unused hook)
             }

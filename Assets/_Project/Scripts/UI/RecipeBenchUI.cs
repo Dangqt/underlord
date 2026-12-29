@@ -185,7 +185,7 @@ namespace Underlord.UI
             Instance = this;
             Subscribe();
             UIScreenStack.Register(this);
-            if (!IsOpen) SetActiveSafe(_panel, false);
+            if (!IsOpen) UiTransition.Deactivate(_panel);
         }
 
         private void OnDisable()
@@ -251,7 +251,7 @@ namespace Underlord.UI
             bool runActive = live != null && live.State != null && live.State.player != null && live.Config != null && live.Catalog != null;
             if (!runActive) _session.SetFeedback(RecipeBenchFormat.NoRunActive, true);
             IsOpen = true;
-            SetActiveSafe(_panel, true);
+            UiTransition.Activate(_panel);
             UIScreenStack.Sync(this);
             Refresh();
             return true;
@@ -277,7 +277,7 @@ namespace Underlord.UI
             EndNameEditInternal(false);
             _session.Close();
             IsOpen = false;
-            SetActiveSafe(_panel, false);
+            UiTransition.Deactivate(_panel);
             UIScreenStack.Sync(this);
             if (raiseClosed)
             {

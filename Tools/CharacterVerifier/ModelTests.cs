@@ -948,19 +948,31 @@ namespace Underlord.CharacterVerifier
             Check.True(walk.Amplitude > 0.29f, "reconfigured animator starts a fresh ramp (amplitude 0.3)");
             Check.True(Quaternion.Angle(walk.ModelRoot.Find("Darlene").Find("LegL").localRotation, Quaternion.identity) > 0.5f, "Darlene LegL swings after rebuild");
 
-            // Darlene -> Shopkeeper (no limbs): animator is kept but cleared (HasLimbs false, Step inert)
+            // Darlene -> Shopkeeper (no limbs): the same animator is re-bound to the Root + Head for the idle
+            // layer only (alive-NPC pass): HasLimbs false, the walk layer is inert (no amplitude / phase /
+            // lean) and only the bounded idle breathing + micro sway moves the Model wrapper / Head.
             pc.Rebuild(CharacterPresets.Shopkeeper());
             Check.Equal(2, pc.Renderers.Length, "Shopkeeper: body + head only");
-            Check.True(ReferenceEquals(walk, go.GetComponent<CharacterWalkAnimator>()), "animator component kept (cleared) on a limb-less model");
+            Check.True(ReferenceEquals(walk, go.GetComponent<CharacterWalkAnimator>()), "animator component kept and re-bound on a limb-less model");
             Check.False(walk.HasLimbs, "HasLimbs false after rebuild to a limb-less model");
             Check.Equal(0, walk.LimbCount, "LimbCount 0 after rebuild to a limb-less model");
             Check.Equal(string.Empty, walk.LimbNames, "LimbNames empty after rebuild to a limb-less model");
+            Check.True(ReferenceEquals(walk.ModelRoot, go.transform.Find("Model")), "limb-less model: animator bound to the new Model wrapper (idle breathing)");
+            Check.True(ReferenceEquals(walk.HeadTransform, walk.ModelRoot.GetChild(0).Find("Head")), "limb-less model: animator bound to the FBX Head child (idle head motion)");
             Vector3 posBefore = walk.ModelRoot.localPosition;
             Quaternion rotBefore = walk.ModelRoot.localRotation;
+            Vector3 headPosBefore = walk.HeadTransform.localPosition;
+            float phaseBefore = walk.Phase;
             walk.Step(0.05f, 1.3f);
-            Check.Equal(0f, walk.Amplitude, "cleared animator does nothing on Step (no amplitude)");
-            Near(walk.ModelRoot.localPosition, posBefore.x, posBefore.y, posBefore.z, "cleared animator does not bob the Model");
-            Check.Equal(0f, Quaternion.Angle(walk.ModelRoot.localRotation, rotBefore), "cleared animator does not lean the Model");
+            Check.Equal(0f, walk.Amplitude, "limb-less model: walk layer inert (no amplitude)");
+            Check.Equal(phaseBefore, walk.Phase, "limb-less model: no walk phase advance");
+            float breathDy = walk.ModelRoot.localPosition.y - posBefore.y;
+            Check.InRange(Math.Abs(breathDy), 0f, CharacterAnimRules.ChestBreathMeters + 1e-4f, "limb-less model: Model y moves only by the bounded idle breathing");
+            Check.InRange(Math.Abs(walk.ModelRoot.localPosition.x - posBefore.x), 0f, 1e-5f, "idle breathing is vertical (x)");
+            Check.InRange(Math.Abs(walk.ModelRoot.localPosition.z - posBefore.z), 0f, 1e-5f, "idle breathing is vertical (z)");
+            Check.True(Quaternion.Angle(walk.ModelRoot.localRotation, rotBefore) > 0f || Math.Abs(breathDy) > 0f || walk.HeadTransform.localPosition.y != headPosBefore.y, "idle layer is alive on the limb-less model");
+            Check.InRange(Quaternion.Angle(walk.ModelRoot.localRotation, rotBefore), 0f, 1.5f, "no 3.5 deg walk lean on a limb-less model (micro sway only)");
+            Check.InRange(Math.Abs(walk.HeadTransform.localPosition.y - headPosBefore.y), 0f, CharacterAnimRules.HeadBobMeters + 1e-4f, "Head bob stays within its 4 mm budget");
 
             // -> CustomerB (4 limbs again): reconfigured on the same component
             pc.Rebuild(CharacterRecipeGenerator.Customer(5));

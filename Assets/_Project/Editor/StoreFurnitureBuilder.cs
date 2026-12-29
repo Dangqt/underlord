@@ -8,6 +8,11 @@
 // table, kegs, dartboard, coat rack, wall signs, bench (Ashford Rusty Spur); booths/pool/kegs/dartboard/bench for City_B's
 // bar (The Blue Lantern). Everything is placed on free floor measured from the greybox SPEC constants so the existing
 // props (counters, back shelves, barrels, displays, stools, tables, jukebox, crates) and the doors / walk paths stay clear.
+// Depth pass (2026-12-29): richer clutter - hanging tool wall (east), paint shelf + colour swatch board, broom/step-stool
+// corner, tarp + sack piles, coiled hose, ceiling-hung sign plates (hardware); dartboard cabinet, bar mats + floor runner,
+// glass racks, wall bottle shelves, coat hook rail, pendant lamps with emissive bulbs, back-room barrel rack + bottle
+// crates, jukebox stool, wall pictures (Rusty Spur / Blue Lantern). Every build runs KeepZones + CheckKeepOuts (walk lanes,
+// doorways, counters) and a new-clutter-vs-existing-furniture overlap check; counts are logged.
 // Furniture is non-static (realtime lights + ambient light it; no lightmap rebake needed).
 using System.Collections.Generic;
 using UnityEditor;
@@ -27,6 +32,17 @@ namespace Underlord.EditorTools
 
         private static readonly Dictionary<string, Material> Mats = new Dictionary<string, Material>();
         private static Shader _lit;
+        // keep-out / clip verification (depth pass): lanes, doorways, counters + new clutter vs existing furniture
+        private struct NamedBox
+        {
+            public string Name; public float MinX, MaxX, MinZ, MaxZ;
+            public NamedBox(string n, float x0, float x1, float z0, float z1) { Name = n; MinX = Mathf.Min(x0, x1); MaxX = Mathf.Max(x0, x1); MinZ = Mathf.Min(z0, z1); MaxZ = Mathf.Max(z0, z1); }
+        }
+        private static readonly List<Bounds> _allParts = new List<Bounds>();
+        private static readonly List<Bounds> _colliders = new List<Bounds>();
+        private static readonly List<NamedBox> _keep = new List<NamedBox>();
+        private static bool _clutterPhase;
+        private static int _oldColliderCount, _oldPartCount, _clutterParts;
 
         [MenuItem("Underlord/Add Store Furniture")]
         public static void Build()
@@ -43,6 +59,9 @@ namespace Underlord.EditorTools
         private static void BuildScene(string scenePath, bool cityB)
         {
             Mats.Clear();
+            _allParts.Clear(); _colliders.Clear(); _keep.Clear();
+            _clutterPhase = false; _oldColliderCount = 0; _oldPartCount = 0; _clutterParts = 0;
+            KeepZones(cityB);
             _lit = Shader.Find("Universal Render Pipeline/Lit");
             var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
             GameObject old = GameObject.Find(RootName);
@@ -61,10 +80,98 @@ namespace Underlord.EditorTools
                 CityBBar(root);
             }
 
+            CheckKeepOuts(System.IO.Path.GetFileNameWithoutExtension(scenePath));
             EditorSceneManager.MarkSceneDirty(scene);
             bool ok = EditorSceneManager.SaveScene(scene, scenePath);
             int n = root.GetComponentsInChildren<Transform>(true).Length - 1;
-            Debug.Log("[StoreFurniture] " + System.IO.Path.GetFileNameWithoutExtension(scenePath) + ": " + n + " furniture parts under " + RootName + " (saved " + ok + ")");
+            Debug.Log("[StoreFurniture] " + System.IO.Path.GetFileNameWithoutExtension(scenePath) + ": " + n + " furniture parts under " + RootName + ", " + _colliders.Count + " colliders (saved " + ok + "); depth-pass clutter added " + _clutterParts + " parts");
+        }
+
+        // Walk lanes / doorways / counters / anchors that must stay clear of floor-standing colliders (checked every run).
+        private static void Keep(string name, float x0, float x1, float z0, float z1) { _keep.Add(new NamedBox(name, x0, x1, z0, z1)); }
+
+        private static void KeepZones(bool cityB)
+        {
+            if (!cityB)
+            {
+                Keep("Hardware door lane", 44.75f, 47.25f, 20.0f, 21.75f);
+                Keep("Hardware counter lane", 40.8f, 51.2f, 10.0f, 11.1f);
+                Keep("Hardware north aisle", 41.5f, 50.5f, 7.35f, 9.95f);
+                Keep("Hardware east aisle", 50.6f, 56.9f, 8.0f, 14.5f);
+                Keep("Hardware centre-south walk", 39.4f, 41.5f, 8.0f, 17.8f);
+                Keep("Hardware back aisle", 37.0f, 56.5f, 5.0f, 6.3f);
+                Keep("Spur door lane", 26.6f, 27.7f, 20.2f, 21.75f);
+                Keep("Spur bar counter lane", 9.8f, 22.2f, 13.9f, 15.1f);
+                Keep("Spur pool walk east", 9.95f, 10.8f, 16.2f, 18.4f);
+                Keep("Spur pool walk west", 6.6f, 7.5f, 15.2f, 16.5f);
+                Keep("Spur back-room lane", 23.6f, 25.9f, 6.3f, 10.9f);
+                Keep("Spur back-room shelves lane", 9.5f, 22.0f, 3.4f, 4.8f);
+            }
+            else
+            {
+                Keep("CBHW door lane", 48.75f, 51.25f, 20.0f, 21.75f);
+                Keep("CBHW counter lane", 44.8f, 55.2f, 10.0f, 11.1f);
+                Keep("CBHW north aisle", 45.7f, 54.3f, 7.35f, 9.95f);
+                Keep("CBHW centre aisle", 48.6f, 51.2f, 5.2f, 7.35f);
+                Keep("CBHW east aisle", 54.6f, 56.7f, 8.0f, 17.5f);
+                Keep("CBHW SW walk", 43.6f, 45.6f, 8.0f, 17.8f);
+                Keep("CBHW back aisle", 41.0f, 56.0f, 5.2f, 6.3f);
+                Keep("Bar door lane", 67.0f, 68.1f, 20.2f, 21.75f);
+                Keep("Bar counter lane", 73.8f, 86.2f, 13.9f, 15.1f);
+                Keep("Bar pool walk west", 79.6f, 80.3f, 16.5f, 18.3f);
+                Keep("Bar pool walk south", 80.3f, 82.9f, 15.2f, 16.6f);
+                Keep("Bar back-room lane", 67.2f, 68.6f, 6.3f, 10.9f);
+                Keep("Bar back-room aisle", 68.8f, 83.3f, 6.6f, 7.9f);
+            }
+        }
+
+        private static bool Overlap(Bounds a, Bounds b, float shrink)
+        {
+            return a.max.x - shrink > b.min.x && a.min.x + shrink < b.max.x && a.max.y - shrink > b.min.y && a.min.y + shrink < b.max.y && a.max.z - shrink > b.min.z && a.min.z + shrink < b.max.z;
+        }
+
+        private static void CheckKeepOuts(string sceneName)
+        {
+            int hits = 0;
+            for (int i = 0; i < _colliders.Count; i++)
+            {
+                Bounds b = _colliders[i];
+                if (b.min.y >= 1.0f || b.max.y <= 0.16f) continue;   // floor-standing colliders only (counter-top / wall colliders are dressing)
+                for (int k = 0; k < _keep.Count; k++)
+                {
+                    NamedBox nb = _keep[k];
+                    if (b.max.x > nb.MinX && b.min.x < nb.MaxX && b.max.z > nb.MinZ && b.min.z < nb.MaxZ)
+                    {
+                        hits++;
+                        if (hits <= 12) Debug.LogWarning("[StoreFurniture] keepout '" + nb.Name + "' hit by collider at x " + b.center.x.ToString("F2") + " z " + b.center.z.ToString("F2") + " y " + b.center.y.ToString("F2"));
+                    }
+                }
+            }
+            int overlap = 0;
+            for (int i = _oldColliderCount; i < _colliders.Count; i++)
+                for (int j = 0; j < _oldColliderCount; j++)
+                    if (Overlap(_colliders[i], _colliders[j], 0.01f))
+                    {
+                        overlap++;
+                        if (overlap <= 10) Debug.LogWarning("[StoreFurniture] new collider overlaps existing furniture at x " + _colliders[i].center.x.ToString("F2") + " z " + _colliders[i].center.z.ToString("F2"));
+                    }
+            int clip = 0;
+            for (int i = _oldPartCount; i < _allParts.Count; i++)
+                for (int j = 0; j < _oldColliderCount; j++)
+                    if (Overlap(_allParts[i], _colliders[j], 0.02f))
+                    {
+                        clip++;
+                        if (clip <= 12) Debug.LogWarning("[StoreFurniture] new part overlaps existing furniture at x " + _allParts[i].center.x.ToString("F2") + " z " + _allParts[i].center.z.ToString("F2") + " y " + _allParts[i].center.y.ToString("F2"));
+                    }
+            Debug.Log("[StoreFurniture] keepout check (" + sceneName + "): lane/door/counter hits " + hits + " / " + _colliders.Count + " colliders (" + _keep.Count + " zones), new-vs-existing collider overlaps " + overlap + ", new-part clips " + clip + " (" + _clutterParts + " clutter parts vs " + _oldPartCount + " existing parts)");
+        }
+
+        private static void BeginClutter()
+        {
+            _clutterPhase = true;
+            _oldColliderCount = _colliders.Count;
+            _oldPartCount = _allParts.Count;
+            _clutterParts = 0;
         }
 
         // =====================================================================================================
@@ -112,6 +219,18 @@ namespace Underlord.EditorTools
             MopBucket(g, "HW_MopBucket", 36.4f, 20.9f);
             Cyl(g, "HW_FloorCan_A", 49.7f, F, 19.6f, 0.09f, 0.14f, "Furniture_Red");
             Cyl(g, "HW_FloorCan_B", 36.7f, F, 17.6f, 0.09f, 0.14f, "Furniture_Blue");
+            // ---- depth pass clutter: hanging tool wall (east), paint shelf + swatch board, broom/ladder corner,
+            // tarp + sack piles, coiled hose, ceiling-hung sign plates (hand truck = existing HW_Dolly by the door)
+            BeginClutter();
+            HangingToolWall(g, "HW_ToolWall_East", 57.75f, 15.30f, 17.00f, 1.25f, 2.55f, false);
+            PaintShelf(g, "HW_PaintShelf", 57.08f, 57.68f, 12.65f, 13.95f, 1.86f, false);
+            BroomCorner(g, "HW_BroomCorner", 57.70f, 21.25f, false);
+            TarpStack(g, "HW_TarpStack", 56.1f, 20.9f, 1.0f, 0.72f, 8f);
+            SackPile(g, "HW_SackPile", 36.05f, 7.0f, 5, 31);
+            HoseCoil(g, "HW_HoseCoil", 57.72f, 1.55f, 14.55f, false, "Furniture_Hose");
+            CeilingSign(g, "HW_HangSign_A", 46.0f, 3.75f, 12.2f, 5.10f, 1.30f, 0.38f, "Furniture_Chalk", "Ashford_Accent_Rust", 2);
+            CeilingSign(g, "HW_HangSign_B", 46.0f, 3.75f, 17.6f, 5.10f, 1.30f, 0.38f, "Furniture_Chalk", "Furniture_Blue", 2);
+            CeilingSign(g, "HW_HangSign_C", 38.6f, 3.95f, 19.6f, 5.10f, 1.10f, 0.34f, "Furniture_Chalk", "Furniture_Red", 2);
         }
 
         // Ashford Rusty Spur: front bar x 6.25..29.75, z 11.1..21.75 (counter x 10..22 z 14.2..15.0, stools x 11.4/13.4/15.4/18.6
@@ -165,6 +284,32 @@ namespace Underlord.EditorTools
             Part(g, "Spur_Chalk", PrimitiveType.Cube, 9.3f, F + 0.88f, 17.05f, 0.05f, 0.05f, 0.05f, "Furniture_Chalk", false);
             Part(g, "Spur_BarTowel", PrimitiveType.Cube, 21.6f, 1.295f, 14.55f, 0.34f, 0.025f, 0.22f, "Furniture_Chalk", false);
             Part(g, "Spur_TipJar", PrimitiveType.Cylinder, 20.9f, 1.325f, 14.55f, 0.12f, 0.09f, 0.12f, "Kit_Glass_Dark", false, true);
+            // ---- depth pass clutter: dartboard cabinet, bar mats + floor runner, glass racks, wall bottle shelves,
+            // coat hooks, pendant lamps (emissive bulbs), back-room barrel rack + bottle crates, jukebox stool, wall pictures
+            BeginClutter();
+            DartCabinet(g, "Spur_DartCabinet", 8.3f, 11.1f, 1.85f, 1);
+            BarMat(g, "Spur_BarMat_1", 11.3f, 1.287f, 14.42f, 0.62f, 0.32f);
+            BarMat(g, "Spur_BarMat_2", 13.6f, 1.287f, 14.42f, 0.62f, 0.32f);
+            BarMat(g, "Spur_BarMat_3", 15.9f, 1.287f, 14.42f, 0.62f, 0.32f);
+            FloorRunner(g, "Spur_BarRunner", 12.0f, 20.0f, 13.05f, 0.80f);
+            GlassRack(g, "Spur_GlassRack_A", 16.0f, 18.4f, 2.01f, 11.225f, 3);
+            GlassRack(g, "Spur_GlassRack_B", 19.0f, 21.4f, 2.01f, 11.225f, 3);
+            WallBottleShelf(g, "Spur_WallShelf_A", 11.0f, 21.6f, 2.55f, 11.10f, 1);
+            WallBottleShelf(g, "Spur_WallShelf_B", 11.0f, 21.6f, 2.95f, 11.10f, 2);
+            WallBottleShelf(g, "Spur_WallShelf_C", 25.9f, 29.3f, 2.30f, 11.10f, 3);
+            CoatHookRail(g, "Spur_CoatHooks", 23.2f, 25.4f, 1.58f, 21.75f);
+            PendantLamp(g, "Spur_Pendant_A", 12.2f, 4.30f, 14.55f, 2.42f, 0.34f, "Furniture_Brass");
+            PendantLamp(g, "Spur_Pendant_B", 14.8f, 4.30f, 14.55f, 2.42f, 0.34f, "Furniture_Green");
+            PendantLamp(g, "Spur_Pendant_C", 18.4f, 4.30f, 14.55f, 2.42f, 0.34f, "Furniture_Brass");
+            PendantLamp(g, "Spur_Pendant_Pool", 8.75f, 4.30f, 17.30f, 2.15f, 0.40f, "Furniture_Green");
+            BarrelRack(g, "Spur_BarrelRack", 7.6f, 2.25f, 2, 2);
+            BottleCrateStack(g, "Spur_BackBottleCrates_A", 13.6f, 8.6f, 6f, 2, 51);
+            BottleCrateStack(g, "Spur_BackBottleCrates_B", 17.3f, 9.7f, -8f, 1, 52);
+            JukeStool(g, "Spur_JukeStool", 7.85f, 20.8f, "Furniture_Red");
+            WallPicture(g, "Spur_Picture_East", 29.70f, 2.55f, 14.65f, 270f, 1.0f, 0.70f, 1, "Kit_Wood_Dark", "Furniture_Blue");
+            WallPicture(g, "Spur_Picture_West", 6.30f, 2.35f, 15.50f, 90f, 0.75f, 0.60f, 2, "Kit_Wood_Dark", "Ashford_Accent_Dust");
+            WallPicture(g, "Spur_Picture_BackA", 22.2f, 2.55f, 2.25f, 0f, 0.90f, 0.68f, 3, "Kit_Wood_Dark", "Furniture_Green");
+            WallPicture(g, "Spur_Picture_BackB", 16.2f, 2.95f, 2.25f, 0f, 1.10f, 0.75f, 1, "Kit_Wood_Dark", "Ashford_Accent_Rust");
         }
 
         // City_B Hardware Store: interior x 38.25..61.75, z 4.25..21.75. Existing: back shelves x 39.2..56, z 4.35..4.95,
@@ -193,6 +338,19 @@ namespace Underlord.EditorTools
             FramedPoster(g, "CBHW_Poster_B", 61.69f, 2.9f, 13.4f, 1.2f, 1.2f, "Furniture_Green", false);
             MopBucket(g, "CBHW_MopBucket", 59.6f, 20.6f);
             Cyl(g, "CBHW_FloorCan_A", 52.6f, F, 19.4f, 0.09f, 0.14f, "Furniture_Red");
+            // ---- depth pass clutter (City_B hardware): tool wall, paint shelf + swatches, broom corner, hand truck
+            // by the door, tarp + sack piles, coiled hose, hanging sign plates
+            BeginClutter();
+            HangingToolWall(g, "CBHW_ToolWall_East", 61.75f, 18.50f, 20.30f, 1.25f, 2.55f, false);
+            PaintShelf(g, "CBHW_PaintShelf", 61.15f, 61.75f, 12.35f, 13.60f, 1.86f, false);
+            BroomCorner(g, "CBHW_BroomCorner", 61.70f, 21.15f, false);
+            Dolly(g, "CBHW_Dolly", 52.9f, 21.25f);
+            TarpStack(g, "CBHW_TarpStack", 59.9f, 18.6f, 1.0f, 0.72f, -6f);
+            SackPile(g, "CBHW_SackPile", 40.6f, 6.9f, 4, 37);
+            HoseCoil(g, "CBHW_HoseCoil", 61.72f, 1.55f, 15.55f, false, "Furniture_Hose");
+            CeilingSign(g, "CBHW_HangSign_A", 50.0f, 3.75f, 12.2f, 5.10f, 1.30f, 0.38f, "Furniture_Chalk", "CityB_Accent_A", 2);
+            CeilingSign(g, "CBHW_HangSign_B", 50.0f, 3.75f, 17.6f, 5.10f, 1.30f, 0.38f, "Furniture_Chalk", "CityB_Accent_B", 2);
+            CeilingSign(g, "CBHW_HangSign_C", 41.6f, 3.95f, 19.5f, 5.10f, 1.10f, 0.34f, "Furniture_Chalk", "Furniture_Blue", 2);
         }
 
         // City_B Bar "The Blue Lantern": front bar x 66.25..89.75, z 11.1..21.75. Existing: counter x 74..86 z 14.2..15.0,
@@ -236,6 +394,33 @@ namespace Underlord.EditorTools
             Part(g, "Bar_Chalk", PrimitiveType.Cube, 82.2f, F + 0.88f, 17.15f, 0.05f, 0.05f, 0.05f, "Furniture_Chalk", false);
             Part(g, "Bar_BarTowel", PrimitiveType.Cube, 78.7f, 1.295f, 14.55f, 0.34f, 0.025f, 0.22f, "Furniture_Chalk", false);
             Part(g, "Bar_TipJar", PrimitiveType.Cylinder, 85.4f, 1.325f, 14.55f, 0.12f, 0.09f, 0.12f, "Kit_Glass_Dark", false, true);
+            // ---- depth pass clutter (Blue Lantern): dartboard cabinet, bar mats + floor runner, glass racks, wall
+            // bottle shelves, coat hooks, pendant lamps (emissive bulbs), back-room barrel rack + bottle crates,
+            // jukebox stool, wall pictures
+            BeginClutter();
+            DartCabinet(g, "Bar_DartCabinet", 69.4f, 11.1f, 1.85f, 2);
+            BarMat(g, "Bar_BarMat_1", 75.2f, 1.287f, 14.42f, 0.62f, 0.32f);
+            BarMat(g, "Bar_BarMat_2", 77.4f, 1.287f, 14.42f, 0.62f, 0.32f);
+            BarMat(g, "Bar_BarMat_3", 82.2f, 1.287f, 14.42f, 0.62f, 0.32f);
+            FloorRunner(g, "Bar_BarRunner", 75.5f, 84.5f, 13.05f, 0.80f);
+            GlassRack(g, "Bar_GlassRack_A", 77.0f, 79.4f, 2.01f, 11.225f, 3);
+            GlassRack(g, "Bar_GlassRack_B", 80.0f, 82.4f, 2.01f, 11.225f, 3);
+            WallBottleShelf(g, "Bar_WallShelf_A", 71.2f, 85.4f, 2.55f, 11.10f, 4);
+            WallBottleShelf(g, "Bar_WallShelf_B", 71.2f, 85.4f, 2.95f, 11.10f, 5);
+            CoatHookRail(g, "Bar_CoatHooks", 73.6f, 75.8f, 1.58f, 21.75f);
+            PendantLamp(g, "Bar_Pendant_A", 75.0f, 4.30f, 14.55f, 2.42f, 0.34f, "Furniture_Brass");
+            PendantLamp(g, "Bar_Pendant_B", 77.4f, 4.30f, 14.55f, 2.42f, 0.34f, "Furniture_Green");
+            PendantLamp(g, "Bar_Pendant_C", 82.2f, 4.30f, 14.55f, 2.42f, 0.34f, "Furniture_Brass");
+            PendantLamp(g, "Bar_Pendant_D", 84.4f, 4.30f, 14.55f, 2.42f, 0.34f, "Furniture_Green");
+            PendantLamp(g, "Bar_Pendant_Pool", 81.6f, 4.30f, 17.40f, 2.15f, 0.40f, "Furniture_Green");
+            BarrelRack(g, "Bar_BarrelRack", 68.3f, 2.25f, 2, 2);
+            BottleCrateStack(g, "Bar_BackBottleCrates_A", 79.4f, 3.25f, 3f, 2, 61);
+            BottleCrateStack(g, "Bar_BackBottleCrates_B", 82.2f, 3.3f, -5f, 1, 62);
+            JukeStool(g, "Bar_JukeStool", 88.25f, 20.7f, "Furniture_Red");
+            WallPicture(g, "Bar_Picture_East", 89.70f, 2.55f, 14.80f, 270f, 1.0f, 0.70f, 2, "Kit_Wood_Dark", "Furniture_Teal");
+            WallPicture(g, "Bar_Picture_West", 66.30f, 2.45f, 15.00f, 90f, 0.90f, 0.66f, 1, "Kit_Wood_Dark", "Furniture_Blue");
+            WallPicture(g, "Bar_Picture_BackA", 80.3f, 2.62f, 2.25f, 0f, 0.90f, 0.68f, 3, "Kit_Wood_Dark", "Furniture_Green");
+            WallPicture(g, "Bar_Picture_BackB", 72.4f, 2.70f, 2.25f, 0f, 1.00f, 0.72f, 1, "Kit_Wood_Dark", "CityB_Accent_B");
         }
 
         // =====================================================================================================
@@ -647,6 +832,350 @@ namespace Underlord.EditorTools
         }
 
         // =====================================================================================================
+        //  Depth-pass clutter builders (tool wall, paint shelf + swatches, broom corner, tarps, sacks, hose coil,
+        //  ceiling-hung sign plates, dartboard cabinet, bar mats, glass racks, wall bottle shelves, coat hooks,
+        //  pendant lamp shades, barrel rack, bottle crates, jukebox stool, wall pictures)
+        //  Floor-standing pieces get one collider on the main body; everything else is no-collider dressing.
+        // =====================================================================================================
+
+        private static void HangingToolWall(Transform parent, string name, float wallX, float z0, float z1, float y0, float y1, bool facesEast)
+        {
+            Transform g = Group(parent, name, new Vector3(wallX, F, (z0 + z1) * 0.5f));
+            float dir = facesEast ? 1f : -1f;         // +1: wall on the west side, tools face +X ; -1: wall on the east side, tools face -X
+            float zc = (z0 + z1) * 0.5f, zl = z1 - z0, yc = (y0 + y1) * 0.5f, yl = y1 - y0;
+            float fx = wallX + dir * 0.062f;          // tool plane (in front of the 4.5 cm board)
+            Part(g, name + "_Board", PrimitiveType.Cube, wallX + dir * 0.0225f, yc, zc, 0.045f, yl, zl, "Furniture_Wood");
+            Part(g, name + "_RailTop", PrimitiveType.Cube, wallX + dir * 0.05f, y1 + 0.02f, zc, 0.05f, 0.07f, zl + 0.10f, "Kit_Wood_Dark");
+            Part(g, name + "_RailBot", PrimitiveType.Cube, wallX + dir * 0.05f, y0 - 0.02f, zc, 0.05f, 0.07f, zl + 0.10f, "Kit_Wood_Dark");
+            Part(g, name + "_RailA", PrimitiveType.Cube, wallX + dir * 0.05f, yc, z0 - 0.025f, 0.05f, yl + 0.11f, 0.06f, "Kit_Wood_Dark");
+            Part(g, name + "_RailB", PrimitiveType.Cube, wallX + dir * 0.05f, yc, z1 + 0.025f, 0.05f, yl + 0.11f, 0.06f, "Kit_Wood_Dark");
+            float[] zs = { z0 + 0.19f, z0 + zl * 0.5f, z1 - 0.19f };
+            // top row: three hammers (handle + head)
+            for (int i = 0; i < 3; i++)
+            {
+                Part(g, name + "_HammerHandle" + i, PrimitiveType.Cube, fx, y1 - 0.24f, zs[i], 0.035f, 0.34f, 0.05f, "Kit_Wood_Dark");
+                Part(g, name + "_HammerHead" + i, PrimitiveType.Cube, fx, y1 - 0.08f, zs[i] + 0.02f, 0.06f, 0.10f, 0.22f, "Kit_Metal_Rust");
+            }
+            // middle row: saw (left), big wrench (centre), spirit level (right)
+            float ym = y0 + yl * 0.50f;
+            Part(g, name + "_SawBlade", PrimitiveType.Cube, fx, ym, zs[0] + 0.08f, 0.02f, 0.24f, 0.52f, "D_Galvanized");
+            Part(g, name + "_SawHandle", PrimitiveType.Cube, fx, ym + 0.04f, zs[0] - 0.22f, 0.045f, 0.16f, 0.13f, "Furniture_Red");
+            Part(g, name + "_WrenchBar", PrimitiveType.Cube, fx, ym, zs[1], 0.03f, 0.36f, 0.06f, "D_Galvanized");
+            Part(g, name + "_WrenchJawA", PrimitiveType.Cube, fx, ym + 0.20f, zs[1], 0.04f, 0.10f, 0.14f, "D_Galvanized");
+            Part(g, name + "_WrenchJawB", PrimitiveType.Cube, fx, ym - 0.19f, zs[1], 0.04f, 0.08f, 0.11f, "D_Galvanized");
+            Part(g, name + "_LevelBody", PrimitiveType.Cube, fx, ym, zs[2], 0.045f, 0.08f, 0.56f, "Furniture_Yellow");
+            Part(g, name + "_LevelVialA", PrimitiveType.Cube, fx + dir * 0.026f, ym, zs[2] - 0.12f, 0.012f, 0.035f, 0.09f, "Furniture_Green");
+            Part(g, name + "_LevelVialB", PrimitiveType.Cube, fx + dir * 0.026f, ym, zs[2] + 0.12f, 0.012f, 0.035f, 0.09f, "Furniture_Green");
+            // bottom row: pliers (left), screwdriver rack (centre), hacksaw (right)
+            float yb = y0 + yl * 0.22f;
+            Part(g, name + "_PliersA", PrimitiveType.Cube, fx, yb, zs[0] - 0.03f, 0.03f, 0.26f, 0.035f, "Furniture_Red", false, false, 14f);
+            Part(g, name + "_PliersB", PrimitiveType.Cube, fx, yb, zs[0] + 0.03f, 0.03f, 0.26f, 0.035f, "Furniture_Red", false, false, -14f);
+            Part(g, name + "_DriverRack", PrimitiveType.Cube, fx, yb + 0.11f, zs[1], 0.04f, 0.06f, 0.36f, "Kit_Wood_Dark");
+            for (int i = 0; i < 3; i++)
+            {
+                float dz = zs[1] - 0.11f + i * 0.11f;
+                Part(g, name + "_DriverHandle" + i, PrimitiveType.Cube, fx + dir * 0.01f, yb + 0.02f, dz, 0.035f, 0.14f, 0.045f, i == 0 ? "Furniture_Red" : (i == 1 ? "Furniture_Blue" : "Furniture_Yellow"));
+                Part(g, name + "_DriverShaft" + i, PrimitiveType.Cube, fx + dir * 0.01f, yb - 0.12f, dz, 0.016f, 0.16f, 0.016f, "D_Galvanized");
+            }
+            Part(g, name + "_HackFrame", PrimitiveType.Cube, fx, yb, zs[2] - 0.02f, 0.03f, 0.06f, 0.46f, "Furniture_Blue");
+            Part(g, name + "_HackBlade", PrimitiveType.Cube, fx, yb - 0.07f, zs[2] - 0.02f, 0.018f, 0.05f, 0.44f, "D_Galvanized");
+        }
+
+        private static void PaintShelf(Transform parent, string name, float x0, float x1, float z0, float z1, float height, bool aislePlusX)
+        {
+            Transform g = Group(parent, name, new Vector3((x0 + x1) * 0.5f, F, (z0 + z1) * 0.5f));
+            float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f, w = x1 - x0, d = z1 - z0;
+            foreach (float sx in new[] { -1f, 1f })
+                foreach (float sz in new[] { -1f, 1f })
+                    Part(g, name + "_Post", PrimitiveType.Cube, cx + sx * (w * 0.5f - 0.035f), F + height * 0.5f, cz + sz * (d * 0.5f - 0.035f), 0.07f, height, 0.07f, "Kit_Wood_Dark");
+            float gap = (height - 0.06f) / 3f;
+            float faceX = aislePlusX ? x1 : x0, fdir = aislePlusX ? 1f : -1f;
+            string[] cols = { "Furniture_Red", "Furniture_Blue", "Furniture_Green", "Furniture_Yellow", "Furniture_Orange", "Furniture_Purple", "Furniture_Teal", "D_Paint_White" };
+            for (int b = 0; b < 3; b++)
+            {
+                float y = F + 0.06f + b * gap;
+                Part(g, name + "_Board" + (b + 1), PrimitiveType.Cube, cx, y, cz, w - 0.02f, 0.035f, d - 0.02f, "Kit_Wood_Dark");
+                if (b < 2)
+                {
+                    int n = Mathf.Clamp(Mathf.FloorToInt((d - 0.16f) / 0.26f), 2, 6);
+                    for (int i = 0; i < n; i++)
+                    {
+                        float pz = cz - (d - 0.34f) * 0.5f + i * (d - 0.34f) / Mathf.Max(1, n - 1);
+                        PaintCan(g, name + "_Can" + b + "_" + i, cx, pz, y + 0.0175f, cols[(b * 3 + i) % cols.Length]);
+                        if (i == 0) PaintCan(g, name + "_Can" + b + "_" + i + "b", cx, pz, y + 0.0175f + 0.24f, cols[(b * 3 + i + 4) % cols.Length]);
+                    }
+                }
+            }
+            // colour swatch board hung on the aisle face above the top board (2 rows x 4 chips)
+            float py0 = F + 0.06f + 2f * gap + 0.06f;
+            Part(g, name + "_SwatchBoard", PrimitiveType.Cube, faceX + fdir * 0.028f, py0 + 0.20f, cz, 0.055f, 0.40f, d - 0.06f, "Furniture_Chalk");
+            for (int r = 0; r < 2; r++)
+                for (int c = 0; c < 4; c++)
+                    Part(g, name + "_Swatch" + r + c, PrimitiveType.Cube, faceX + fdir * 0.063f, py0 + 0.11f + r * 0.17f, cz - (d - 0.30f) * 0.5f + c * (d - 0.30f) / 3f, 0.012f, 0.13f, 0.16f, cols[(r * 4 + c) % cols.Length], false);
+        }
+
+        private static void BroomCorner(Transform parent, string name, float wallX, float z, bool facesEast)
+        {
+            Transform g = Group(parent, name, new Vector3(wallX, F, z));
+            float dir = facesEast ? 1f : -1f;      // -1: wall on the east (+X) side
+            Part(g, name + "_HookRail", PrimitiveType.Cube, wallX + dir * 0.02f, 1.53f, z, 0.04f, 0.07f, 0.66f, "Kit_Wood_Dark");
+            for (int i = 0; i < 2; i++)
+            {
+                float bz = z - 0.13f + i * 0.26f;
+                // broom leaning on the wall: handle top at the hook rail, head on the floor 20 cm out from the wall
+                Part(g, name + "_Handle" + i, PrimitiveType.Cylinder, wallX + dir * 0.10f, F + 0.78f, bz, 0.032f, 0.72f, 0.032f, i == 0 ? "Kit_Wood_Dark" : "Furniture_Blue", false, true, 0f, 0f, dir * 8f);
+                Part(g, name + "_Head" + i, PrimitiveType.Cube, wallX + dir * 0.215f, F + 0.07f, bz, 0.10f, 0.10f, 0.34f, "Furniture_Tan");
+                Part(g, name + "_HeadBand" + i, PrimitiveType.Cube, wallX + dir * 0.215f, F + 0.135f, bz, 0.11f, 0.03f, 0.36f, "Furniture_Red", false);
+            }
+            // folded step stool leaning on the wall below the hook rail (one collider)
+            float sx = wallX + dir * 0.17f;
+            Part(g, name + "_StoolFrameA", PrimitiveType.Cube, sx, F + 0.32f, z, 0.05f, 0.66f, 0.42f, "Furniture_Blue", true, false, 0f, 0f, dir * 11f);
+            Part(g, name + "_StoolFrameB", PrimitiveType.Cube, sx + dir * 0.10f, F + 0.32f, z, 0.05f, 0.66f, 0.42f, "Furniture_Blue", false, false, 0f, 0f, dir * 11f);
+            Part(g, name + "_StoolTread", PrimitiveType.Cube, sx + dir * 0.065f, F + 0.635f, z, 0.22f, 0.05f, 0.44f, "Kit_Trim_Dark", false);
+            Part(g, name + "_Dustpan", PrimitiveType.Cube, wallX + dir * 0.21f, F + 0.035f, z - 0.36f, 0.26f, 0.05f, 0.26f, "Furniture_Red", false);
+        }
+
+        private static void TarpStack(Transform parent, string name, float x, float z, float w, float d, float yaw)
+        {
+            Transform g = Group(parent, name, new Vector3(x, F, z));
+            float cs = Mathf.Cos(yaw * Mathf.Deg2Rad), sn = Mathf.Sin(yaw * Mathf.Deg2Rad);
+            string[] mats = { "Furniture_Tarp", "Furniture_Tan", "Furniture_Tarp" };
+            for (int i = 0; i < 3; i++)
+            {
+                float ox = i % 2 == 0 ? -0.03f : 0.04f, oz = i == 1 ? 0.05f : -0.04f;
+                float px = x + ox * cs + oz * sn, pz = z - ox * sn + oz * cs;
+                Part(g, name + "_Fold" + i, PrimitiveType.Cube, px, F + 0.07f + i * 0.115f, pz, w - i * 0.06f, 0.11f, d - i * 0.04f, mats[i], i == 0, false, 0f, yaw + (i == 1 ? 5f : -3f));
+            }
+            // rolled-up tarp lying on the floor beside the stack
+            float rx = x + (d * 0.5f + 0.12f) * sn, rz = z + (d * 0.5f + 0.12f) * cs;
+            Part(g, name + "_Roll", PrimitiveType.Cylinder, rx, F + 0.085f, rz, 0.17f, 0.26f, 0.17f, "Furniture_Tarp", false, true, 90f, yaw, 0f);
+            Part(g, name + "_RollTie", PrimitiveType.Cylinder, rx, F + 0.085f, rz, 0.18f, 0.025f, 0.18f, "Furniture_Tan", false, true, 90f, yaw, 0f);
+        }
+
+        private static void SackPile(Transform parent, string name, float x, float z, int count, int seed)
+        {
+            Transform g = Group(parent, name, new Vector3(x, F, z));
+            float[,] pos = { { -0.27f, 0.13f, -0.05f, 8f }, { 0.25f, 0.13f, 0.04f, -6f }, { 0.0f, 0.13f, 0.30f, 14f }, { -0.14f, 0.36f, 0.06f, -10f }, { 0.16f, 0.36f, 0.14f, 12f } };
+            for (int i = 0; i < count && i < pos.GetLength(0); i++)
+                Part(g, name + "_Bag" + i, PrimitiveType.Sphere, x + pos[i, 0], F + pos[i, 1], z + pos[i, 2], 0.52f, 0.26f, 0.36f, i == 3 ? "Furniture_Tan" : (i == 2 ? "D_Sack" : "Furniture_Tan"), i == 0, false, 0f, pos[i, 3]);
+        }
+
+        private static void HoseCoil(Transform parent, string name, float wallX, float y, float z, bool facesEast, string mat)
+        {
+            Transform g = Group(parent, name, new Vector3(wallX, 0f, z));
+            float dir = facesEast ? 1f : -1f;
+            Part(g, name + "_Peg", PrimitiveType.Cube, wallX + dir * 0.04f, y, z, 0.08f, 0.12f, 0.12f, "Kit_Wood_Dark");
+            float[] dia = { 0.44f, 0.34f, 0.24f, 0.14f };
+            for (int i = 0; i < dia.Length; i++)
+                Part(g, name + "_Coil" + i, PrimitiveType.Cylinder, wallX + dir * (0.11f + i * 0.022f), y, z, dia[i], 0.018f, dia[i], i % 2 == 0 ? mat : "Furniture_Rubber", false, true, 0f, 0f, 90f);
+            Part(g, name + "_Nozzle", PrimitiveType.Cylinder, wallX + dir * 0.12f, y - 0.27f, z + 0.02f, 0.035f, 0.07f, 0.035f, "Furniture_Brass", false, true);
+            Part(g, name + "_NozzleHead", PrimitiveType.Cube, wallX + dir * 0.12f, y - 0.36f, z + 0.02f, 0.035f, 0.09f, 0.05f, "Furniture_Brass");
+        }
+
+        private static void CeilingSign(Transform parent, string name, float x, float y, float z, float ceilY, float w, float h, string faceMat, string accentMat, int bars)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            float top = y + h * 0.5f + 0.05f;
+            for (int s = 0; s < 2; s++)
+                Part(g, name + "_Rod" + s, PrimitiveType.Cube, x + (s == 0 ? -1f : 1f) * (w * 0.5f - 0.22f), (top + ceilY) * 0.5f, z, 0.025f, ceilY - top, 0.025f, "Kit_Trim_Dark");
+            Part(g, name + "_Frame", PrimitiveType.Cube, x, y, z, w + 0.08f, h + 0.08f, 0.05f, "Kit_Wood_Dark");
+            Part(g, name + "_Face", PrimitiveType.Cube, x, y, z + 0.036f, w, h, 0.016f, faceMat);
+            Part(g, name + "_Stripe", PrimitiveType.Cube, x, y + h * 0.28f, z + 0.048f, w - 0.14f, h * 0.22f, 0.012f, accentMat, false);
+            for (int i = 0; i < bars; i++)
+                Part(g, name + "_Text" + i, PrimitiveType.Cube, x, y - h * 0.12f - i * 0.07f, z + 0.048f, (w - 0.30f) * (i == 0 ? 0.9f : 0.62f), 0.035f, 0.012f, "Kit_Trim_Dark", false);
+        }
+
+        private static void DartCabinet(Transform parent, string name, float x, float zWall, float y, int seed)
+        {
+            // frame around the existing 0.74 m dartboard back board (opening 0.77 m, 12 cm deep -> board sits recessed),
+            // two doors folded flat on the wall, chalk scoreboard above. y = the Dartboard() height (centre = F + y).
+            Transform g = Group(parent, name, new Vector3(x, 0f, zWall));
+            float yc = F + y, d = 0.12f, rw = 0.07f;
+            Part(g, name + "_Top", PrimitiveType.Cube, x, yc + 0.385f + rw * 0.5f, zWall + d * 0.5f, 0.77f + rw * 2f + 0.06f, rw, d, "Kit_Wood_Dark");
+            Part(g, name + "_Bottom", PrimitiveType.Cube, x, yc - 0.385f - rw * 0.5f, zWall + d * 0.5f, 0.77f + rw * 2f + 0.06f, rw, d, "Kit_Wood_Dark");
+            Part(g, name + "_SideL", PrimitiveType.Cube, x - 0.385f - rw * 0.5f, yc, zWall + d * 0.5f, rw, 0.77f, d, "Kit_Wood_Dark");
+            Part(g, name + "_SideR", PrimitiveType.Cube, x + 0.385f + rw * 0.5f, yc, zWall + d * 0.5f, rw, 0.77f, d, "Kit_Wood_Dark");
+            for (int s = 0; s < 2; s++)
+            {
+                float dx = x + (s == 0 ? -1f : 1f) * (0.455f + 0.02f + 0.20f);
+                Part(g, name + "_Door" + s, PrimitiveType.Cube, dx, yc, zWall + 0.018f, 0.40f, 0.88f, 0.03f, "Furniture_Wood");
+                Part(g, name + "_DoorPanel" + s, PrimitiveType.Cube, dx, yc, zWall + 0.034f, 0.30f, 0.70f, 0.012f, "Kit_Wood_Dark", false);
+            }
+            float sy = yc + 0.455f + 0.20f;
+            Part(g, name + "_ScoreBoard", PrimitiveType.Cube, x, sy, zWall + 0.022f, 0.56f, 0.24f, 0.036f, "Kit_Wood_Dark");
+            Part(g, name + "_ScoreFace", PrimitiveType.Cube, x, sy, zWall + 0.043f, 0.48f, 0.17f, 0.012f, "D_Chalkboard", false);
+            Part(g, name + "_ScoreText", PrimitiveType.Cube, x - 0.06f, sy, zWall + 0.051f, 0.24f, 0.035f, 0.010f, "Furniture_Chalk", false);
+        }
+
+        private static void BarMat(Transform parent, string name, float x, float y, float z, float w, float d)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            Part(g, name + "_Rubber", PrimitiveType.Cube, x, y + 0.007f, z, w, 0.014f, d, "Furniture_Rubber", false);
+            for (int i = 0; i < 2; i++)
+                Part(g, name + "_Rib" + i, PrimitiveType.Cube, x, y + 0.0155f, z + (i == 0 ? -d * 0.22f : d * 0.22f), w - 0.06f, 0.004f, 0.025f, "Kit_Trim_Dark", false);
+        }
+
+        private static void FloorRunner(Transform parent, string name, float x0, float x1, float z, float d)
+        {
+            Transform g = Group(parent, name, new Vector3((x0 + x1) * 0.5f, 0f, z));
+            float cx = (x0 + x1) * 0.5f, len = x1 - x0;
+            Part(g, name + "_Base", PrimitiveType.Cube, cx, F + 0.010f, z, len, 0.016f, d, "Furniture_Rubber", false);
+            for (int i = 0; i < 5; i++)
+                Part(g, name + "_Rib" + i, PrimitiveType.Cube, x0 + 0.20f + i * (len - 0.40f) / 4f, F + 0.019f, z, 0.05f, 0.006f, d - 0.10f, "Kit_Trim_Dark", false);
+        }
+
+        private static void GlassRack(Transform parent, string name, float x0, float x1, float y, float z, int cols)
+        {
+            Transform g = Group(parent, name, new Vector3((x0 + x1) * 0.5f, 0f, z));
+            float cx = (x0 + x1) * 0.5f, w = x1 - x0;
+            Part(g, name + "_Tray", PrimitiveType.Cube, cx, y + 0.022f, z, w, 0.044f, 0.22f, "Kit_Wood_Dark");
+            Part(g, name + "_RailFront", PrimitiveType.Cube, cx, y + 0.065f, z + 0.10f, w, 0.03f, 0.025f, "Kit_Metal_Rust");
+            Part(g, name + "_RailBack", PrimitiveType.Cube, cx, y + 0.065f, z - 0.10f, w, 0.03f, 0.025f, "Kit_Wood_Dark");
+            for (int i = 0; i < cols; i++)
+            {
+                float gx = cols <= 1 ? cx : x0 + 0.18f + i * (w - 0.36f) / (cols - 1);
+                Part(g, name + "_Bowl" + i, PrimitiveType.Cylinder, gx, y + 0.155f, z, 0.075f, 0.055f, 0.075f, "Furniture_Glass", false, true);
+                Part(g, name + "_Stem" + i, PrimitiveType.Cylinder, gx, y + 0.072f, z, 0.018f, 0.040f, 0.018f, "Furniture_Glass", false, true);
+                Part(g, name + "_Foot" + i, PrimitiveType.Cylinder, gx, y + 0.048f, z, 0.070f, 0.007f, 0.070f, "Furniture_Glass", false, true);
+            }
+        }
+
+        // Wall shelf with a row of bottles on a partition wall facing +Z (zWall = wall face).
+        private static void WallBottleShelf(Transform parent, string name, float x0, float x1, float y, float zWall, int seed)
+        {
+            Transform g = Group(parent, name, new Vector3((x0 + x1) * 0.5f, 0f, zWall));
+            float cx = (x0 + x1) * 0.5f, w = x1 - x0;
+            Part(g, name + "_Board", PrimitiveType.Cube, cx, y, zWall + 0.11f, w, 0.035f, 0.22f, "Kit_Wood_Dark");
+            for (int s = 0; s < 2; s++)
+            {
+                float bx = s == 0 ? x0 + 0.22f : x1 - 0.22f;
+                Part(g, name + "_Bracket" + s, PrimitiveType.Cube, bx, y - 0.09f, zWall + 0.085f, 0.045f, 0.18f, 0.17f, "Kit_Wood_Dark");
+            }
+            var rnd = new System.Random(seed * 449 + 7);
+            string[] mats = { "Kit_Glass_Dark", "Furniture_Green", "M_Bottle_Amber", "Kit_Glass_Dark", "Furniture_Teal" };
+            int n = Mathf.Max(3, Mathf.FloorToInt((w - 0.20f) / 0.27f));
+            for (int i = 0; i < n; i++)
+            {
+                float bx = x0 + 0.20f + (i + 0.5f) * (w - 0.40f) / n + ((float)rnd.NextDouble() - 0.5f) * 0.04f;
+                float bh = 0.20f + (float)rnd.NextDouble() * 0.10f;
+                string bm = mats[rnd.Next(mats.Length)];
+                Part(g, name + "_Bottle" + i, PrimitiveType.Cylinder, bx, y + 0.0175f + bh * 0.5f, zWall + 0.12f, 0.066f, bh * 0.5f, 0.066f, bm, false, true);
+                if (i % 3 == 0) Part(g, name + "_Cap" + i, PrimitiveType.Cylinder, bx, y + 0.0175f + bh + 0.02f, zWall + 0.12f, 0.028f, 0.02f, 0.028f, "Furniture_Brass", false, true);
+            }
+        }
+
+        // Coat hook rail on the interior face of the front wall (zWall = 21.75; the rail sits 5 cm proud into the room,
+        // clear of the greybox false window panes whose inner face is at z 21.73).
+        private static void CoatHookRail(Transform parent, string name, float x0, float x1, float y, float zWall)
+        {
+            Transform g = Group(parent, name, new Vector3((x0 + x1) * 0.5f, 0f, zWall));
+            float cx = (x0 + x1) * 0.5f, w = x1 - x0, zr = zWall - 0.07f;
+            Part(g, name + "_Rail", PrimitiveType.Cube, cx, y, zr, w, 0.10f, 0.035f, "Kit_Wood_Dark");
+            const int n = 5;
+            for (int i = 0; i < n; i++)
+            {
+                float hx = x0 + 0.18f + i * (w - 0.36f) / (n - 1);
+                Part(g, name + "_HookPlate" + i, PrimitiveType.Cube, hx, y, zr - 0.026f, 0.05f, 0.08f, 0.02f, "Furniture_Brass");
+                Part(g, name + "_Hook" + i, PrimitiveType.Cube, hx, y - 0.02f, zr - 0.075f, 0.028f, 0.028f, 0.10f, "Furniture_Brass");
+            }
+            float c1 = x0 + 0.18f + 2f * (w - 0.36f) / (n - 1);
+            Part(g, name + "_Coat", PrimitiveType.Cube, c1, y - 0.35f, zr - 0.10f, 0.34f, 0.70f, 0.10f, "Furniture_Tarp");
+            Part(g, name + "_CoatCollar", PrimitiveType.Cube, c1, y - 0.045f, zr - 0.10f, 0.20f, 0.07f, 0.12f, "Furniture_Tarp");
+            float c2 = x0 + 0.18f + 3f * (w - 0.36f) / (n - 1);
+            Part(g, name + "_HatCrown", PrimitiveType.Cylinder, c2, y - 0.10f, zr - 0.12f, 0.19f, 0.06f, 0.19f, "Kit_Trim_Dark", false, true);
+            Part(g, name + "_HatBrim", PrimitiveType.Cylinder, c2, y - 0.165f, zr - 0.12f, 0.34f, 0.008f, 0.34f, "Kit_Trim_Dark", false, true);
+        }
+
+        // Hanging pendant lamp: metal shade (3 stacked frusta) + brass socket + cord to the ceiling + glowing bulb
+        // (Kit_Glow_Warm = EmissiveGlow; no realtime light). bottomY = lowest point of the shade lip.
+        private static void PendantLamp(Transform parent, string name, float x, float ceilY, float z, float bottomY, float shadeDia, string shadeMat)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            Part(g, name + "_Lip", PrimitiveType.Cylinder, x, bottomY + 0.012f, z, shadeDia + 0.03f, 0.012f, shadeDia + 0.03f, "Kit_Trim_Dark", false, true);
+            Part(g, name + "_ShadeLo", PrimitiveType.Cylinder, x, bottomY + 0.08f, z, shadeDia * 0.97f, 0.07f, shadeDia * 0.97f, shadeMat, false, true);
+            Part(g, name + "_ShadeMid", PrimitiveType.Cylinder, x, bottomY + 0.19f, z, shadeDia * 0.70f, 0.06f, shadeDia * 0.70f, shadeMat, false, true);
+            Part(g, name + "_ShadeHi", PrimitiveType.Cylinder, x, bottomY + 0.28f, z, shadeDia * 0.38f, 0.05f, shadeDia * 0.38f, shadeMat, false, true);
+            Part(g, name + "_Socket", PrimitiveType.Cylinder, x, bottomY + 0.35f, z, 0.07f, 0.03f, 0.07f, "Furniture_Brass", false, true);
+            float cordTop = bottomY + 0.36f;
+            Part(g, name + "_Cord", PrimitiveType.Cylinder, x, (cordTop + ceilY) * 0.5f, z, 0.018f, (ceilY - cordTop) * 0.5f, 0.018f, "Kit_Trim_Dark", false, true);
+            Part(g, name + "_CeilCap", PrimitiveType.Cylinder, x, ceilY - 0.02f, z, 0.10f, 0.02f, 0.10f, "Kit_Trim_Dark", false, true);
+            Part(g, name + "_Bulb", PrimitiveType.Sphere, x, bottomY + 0.05f, z, 0.13f, 0.12f, 0.13f, "Kit_Glow_Warm");
+        }
+
+        // Barrel rack: cols x rows barrels lying on their sides (heads facing the room, +Z), wood frame with front rails.
+        private static void BarrelRack(Transform parent, string name, float cx, float zWall, int cols, int rows)
+        {
+            Transform g = Group(parent, name, new Vector3(cx, F, zWall));
+            float pitch = 0.60f, bw = cols * pitch + 0.14f, bh = rows * 0.58f + 0.12f, depth = 0.80f;
+            for (int s = 0; s < 2; s++)
+            {
+                float sx = cx + (s == 0 ? -1f : 1f) * (bw * 0.5f + 0.03f);
+                Part(g, name + "_Side" + s, PrimitiveType.Cube, sx, F + bh * 0.5f, zWall + depth * 0.5f + 0.06f, 0.06f, bh, depth, "Kit_Wood_Dark", s == 0);
+            }
+            Part(g, name + "_Top", PrimitiveType.Cube, cx, F + bh + 0.025f, zWall + depth * 0.5f + 0.06f, bw + 0.16f, 0.05f, depth + 0.06f, "Kit_Wood_Dark");
+            Part(g, name + "_Back", PrimitiveType.Cube, cx, F + bh * 0.5f, zWall + 0.03f, bw, bh, 0.04f, "Kit_Wood_Dark");
+            for (int r = 0; r <= rows; r++)
+                Part(g, name + "_Rail" + r, PrimitiveType.Cube, cx, F + 0.06f + r * 0.58f, zWall + 0.06f + depth - 0.03f, bw, 0.06f, 0.06f, "Kit_Trim_Dark");
+            string[] bm = { "Kit_Metal_Rust", "Kit_Wood_Dark", "Kit_Metal_Rust", "Furniture_Teal" };
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                {
+                    float bx = cx + (c - (cols - 1) * 0.5f) * pitch;
+                    float by = F + 0.36f + r * 0.58f;
+                    int idx = r * cols + c;
+                    Part(g, name + "_Barrel" + idx, PrimitiveType.Cylinder, bx, by, zWall + 0.50f, 0.52f, 0.34f, 0.52f, bm[idx % bm.Length], true, true, 90f);
+                    Part(g, name + "_HoopA" + idx, PrimitiveType.Cylinder, bx, by, zWall + 0.31f, 0.55f, 0.022f, 0.55f, "Kit_Trim_Dark", false, true, 90f);
+                    Part(g, name + "_HoopB" + idx, PrimitiveType.Cylinder, bx, by, zWall + 0.69f, 0.55f, 0.022f, 0.55f, "Kit_Trim_Dark", false, true, 90f);
+                }
+        }
+
+        private static void BottleCrate(Transform parent, string name, float x, float z, float y, float yaw, string mat, bool collider)
+        {
+            Transform g = Group(parent, name, new Vector3(x, F, z));
+            float cs = Mathf.Cos(yaw * Mathf.Deg2Rad), sn = Mathf.Sin(yaw * Mathf.Deg2Rad);
+            Part(g, name + "_Box", PrimitiveType.Cube, x, F + y + 0.14f, z, 0.48f, 0.28f, 0.34f, mat, collider, false, 0f, yaw);
+            Part(g, name + "_Inner", PrimitiveType.Cube, x, F + y + 0.283f, z, 0.42f, 0.02f, 0.28f, "Kit_Trim_Dark", false, false, 0f, yaw);
+            Part(g, name + "_Band", PrimitiveType.Cube, x + sn * 0.172f, F + y + 0.14f, z + cs * 0.172f, 0.30f, 0.08f, 0.012f, "Furniture_Chalk", false, false, 0f, yaw);
+            for (int i = 0; i < 4; i++)
+            {
+                float lx = i % 2 == 0 ? -0.11f : 0.11f, lz = i < 2 ? -0.07f : 0.07f;
+                float wx = x + lx * cs + lz * sn, wz = z - lx * sn + lz * cs;
+                Part(g, name + "_Neck" + i, PrimitiveType.Cylinder, wx, F + y + 0.33f, wz, 0.055f, 0.05f, 0.055f, i % 2 == 0 ? "Kit_Glass_Dark" : "M_Bottle_Amber", false, true);
+            }
+        }
+
+        private static void BottleCrateStack(Transform parent, string name, float x, float z, float yaw, int count, int seed)
+        {
+            float cs = Mathf.Cos(yaw * Mathf.Deg2Rad), sn = Mathf.Sin(yaw * Mathf.Deg2Rad);
+            string[] mats = { "Furniture_Red", "Furniture_Blue", "Furniture_Green" };
+            BottleCrate(parent, name + "_A", x - 0.25f * cs, z + 0.25f * sn, 0f, yaw, mats[seed % 3], true);
+            if (count >= 2) BottleCrate(parent, name + "_B", x + 0.25f * cs, z - 0.25f * sn, 0f, yaw + 4f, mats[(seed + 1) % 3], true);
+            if (count >= 3) BottleCrate(parent, name + "_C", x - 0.25f * cs + 0.03f, z + 0.25f * sn + 0.02f, 0.28f, yaw - 7f, mats[(seed + 2) % 3], false);
+        }
+
+        private static void JukeStool(Transform parent, string name, float x, float z, string seatMat)
+        {
+            Transform g = Group(parent, name, new Vector3(x, F, z));
+            Part(g, name + "_Base", PrimitiveType.Cylinder, x, F + 0.025f, z, 0.38f, 0.025f, 0.38f, "Kit_Trim_Dark", true, true);
+            Part(g, name + "_Post", PrimitiveType.Cylinder, x, F + 0.31f, z, 0.07f, 0.28f, 0.07f, "Furniture_Brass", true, true);
+            Part(g, name + "_FootRing", PrimitiveType.Cylinder, x, F + 0.24f, z, 0.30f, 0.015f, 0.30f, "Furniture_Brass", false, true);
+            Part(g, name + "_SeatRim", PrimitiveType.Cylinder, x, F + 0.615f, z, 0.41f, 0.012f, 0.41f, "Furniture_Brass", false, true);
+            Part(g, name + "_Seat", PrimitiveType.Cylinder, x, F + 0.66f, z, 0.40f, 0.05f, 0.40f, seatMat, true, true);
+        }
+
+        // Framed wall picture (wall at local z = 0, faces local +Z; yaw: 0 = +Z, 90 = +X, 270 = -X).
+        private static void WallPicture(Transform parent, string name, float x, float y, float z, float yaw, float w, float h, int style, string frameMat, string canvasMat)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            float cs = Mathf.Cos(yaw * Mathf.Deg2Rad), sn = Mathf.Sin(yaw * Mathf.Deg2Rad);
+            Part(g, name + "_Frame", PrimitiveType.Cube, x + 0.02f * sn, y, z + 0.02f * cs, w + 0.10f, h + 0.10f, 0.04f, frameMat, false, false, 0f, yaw);
+            Part(g, name + "_Canvas", PrimitiveType.Cube, x + 0.042f * sn, y, z + 0.042f * cs, w, h, 0.02f, canvasMat, false, false, 0f, yaw);
+            Part(g, name + "_Horizon", PrimitiveType.Cube, x + 0.056f * sn, y - h * 0.24f, z + 0.056f * cs, w * 0.84f, h * 0.16f, 0.012f, style == 2 ? "Ashford_Accent_Dust" : "Furniture_Chalk", false, false, 0f, yaw);
+            Part(g, name + "_Sun", PrimitiveType.Cylinder, x + 0.062f * sn, y + h * 0.14f, z + 0.062f * cs, Mathf.Min(w, h) * 0.30f, 0.006f, Mathf.Min(w, h) * 0.30f, style == 1 ? "Furniture_Yellow" : "Furniture_Brass", false, true, 90f, yaw, 0f);
+            Part(g, name + "_Bar", PrimitiveType.Cube, x + 0.056f * sn, y + h * 0.32f, z + 0.056f * cs, w * 0.34f, h * 0.06f, 0.012f, style == 3 ? "Furniture_Chalk" : frameMat == "Kit_Wood_Dark" ? "Kit_Trim_Dark" : "Furniture_Chalk", false, false, 0f, yaw);
+        }
+
+        // =====================================================================================================
         //  Primitives + materials
         // =====================================================================================================
 
@@ -681,6 +1210,10 @@ namespace Underlord.EditorTools
                 r.sharedMaterial = Material(matName);
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 r.receiveShadows = true;
+                Bounds pb = r.bounds;
+                _allParts.Add(pb);
+                if (col != null) _colliders.Add(pb);
+                if (_clutterPhase) _clutterParts++;
             }
             return go;
         }
@@ -691,6 +1224,8 @@ namespace Underlord.EditorTools
             if (Mats.TryGetValue(name, out m) && m != null) return m;
             string path = MatDir + "/" + name + ".mat";
             m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null) m = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/Bar/" + name + ".mat");
+            if (m == null) m = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/Dressing/" + name + ".mat");
             if (m == null)
             {
                 // furniture-specific materials created on demand under Art/Materials/Furniture
@@ -705,7 +1240,7 @@ namespace Underlord.EditorTools
                     Color c = ColorFor(name);
                     m.SetColor("_BaseColor", c);
                     m.color = c;
-                    if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.18f);
+                    if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", name == "Furniture_Glass" ? 0.55f : (name == "Furniture_Brass" ? 0.45f : 0.18f));
                     if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
                     AssetDatabase.CreateAsset(m, fpath);
                 }
@@ -726,6 +1261,16 @@ namespace Underlord.EditorTools
                 case "M_Furniture_Cardboard": return new Color(0.66f, 0.52f, 0.34f, 1f); // #A88557
                 case "Furniture_Chalk": return new Color(0.91f, 0.88f, 0.82f, 1f);        // #E8E0D1 paper / clock face
                 case "Furniture_Brass": return new Color(0.80f, 0.62f, 0.28f, 1f);        // #CC9E47 taps / bell
+                case "Furniture_Tarp": return new Color(0.200f, 0.271f, 0.341f, 1f);      // #334557 folded / rolled tarps
+                case "Furniture_Tan": return new Color(0.737f, 0.678f, 0.549f, 1f);       // #BCAD8C sack cloth / broom bristles
+                case "Furniture_Rubber": return new Color(0.110f, 0.110f, 0.122f, 1f);    // #1C1C1F bar mats / runners
+                case "Furniture_Yellow": return new Color(0.851f, 0.698f, 0.227f, 1f);    // #D9B23A spirit level / swatch
+                case "Furniture_Orange": return new Color(0.878f, 0.482f, 0.153f, 1f);    // #E07B27 swatch
+                case "Furniture_Purple": return new Color(0.416f, 0.290f, 0.549f, 1f);    // #6A4A8C swatch
+                case "Furniture_Teal": return new Color(0.173f, 0.498f, 0.525f, 1f);      // #2C7F86 swatch / barrel
+                case "Furniture_Hose": return new Color(0.247f, 0.420f, 0.290f, 1f);      // #3F6B4A coiled garden hose
+                case "Furniture_Wood": return new Color(0.541f, 0.408f, 0.251f, 1f);      // #8A6840 pegboard / crate doors
+                case "Furniture_Glass": return new Color(0.62f, 0.72f, 0.74f, 1f);        // pale glass tint (glass racks)
                 default: return new Color(0.6f, 0.55f, 0.48f, 1f);
             }
         }

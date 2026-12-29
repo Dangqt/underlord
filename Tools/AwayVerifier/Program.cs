@@ -221,6 +221,12 @@ namespace Underlord.AwayVerifier
             Run("Header_ReactsToEvents", Header_ReactsToEvents);
             Run("ShowSaveLoadResult_Overload_AndSuccessFalse", ShowSaveLoadResult_Overload_AndSuccessFalse);
             Run("ContinueButton_Click_Dismisses", ContinueButton_Click_Dismisses);
+            Run("UiTransition_Activate_FadesAndScales_UnscaledTime_ThenStops", UiTransition_Activate_FadesAndScales_UnscaledTime_ThenStops);
+            Run("UiTransition_Hide_ResetsInstantly_ReopenReplays", UiTransition_Hide_ResetsInstantly_ReopenReplays);
+            Run("UiTransition_Activate_AlreadyActive_DoesNotRestart", UiTransition_Activate_AlreadyActive_DoesNotRestart);
+            Run("UiTransition_ReducedMotion_Snaps_NoComponentsAdded", UiTransition_ReducedMotion_Snaps_NoComponentsAdded);
+            Run("UiTransition_CardPicker_Rules", UiTransition_CardPicker_Rules);
+            Run("UiTransition_EdgeToEdgePanel_FadesOnly", UiTransition_EdgeToEdgePanel_FadesOnly);
 
             Console.WriteLine();
             Console.WriteLine("TOTAL " + (_passed + _failed) + " PASSED " + _passed + " FAILED " + _failed);
@@ -632,6 +638,168 @@ namespace Underlord.AwayVerifier
             Tick(r);
             Input.Down = null;
             Check(!r.Ui.IsShowing, "Enter closes while top (after Show synced the stack)");
+        }
+
+        private static UiTransitionPlayer PlayerOf(GameObject panel) { return panel.GetComponent<UiTransitionPlayer>(); }
+
+        private static void TickPlayer(GameObject panel, float dt)
+        {
+            Time.unscaledDeltaTime = dt;
+            UiTransitionPlayer p = PlayerOf(panel);
+            if (p != null) GameObject.Invoke(p, "Update");
+            Time.unscaledDeltaTime = 0f;
+        }
+
+        private static void UiTransition_Activate_FadesAndScales_UnscaledTime_ThenStops()
+        {
+            AccessibilityState.CameraBob = true;
+            GameManager gm = NewGame();
+            DigestRig r = BuildRig();
+            Start(r);
+            r.Ui.Show(5, new List<WorldEvent>());
+            Check(r.Panel.activeSelf, "panel shown");
+            CanvasGroup group = r.Panel.GetComponent<CanvasGroup>();
+            Check(group != null, "CanvasGroup added lazily on the panel root");
+            EqNum(group.alpha, 0f, "alpha starts at 0");
+            Check(group.blocksRaycasts && group.interactable, "input stays live while animating");
+            Transform card = r.Frame.transform;
+            EqNum(card.localScale.x, 0.985f, "card scale starts at 0.985");
+            EqNum(card.localScale.y, 0.985f, "card scale y 0.985");
+            UiTransitionPlayer p = PlayerOf(r.Panel);
+            Check(p != null && p.Playing && p.enabled, "player added, playing, enabled");
+
+            TickPlayer(r.Panel, 0.08f);
+            EqNum(group.alpha, 0.875f, "mid alpha = ease-out cubic(0.5) = 0.875");
+            EqNum(card.localScale.x, 0.998125f, "mid scale 0.998125");
+            Check(p.Playing, "still playing at 0.08 s");
+
+            TickPlayer(r.Panel, 0.08f);
+            EqNum(group.alpha, 1f, "alpha 1 at 0.16 s");
+            EqNum(card.localScale.x, 1f, "card scale 1 at 0.16 s");
+            Check(!p.Playing, "player stopped");
+            Check(!p.enabled, "player disabled itself when finished (no per-frame work when idle)");
+            Check(group.blocksRaycasts && group.interactable, "raycasts + interactable still on at the end");
+
+            // Further ticks are no-ops (Update with !_playing keeps the player disabled)
+            TickPlayer(r.Panel, 0.5f);
+            EqNum(group.alpha, 1f, "alpha stays 1");
+        }
+
+        private static void UiTransition_Hide_ResetsInstantly_ReopenReplays()
+        {
+            AccessibilityState.CameraBob = true;
+            GameManager gm = NewGame();
+            gm.State.player.pendingCrisisId = "crisis_01";
+            DigestRig r = BuildRig();
+            Start(r);
+            r.Ui.Show(5, new List<WorldEvent>());
+            TickPlayer(r.Panel, 0.04f);
+            CanvasGroup group = r.Panel.GetComponent<CanvasGroup>();
+            Check(group.alpha > 0f && group.alpha < 1f, "mid-animation alpha");
+            r.Ui.Dismiss();
+            Check(!r.Panel.activeSelf, "dismiss hides the panel instantly");
+            EqNum(group.alpha, 1f, "Hide resets alpha to 1");
+            EqNum(r.Frame.transform.localScale.x, 1f, "Hide resets card scale to 1");
+            UiTransitionPlayer p = PlayerOf(r.Panel);
+            Check(p != null && !p.Playing && !p.enabled, "Hide stops the player");
+
+            r.Ui.Show(5, new List<WorldEvent>());
+            Check(r.Panel.activeSelf, "re-shown");
+            EqNum(group.alpha, 0f, "re-opening replays from alpha 0");
+            EqNum(r.Frame.transform.localScale.x, 0.985f, "re-opening replays from scale 0.985");
+            Check(p.Playing && p.enabled && p.Elapsed == 0f, "player restarted");
+            TickPlayer(r.Panel, 0.16f);
+            EqNum(group.alpha, 1f, "finishes to alpha 1");
+            EqNum(r.Frame.transform.localScale.x, 1f, "finishes to scale 1");
+        }
+
+        private static void UiTransition_Activate_AlreadyActive_DoesNotRestart()
+        {
+            AccessibilityState.CameraBob = true;
+            GameManager gm = NewGame();
+            DigestRig r = BuildRig();
+            Start(r);
+            r.Ui.Show(5, new List<WorldEvent>());
+            TickPlayer(r.Panel, 0.05f);
+            UiTransitionPlayer p = PlayerOf(r.Panel);
+            float elapsed = p.Elapsed;
+            float alpha = r.Panel.GetComponent<CanvasGroup>().alpha;
+            UiTransition.Activate(r.Panel); // already active -> no-op
+            Check(p.Playing && p.Elapsed == elapsed, "Activate on an already-active panel does not restart");
+            EqNum(r.Panel.GetComponent<CanvasGroup>().alpha, alpha, "alpha unchanged");
+            // But Show()/Activate after Dismiss starts a new transition
+            r.Ui.Dismiss();
+            UiTransition.Activate(r.Panel);
+            Check(r.Panel.activeSelf && p.Playing && p.Elapsed == 0f, "hidden -> Activate starts a fresh transition");
+        }
+
+        private static void UiTransition_ReducedMotion_Snaps_NoComponentsAdded()
+        {
+            AccessibilityState.CameraBob = false; // reduced motion proxy: camera bob off
+            try
+            {
+                GameManager gm = NewGame();
+                DigestRig r = BuildRig();
+                Start(r);
+                r.Ui.Show(5, new List<WorldEvent>());
+                Check(r.Panel.activeSelf, "panel still shown");
+                Check(r.Panel.GetComponent<CanvasGroup>() == null, "no CanvasGroup added in reduced motion");
+                Check(PlayerOf(r.Panel) == null, "no player added in reduced motion");
+                EqNum(r.Frame.transform.localScale.x, 1f, "card stays at scale 1");
+                r.Ui.Dismiss();
+                Check(!r.Panel.activeSelf, "dismiss works in reduced motion");
+            }
+            finally { AccessibilityState.CameraBob = true; }
+        }
+
+        private static void UiTransition_CardPicker_Rules()
+        {
+            // 1. stretched root with a fixed-size *_Frame child -> the frame
+            GameObject root1 = new GameObject("TEST_Panel", typeof(RectTransform));
+            UiKit.Stretch(UiKit.RectOf(root1));
+            Image frame1 = UiKit.MakeSizedImage(root1.transform, "TEST_Frame", UiKit.Round16(), UiKit.Panel, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 800f, 600f, true);
+            Check(UiTransition.FindCard(root1) == frame1.transform, "stretched root -> fixed *_Frame child");
+
+            // 2. stretched root with only a stretched *_Frame outline -> null (fade only)
+            GameObject root2 = new GameObject("STG_Panel", typeof(RectTransform));
+            UiKit.Stretch(UiKit.RectOf(root2));
+            UiKit.MakeImage(root2.transform, "STG_Frame", UiKit.Outline16(), UiKit.Line, Vector2.zero, new Vector2(1f, 1f), new Vector2(40f, 40f), new Vector2(-40f, -40f), false);
+            Check(UiTransition.FindCard(root2) == null, "stretched root + stretched outline -> null");
+
+            // 3. fixed-size root card with no *_Frame child -> the root itself
+            GameObject root3 = new GameObject("CHARTER_Panel", typeof(RectTransform));
+            UiKit.Place(UiKit.RectOf(root3), 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 1100f, 660f);
+            Check(UiTransition.FindCard(root3) == root3.transform, "fixed-size card root -> itself");
+
+            // 4. *_Card child (inventory card) picked
+            GameObject root4 = new GameObject("INV_Panel", typeof(RectTransform));
+            UiKit.Stretch(UiKit.RectOf(root4));
+            Image card4 = UiKit.MakeSizedImage(root4.transform, "INV_Card", UiKit.Round16(), UiKit.Panel, 0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 1280f, 820f, true);
+            Check(UiTransition.FindCard(root4) == card4.transform, "stretched root -> *_Card child");
+
+            // 5. null-safe
+            Check(UiTransition.FindCard(null) == null, "null panel -> null card");
+        }
+
+        private static void UiTransition_EdgeToEdgePanel_FadesOnly()
+        {
+            // Container/Recipe-style panel: full-screen stretched root, only a stretched outline "frame".
+            AccessibilityState.CameraBob = true;
+            GameObject root = new GameObject("STG_Panel", typeof(RectTransform));
+            UiKit.Stretch(UiKit.RectOf(root));
+            Image outline = UiKit.MakeImage(root.transform, "STG_Frame", UiKit.Outline16(), UiKit.Line, Vector2.zero, new Vector2(1f, 1f), new Vector2(40f, 40f), new Vector2(-40f, -40f), false);
+            root.SetActive(false);
+            UiTransition.Activate(root);
+            Check(root.activeSelf, "activated");
+            CanvasGroup group = root.GetComponent<CanvasGroup>();
+            Check(group != null && group.alpha == 0f, "fade starts at 0");
+            EqNum(outline.transform.localScale.x, 1f, "stretched outline frame is NOT scaled");
+            TickPlayer(root, 0.08f);
+            EqNum(group.alpha, 0.875f, "fade mid 0.875");
+            EqNum(outline.transform.localScale.x, 1f, "outline still unscaled");
+            TickPlayer(root, 0.08f);
+            EqNum(group.alpha, 1f, "fade ends at 1");
+            Check(PlayerOf(root) != null && !PlayerOf(root).enabled, "player self-disabled");
         }
 
         private sealed class FakeScreen : IScreen

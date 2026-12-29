@@ -706,7 +706,11 @@ namespace Underlord.UI
             IsVisible = visible;
             ComputePages();
 
-            if (stripRoot != null) SetActiveSafe(stripRoot, visible);
+            if (stripRoot != null)
+            {
+                if (visible) UiTransition.Activate(stripRoot);
+                else UiTransition.Deactivate(stripRoot);
+            }
 
             for (int i = 0; i < PhoneTabsFormat.TabCount; i++)
             {

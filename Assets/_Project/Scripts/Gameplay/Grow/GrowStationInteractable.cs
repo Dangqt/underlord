@@ -46,6 +46,11 @@ namespace Underlord.Gameplay
     ///   Caring                       -> ""
     ///   Ready                        -> promptHarvestPrefix + " (" + harvestUnits + ")"
     ///                                   ("Harvest Heartland Green (4)")
+    /// Grow dust (presentation, VfxSpawner): while State == Caring the looping VFX_GrowDust
+    /// emitter is attached once to this station at growDustOffset (tray centre, default
+    /// (0, 1.6, 0)); it is stopped (VfxSpawner.Stop) when the station leaves Caring (Ready,
+    /// Empty, abort, harvest) or is disabled - never more than one instance, never per frame.
+    ///
     /// The three prompt strings are serialized so the scene can switch to the copy-table wording
     /// (docs/narrative/level2-botanicals.md: "Run the grow station" / "Stock Clone Cuttings" /
     /// "Harvest the grow room") without a code change.
@@ -98,11 +103,18 @@ namespace Underlord.Gameplay
         [Tooltip("Ready prompt prefix; the harvest count is appended as \" (N)\". Copy-table alternative: \"Harvest the grow room\".")]
         [SerializeField] private string promptHarvestPrefix = "Harvest Heartland Green";
 
+        [Header("Presentation (optional; Resources/VFX/VFX_GrowDust)")]
+        [Tooltip("Local offset from the station where the grow dust emitter sits (tray centre, metres).")]
+        [SerializeField] private Vector3 growDustOffset = new Vector3(0f, 1.6f, 0f);
+
         private int _stepsTotal;
         private int _stepsDone;
         private int _currentIndex = -1;
         private float _qualitySum;
         private float _pendingQuality;
+
+        // Looping grow-dust emitter attached while Caring (null when not caring / no prefab yet).
+        private GameObject _growFx;
 
         /// <summary>Raised after a successful harvest, with (count, quality) added to the carried inventory.</summary>
         public event Action<int, float> Harvested;
@@ -160,11 +172,47 @@ namespace Underlord.Gameplay
         private void OnEnable()
         {
             MinigameDirector.Finished += OnMinigameFinished;
+            SyncGrowFx();
         }
 
         private void OnDisable()
         {
+            StopGrowFx();
             MinigameDirector.Finished -= OnMinigameFinished;
+        }
+
+        // ------------------------------------------------------------------ grow dust (presentation)
+
+        /// <summary>
+        /// Keeps the grow dust in step with the state: attached once while Caring, stopped
+        /// otherwise. Called from every state transition (plant, abort, care complete, harvest)
+        /// and OnEnable/OnDisable - never from Update. VfxSpawner no-ops when the prefab is absent.
+        /// </summary>
+        private void SyncGrowFx()
+        {
+            if (State == GrowStationState.Caring)
+            {
+                if (_growFx == null)
+                {
+                    _growFx = VfxSpawner.Attach("VFX_GrowDust", transform, growDustOffset, 1f, 0f);
+                }
+            }
+            else
+            {
+                StopGrowFx();
+            }
+        }
+
+        private void StopGrowFx()
+        {
+            if (_growFx == null)
+            {
+                _growFx = null;
+                return;
+            }
+            GameObject fx = _growFx;
+            _growFx = null;
+            VfxSpawner.Stop(fx);
         }
 
         /// <summary>
@@ -254,6 +302,7 @@ namespace Underlord.Gameplay
 
             State = GrowStationState.Caring;
             LastError = "";
+            SyncGrowFx();
         }
 
         private void OnMinigameFinished(MinigameResult result)
@@ -313,6 +362,7 @@ namespace Underlord.Gameplay
             _pendingQuality = quality;
             State = GrowStationState.Ready;
             LastError = "";
+            SyncGrowFx();
         }
 
         private void Abort(string error)
@@ -324,6 +374,7 @@ namespace Underlord.Gameplay
             _qualitySum = 0f;
             _pendingQuality = 0f;
             LastError = error ?? "";
+            SyncGrowFx();
         }
 
         // ------------------------------------------------------------------ harvest
@@ -355,6 +406,7 @@ namespace Underlord.Gameplay
             _qualitySum = 0f;
             _pendingQuality = 0f;
             LastError = "";
+            SyncGrowFx();
 
             Action<int, float> handler = Harvested;
             if (handler != null) handler(harvestUnits, quality);

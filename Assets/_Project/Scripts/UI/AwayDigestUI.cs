@@ -192,7 +192,7 @@ namespace Underlord.UI
             UIScreenStack.Register(this);
             BindButton();
             ApplyStaticText();
-            if (!IsShowing) SetActiveSafe(panelRoot, false);
+            if (!IsShowing) UiTransition.Deactivate(panelRoot);
         }
 
         private void Start()
@@ -200,7 +200,7 @@ namespace Underlord.UI
             WarnMissingRefsOnce();
             BindButton();
             ApplyStaticText();
-            if (!IsShowing) SetActiveSafe(panelRoot, false);
+            if (!IsShowing) UiTransition.Deactivate(panelRoot);
             // Covers CoreHost.Start(): LoadGame already ran and stored GameManager.LastLoad
             // before this HUD's Start (Start order between scene objects is undefined).
             TryAutoShow();
@@ -218,7 +218,7 @@ namespace Underlord.UI
             _outcomeLine = "";
             _crisis = null;
             _pendingCrisisId = "";
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
             UIScreenStack.Unregister(this);
         }
 
@@ -346,7 +346,7 @@ namespace Underlord.UI
             hintText = hint;
             BindButton();
             ApplyStaticText();
-            if (!IsShowing) SetActiveSafe(panelRoot, false);
+            if (!IsShowing) UiTransition.Deactivate(panelRoot);
         }
 
         // ------------------------------------------------------------------ public API
@@ -378,7 +378,7 @@ namespace Underlord.UI
             _outcomeVisible = false;
 
             IsShowing = true;
-            SetActiveSafe(panelRoot, true);
+            UiTransition.Activate(panelRoot);
             ApplyStaticText();
             EnsureExtras();
             BindChoices();
@@ -442,7 +442,7 @@ namespace Underlord.UI
             _hoverChoice = -1;
             if (_decisionRoot != null) SetActiveSafe(_decisionRoot.gameObject, false);
             if (_outcomeText != null) SetActiveSafe(_outcomeText.gameObject, false);
-            SetActiveSafe(panelRoot, false);
+            UiTransition.Deactivate(panelRoot);
             UIScreenStack.Sync(this);
         }
 

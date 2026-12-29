@@ -159,8 +159,21 @@ namespace UnityEngine
         }
     }
 
+    public enum FindObjectsInactive
+    {
+        Exclude = 0,
+        Include = 1
+    }
+
+    public enum FindObjectsSortMode
+    {
+        None = 0,
+        InstanceID = 1
+    }
+
     public static class Time
     {
+        public static int frameCount = 0;
         public static float deltaTime = 0.016f;
         public static float time = 0f;
     }
@@ -208,6 +221,9 @@ namespace UnityEngine
         }
 
         public static Quaternion identity { get { return new Quaternion(0f, 0f, 0f, 1f); } }
+
+        /// <summary>STUB: ZXY Euler angles in degrees as recorded by the last Euler() / operator* (transform.eulerAngles feeds from the Transform).</summary>
+        public Vector3 eulerAngles { get { return new Vector3(eulerX, eulerY, eulerZ); } }
 
         /// <summary>Unity order: rotate z degrees about Z, x about X, y about Y  =>  q = qy * qx * qz.</summary>
         public static Quaternion Euler(float xDeg, float yDeg, float zDeg)
@@ -377,6 +393,18 @@ namespace UnityEngine
         public string name = string.Empty;
         internal bool destroyed;
 
+        /// <summary>HARNESS STUB: no scene registry in the harness -> always an empty array.</summary>
+        public static T[] FindObjectsByType<T>(FindObjectsInactive inactive, FindObjectsSortMode sortMode) where T : Object
+        {
+            return new T[0];
+        }
+
+        /// <summary>HARNESS STUB: the non-obsolete Unity 6000.7 single-argument overload (used by NpcCharacterPresenter).</summary>
+        public static T[] FindObjectsByType<T>(FindObjectsInactive inactive) where T : Object
+        {
+            return new T[0];
+        }
+
         /// <summary>Harness clone: copies a GameObject hierarchy (transforms + MeshRenderer/MeshFilter fields).</summary>
         public static T Instantiate<T>(T original) where T : Object
         {
@@ -524,6 +552,11 @@ namespace UnityEngine
     public class Behaviour : Component
     {
         public bool enabled = true;
+
+        public bool isActiveAndEnabled
+        {
+            get { return enabled && owner != null && owner.activeSelf && !destroyed; }
+        }
     }
 
     public class MonoBehaviour : Behaviour
@@ -1020,6 +1053,31 @@ namespace UnityEngine.AI
 
 namespace Underlord.Gameplay
 {
+    /// <summary>HARNESS STUB of SaleResult (Scripts/Gameplay/City/SalePoint.cs): the `success` flag the NPC sale hook reads.</summary>
+    public sealed class SaleResult
+    {
+        public bool success;
+    }
+
+    /// <summary>HARNESS STUB of DialogueRunner (Scripts/Gameplay/Dialogue/DialogueRunner.cs): only IsOpen is read by NpcCharacterPresenter.</summary>
+    public sealed class DialogueRunner : MonoBehaviour
+    {
+        public bool IsOpen;
+    }
+
+    /// <summary>HARNESS STUB of SalePoint (Scripts/Gameplay/City/SalePoint.cs): ServePosition + the Sold event NpcCharacterPresenter hooks.</summary>
+    public sealed class SalePoint : MonoBehaviour
+    {
+        public Vector3 ServePosition;
+        public event Action<SaleResult> Sold;
+
+        public void RaiseSold(SaleResult result)
+        {
+            Action<SaleResult> h = Sold;
+            if (h != null) h(result);
+        }
+    }
+
     /// <summary>HARNESS STUB of NpcBrain (Scripts/Gameplay/AI/NpcBrain.cs) — only the type NpcCharacterPresenter looks up.</summary>
     public abstract class NpcBrain : MonoBehaviour
     {

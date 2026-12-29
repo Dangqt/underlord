@@ -353,7 +353,11 @@ namespace Underlord.UI
         private void SetOpenInternal(bool open)
         {
             IsOpen = open;
-            if (panelRoot != null && panelRoot.activeSelf != open) panelRoot.SetActive(open);
+            if (panelRoot != null)
+            {
+                if (open) UiTransition.Activate(panelRoot);
+                else UiTransition.Deactivate(panelRoot);
+            }
             if (!open) SetCrewPageInternal(false);
             PhoneTabsUI tabs = Tabs();
             if (tabs != null) tabs.NotifyPhoneStateChanged(IsOpen, _crewPageOpen);

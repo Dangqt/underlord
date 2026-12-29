@@ -80,6 +80,10 @@ namespace Underlord.Gameplay.Characters
         private Mesh _detailBodyMesh;
         private Mesh _detailHeadMesh;
 
+        // alive-NPC animator (walk / idle breathing / look-at / gestures): see CharacterWalkAnimator
+        private CharacterWalkAnimator _walkAnimator;
+        private bool _animatorEnsured;
+
         // procedural fallback path
         private GameObject _headObject;
         private Transform _headTransform;
@@ -181,11 +185,17 @@ namespace Underlord.Gameplay.Characters
             _modelKey = key;
             if (!TryBuildModel(key, height))
             {
-                // fallback meshes have no limbs: detach a walk animator left over from a model build
-                CharacterWalkAnimator staleWalk = GetComponent<CharacterWalkAnimator>();
-                if (staleWalk != null) staleWalk.Configure(null);
                 BuildProceduralFallback(height);
+                // Fallback meshes have no limbs: a walk animator left over from a model build is re-bound to
+                // the fallback Head only (no Model wrapper -> only the head animates); a player body gets none.
+                CharacterWalkAnimator walk = GetComponent<CharacterWalkAnimator>();
+                if (walk != null)
+                {
+                    if (_isPlayer) DestroySafe(walk);
+                    else ConfigureAnimator(walk);
+                }
             }
+            _animatorEnsured = _isPlayer || GetComponent<CharacterWalkAnimator>() != null;
 
             // --- child "HeadAnchor" above the head ---
             if (_headAnchor == null)
@@ -250,6 +260,8 @@ namespace Underlord.Gameplay.Characters
             _headBaseScale = Vector3.one;
             _detailBodyMesh = null;
             _detailHeadMesh = null;
+            _walkAnimator = null;
+            _animatorEnsured = false;
             _headObject = null;
             _headTransform = null;
             _headAnchor = null;
@@ -336,12 +348,125 @@ namespace Underlord.Gameplay.Characters
             // walk cycle (T-077): only models with split limb meshes (LegL/LegR/ArmL/ArmR) get the
             // animator; a previous model with limbs rebuilt to one without is cleared via Configure(null)
             CharacterWalkAnimator walk = GetComponent<CharacterWalkAnimator>();
-            if (walk == null && CharacterWalkAnimator.HasLimbChildren(modelTransform))
+            if (walk == null && !_isPlayer && CharacterWalkAnimator.HasLimbChildren(modelTransform))
             {
                 walk = gameObject.AddComponent<CharacterWalkAnimator>();
             }
-            if (walk != null) walk.Configure(modelTransform);
+            if (walk != null)
+            {
+                if (_isPlayer) DestroySafe(walk);
+                else ConfigureAnimator(walk);
+            }
             return true;
+        }
+
+        // ------------------------------------------------------------------ alive-NPC animator
+
+        /// <summary>
+        /// The walk / idle / look-at / gesture animator of this character. Limb models get it at build time
+        /// (<see cref="CharacterWalkAnimator"/>); other non-player characters (static FBX like Randy /
+        /// Shopkeeper / the Char_* bonds and the procedural fallback) get it lazily on the first LateUpdate or
+        /// on the first access to this property. The playable body (IsPlayer) never has one: always null.
+        /// </summary>
+        public CharacterWalkAnimator WalkAnimator { get { return EnsureWalkAnimator(); } }
+
+        /// <summary>True when a CharacterWalkAnimator is currently attached (limb models at build time; others after the first LateUpdate / EnsureWalkAnimator).</summary>
+        public bool HasWalkAnimator { get { return GetComponent<CharacterWalkAnimator>() != null; } }
+
+        /// <summary>
+        /// Returns the animator, adding and configuring one when missing. Null for the playable body or
+        /// before the character is built (no recipe). Idempotent.
+        /// </summary>
+        public CharacterWalkAnimator EnsureWalkAnimator()
+        {
+            if (_isPlayer || _recipe == null) return null;
+            CharacterWalkAnimator walk = _walkAnimator != null ? _walkAnimator : GetComponent<CharacterWalkAnimator>();
+            if (walk == null)
+            {
+                walk = gameObject.AddComponent<CharacterWalkAnimator>();
+                ConfigureAnimator(walk);
+            }
+            else if (!walk.IsConfigured)
+            {
+                ConfigureAnimator(walk);
+            }
+            _walkAnimator = walk;
+            _animatorEnsured = true;
+            return walk;
+        }
+
+        /// <summary>Binds the animator to the current build (Model wrapper + Head on the model path, Head only on the fallback) with this character's deterministic idle phase.</summary>
+        private void ConfigureAnimator(CharacterWalkAnimator walk)
+        {
+            if (walk == null || _recipe == null) return;
+            float phase = CharacterAnimRules.PhaseFor(_recipe.Seed, (int)_recipe.Archetype, _recipe.DisplayName);
+            Transform modelRoot = _usesModel && _modelObject != null ? _modelObject.transform : null;
+            walk.Configure(modelRoot, _headTransform, phase);
+            _walkAnimator = walk;
+        }
+
+        /// <summary>Makes this character look toward <paramref name="target"/> (see CharacterWalkAnimator.SetLookAtTarget). No-op on the playable body / unbuilt character.</summary>
+        public void SetLookAtTarget(Transform target, float weight = 1f)
+        {
+            CharacterWalkAnimator walk = EnsureWalkAnimator();
+            if (walk != null) walk.SetLookAtTarget(target, weight);
+        }
+
+        /// <summary>Stops the look-at (see CharacterWalkAnimator.ClearLookAtTarget). No-op on the playable body.</summary>
+        public void ClearLookAtTarget()
+        {
+            if (_walkAnimator != null) _walkAnimator.ClearLookAtTarget();
+            else
+            {
+                CharacterWalkAnimator walk = GetComponent<CharacterWalkAnimator>();
+                if (walk != null) walk.ClearLookAtTarget();
+            }
+        }
+
+        /// <summary>Plays a gesture once: "sale", "talk", "nod" or "wave" (see CharacterWalkAnimator.PlayGesture). False when ignored / on the playable body.</summary>
+        public bool PlayGesture(string kind)
+        {
+            CharacterWalkAnimator walk = EnsureWalkAnimator();
+            return walk != null && walk.PlayGesture(kind);
+        }
+
+        /// <summary>Plays / holds a gesture for <paramref name="holdSeconds"/> seconds (see CharacterWalkAnimator.PlayGesture). False when ignored / on the playable body.</summary>
+        public bool PlayGesture(string kind, float holdSeconds)
+        {
+            CharacterWalkAnimator walk = EnsureWalkAnimator();
+            return walk != null && walk.PlayGesture(kind, holdSeconds);
+        }
+
+        /// <summary>True while a gesture is playing (false when no animator is attached).</summary>
+        public bool IsPlayingGesture
+        {
+            get
+            {
+                CharacterWalkAnimator walk = _walkAnimator != null ? _walkAnimator : GetComponent<CharacterWalkAnimator>();
+                return walk != null && walk.IsPlayingGesture;
+            }
+        }
+
+        /// <summary>Name of the gesture being played ("sale" / "talk" / "nod" / "wave"); empty when none.</summary>
+        public string CurrentGesture
+        {
+            get
+            {
+                CharacterWalkAnimator walk = _walkAnimator != null ? _walkAnimator : GetComponent<CharacterWalkAnimator>();
+                return walk != null ? walk.CurrentGesture : string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// Lazily brings up the animator for non-player characters that have no limb meshes (static FBX
+        /// models, the procedural fallback) so they breathe, look and gesture too. Limb characters already
+        /// carry a CharacterWalkAnimator from Build (this returns immediately); the player body never gets one.
+        /// </summary>
+        private void LateUpdate()
+        {
+            if (_animatorEnsured || _isPlayer || _recipe == null) return;
+            _animatorEnsured = true;
+            EnsureWalkAnimator();
         }
 
         // ------------------------------------------------------------------ detail overlay (model path)

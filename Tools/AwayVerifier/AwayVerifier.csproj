@@ -30,6 +30,10 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/AwayDigestFormat.cs" />
     <!-- The real runtime screen under test (compiled against the UnityEngine/uGUI/UiKit/UIScreenStack stubs above). -->
     <Compile Include="../../Assets/_Project/Scripts/UI/AwayDigestUI.cs" />
+    <!-- Shared panel open transition (real sources; CanvasGroup/Vector3/Time.unscaledDeltaTime stubbed in UnityStubs.cs). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/UiTransitionFormat.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/UI/UiTransition.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/UI/UiTransitionPlayer.cs" />
   </ItemGroup>
 
 </Project>

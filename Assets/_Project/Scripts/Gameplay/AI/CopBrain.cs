@@ -22,6 +22,18 @@ namespace Underlord.Gameplay
     /// cheap idle look-around and turns smoothly toward the next waypoint in the second half of
     /// the pause (ping-pong ends turn around instead of snapping); Work turns to face a nearby
     /// player (else looks around). The cop yields to a player standing in its way while walking.
+    ///
+    /// VFX (VfxSpawner, Resources/VFX/*; all silent no-ops while the prefabs are absent):
+    ///   VFX_PoliceStrobe - attached once to this cop at strobeOffset (0, 1.9, 0) while the cop
+    ///            holds a stop (Work) OR while the player is wanted (wanted /
+    ///            wanted_dead_or_alive in Core's investigationState = "patrol with a warrant
+    ///            out"); stopped when neither holds or on Leave. Re-checked on every state
+    ///            change and polled at strobePollSec (0.5 s) while patrolling - never per frame
+    ///            work beyond the poll check. The emitter dies with the cop (child of transform).
+    ///   VFX_StreetDustMotes - ambient dressing: attached once per lamp to the scene transforms
+    ///            named Lamp_Street_1 .. Lamp_Street_4 when the game is active (bounded retries
+    ///            while the scene loads; skipped when the lamp already carries the emitter). The
+    ///            emitter is a child of the lamp, so it dies with the lamp - no leak.
     /// </summary>
     public sealed class CopBrain : NpcBrain
     {
@@ -46,10 +58,23 @@ namespace Underlord.Gameplay
         [Tooltip("While holding a stop (Work): planar distance (m) to the player within which the cop turns to face them; farther away it looks around idly.")]
         [SerializeField] private float stopFaceRange = 4f;
 
+        [Header("VFX (presentation only; Resources/VFX/*)")]
+        [Tooltip("Local offset from the cop root where VFX_PoliceStrobe attaches (above the head).")]
+        [SerializeField] private Vector3 strobeOffset = new Vector3(0f, 1.9f, 0f);
+        [Tooltip("Seconds between wanted-state checks for the strobe while patrolling (cheap poll, not per frame).")]
+        [SerializeField] private float strobePollSec = 0.5f;
+
         private int _waypointIndex;
         private int _direction = 1;
         private bool _leaveReached;
         private bool _leaveUnreachable;
+
+        // VFX state: strobe instance (child of this transform) + bounded street-dust dressing.
+        private GameObject _strobe;
+        private float _nextStrobePoll;
+        private bool _dustSettled;
+        private float _nextDustPoll;
+        private int _dustAttempts;
 
         /// <summary>Raised once when a Leaving cop reaches its exit (or cannot walk) and should be pooled.</summary>
         public event Action<CopBrain> LeaveCompleted;
@@ -161,6 +186,7 @@ namespace Underlord.Gameplay
                     else _leaveUnreachable = true;
                     break;
             }
+            UpdateStrobe();
         }
 
         protected override void OnStateExit(NpcState state)
@@ -170,6 +196,7 @@ namespace Underlord.Gameplay
 
         protected override void OnStateUpdate(NpcState state)
         {
+            TickPresentationFx();
             switch (state)
             {
                 case NpcState.Idle:
@@ -262,6 +289,82 @@ namespace Underlord.Gameplay
         private void SetStopAnimation(bool value)
         {
             if (animator != null && !string.IsNullOrEmpty(stopBoolParam)) animator.SetBool(stopBoolParam, value);
+        }
+
+        // ------------------------------------------------------------------ VFX (presentation only)
+
+        /// <summary>Throttled VFX upkeep: strobe wanted-state poll + one-time street dust dressing.</summary>
+        private void TickPresentationFx()
+        {
+            float now = Time.time;
+            if (now >= _nextStrobePoll)
+            {
+                _nextStrobePoll = now + (strobePollSec > 0f ? strobePollSec : 0.5f);
+                UpdateStrobe();
+            }
+            if (!_dustSettled && now >= _nextDustPoll)
+            {
+                TryAttachStreetDustMotes();
+            }
+        }
+
+        /// <summary>
+        /// Keeps VFX_PoliceStrobe in step with "arrest / patrol-with-wanted": attached once while
+        /// holding a stop (Work) or while the player is wanted, stopped otherwise (and on Leave).
+        /// </summary>
+        private void UpdateStrobe()
+        {
+            bool want = State != NpcState.Leave && (State == NpcState.Work || InvestigationProbe.IsWanted());
+            if (want)
+            {
+                if (_strobe == null)
+                {
+                    _strobe = VfxSpawner.Attach("VFX_PoliceStrobe", transform, strobeOffset, 1f, 0f);
+                }
+            }
+            else
+            {
+                StopStrobe();
+            }
+        }
+
+        private void StopStrobe()
+        {
+            if (_strobe == null)
+            {
+                _strobe = null;
+                return;
+            }
+            GameObject fx = _strobe;
+            _strobe = null;
+            VfxSpawner.Stop(fx);
+        }
+
+        /// <summary>
+        /// One-time ambient dressing: a looping VFX_StreetDustMotes child on each Lamp_Street_1..4
+        /// once the game is active. Bounded retries (5 one-second polls) while the scene / game
+        /// is still loading, then it settles; skipped when another cop already dressed the lamp.
+        /// </summary>
+        private void TryAttachStreetDustMotes()
+        {
+            float now = Time.time;
+            _nextDustPoll = now + 1f;
+            if (!InvestigationProbe.GameActive())
+            {
+                _dustAttempts++;
+                if (_dustAttempts >= 5) _dustSettled = true;
+                return;
+            }
+            _dustSettled = true;
+            for (int i = 1; i <= 4; i++)
+            {
+                GameObject lamp = GameObject.Find("Lamp_Street_" + i);
+                if (lamp == null) continue;
+                Transform lampTransform = lamp.transform;
+                if (lampTransform == null) continue;
+                if (lampTransform.Find("VFX_StreetDustMotes") != null) continue;
+                VfxSpawner.Attach("VFX_StreetDustMotes", lampTransform, Vector3.zero, 1f, 0f);
+            }
         }
 
         private static int ClampIndex(int index, int count)

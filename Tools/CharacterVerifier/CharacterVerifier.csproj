@@ -36,9 +36,13 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterDetailKit.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterDetailOverlay.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterModelLibrary.cs" />
+    <!-- Pure animation math (idle breathing, look-at, gestures): engine-free helpers. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterAnimRules.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterWalkAnimator.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/ProceduralCharacter.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterAssembler.cs" />
+    <!-- Pure presence decision rules (look-at hysteresis, gesture timing; BCL only) used by the presenter. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/NpcPresenceRules.cs" />
     <!-- Presenter (custom-recipe mode, Leap 1): type-checked and smoke-run against the stubs only. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/NpcCharacterPresenter.cs" />
     <!-- Lieutenant look table (Leap 2 / L6): lazy Resources JSON + Apply(presenter, index, name). -->

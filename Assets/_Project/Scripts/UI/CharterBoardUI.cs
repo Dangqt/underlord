@@ -190,7 +190,7 @@ namespace Underlord.UI
             Instance = this;
             Subscribe();
             UIScreenStack.Register(this);
-            if (!IsOpen) SetActiveSafe(_panel, false);
+            if (!IsOpen) UiTransition.Deactivate(_panel);
         }
 
         private void OnDisable()
@@ -265,7 +265,7 @@ namespace Underlord.UI
             }
             IsOpen = true;
             AcquireTimeScale();
-            SetActiveSafe(_panel, true);
+            UiTransition.Activate(_panel);
             UIScreenStack.Sync(this);
             Refresh();
             return true;
@@ -282,7 +282,7 @@ namespace Underlord.UI
         {
             IsOpen = false;
             ReleaseTimeScale();
-            SetActiveSafe(_panel, false);
+            UiTransition.Deactivate(_panel);
             UIScreenStack.Sync(this);
             if (raiseClosed)
             {
@@ -476,7 +476,7 @@ namespace Underlord.UI
             _hintText = UiKit.MakeText(_panel.transform, HintNodeName, CharterBoardFormat.Hint, 17, UiKit.Muted, false, TextAnchor.MiddleLeft,
                 0f, 1f, 0f, 1f, 28f, -616f, 1044f, 24f);
 
-            SetActiveSafe(_panel, false);
+            UiTransition.Deactivate(_panel);
         }
 
         private StripCell CreateStripCell(Transform parent, int index)

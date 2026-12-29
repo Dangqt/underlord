@@ -13,6 +13,13 @@ namespace Underlord.Gameplay
     /// changes, never every frame. Pressing Interact (the "Interact" action: E / gamepad
     /// south) or calling Interact() from UI/tests runs the target's Interact().
     ///
+    /// Camera feel: when Interact() actually calls a live target's Interact(), the interactor
+    /// queues a tiny forward camera dip on the same GameObject / parent PlayerController
+    /// (CameraFeel.InteractPulseAmplitude 0.025 m, CameraFeel.InteractPulseDuration 0.12 s,
+    /// CameraImpulseAxis.Forward). Skipped when a minigame / UI screen blocks input, when there
+    /// is nothing targeted, when the target's Interact() throws, when there is no PlayerController,
+    /// or when AccessibilityState.CameraBob is off (PlayerController drops camera impulses then).
+    ///
     /// Inspector wiring:
     ///   inputActions   the PlayerControls.inputactions asset (optional; without it only
     ///                  Interact() calls work)
@@ -46,6 +53,7 @@ namespace Underlord.Gameplay
         private IInteractable _currentTarget;
         private string _lastPrompt = "";
         private bool _missingActionLogged;
+        private PlayerController _controller;
 
         /// <summary>The interactable currently under the ray; null when nothing is targeted.</summary>
         public IInteractable CurrentTarget { get { return _currentTarget; } }
@@ -115,6 +123,21 @@ namespace Underlord.Gameplay
             IInteractable target = _currentTarget;
             if (!IsAlive(target)) return;
             target.Interact();
+            PulseCameraOnInteract();
+        }
+
+        /// <summary>Interact feedback (view only): a 2.5 cm forward camera dip + return on the PlayerController (PlayerController skips it while CameraBob is off).</summary>
+        private void PulseCameraOnInteract()
+        {
+            PlayerController controller = _controller;
+            if (controller == null)
+            {
+                controller = GetComponent<PlayerController>();
+                if (controller == null) controller = GetComponentInParent<PlayerController>();
+                _controller = controller;
+            }
+            if (controller == null) return;
+            controller.AddCameraPulse(CameraFeel.InteractPulseAmplitude, CameraFeel.InteractPulseDuration, CameraImpulseAxis.Forward);
         }
 
         private void OnInteractPerformed(InputAction.CallbackContext context)
