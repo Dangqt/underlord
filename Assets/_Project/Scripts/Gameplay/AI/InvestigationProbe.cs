@@ -9,8 +9,8 @@ namespace Underlord.Gameplay
     ///   IsWanted()   - Core's investigationState normalised through CheckpointFlow.IsWantedState
     ///                  (true only for wanted / wanted_dead_or_alive; clear, investigating,
     ///                  under_arrest and "no active game" are false).
-    ///   GameActive() - a run is loaded (GameManager.Instance with State + player): CopBrain's
-    ///                  street-dust dressing waits for this before looking for Lamp_Street_1..4.
+    ///   GameActive() - a run is loaded (GameManager.Instance with State + player): the ambient
+    ///                  town dressing (CityRuntimeBinder: lamp dust + atmosphere) waits for this.
     /// </summary>
     public static class InvestigationProbe
     {

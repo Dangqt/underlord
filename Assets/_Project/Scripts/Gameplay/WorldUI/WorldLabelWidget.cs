@@ -173,6 +173,28 @@ namespace Underlord.Gameplay.WorldUI
         private bool _pillMatHasBaseColor;
         private bool _pillMatHasColor;
 
+        // ---- role accent bar (AAA Wave 3, docs/narrative/nameplate-spec.md §13.5) ----
+        private NameplateRole _role = NameplateRole.Default;
+        private bool _accentVisible;
+        private bool _hasAccentLine;
+        private GameObject _accentObject;
+        private Transform _accentTransform;
+        private MeshFilter _accentFilter;
+        private MeshRenderer _accentRenderer;
+        private Mesh _accentMesh;
+        private Material _accentMaterial;
+        private Texture2D _accentTexture;
+        private float _accentWidth = -1f;
+        private NameplateRole _accentAppliedRole = NameplateRole.Default;
+        private bool _accentColourApplied;
+        private bool _accentMatHasColor;
+        private bool _accentMatHasBaseColor;
+
+        // ---- eased distance presentation (AAA Wave 3): label scale 0.92 -> 1.0 ----
+        private float _labelScale = 1f;
+        private float _lastScale = 1f;
+        private bool _hasLastScale;
+
         // ===================================================================================== public API
 
         /// <summary>Title line currently shown (trimmed, never null; empty = no title).</summary>
@@ -226,6 +248,29 @@ namespace Underlord.Gameplay.WorldUI
         /// <summary>Current pill width in metres (0 while the pill is hidden).</summary>
         public float PillWidthMeters { get { return _pillVisible ? _pillWidth : 0f; } }
 
+        /// <summary>Role family that drives the thin accent bar (Default = neutral, no bar).</summary>
+        public NameplateRole Role { get { return _role; } }
+
+        /// <summary>Accent colour for the current role (parchment for Default; NAME only, bar only when non-Default).</summary>
+        public NameplateAccent Accent { get { return NameplateStyle.AccentFor(_role); } }
+
+        /// <summary>True while the accent bar ("Accent" child) is actually drawn.</summary>
+        public bool AccentVisible { get { return _accentVisible; } }
+
+        /// <summary>Eased distance scale applied to the billboard (0.92 at the far edge → 1.0 at the near edge).</summary>
+        public float LabelScale { get { return _labelScale; } }
+
+        /// <summary>
+        /// Sets the role family for the accent bar (rebuilds the bar lazily the first time a non-Default role is
+        /// set; returning to Default hides it without destroying the child). Re-tint only, no layout change.
+        /// </summary>
+        public void SetRole(NameplateRole role)
+        {
+            if (!_built) EnsureBuilt();
+            ApplyRole(role);
+            Evaluate();
+        }
+
         /// <summary>The root this label belongs to (labelRoot, else the parent transform).</summary>
         public Transform LabelRoot { get { return ResolveRoot(); } }
 
@@ -255,6 +300,15 @@ namespace Underlord.Gameplay.WorldUI
         /// </summary>
         public void Attach(WorldTitleTag tag, IInteractable interactable, string title, string subtitle)
         {
+            Attach(tag, interactable, title, subtitle, ResolveRole(tag, title, subtitle));
+        }
+
+        /// <summary>
+        /// Additive overload (AAA Wave 3): same as the 4-argument Attach with an explicit role family for the thin
+        /// accent bar. <see cref="NameplateRole.Default"/> = neutral (no bar, exact previous hierarchy/look).
+        /// </summary>
+        public void Attach(WorldTitleTag tag, IInteractable interactable, string title, string subtitle, NameplateRole role)
+        {
             if (!_built) EnsureBuilt();
             _tag = tag;
             _interactable = interactable;
@@ -277,8 +331,125 @@ namespace Underlord.Gameplay.WorldUI
                 if (_subtitleOutline != null) _subtitleOutline.text = s;
                 changed = true;
             }
+            ApplyRole(role);
             if (changed) Relayout();
             RefreshNow();
+        }
+
+        private void ApplyRole(NameplateRole role)
+        {
+            if (role < NameplateRole.Default || role > NameplateRole.Ally) role = NameplateRole.Default;
+            bool roleChanged = role != _role;
+            _role = role;
+            if (NameplateStyle.HasAccent(_role))
+            {
+                EnsureAccentBar();
+                if (_accentObject != null && (_accentAppliedRole != _role || _accentWidth < 0f))
+                {
+                    _accentColourApplied = false;
+                }
+            }
+            else
+            {
+                _accentVisible = false;
+                SetRenderer(_accentRenderer, false);
+                _accentColourApplied = false;
+            }
+            if (roleChanged && _built && _accentObject != null) Relayout();
+        }
+
+        private NameplateRole ResolveRole(WorldTitleTag tag, string title, string subtitle)
+        {
+            if (tag != null && tag.HasRole) return tag.Role;
+            ProceduralCharacter pc = FindCharacterDeep(ResolveRoot());
+            if (pc != null)
+            {
+                NameplateRole byArchetype = RoleForArchetype(pc.Archetype);
+                if (byArchetype != NameplateRole.Default) return byArchetype;
+            }
+            NameplateRole role = NameplateStyle.RoleFromText(title ?? string.Empty);
+            if (role == NameplateRole.Default) role = NameplateStyle.RoleFromText(subtitle ?? string.Empty);
+            return role;
+        }
+
+        private static NameplateRole RoleForArchetype(CharacterArchetype archetype)
+        {
+            switch (archetype)
+            {
+                case CharacterArchetype.Shopkeeper: return NameplateRole.Shopkeeper;
+                case CharacterArchetype.Cop: return NameplateRole.Law;
+                case CharacterArchetype.Customer: return NameplateRole.Civilian;
+                case CharacterArchetype.Botanist: return NameplateRole.Worker;
+                case CharacterArchetype.Darlene: return NameplateRole.Ally;
+                case CharacterArchetype.Randy: return NameplateRole.Ally;
+                default: return NameplateRole.Default;
+            }
+        }
+
+        /// <summary>
+        /// Lazily builds the "Accent" child under the billboard: a thin quad with the same always-on-top overlay
+        /// shader as the label texts and pill (ZTest Always), tinted per role. Only created for non-Default roles.
+        /// </summary>
+        private void EnsureAccentBar()
+        {
+            if (_accentObject != null) return;
+            if (_billboard == null || !NameplateStyle.HasAccent(_role)) return;
+            if (_accentMaterial == null) _accentMaterial = CreateAccentMaterial();
+            if (_accentMaterial == null) return;
+
+            GameObject go = new GameObject("Accent");
+            _accentObject = go;
+            _accentTransform = go.transform;
+            _accentTransform.SetParent(_billboard, false);
+            _accentFilter = go.AddComponent<MeshFilter>();
+            _accentRenderer = go.AddComponent<MeshRenderer>();
+            _accentMesh = new Mesh();
+            _accentMesh.name = "WorldLabelAccent";
+            _accentFilter.sharedMesh = _accentMesh;
+            _accentRenderer.sharedMaterial = _accentMaterial;
+            _accentRenderer.sortingOrder = WorldLabelStyle.AccentSortingOrder;
+            _accentRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            _accentRenderer.receiveShadows = false;
+            _accentRenderer.enabled = false;
+            _accentWidth = -1f;
+            _accentColourApplied = false;
+            _accentAppliedRole = _role;
+        }
+
+        private Material CreateAccentMaterial()
+        {
+            Shader overlay = ResolveOverlayShader();
+            _accentTexture = WorldLabelStyle.BuildWhiteTexture();
+            Material m;
+            if (overlay != null)
+            {
+                m = new Material(overlay);
+                m.name = "WorldLabelAccentOverlay";
+                m.SetTexture("_MainTex", _accentTexture);
+                m.SetColor("_Color", Color.white);
+                m.SetFloat("_TextureRgb", 1f);
+                m.renderQueue = WorldLabelStyle.AccentRenderQueue;
+            }
+            else
+            {
+                Shader shader = null;
+                try { shader = Shader.Find("Sprites/Default"); } catch (Exception) { shader = null; }
+                if (shader == null) { try { shader = Shader.Find("Unlit/Transparent"); } catch (Exception) { shader = null; } }
+                if (shader == null) { try { shader = Shader.Find("UI/Default"); } catch (Exception) { shader = null; } }
+                if (shader == null)
+                {
+                    DestroyCreated(_accentTexture);
+                    _accentTexture = null;
+                    return null;
+                }
+                m = new Material(shader);
+                m.name = "WorldLabelAccent";
+                if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", _accentTexture);
+                if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
+            }
+            _accentMatHasColor = m.HasProperty("_Color");
+            _accentMatHasBaseColor = m.HasProperty("_BaseColor");
+            return m;
         }
 
         /// <summary>
@@ -299,6 +470,8 @@ namespace Underlord.Gameplay.WorldUI
             _pillVisualsApplied = false;
             _hasFocusApplied = false;
             _anchorScanAttempts = 0;
+            _accentColourApplied = false;
+            _hasLastScale = false;
             ScanAnchor(now);
             Evaluate();
         }
@@ -328,6 +501,8 @@ namespace Underlord.Gameplay.WorldUI
             _altHintColourApplied = false;
             _pillVisualsApplied = false;
             _hasFocusApplied = false;
+            _hasLastScale = false;
+            _accentColourApplied = false;
         }
 
         private void OnDisable()
@@ -337,7 +512,11 @@ namespace Underlord.Gameplay.WorldUI
             _subtitleVisible = false;
             _pillVisible = false;
             _altHintVisible = false;
+            _accentVisible = false;
             _labelAlpha = 0f;
+            _labelScale = 1f;
+            _hasLastScale = false;
+            _accentColourApplied = false;
             _pillWasOn = false;
             _titleWasOn = false;
             _subtitleWasOn = false;
@@ -353,6 +532,7 @@ namespace Underlord.Gameplay.WorldUI
             SetRenderer(_altHintR, false);
             SetRenderer(_altHintOutlineR, false);
             SetRenderer(_pillRenderer, false);
+            SetRenderer(_accentRenderer, false);
             _hasLastAngles = false;
         }
 
@@ -368,6 +548,12 @@ namespace Underlord.Gameplay.WorldUI
             _pillTexIdle = null;
             _pillTexFocus = null;
             _pillMesh = null;
+            DestroyCreated(_accentMaterial);
+            DestroyCreated(_accentTexture);
+            DestroyCreated(_accentMesh);
+            _accentMaterial = null;
+            _accentTexture = null;
+            _accentMesh = null;
         }
 
         private void LateUpdate()
@@ -581,6 +767,8 @@ namespace Underlord.Gameplay.WorldUI
             bool hasSub = _subtitle.Length > 0;
             float titleY = WorldLabelStyle.TitleCenterAboveAnchorMeters;
             float lowest = titleY;
+            float accentBottom = float.NaN;
+            float accentLineWidth = 0f;
 
             if (hasTitle)
             {
@@ -588,6 +776,8 @@ namespace Underlord.Gameplay.WorldUI
                 _titleOutline.transform.localPosition = new Vector3(WorldLabelStyle.OutlineOffsetMeters, titleY - WorldLabelStyle.OutlineOffsetMeters, WorldLabelStyle.OutlineDepthMeters);
                 float h = MeasureHeight(_titleMesh, WorldLabelStyle.TitleLineHeightMeters);
                 lowest = titleY - h * 0.5f;
+                accentBottom = lowest;
+                accentLineWidth = MeasureWidth(_titleMesh, _title.Length, WorldLabelStyle.TitleCharacterSize);
             }
 
             if (hasSub)
@@ -599,6 +789,11 @@ namespace Underlord.Gameplay.WorldUI
                 _subtitleMesh.transform.localPosition = new Vector3(0f, subY, 0f);
                 _subtitleOutline.transform.localPosition = new Vector3(WorldLabelStyle.OutlineOffsetMeters, subY - WorldLabelStyle.OutlineOffsetMeters, WorldLabelStyle.OutlineDepthMeters);
                 lowest = subY - sh * 0.5f;
+                if (!hasTitle)
+                {
+                    accentBottom = lowest;
+                    accentLineWidth = MeasureWidth(_subtitleMesh, _subtitle.Length, WorldLabelStyle.SubtitleCharacterSize);
+                }
             }
 
             float pillY = hasTitle || hasSub
@@ -620,6 +815,32 @@ namespace Underlord.Gameplay.WorldUI
             {
                 _pillWidth = w;
                 WorldLabelStyle.BuildPillMesh(_pillMesh, _pillWidth, WorldLabelStyle.PillHeightMeters);
+            }
+
+            UpdateAccentGeometry(accentBottom, accentLineWidth);
+        }
+
+        /// <summary>
+        /// Position/resize the accent bar directly under the title line box (or the subtitle when there is no
+        /// title). Runs on Relayout / role change only — never per frame; the mesh rebuilds only when width moves.
+        /// </summary>
+        private void UpdateAccentGeometry(float lineBottomY, float lineWidthMeters)
+        {
+            if (_accentObject == null) return;
+            if (float.IsNaN(lineBottomY))
+            {
+                _hasAccentLine = false;
+                return;
+            }
+            _hasAccentLine = true;
+            float w = WorldLabelStyle.AccentWidth(lineWidthMeters);
+            float y = WorldLabelStyle.AccentCenterY(lineBottomY);
+            Vector3 place = new Vector3(0f, y, 0f);
+            if (_accentTransform.localPosition != place) _accentTransform.localPosition = place;
+            if (Mathf.Abs(w - _accentWidth) > 0.0005f || _accentMesh == null || _accentMesh.vertexCount == 0)
+            {
+                _accentWidth = w;
+                WorldLabelStyle.BuildAccentMesh(_accentMesh, w, WorldLabelStyle.AccentHeightMeters);
             }
         }
 
@@ -745,20 +966,26 @@ namespace Underlord.Gameplay.WorldUI
                 showPrompt = _tag.ShowPrompt;
             }
 
-            float alpha = WorldLabelStyle.TitleAlpha(distance, titleNearMeters, titleFarMeters);
+            NameplatePresentation presentation = WorldLabelStyle.TitlePresentation(distance, titleNearMeters, titleFarMeters);
+            float alpha = presentation.Alpha;
+            float scale = presentation.Scale;
             bool labelOn = alpha > 0f;
             bool titleOn = labelOn && _title.Length > 0;
             bool subtitleOn = labelOn && _subtitle.Length > 0;
             bool pillOn = labelOn && showPrompt && _interactableAlive && _promptLine.Length > 0
                           && WorldLabelStyle.PromptInRange(distance, range);
             bool altOn = WorldLabelStyle.AltHintVisible(pillOn, _altHintLine);
+            bool accentOn = labelOn && (titleOn || subtitleOn) && _accentObject != null && _accentMaterial != null
+                            && NameplateStyle.HasAccent(_role) && _hasAccentLine;
 
             _labelOn = labelOn;
             _labelAlpha = labelOn ? alpha : 0f;
+            _labelScale = labelOn ? scale : 1f;
             _titleVisible = titleOn;
             _subtitleVisible = subtitleOn;
             _pillVisible = pillOn;
             _altHintVisible = altOn;
+            _accentVisible = accentOn;
 
             SetRenderer(_titleR, titleOn);
             SetRenderer(_titleOutlineR, titleOn);
@@ -769,6 +996,7 @@ namespace Underlord.Gameplay.WorldUI
             SetRenderer(_altHintR, altOn);
             SetRenderer(_altHintOutlineR, altOn);
             SetRenderer(_pillRenderer, pillOn && _pillMaterial != null);
+            SetRenderer(_accentRenderer, accentOn);
 
             if (!labelOn)
             {
@@ -780,7 +1008,9 @@ namespace Underlord.Gameplay.WorldUI
                 _promptColourApplied = false;
                 _altHintColourApplied = false;
                 _pillVisualsApplied = false;
+                _accentColourApplied = false;
                 _hasFocusApplied = false;
+                _accentVisible = false;
                 return;
             }
 
@@ -871,8 +1101,24 @@ namespace Underlord.Gameplay.WorldUI
                 ApplyPillVisuals();
                 _pillVisualsApplied = true;
             }
+            if (_accentVisible && (alphaChanged || !_accentColourApplied || _accentAppliedRole != _role))
+            {
+                ApplyAccentVisuals();
+            }
             _focusApplied = _focused;
             _hasFocusApplied = true;
+        }
+
+        private void ApplyAccentVisuals()
+        {
+            if (_accentMaterial == null) return;
+            NameplateAccent acc = NameplateStyle.AccentFor(_role);
+            float a = _labelAlpha * WorldLabelStyle.AccentMaxOpacity;
+            Color c = new Color(acc.R, acc.G, acc.B, a);
+            if (_accentMatHasColor) _accentMaterial.SetColor("_Color", c);
+            if (_accentMatHasBaseColor) _accentMaterial.SetColor("_BaseColor", c);
+            _accentAppliedRole = _role;
+            _accentColourApplied = true;
         }
 
         private void ApplyPillVisuals()
@@ -903,7 +1149,11 @@ namespace Underlord.Gameplay.WorldUI
             _subtitleVisible = false;
             _pillVisible = false;
             _altHintVisible = false;
+            _accentVisible = false;
             _labelAlpha = 0f;
+            _labelScale = 1f;
+            _hasLastScale = false;
+            _accentColourApplied = false;
             _titleWasOn = false;
             _subtitleWasOn = false;
             _pillWasOn = false;
@@ -922,6 +1172,7 @@ namespace Underlord.Gameplay.WorldUI
             SetRenderer(_altHintR, false);
             SetRenderer(_altHintOutlineR, false);
             SetRenderer(_pillRenderer, false);
+            SetRenderer(_accentRenderer, false);
         }
 
         private void PlaceAndBillboard(Vector3 anchorPos, Vector3 viewerPos, float dx, float dz)
@@ -947,16 +1198,21 @@ namespace Underlord.Gameplay.WorldUI
                 _hasLastAngles = true;
             }
 
-            // Keep the label's world size constant (1 local unit = 1 m) even when the label root is scaled.
+            // Keep the label's world size constant (1 local unit = 1 m) even when the label root is scaled, and
+            // apply the eased distance scale (0.92 at the far edge -> 1.0 inside the near band).
             Transform parent = t.parent;
             Vector3 parentScale = parent != null ? parent.lossyScale : Vector3.one;
-            if (!_hasLastParentScale || parentScale != _lastParentScale)
+            float s = _labelScale > 0f && !float.IsNaN(_labelScale) ? _labelScale : 1f;
+            if (!_hasLastParentScale || parentScale != _lastParentScale || !_hasLastScale
+                || Mathf.Abs(s - _lastScale) >= WorldLabelStyle.OpacityWriteEpsilon)
             {
                 _lastParentScale = parentScale;
                 _hasLastParentScale = true;
+                _lastScale = s;
+                _hasLastScale = true;
                 t.localScale = new Vector3(
-                    parentScale.x != 0f ? 1f / parentScale.x : 1f,
-                    parentScale.y != 0f ? 1f / parentScale.y : 1f,
+                    (parentScale.x != 0f ? 1f / parentScale.x : 1f) * s,
+                    (parentScale.y != 0f ? 1f / parentScale.y : 1f) * s,
                     parentScale.z != 0f ? 1f / parentScale.z : 1f);
             }
         }

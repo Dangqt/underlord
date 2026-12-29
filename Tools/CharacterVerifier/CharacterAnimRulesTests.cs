@@ -210,6 +210,12 @@ namespace Underlord.CharacterVerifier
             Check.True(CharacterAnimRules.TryParseGesture(" nod ", out g) == false, "whitespace is not trimmed (strict names)");
             Check.True(CharacterAnimRules.TryParseGesture("Nod", out g) && g == CharacterGesture.Nod, "parse Nod");
             Check.True(CharacterAnimRules.TryParseGesture("wave", out g) && g == CharacterGesture.Wave, "parse wave");
+            Check.True(CharacterAnimRules.TryParseGesture("acknowledge", out g) && g == CharacterGesture.Acknowledge, "parse acknowledge");
+            Check.True(CharacterAnimRules.TryParseGesture("Acknowledge", out g) && g == CharacterGesture.Acknowledge, "parse Acknowledge (case-insensitive)");
+            Check.True(CharacterAnimRules.TryParseGesture("REACT", out g) && g == CharacterGesture.React, "parse REACT (case-insensitive)");
+            Check.True(CharacterAnimRules.TryParseGesture("react", out g) && g == CharacterGesture.React, "parse react");
+            Check.False(CharacterAnimRules.TryParseGesture("ack", out g), "abbreviation 'ack' not parsed");
+            Check.False(CharacterAnimRules.TryParseGesture("reaction", out g), "'reaction' not parsed");
             Check.False(CharacterAnimRules.TryParseGesture("", out g), "empty not parsed");
             Check.False(CharacterAnimRules.TryParseGesture(null, out g), "null not parsed");
             Check.False(CharacterAnimRules.TryParseGesture("dance", out g), "unknown not parsed");
@@ -220,12 +226,18 @@ namespace Underlord.CharacterVerifier
             Check.Equal("talk", CharacterAnimRules.GestureName(CharacterGesture.Talk), "name talk");
             Check.Equal("nod", CharacterAnimRules.GestureName(CharacterGesture.Nod), "name nod");
             Check.Equal("wave", CharacterAnimRules.GestureName(CharacterGesture.Wave), "name wave");
+            Check.Equal("acknowledge", CharacterAnimRules.GestureName(CharacterGesture.Acknowledge), "name acknowledge");
+            Check.Equal("react", CharacterAnimRules.GestureName(CharacterGesture.React), "name react");
             Check.Equal(string.Empty, CharacterAnimRules.GestureName(CharacterGesture.None), "name none");
             Check.True(ReferenceEquals(CharacterAnimRules.GestureName(CharacterGesture.Sale), CharacterAnimRules.GestureName(CharacterGesture.Sale)), "names are interned literals (no allocation)");
+            Check.True(ReferenceEquals(CharacterAnimRules.GestureName(CharacterGesture.Acknowledge), CharacterAnimRules.GestureName(CharacterGesture.Acknowledge)), "acknowledge name is an interned literal");
+            Check.True(ReferenceEquals(CharacterAnimRules.GestureName(CharacterGesture.React), CharacterAnimRules.GestureName(CharacterGesture.React)), "react name is an interned literal");
             Check.InRange(CharacterAnimRules.GestureDuration(CharacterGesture.Sale), 0.6f, 1.0f, "sale duration 0.6-1.0 s");
             Check.InRange(CharacterAnimRules.GestureDuration(CharacterGesture.Talk), 0.6f, 1.0f, "talk duration 0.6-1.0 s");
             Check.InRange(CharacterAnimRules.GestureDuration(CharacterGesture.Nod), 0.5f, 1.0f, "nod duration 0.5-1.0 s");
             Check.InRange(CharacterAnimRules.GestureDuration(CharacterGesture.Wave), 0.6f, 1.0f, "wave duration 0.6-1.0 s");
+            Check.InRange(CharacterAnimRules.GestureDuration(CharacterGesture.Acknowledge), 0.5f, 0.6f, "acknowledge duration 0.5-0.6 s");
+            Check.InRange(CharacterAnimRules.GestureDuration(CharacterGesture.React), 0.45f, 0.55f, "react duration 0.45-0.55 s");
             Check.Equal(0f, CharacterAnimRules.GestureDuration(CharacterGesture.None), "none duration 0");
         }
 
@@ -299,6 +311,193 @@ namespace Underlord.CharacterVerifier
             Check.Equal(0f, CharacterAnimRules.Edge(1f, 0.2f, 0.2f), "Edge 1");
             Check.Equal(1f, CharacterAnimRules.Edge(0.5f, 0.2f, 0.2f), "Edge mid");
             Check.Equal(1f, CharacterAnimRules.Edge(0.5f, 0f, 0f), "Edge without ramps");
+        }
+
+        // ------------------------------------------------------------------ slow idle life: head tilt + weight shift
+
+        [Test]
+        private void Rules_IdleHeadTilt_AndWeightShift_PhaseDeterministic_AmplitudeBounds()
+        {
+            // constants inside the briefed bands
+            Check.InRange(CharacterAnimRules.HeadTiltHz, 0.11f, 0.14f, "head tilt frequency 0.11-0.14 Hz");
+            Check.Equal(CharacterAnimRules.BreathHz * 0.5f, CharacterAnimRules.HeadTiltHz, "tilt sits at half the breath rate (0.125 Hz, 8 s cycle)");
+            Check.InRange(CharacterAnimRules.HeadTiltOmega, 2f * Mathf.PI * 0.11f, 2f * Mathf.PI * 0.14f, "tilt omega = 2*pi*f");
+            Check.InRange(CharacterAnimRules.HeadTiltDeg, 2.0f, 3.0f, "head tilt amplitude 2.0-3.0 deg");
+            Check.True(CharacterAnimRules.TorsoSwayMeters > 0f && CharacterAnimRules.TorsoSwayMeters <= 0.0035f + 1e-7f, "lateral weight shift <= 0.35 cm");
+            Check.True(CharacterAnimRules.TorsoSwayRollDeg > 0f && CharacterAnimRules.TorsoSwayRollDeg <= 0.5f + 1e-7f, "weight-shift roll <= 0.5 deg");
+
+            // deterministic, seeded by the character phase
+            float p = CharacterAnimRules.PhaseFor(7, (int)CharacterArchetype.Customer, "Mick");
+            Check.Equal(CharacterAnimRules.HeadTiltOffset(1.23f, p, 1f), CharacterAnimRules.HeadTiltOffset(1.23f, p, 1f), "tilt deterministic");
+            Check.Equal(CharacterAnimRules.TorsoShiftMeters(1.23f, p, 1f), CharacterAnimRules.TorsoShiftMeters(1.23f, p, 1f), "weight shift deterministic");
+            Check.Equal(CharacterAnimRules.TorsoShiftDeg(1.23f, p, 1f), CharacterAnimRules.TorsoShiftDeg(1.23f, p, 1f), "weight-shift roll deterministic");
+            float other = CharacterAnimRules.PhaseFor(8, (int)CharacterArchetype.Customer, "Mick");
+            Check.NotEqual(CharacterAnimRules.HeadTiltOffset(1.23f, p, 1f), CharacterAnimRules.HeadTiltOffset(1.23f, other, 1f), "per-character phase changes the tilt");
+
+            // amplitude bounds over 2 full 8 s cycles; weight scales linearly and clamps at <= 0
+            float peakTilt = 0f, peakShift = 0f, peakRoll = 0f;
+            for (int i = 0; i <= 320; i++)
+            {
+                float t = i * 0.05f;
+                float tilt = CharacterAnimRules.HeadTiltOffset(t, p, 1f);
+                float shift = CharacterAnimRules.TorsoShiftMeters(t, p, 1f);
+                float roll = CharacterAnimRules.TorsoShiftDeg(t, p, 1f);
+                Check.InRange(tilt, -CharacterAnimRules.HeadTiltDeg - 1e-4f, CharacterAnimRules.HeadTiltDeg + 1e-4f, "tilt inside +-HeadTiltDeg");
+                Check.InRange(Mathf.Abs(shift), 0f, CharacterAnimRules.TorsoSwayMeters + 1e-6f, "shift inside +-TorsoSwayMeters");
+                Check.InRange(Mathf.Abs(roll), 0f, CharacterAnimRules.TorsoSwayRollDeg + 1e-4f, "roll inside +-TorsoSwayRollDeg");
+                if (Mathf.Abs(tilt) > peakTilt) peakTilt = Mathf.Abs(tilt);
+                if (Mathf.Abs(shift) > peakShift) peakShift = Mathf.Abs(shift);
+                if (Mathf.Abs(roll) > peakRoll) peakRoll = Mathf.Abs(roll);
+                // roll and lateral shift travel together (same wave, same phase)
+                if (Mathf.Abs(shift) > 1e-6f)
+                {
+                    Check.InRange(shift / roll, CharacterAnimRules.TorsoSwayMeters / CharacterAnimRules.TorsoSwayRollDeg - 0.01f, CharacterAnimRules.TorsoSwayMeters / CharacterAnimRules.TorsoSwayRollDeg + 0.01f, "shift / roll ratio constant");
+                }
+            }
+            Check.InRange(peakTilt, CharacterAnimRules.HeadTiltDeg * 0.995f, CharacterAnimRules.HeadTiltDeg + 1e-4f, "tilt reaches its full +- amplitude");
+            Check.InRange(peakShift, CharacterAnimRules.TorsoSwayMeters * 0.995f, CharacterAnimRules.TorsoSwayMeters + 1e-6f, "weight shift reaches its full +- amplitude");
+            Check.InRange(peakRoll, CharacterAnimRules.TorsoSwayRollDeg * 0.995f, CharacterAnimRules.TorsoSwayRollDeg + 1e-4f, "roll reaches its full +- amplitude");
+
+            // 8 s period (0.125 Hz) and weight scaling
+            float t0 = 1.7f;
+            Check.InRange(CharacterAnimRules.HeadTiltOffset(t0 + 8f, p, 1f), CharacterAnimRules.HeadTiltOffset(t0, p, 1f) - 1e-4f, CharacterAnimRules.HeadTiltOffset(t0, p, 1f) + 1e-4f, "tilt is 8 s periodic");
+            Check.InRange(CharacterAnimRules.TorsoShiftMeters(t0 + 8f, p, 1f), CharacterAnimRules.TorsoShiftMeters(t0, p, 1f) - 1e-5f, CharacterAnimRules.TorsoShiftMeters(t0, p, 1f) + 1e-5f, "weight shift is 8 s periodic");
+            Check.InRange(CharacterAnimRules.HeadTiltOffset(t0, p, 0.5f), CharacterAnimRules.HeadTiltOffset(t0, p, 1f) * 0.5f - 1e-4f, CharacterAnimRules.HeadTiltOffset(t0, p, 1f) * 0.5f + 1e-4f, "tilt scales with the idle weight");
+            Check.Equal(0f, CharacterAnimRules.HeadTiltOffset(t0, p, 0f), "weight 0 -> no tilt");
+            Check.Equal(0f, CharacterAnimRules.TorsoShiftMeters(t0, p, 0f), "weight 0 -> no shift");
+            Check.Equal(0f, CharacterAnimRules.TorsoShiftDeg(t0, p, -1f), "negative weight -> 0");
+            Check.Equal(0f, CharacterAnimRules.HeadTiltOffset(float.NaN, p, 1f), "NaN t -> 0");
+            Check.Equal(0f, CharacterAnimRules.HeadTiltOffset(t0, float.PositiveInfinity, 1f), "infinite phase -> 0");
+            Check.Equal(0f, CharacterAnimRules.TorsoShiftMeters(t0, p, float.NaN), "NaN weight -> 0");
+
+            // phase-offset from the breath: when the breath peaks, the tilt is not at its peak
+            float breathPeakTime = ((float)(Math.PI / 2.0) - p) / CharacterAnimRules.BreathOmega;
+            if (breathPeakTime < 0f) breathPeakTime += 1f / CharacterAnimRules.BreathHz;
+            float tiltAtBreathPeak = Mathf.Abs(CharacterAnimRules.HeadTiltOffset(breathPeakTime, p, 1f));
+            Check.InRange(tiltAtBreathPeak, 0f, CharacterAnimRules.HeadTiltDeg * 0.9f, "tilt is phase-offset from the breath (not peaking with it)");
+            Check.NotEqual(0f, CharacterAnimRules.HeadTiltPhaseOffset % Mathf.PI, "tilt phase offset is not a multiple of pi");
+            // breath originals untouched
+            Check.Equal(0.010f, CharacterAnimRules.ChestBreathMeters, "chest breath amplitude unchanged (limbless)");
+            Check.Equal(0.006f, CharacterAnimRules.LimbedChestBreathMeters, "limb breath amplitude unchanged (limb rigs)");
+            Check.Equal(0.004f, CharacterAnimRules.HeadBobMeters, "head bob amplitude unchanged");
+            Console.WriteLine("  tilt peak=" + peakTilt.ToString("0.0000") + " deg shift peak=" + (peakShift * 1000f).ToString("0.000") + " mm roll peak=" + peakRoll.ToString("0.0000") + " deg");
+        }
+
+        // ------------------------------------------------------------------ acknowledge / react
+
+        [Test]
+        private void Rules_AcknowledgeReact_EnvelopesPeaksBounds()
+        {
+            // string overload == enum overload for the new names
+            for (int i = 0; i <= 20; i++)
+            {
+                float t = i / 20f;
+                GestureSample a1 = CharacterAnimRules.GesturePose(CharacterGesture.Acknowledge, t);
+                GestureSample a2 = CharacterAnimRules.GesturePose("acknowledge", t);
+                GestureSample r1 = CharacterAnimRules.GesturePose(CharacterGesture.React, t);
+                GestureSample r2 = CharacterAnimRules.GesturePose("React", t);
+                Check.Equal(a1.Weight, a2.Weight, "acknowledge string == enum (weight)");
+                Check.Equal(a1.HeadNodDeg, a2.HeadNodDeg, "acknowledge string == enum (nod)");
+                Check.Equal(a1.HeadTiltDeg, a2.HeadTiltDeg, "acknowledge string == enum (tilt)");
+                Check.Equal(r1.Weight, r2.Weight, "react string == enum (weight)");
+                Check.Equal(r1.HeadNodDeg, r2.HeadNodDeg, "react string == enum (nod)");
+                Check.Equal(r1.TorsoLeanDeg, r2.TorsoLeanDeg, "react string == enum (lean)");
+                Check.Equal(r1.RightArmRaiseDeg, r2.RightArmRaiseDeg, "react string == enum (arm)");
+            }
+
+            // ---- acknowledge: 0 at ends, nods 10-12 deg + tilts 3-4 deg, peak at mid-cycle ----
+            GestureSample aStart = CharacterAnimRules.GesturePose(CharacterGesture.Acknowledge, 0f);
+            GestureSample aEnd = CharacterAnimRules.GesturePose(CharacterGesture.Acknowledge, 1f);
+            Check.Equal(0f, aStart.Weight, "acknowledge weight 0 at t01=0");
+            Check.Equal(0f, aEnd.Weight, "acknowledge weight 0 at t01=1");
+            Check.Equal(0f, aStart.HeadNodDeg, "acknowledge nod 0 at start");
+            Check.Equal(0f, aEnd.HeadNodDeg, "acknowledge nod 0 at end");
+            Check.Equal(0f, aStart.HeadTiltDeg, "acknowledge tilt 0 at start");
+            Check.InRange(aEnd.HeadTiltDeg, -1e-4f, 1e-4f, "acknowledge tilt back to 0 at end");
+            Check.Equal(0f, aStart.RightArmRaiseDeg, "acknowledge leaves the right arm alone");
+            Check.Equal(0f, aStart.LeftArmRaiseDeg, "acknowledge leaves the left arm alone");
+            float aMaxNod = 0f, aMaxTilt = 0f, aMaxLean = 0f, aPeakT = 0f, aMaxTiltT = 0f;
+            for (int i = 0; i <= 100; i++)
+            {
+                float t = i / 100f;
+                GestureSample g = CharacterAnimRules.GesturePose(CharacterGesture.Acknowledge, t);
+                Check.Equal(g.Weight, CharacterAnimRules.GesturePose(CharacterGesture.Acknowledge, t).Weight, "acknowledge deterministic");
+                Check.InRange(g.Weight, 0f, 1f, "acknowledge weight 0..1");
+                Check.InRange(g.HeadNodDeg, -1e-4f, 12.01f, "acknowledge nod never negative, <= 12 deg");
+                Check.InRange(g.HeadTiltDeg, -1e-4f, 4.01f, "acknowledge tilt 0..4 deg");
+                Check.InRange(g.TorsoLeanDeg, -1e-4f, 1.5f, "acknowledge lean tiny");
+                Check.Equal(0f, g.RightArmRaiseDeg, "acknowledge: no right arm raise");
+                Check.Equal(0f, g.LeftArmRaiseDeg, "acknowledge: no left arm raise");
+                Check.Equal(0f, g.HeadYawDeg, "acknowledge: no head yaw");
+                Check.Equal(0f, g.LiftMeters, "acknowledge: no body lift");
+                if (g.HeadNodDeg > aMaxNod) { aMaxNod = g.HeadNodDeg; aPeakT = t; }
+                if (g.HeadTiltDeg > aMaxTilt) { aMaxTilt = g.HeadTiltDeg; aMaxTiltT = t; }
+                if (g.TorsoLeanDeg > aMaxLean) aMaxLean = g.TorsoLeanDeg;
+            }
+            Check.InRange(aMaxNod, 10f, 12f, "acknowledge nod peak 10-12 deg");
+            Check.InRange(aMaxTilt, 3f, 4f, "acknowledge head tilt peak 3-4 deg");
+            Check.InRange(aPeakT, 0.4f, 0.6f, "acknowledge nod peaks mid-cycle");
+            Check.InRange(aMaxTiltT, 0.4f, 0.6f, "acknowledge tilt peaks mid-cycle");
+            Check.True(aMaxLean > 0f && aMaxLean <= 1f, "acknowledge adds a tiny forward lean (<= 1 deg)");
+            GestureSample aMid = CharacterAnimRules.GesturePose(CharacterGesture.Acknowledge, 0.5f);
+            Check.True(aMid.Weight > 0.9f, "acknowledge full weight mid-cycle");
+            Check.InRange(aMid.HeadNodDeg, 10.9f, 11.1f, "acknowledge mid nod = 11 deg");
+            Check.InRange(aMid.HeadTiltDeg, 3.4f, 3.6f, "acknowledge mid tilt = 3.5 deg");
+
+            // ---- react: 0 at ends, head back/up -6..-8, torso back -3, arm guard 10, peak mid-cycle ----
+            GestureSample rStart = CharacterAnimRules.GesturePose(CharacterGesture.React, 0f);
+            GestureSample rEnd = CharacterAnimRules.GesturePose(CharacterGesture.React, 1f);
+            Check.Equal(0f, rStart.Weight, "react weight 0 at start");
+            Check.Equal(0f, rEnd.Weight, "react weight 0 at end");
+            Check.Equal(0f, rStart.HeadNodDeg, "react head neutral at start");
+            Check.Equal(0f, rEnd.HeadNodDeg, "react head neutral at end");
+            Check.Equal(0f, rEnd.TorsoLeanDeg, "react torso neutral at end");
+            Check.Equal(0f, rEnd.RightArmRaiseDeg, "react arms lowered at end");
+            float rMinNod = 0f, rMinLean = 0f, rMaxArmR = 0f, rMaxArmL = 0f, rMaxSpread = 0f, rMaxTilt = 0f, rNodT = 0f, rLeanT = 0f;
+            for (int i = 0; i <= 100; i++)
+            {
+                float t = i / 100f;
+                GestureSample g = CharacterAnimRules.GesturePose(CharacterGesture.React, t);
+                Check.InRange(g.Weight, 0f, 1f, "react weight 0..1");
+                Check.InRange(g.HeadNodDeg, -8.01f, 1e-4f, "react head pulls back/up (negative, |<= 8|)");
+                Check.InRange(g.TorsoLeanDeg, -3.51f, 1e-4f, "react torso leans back (negative, |<= 3.5|)");
+                Check.InRange(g.HeadTiltDeg, -1e-4f, 2.01f, "react tiny flinch tilt");
+                Check.InRange(g.RightArmRaiseDeg, 0f, 10.01f, "react right arm guard <= 10 deg");
+                Check.InRange(g.LeftArmRaiseDeg, 0f, 10.01f, "react left arm guard <= 10 deg");
+                Check.InRange(g.RightArmSpreadDeg, 0f, 4.01f, "react arm spread <= 4 deg");
+                Check.Equal(g.RightArmRaiseDeg, g.LeftArmRaiseDeg, "react guards with both arms symmetrically");
+                Check.Equal(0f, g.HeadYawDeg, "react: no head yaw");
+                Check.Equal(0f, g.LiftMeters, "react: no body lift");
+                if (g.HeadNodDeg < rMinNod) { rMinNod = g.HeadNodDeg; rNodT = t; }
+                if (g.TorsoLeanDeg < rMinLean) { rMinLean = g.TorsoLeanDeg; rLeanT = t; }
+                if (g.RightArmRaiseDeg > rMaxArmR) rMaxArmR = g.RightArmRaiseDeg;
+                if (g.LeftArmRaiseDeg > rMaxArmL) rMaxArmL = g.LeftArmRaiseDeg;
+                if (g.RightArmSpreadDeg > rMaxSpread) rMaxSpread = g.RightArmSpreadDeg;
+                if (g.HeadTiltDeg > rMaxTilt) rMaxTilt = g.HeadTiltDeg;
+            }
+            Check.InRange(rMinNod, -8f, -6f, "react head pulls back/up 6-8 deg");
+            Check.InRange(rMinLean, -3.5f, -2.5f, "react torso leans back ~3 deg");
+            Check.InRange(rMaxArmR, 9.5f, 10.01f, "react right arm guard ~10 deg");
+            Check.InRange(rMaxArmL, 9.5f, 10.01f, "react left arm guard ~10 deg");
+            Check.InRange(rMaxSpread, 0.1f, 4.01f, "react slight arm spread");
+            Check.InRange(rMaxTilt, 0.1f, 2.01f, "react tiny head tilt");
+            Check.InRange(rNodT, 0.4f, 0.6f, "react head pull peaks mid-cycle");
+            Check.InRange(rLeanT, 0.4f, 0.6f, "react torso lean peaks mid-cycle");
+            GestureSample rMid = CharacterAnimRules.GesturePose(CharacterGesture.React, 0.5f);
+            Check.True(rMid.Weight > 0.9f, "react full weight mid-cycle");
+            Check.InRange(rMid.HeadNodDeg, -7.01f, -6.99f, "react mid head = -7 deg");
+            Check.InRange(rMid.TorsoLeanDeg, -3.01f, -2.99f, "react mid torso = -3 deg");
+            Check.InRange(rMid.RightArmRaiseDeg, 9.99f, 10.01f, "react mid right arm = 10 deg");
+            // negative / >1 t01 clamp like every other gesture
+            Check.Equal(CharacterAnimRules.GesturePose(CharacterGesture.React, 0f).Weight, CharacterAnimRules.GesturePose(CharacterGesture.React, -2f).Weight, "react t01 clamps low");
+            Check.Equal(CharacterAnimRules.GesturePose(CharacterGesture.React, 1f).Weight, CharacterAnimRules.GesturePose(CharacterGesture.React, 5f).Weight, "react t01 clamps high");
+
+            // the original four gestures are untouched by the additions
+            GestureSample saleMid = CharacterAnimRules.GesturePose(CharacterGesture.Sale, 0.5f);
+            Check.InRange(saleMid.RightArmRaiseDeg, 57f, 59f, "sale unchanged (arm 58 deg mid)");
+            GestureSample nodMid = CharacterAnimRules.GesturePose(CharacterGesture.Nod, 0.5f);
+            Check.InRange(nodMid.HeadNodDeg, 14f, 16f, "nod unchanged (15 deg mid)");
+            Check.InRange(saleMid.HeadTiltDeg, -1e-3f, 1e-3f, "sale still has no head tilt field");
         }
     }
 }

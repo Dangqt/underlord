@@ -14,7 +14,11 @@ namespace Underlord.Gameplay.Characters
         /// <summary>"nod": head nod + tiny lean (~0.6 s one-shot).</summary>
         Nod = 3,
         /// <summary>"wave": right arm raised high + sideways wave (~1.0 s cycle).</summary>
-        Wave = 4
+        Wave = 4,
+        /// <summary>"acknowledge": short acknowledging nod (10-12 deg) + slight head tilt (3-4 deg) (~0.55 s one-shot).</summary>
+        Acknowledge = 5,
+        /// <summary>"react": quick startle / flinch - head pulls back/up, torso leans back, small arm guard (~0.5 s one-shot).</summary>
+        React = 6
     }
 
     /// <summary>One sampled gesture pose (additive on top of the walk / idle layer). All angles in degrees; Weight 0..1.</summary>
@@ -72,6 +76,22 @@ namespace Underlord.Gameplay.Characters
         public const float ArmIdleLag = 0.9f;
         public const float ArmIdleOutDeg = 0.8f;
 
+        // ---- slow idle life: head tilt (roll) + torso weight shift (lateral micro-sway) ----
+        /// <summary>Slow head-tilt frequency in Hz: half the breath rate (BreathHz * 0.5 = 0.125 Hz, 8 s cycle), phase-offset from the breath.</summary>
+        public const float HeadTiltHz = BreathHz * 0.5f;
+        /// <summary>Angular rate of the slow head tilt / weight shift (rad/s) = 2*pi*HeadTiltHz (~0.785 rad/s).</summary>
+        public const float HeadTiltOmega = 2f * (float)Math.PI * HeadTiltHz;
+        /// <summary>Head tilt (roll) amplitude in degrees (+-2.5 deg).</summary>
+        public const float HeadTiltDeg = 2.5f;
+        /// <summary>Phase offset (radians) of the head tilt behind the breath phase (tilt peaks never coincide with breath peaks).</summary>
+        public const float HeadTiltPhaseOffset = 2.2f;
+        /// <summary>Lateral torso weight-shift amplitude in metres (+-0.35 cm, local X on the Model wrapper).</summary>
+        public const float TorsoSwayMeters = 0.0035f;
+        /// <summary>Roll (degrees, +-0.5 deg) accompanying the lateral weight shift.</summary>
+        public const float TorsoSwayRollDeg = 0.5f;
+        /// <summary>Phase offset (radians) of the torso weight shift behind the breath phase.</summary>
+        public const float TorsoSwayPhaseOffset = 0.9f;
+
         // ---- look-at ----
         public const float LookHeadYawMaxDeg = 55f;
         public const float LookHeadPitchMaxDeg = 18f;
@@ -96,6 +116,8 @@ namespace Underlord.Gameplay.Characters
         public const float TalkDuration = 0.8f;
         public const float NodDuration = 0.6f;
         public const float WaveDuration = 1.0f;
+        public const float AcknowledgeDuration = 0.55f;
+        public const float ReactDuration = 0.5f;
 
         private const double Deg2RadD = Math.PI / 180.0;
         private const double Rad2DegD = 180.0 / Math.PI;
@@ -146,6 +168,33 @@ namespace Underlord.Gameplay.Characters
         {
             if (!IsFinite(t) || !IsFinite(phase) || !(amplitude > 0f) || float.IsInfinity(amplitude)) return 0f;
             return amplitude * (float)Math.Sin((double)BreathOmega * t + phase);
+        }
+
+        /// <summary>
+        /// Slow head-tilt (roll) offset in degrees: weight * HeadTiltDeg * sin(HeadTiltOmega * t + phase + HeadTiltPhaseOffset).
+        /// weight is the idle factor (1 - walk amplitude). Non-finite inputs or weight &lt;= 0 -> 0.
+        /// </summary>
+        public static float HeadTiltOffset(float t, float phase, float weight)
+        {
+            if (!IsFinite(t) || !IsFinite(phase) || !IsFinite(weight) || !(weight > 0f)) return 0f;
+            return weight * HeadTiltDeg * (float)Math.Sin((double)HeadTiltOmega * t + phase + HeadTiltPhaseOffset);
+        }
+
+        /// <summary>
+        /// Lateral torso weight-shift offset in metres (local X of the Model wrapper):
+        /// weight * TorsoSwayMeters * sin(HeadTiltOmega * t + phase + TorsoSwayPhaseOffset). Non-finite or weight &lt;= 0 -> 0.
+        /// </summary>
+        public static float TorsoShiftMeters(float t, float phase, float weight)
+        {
+            if (!IsFinite(t) || !IsFinite(phase) || !IsFinite(weight) || !(weight > 0f)) return 0f;
+            return weight * TorsoSwayMeters * (float)Math.Sin((double)HeadTiltOmega * t + phase + TorsoSwayPhaseOffset);
+        }
+
+        /// <summary>Roll in degrees that goes with <see cref="TorsoShiftMeters"/> (same wave, amplitude +-TorsoSwayRollDeg).</summary>
+        public static float TorsoShiftDeg(float t, float phase, float weight)
+        {
+            if (!IsFinite(t) || !IsFinite(phase) || !IsFinite(weight) || !(weight > 0f)) return 0f;
+            return weight * TorsoSwayRollDeg * (float)Math.Sin((double)HeadTiltOmega * t + phase + TorsoSwayPhaseOffset);
         }
 
         /// <summary>
@@ -263,7 +312,7 @@ namespace Underlord.Gameplay.Characters
 
         // ------------------------------------------------------------------ gestures
 
-        /// <summary>Parses a gesture name ("sale", "talk", "nod", "wave", case-insensitive; "none"/"" -> None). Unknown -> false.</summary>
+        /// <summary>Parses a gesture name ("sale", "talk", "nod", "wave", "acknowledge", "react", case-insensitive; "none"/"" -> None). Unknown -> false.</summary>
         public static bool TryParseGesture(string kind, out CharacterGesture gesture)
         {
             gesture = CharacterGesture.None;
@@ -272,6 +321,8 @@ namespace Underlord.Gameplay.Characters
             if (string.Equals(kind, "talk", StringComparison.OrdinalIgnoreCase)) { gesture = CharacterGesture.Talk; return true; }
             if (string.Equals(kind, "nod", StringComparison.OrdinalIgnoreCase)) { gesture = CharacterGesture.Nod; return true; }
             if (string.Equals(kind, "wave", StringComparison.OrdinalIgnoreCase)) { gesture = CharacterGesture.Wave; return true; }
+            if (string.Equals(kind, "acknowledge", StringComparison.OrdinalIgnoreCase)) { gesture = CharacterGesture.Acknowledge; return true; }
+            if (string.Equals(kind, "react", StringComparison.OrdinalIgnoreCase)) { gesture = CharacterGesture.React; return true; }
             if (string.Equals(kind, "none", StringComparison.OrdinalIgnoreCase)) return false;
             return false;
         }
@@ -285,6 +336,8 @@ namespace Underlord.Gameplay.Characters
                 case CharacterGesture.Talk: return "talk";
                 case CharacterGesture.Nod: return "nod";
                 case CharacterGesture.Wave: return "wave";
+                case CharacterGesture.Acknowledge: return "acknowledge";
+                case CharacterGesture.React: return "react";
                 default: return string.Empty;
             }
         }
@@ -298,6 +351,8 @@ namespace Underlord.Gameplay.Characters
                 case CharacterGesture.Talk: return TalkDuration;
                 case CharacterGesture.Nod: return NodDuration;
                 case CharacterGesture.Wave: return WaveDuration;
+                case CharacterGesture.Acknowledge: return AcknowledgeDuration;
+                case CharacterGesture.React: return ReactDuration;
                 default: return 0f;
             }
         }
@@ -365,6 +420,31 @@ namespace Underlord.Gameplay.Characters
                     s.HeadTiltDeg = 5f * w;
                     s.HeadYawDeg = 3f * w * (float)Math.Sin(2.0 * Math.PI * t);
                     s.TorsoYawDeg = 4f * w;
+                    break;
+                }
+                case CharacterGesture.Acknowledge:
+                {
+                    // short acknowledging nod (peaks mid-cycle at 11 deg) with a 3.5 deg head tilt; edge envelope returns to zero
+                    float w = Edge(t, 0.25f, 0.30f);
+                    float nod = 0.5f - 0.5f * (float)Math.Cos(2.0 * Math.PI * t);
+                    s.Weight = w;
+                    s.HeadNodDeg = 11f * w * nod;
+                    s.HeadTiltDeg = 3.5f * w * (float)Math.Sin(Math.PI * t);
+                    s.TorsoLeanDeg = 0.8f * w;
+                    break;
+                }
+                case CharacterGesture.React:
+                {
+                    // quick startle / flinch: head pulls back/up (-X) 7 deg, torso leans back 3 deg, both arms guard 10 deg
+                    float env = Edge(t, 0.20f, 0.45f) * (float)Math.Sin(Math.PI * t);
+                    s.Weight = env;
+                    s.HeadNodDeg = -7f * env;
+                    s.HeadTiltDeg = 1.5f * env;
+                    s.TorsoLeanDeg = -3f * env;
+                    s.RightArmRaiseDeg = 10f * env;
+                    s.LeftArmRaiseDeg = 10f * env;
+                    s.RightArmSpreadDeg = 4f * env;
+                    s.LeftArmSpreadDeg = 4f * env;
                     break;
                 }
             }

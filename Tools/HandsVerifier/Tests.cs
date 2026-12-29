@@ -108,6 +108,8 @@ namespace Underlord.HandsVerifier
             l.AddRange(NpcPresenceTests());
             // --- VFX spawner contract + hooks (VfxSpawner static helper, TributeDirector cash burst, domain-reload reset, source guards)
             l.AddRange(VfxSpawnerTests());
+            // --- AAA Wave 3 ambient town (AmbientTownRules pure + AmbientTownAtmosphere stubbed + binder/cop/customer source guards)
+            l.AddRange(AmbientTownTests());
             // --- Phase 1 HUD hotbar view-model (HotbarFormat, real Core bottles)
             RegisterHotbar(l);
             // --- Phase 1 Sleep / End-of-Day Summary (SleepSummaryLayout + real Core Sleep + BedInteractable hook)
@@ -126,6 +128,8 @@ namespace Underlord.HandsVerifier
             RegisterModalClose(l);
             // --- UI transition micro-polish: shared UiTransition helper wired into every listed screen panel
             RegisterUiTransition(l);
+            // --- AAA HUD counter + heat pulse micro-polish (HudController / LawStatusHudUI / pure helpers)
+            RegisterHudPolish(l);
             // --- Ada UI/UX audit M-2 + M-4: phone/tabs/map key ownership + exclusivity, WarRoom IScreen/toggle/keys (source guards)
             RegisterAuditM2M4(l);
             // --- Still-mixing tactile polish (pure MixFeel: flash / pulse / wobble / tiers / miss copy)

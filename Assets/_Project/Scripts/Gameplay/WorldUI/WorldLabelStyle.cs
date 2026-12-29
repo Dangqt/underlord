@@ -82,6 +82,15 @@ namespace Underlord.Gameplay.WorldUI
         public const int TitleSortingOrder = 6;
         public const int AltHintOutlineSortingOrder = 7;       // alt-hint line sits below the pill (spatially disjoint; own orders keep draw order deterministic)
         public const int AltHintSortingOrder = 8;
+        // Role accent bar (AAA Wave 3, docs/narrative/nameplate-spec.md §13): thin underline directly under
+        // the title line (or the subtitle when there is no title). Built lazily only for non-Default roles.
+        public const int AccentSortingOrder = 9;
+        public const int AccentRenderQueue = 2980;
+        public const float AccentHeightMeters = NameplateStyle.AccentHeightMeters;   // 0.022 m
+        public const float AccentGapMeters = NameplateStyle.AccentGapMeters;         // 0.028 m
+        public const float AccentMaxOpacity = NameplateStyle.AccentMaxOpacity;       // 0.95
+        public const float AccentMinWidthMeters = NameplateStyle.AccentMinWidthMeters;
+        public const float AccentMaxWidthMeters = NameplateStyle.AccentMaxWidthMeters;
         // The pill draws BEFORE the legacy TextMesh font material (built-in font material, queue 3000):
         // SRP transparent sorting is renderQueue first, sortingOrder second, so a queue above 3000 would
         // paint the pill over the prompt text.
@@ -116,6 +125,48 @@ namespace Underlord.Gameplay.WorldUI
         public static float TitleAlpha(float distance, float nearDistance, float farDistance)
         {
             return NameplateVisibility.Opacity01(distance, nearDistance, farDistance);
+        }
+
+        /// <summary>
+        /// Eased title presentation (AAA Wave 3, docs/narrative/nameplate-spec.md §13.5): alpha = smoothstep of
+        /// the band progress p (p = 0 at the far edge → alpha 0, p = 1 at the near edge → alpha 1; soft landing at
+        /// both ends instead of a linear ramp), scale = 0.92 → 1.0 ramp (same curve as NameplateStyle.Evaluate with
+        /// plateau 1: fully opaque inside the near band, no dimmed plateau). Range guards identical to TitleAlpha:
+        /// NaN / negative / infinite distance → (0, 0.92); far ≤ 0 → hidden.
+        /// </summary>
+        public static NameplatePresentation TitlePresentation(float distance, float nearDistance, float farDistance)
+        {
+            float p = NameplateVisibility.Opacity01(distance, nearDistance, farDistance);
+            if (float.IsNaN(p) || p <= 0f) return new NameplatePresentation(0f, NameplateStyle.MinScale);
+            if (p >= 1f) return new NameplatePresentation(1f, 1f);
+            float alpha = NameplateStyle.SmoothStep01(p);
+            float sT = p <= NameplateStyle.ScaleRampStart ? 0f : (p - NameplateStyle.ScaleRampStart) / (1f - NameplateStyle.ScaleRampStart);
+            float scale = NameplateStyle.MinScale + (1f - NameplateStyle.MinScale) * NameplateStyle.SmoothStep01(sT);
+            return new NameplatePresentation(alpha, scale);
+        }
+
+        /// <summary>Eased title opacity only (0..1); endpoints identical to <see cref="TitleAlpha"/> (1 at near, 0 at far).</summary>
+        public static float EasedTitleAlpha(float distance, float nearDistance, float farDistance)
+        {
+            return TitlePresentation(distance, nearDistance, farDistance).Alpha;
+        }
+
+        /// <summary>Eased label scale only (0.92..1.0) from <see cref="TitlePresentation"/>.</summary>
+        public static float EasedTitleScale(float distance, float nearDistance, float farDistance)
+        {
+            return TitlePresentation(distance, nearDistance, farDistance).Scale;
+        }
+
+        /// <summary>Accent bar width (metres) for the measured title/subtitle line width (clamped like NameplateStyle).</summary>
+        public static float AccentWidth(float lineWidthMeters)
+        {
+            return NameplateStyle.AccentWidth(lineWidthMeters);
+        }
+
+        /// <summary>Accent bar centre Y (billboard-local metres) directly under <paramref name="lineBottomY"/>.</summary>
+        public static float AccentCenterY(float lineBottomY)
+        {
+            return NameplateStyle.AccentCenterY(lineBottomY, AccentGapMeters, AccentHeightMeters);
         }
 
         /// <summary>True while the prompt pill may be shown at this distance: 0 &lt;= distance &lt;= promptRange.</summary>
@@ -265,6 +316,56 @@ namespace Underlord.Gameplay.WorldUI
             mesh.uv = uvs;
             mesh.triangles = triangles;
             mesh.RecalculateBounds();
+        }
+
+        /// <summary>
+        /// Builds the role accent bar as a 4-vertex, 2-triangle quad, width x height metres, centred on the origin
+        /// in the billboard-local XY plane with the same facing (normal -Z, toward the viewer) as the pill.
+        /// </summary>
+        public static void BuildAccentMesh(Mesh mesh, float widthMeters, float heightMeters)
+        {
+            if (mesh == null) return;
+            float h = heightMeters > 0f ? heightMeters : AccentHeightMeters;
+            float w = widthMeters;
+            if (float.IsNaN(w) || w < 0f) w = AccentMinWidthMeters;
+            float halfW = w * 0.5f;
+            float halfH = h * 0.5f;
+
+            Vector3[] vertices =
+            {
+                new Vector3(-halfW, -halfH, 0f),
+                new Vector3(halfW, -halfH, 0f),
+                new Vector3(-halfW, halfH, 0f),
+                new Vector3(halfW, halfH, 0f),
+            };
+            Vector2[] uvs =
+            {
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+            };
+            int[] triangles = { 0, 2, 1, 1, 2, 3 };
+
+            mesh.Clear();
+            mesh.name = "WorldLabelAccent";
+            mesh.vertices = vertices;
+            mesh.uv = uvs;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+        }
+
+        /// <summary>White 2x2 RGBA32 texture (accent bar base map; tinted by _Color). Destroyed by the widget.</summary>
+        public static Texture2D BuildWhiteTexture()
+        {
+            Texture2D texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            texture.name = "WorldLabelAccentWhite";
+            texture.wrapMode = TextureWrapMode.Clamp;
+            texture.filterMode = FilterMode.Bilinear;
+            Color[] pixels = { Color.white, Color.white, Color.white, Color.white };
+            texture.SetPixels(pixels);
+            texture.Apply(false, true);
+            return texture;
         }
     }
 }

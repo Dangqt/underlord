@@ -15,6 +15,10 @@
 //                    positionCS) (DistanceFog.hlsl — MixFog/ComputeFogFactor are the deprecated
 //                    two-stage API in Fog.deprecated.hlsl and are not used here). Fogged RGB only;
 //                    the alpha (edge mask) is unchanged. With fog disabled keywords it is a no-op.
+//   _Wetness       : 0..1 puddle dampness from AtmosphereMoodRunner (WeatherMood.EffectiveWetness,
+//                    MPB override per renderer). Scales the final alpha by Lerp(0.35, 1.0, _Wetness):
+//                    drier puddles get fainter, wetter ones keep the full look. Default 1 = exactly the
+//                    previous alpha (existing materials without the property render unchanged).
 Shader "Underlord/PuddleWet"
 {
     Properties
@@ -33,6 +37,7 @@ Shader "Underlord/PuddleWet"
         _FresnelBoost ("Fresnel Boost", Range(0, 4)) = 1.2
         _EdgeSoftness ("Edge Softness", Range(0.01, 1)) = 0.35
         _FogAmount ("Fog Amount", Range(0, 1)) = 1
+        _Wetness ("Wetness", Range(0, 1)) = 1
     }
 
     SubShader
@@ -79,6 +84,7 @@ Shader "Underlord/PuddleWet"
                 float _FresnelBoost;
                 float _EdgeSoftness;
                 float _FogAmount;
+                float _Wetness;
             CBUFFER_END
 
             TEXTURE2D(_ReflectionTex);
@@ -214,6 +220,10 @@ Shader "Underlord/PuddleWet"
                 float edgeDist = length(centred);
                 float edgeMask = 1.0 - smoothstep(1.0 - soft, 1.0, edgeDist);
                 alpha *= edgeMask;
+
+                // 6b) Wetness (AtmosphereMoodRunner MPB, default 1): drier puddles fade out, wetter keep the
+                //     full look. alpha *= lerp(0.35, 1.0, _Wetness) - at _Wetness = 1 this is a no-op.
+                alpha *= lerp(0.35, 1.0, saturate(_Wetness));
 
                 // 7) URP distance fog (keywords from multi_compile_fog; BlendDistanceFog reads
                 //    SV_POSITION). _FogAmount 0..1 lerps between unfogged and fully fogged RGB; the

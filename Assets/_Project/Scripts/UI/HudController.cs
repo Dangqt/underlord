@@ -27,6 +27,30 @@ namespace Underlord.UI
     ///     the plain cash/time/heat/respect Texts have no root reference and are not scaled.
     ///   - Missing Inspector references: one warning at Start listing them, then that part no-ops.
     ///
+    /// AAA HUD micro-polish (HudCounterFormat / HeatPulseFormat — no node names, rects or gameplay logic):
+    ///   - Clean and dirty cash roll toward their targets (ease-out cubic over 0.35 s, each counter
+    ///     independent; snap at |target - current| &lt;= 0.5, mid-roll retarget continues from the eased
+    ///     value, targets clamped &gt;= 0). The text string is rebuilt only when the rounded Displayed
+    ///     integer changes (cached in _shownClean / _shownDirty), so no "$1,234" allocation per frame;
+    ///     the settled string is the same HudFormat.LabeledMoney(cleanCashLabel, value) as before.
+    ///   - A changed cash value flashes the text colour (green tint on increase, red on decrease),
+    ///     fading linearly back to the cached base colour over 0.25 s (HudCounterFormat.FlashAlpha).
+    ///   - Current-city Heat rises trigger one deterministic pulse on HUD_Heat: colour lerps toward
+    ///     hot red + localScale 1 + 0.05 * pulse (HeatPulseFormat.Pulse, 0.6 s, peak at 0.12 s);
+    ///     no pulse on a decrease or steady value; a new increase restarts it cleanly; travel / new
+    ///     game / load only re-baseline. HUD_Heat is a Text (no fill image bar exists), so the pulse
+    ///     is colour + localScale only — rects, anchors and layout are untouched.
+    ///   - Time: the tick runs on Time.unscaledDeltaTime (HUD is gameplay UI; unscaled lets a roll
+    ///     that started just before a pause settle deterministically). While Time.timeScale == 0
+    ///     (pause menu / modal / report hold) every animation snaps to its resting state and the
+    ///     Update returns early — documented choice: nothing moves behind a modal and the HUD is
+    ///     crisp the instant the world resumes. When settled the Update early-returns (no work).
+    ///   - Reduced motion: AccessibilityState.CameraBob == false (the existing motion-comfort
+    ///     toggle, same rule as UiTransitionFormat.ReducedMotion) snaps the counters straight to the
+    ///     target and skips flash and pulse entirely. The number itself always rolls/changes, so
+    ///     direction is never encoded by colour alone.
+    ///   - Update runs once per frame while this component is enabled; it is not a second ticker.
+    ///
     /// Compile/run not yet verified in PlayMode by this author: authored against Core source and
     /// legacy uGUI (UnityEngine.UI.Text, no TextMeshPro).
     /// </summary>
@@ -59,6 +83,31 @@ namespace Underlord.UI
         private string _lastPrompt = "";
         private bool _promptKeycapOwned;
 
+        // AAA HUD micro-polish state (runtime-only, not serialized).
+        private HudRollingNumber _cleanRoll;
+        private HudRollingNumber _dirtyRoll;
+        private int _shownClean = int.MinValue;
+        private int _shownDirty = int.MinValue;
+        private bool _hasCashBaseline;
+        private int _lastCleanTarget;
+        private int _lastDirtyTarget;
+        private int _cleanFlashDir;
+        private float _cleanFlashElapsed = HudCounterFormat.FlashDuration;
+        private int _dirtyFlashDir;
+        private float _dirtyFlashElapsed = HudCounterFormat.FlashDuration;
+        private bool _hasHeatBaseline;
+        private string _lastHeatCityId = "";
+        private int _lastHeat;
+        private bool _heatTextInitialized;
+        private bool _shownHeatValid;
+        private int _shownHeat;
+        private bool _heatPulseActive;
+        private float _heatPulseElapsed = HeatPulseFormat.PulseDuration;
+        private bool _colorsCaptured;
+        private Color _cleanBaseColor = UiKit.Cream;
+        private Color _dirtyBaseColor = UiKit.Amber;
+        private Color _heatBaseColor = UiKit.Amber;
+
         private void OnEnable()
         {
             GameEvents.OnCashChanged += HandleCashChanged;
@@ -83,6 +132,9 @@ namespace Underlord.UI
             GameEvents.OnTimeChanged -= HandleTimeChanged;
             GameEvents.OnStateReplaced -= HandleStateReplaced;
             GameEvents.OnInteractionPromptChanged -= HandlePromptChanged;
+            CancelCleanFlash();
+            CancelDirtyFlash();
+            CancelHeatPulse();
         }
 
         private void Start()
@@ -96,6 +148,88 @@ namespace Underlord.UI
             // Clear any placeholder prompt left active in the prefab even if no state exists yet.
             ClearPrompt();
             RefreshAll();
+        }
+
+        // ===================================================================== AAA HUD micro-polish tick
+
+        /// <summary>
+        /// One tick for the rolling counters, change flash and heat pulse. Runs on
+        /// Time.unscaledDeltaTime; snaps everything to rest while paused (Time.timeScale &lt;= 0) or
+        /// under reduced motion (AccessibilityState.CameraBob off); does nothing once settled.
+        /// </summary>
+        private void Update()
+        {
+            if (UiTransitionFormat.ReducedMotion(AccessibilityState.CameraBob) || Time.timeScale <= 0f)
+            {
+                SettleInstantly();
+                return;
+            }
+
+            float dt = Time.unscaledDeltaTime;
+            if (float.IsNaN(dt) || dt <= 0f) return;
+
+            if (_hasCashBaseline)
+            {
+                if (!_cleanRoll.Settled && _cleanRoll.Step(dt)) PushCleanText();
+                if (!_dirtyRoll.Settled && _dirtyRoll.Step(dt)) PushDirtyText();
+            }
+
+            if (_cleanFlashDir != 0)
+            {
+                _cleanFlashElapsed += dt;
+                float alpha = HudCounterFormat.FlashAlpha(_cleanFlashElapsed, HudCounterFormat.FlashDuration);
+                if (alpha <= 0f)
+                {
+                    _cleanFlashDir = 0;
+                    _cleanFlashElapsed = HudCounterFormat.FlashDuration;
+                }
+                ApplyCleanColor(alpha);
+            }
+
+            if (_dirtyFlashDir != 0)
+            {
+                _dirtyFlashElapsed += dt;
+                float alpha = HudCounterFormat.FlashAlpha(_dirtyFlashElapsed, HudCounterFormat.FlashDuration);
+                if (alpha <= 0f)
+                {
+                    _dirtyFlashDir = 0;
+                    _dirtyFlashElapsed = HudCounterFormat.FlashDuration;
+                }
+                ApplyDirtyColor(alpha);
+            }
+
+            if (_heatPulseActive)
+            {
+                _heatPulseElapsed += dt;
+                float pulse = HeatPulseFormat.Pulse(_heatPulseElapsed, HeatPulseFormat.PulseDuration);
+                if (_heatPulseElapsed >= HeatPulseFormat.PulseDuration || pulse <= 0f)
+                {
+                    _heatPulseActive = false;
+                    _heatPulseElapsed = HeatPulseFormat.PulseDuration;
+                    pulse = 0f;
+                }
+                ApplyHeatPulseVisual(pulse);
+            }
+        }
+
+        private void SettleInstantly()
+        {
+            if (_hasCashBaseline)
+            {
+                if (!_cleanRoll.Settled)
+                {
+                    _cleanRoll.SnapToTarget();
+                    PushCleanText();
+                }
+                if (!_dirtyRoll.Settled)
+                {
+                    _dirtyRoll.SnapToTarget();
+                    PushDirtyText();
+                }
+            }
+            CancelCleanFlash();
+            CancelDirtyFlash();
+            CancelHeatPulse();
         }
 
         // ===================================================================== Access tab (HUD scale)
@@ -134,7 +268,7 @@ namespace Underlord.UI
             if (gm == null || gm.State == null || gm.State.player == null) return;
             // Only display Heat for the city the player is currently in.
             if (!string.Equals(cityId, gm.State.player.currentCityId, System.StringComparison.Ordinal)) return;
-            heatText.text = HudFormat.Stat(heatLabel, heat);
+            ApplyHeat(cityId, heat, true);
         }
 
         private void HandleTimeChanged(long tick)
@@ -145,7 +279,7 @@ namespace Underlord.UI
             // Travel switches player.currentCityId after its tick events and with no dedicated
             // event of its own, so re-reading current-city Heat on every tick event lets the
             // readout correct itself within one tick (10 s at default secondsPerTickReal).
-            RefreshCurrentHeat(gm.State);
+            RefreshCurrentHeat(gm.State, true);
         }
 
         private void HandleStateReplaced()
@@ -173,24 +307,246 @@ namespace Underlord.UI
             PlayerProgress player = state.player;
             if (player != null)
             {
-                SetCash(player.cleanCash, player.dirtyCash);
+                SnapCash(player.cleanCash, player.dirtyCash);
                 if (respectText != null) respectText.text = HudFormat.Stat(respectLabel, player.respect);
-                RefreshCurrentHeat(state);
+                RefreshCurrentHeat(state, false);
             }
             SetTime(state.tickIndex, gm.Config);
         }
 
-        private void RefreshCurrentHeat(WorldState state)
+        private void RefreshCurrentHeat(WorldState state, bool allowPulse)
         {
             if (heatText == null || state == null || state.player == null) return;
             CityState city = state.FindCity(state.player.currentCityId);
-            heatText.text = city != null ? HudFormat.Stat(heatLabel, city.heat) : HudFormat.StatMissing(heatLabel);
+            if (city == null)
+            {
+                ShowHeatMissing();
+                _hasHeatBaseline = false;
+                _lastHeatCityId = "";
+                CancelHeatPulse();
+                return;
+            }
+            ApplyHeat(state.player.currentCityId, city.heat, allowPulse);
         }
 
+        /// <summary>Seeds or updates the Heat readout; pulses only on a same-city increase when allowPulse is true.</summary>
+        private void ApplyHeat(string cityId, int heat, bool allowPulse)
+        {
+            CaptureBaseColors();
+            if (!_heatTextInitialized || !_shownHeatValid || _shownHeat != heat)
+            {
+                _heatTextInitialized = true;
+                _shownHeatValid = true;
+                _shownHeat = heat;
+                heatText.text = HudFormat.Stat(heatLabel, heat);
+            }
+
+            bool sameCity = _hasHeatBaseline && string.Equals(_lastHeatCityId, cityId, System.StringComparison.Ordinal);
+            if (!sameCity)
+            {
+                // First reading, or the player travelled: baseline only, never a pulse.
+                _hasHeatBaseline = true;
+                _lastHeatCityId = cityId ?? "";
+                _lastHeat = heat;
+                CancelHeatPulse();
+                return;
+            }
+
+            int previous = _lastHeat;
+            _lastHeat = heat;
+            if (heat == previous) return;
+
+            bool motionOk = allowPulse
+                && !UiTransitionFormat.ReducedMotion(AccessibilityState.CameraBob)
+                && Time.timeScale > 0f;
+            if (motionOk && HeatPulseFormat.ShouldPulse(previous, heat))
+            {
+                // Restarts cleanly from 0 on every new increase (no pulse on decrease / steady).
+                _heatPulseActive = true;
+                _heatPulseElapsed = 0f;
+                ApplyHeatPulseVisual(HeatPulseFormat.Pulse(0f, HeatPulseFormat.PulseDuration));
+            }
+            else if (heat < previous)
+            {
+                CancelHeatPulse();
+            }
+        }
+
+        private void ShowHeatMissing()
+        {
+            if (heatText == null) return;
+            if (_heatTextInitialized && !_shownHeatValid) return;
+            _heatTextInitialized = true;
+            _shownHeatValid = false;
+            heatText.text = HudFormat.StatMissing(heatLabel);
+        }
+
+        // ===================================================================== rolling counters + flash
+
+        /// <summary>OnCashChanged path: rolls toward the new values (snaps on first seed / reduced motion / pause) and flashes on change.</summary>
         private void SetCash(int cleanCash, int dirtyCash)
         {
-            if (cleanCashText != null) cleanCashText.text = HudFormat.LabeledMoney(cleanCashLabel, cleanCash);
-            if (dirtyCashText != null) dirtyCashText.text = HudFormat.LabeledMoney(dirtyCashLabel, dirtyCash);
+            int clean = HudCounterFormat.ClampNonNegative(cleanCash);
+            int dirty = HudCounterFormat.ClampNonNegative(dirtyCash);
+
+            if (!_hasCashBaseline)
+            {
+                // First value ever: seed without a roll or flash.
+                SnapCash(clean, dirty);
+                return;
+            }
+
+            bool snap = UiTransitionFormat.ReducedMotion(AccessibilityState.CameraBob) || Time.timeScale <= 0f;
+
+            if (clean != _lastCleanTarget)
+            {
+                int direction = HudCounterFormat.FlashDirection(_lastCleanTarget, clean);
+                _lastCleanTarget = clean;
+                _cleanRoll.SetTarget(clean, snap);
+                if (!snap && direction != 0) StartCleanFlash(direction);
+                else CancelCleanFlash();
+            }
+
+            if (dirty != _lastDirtyTarget)
+            {
+                int direction = HudCounterFormat.FlashDirection(_lastDirtyTarget, dirty);
+                _lastDirtyTarget = dirty;
+                _dirtyRoll.SetTarget(dirty, snap);
+                if (!snap && direction != 0) StartDirtyFlash(direction);
+                else CancelDirtyFlash();
+            }
+
+            PushCleanText();
+            PushDirtyText();
+        }
+
+        /// <summary>State-replaced / first-seed path: jumps straight to the values, no roll, no flash.</summary>
+        private void SnapCash(int cleanCash, int dirtyCash)
+        {
+            int clean = HudCounterFormat.ClampNonNegative(cleanCash);
+            int dirty = HudCounterFormat.ClampNonNegative(dirtyCash);
+            _hasCashBaseline = true;
+            _lastCleanTarget = clean;
+            _lastDirtyTarget = dirty;
+            _cleanRoll.SnapTo(clean);
+            _dirtyRoll.SnapTo(dirty);
+            CancelCleanFlash();
+            CancelDirtyFlash();
+            PushCleanText();
+            PushDirtyText();
+        }
+
+        /// <summary>Rebuilds HUD_Cash_Clean text only when the rounded displayed integer changed (cached string).</summary>
+        private void PushCleanText()
+        {
+            if (cleanCashText == null) return;
+            int shown = _cleanRoll.Displayed;
+            if (shown == _shownClean) return;
+            _shownClean = shown;
+            cleanCashText.text = HudFormat.LabeledMoney(cleanCashLabel, shown);
+        }
+
+        /// <summary>Rebuilds HUD_Cash_Dirty text only when the rounded displayed integer changed (cached string).</summary>
+        private void PushDirtyText()
+        {
+            if (dirtyCashText == null) return;
+            int shown = _dirtyRoll.Displayed;
+            if (shown == _shownDirty) return;
+            _shownDirty = shown;
+            dirtyCashText.text = HudFormat.LabeledMoney(dirtyCashLabel, shown);
+        }
+
+        private void CaptureBaseColors()
+        {
+            if (_colorsCaptured) return;
+            _colorsCaptured = true;
+            if (cleanCashText != null) _cleanBaseColor = cleanCashText.color;
+            if (dirtyCashText != null) _dirtyBaseColor = dirtyCashText.color;
+            if (heatText != null) _heatBaseColor = heatText.color;
+        }
+
+        private void StartCleanFlash(int direction)
+        {
+            CaptureBaseColors();
+            _cleanFlashDir = direction;
+            _cleanFlashElapsed = 0f;
+            ApplyCleanColor(HudCounterFormat.FlashAlpha(0f, HudCounterFormat.FlashDuration));
+        }
+
+        private void CancelCleanFlash()
+        {
+            if (_cleanFlashDir == 0) return;
+            _cleanFlashDir = 0;
+            _cleanFlashElapsed = HudCounterFormat.FlashDuration;
+            if (cleanCashText != null && _colorsCaptured) cleanCashText.color = _cleanBaseColor;
+        }
+
+        private void ApplyCleanColor(float flashAlpha)
+        {
+            if (cleanCashText == null) return;
+            CaptureBaseColors();
+            if (flashAlpha <= 0f)
+            {
+                cleanCashText.color = _cleanBaseColor;
+                return;
+            }
+            Color target = _cleanFlashDir > 0 ? UiKit.Green : UiKit.Red;
+            cleanCashText.color = Color.Lerp(_cleanBaseColor, target, flashAlpha);
+        }
+
+        private void StartDirtyFlash(int direction)
+        {
+            CaptureBaseColors();
+            _dirtyFlashDir = direction;
+            _dirtyFlashElapsed = 0f;
+            ApplyDirtyColor(HudCounterFormat.FlashAlpha(0f, HudCounterFormat.FlashDuration));
+        }
+
+        private void CancelDirtyFlash()
+        {
+            if (_dirtyFlashDir == 0) return;
+            _dirtyFlashDir = 0;
+            _dirtyFlashElapsed = HudCounterFormat.FlashDuration;
+            if (dirtyCashText != null && _colorsCaptured) dirtyCashText.color = _dirtyBaseColor;
+        }
+
+        private void ApplyDirtyColor(float flashAlpha)
+        {
+            if (dirtyCashText == null) return;
+            CaptureBaseColors();
+            if (flashAlpha <= 0f)
+            {
+                dirtyCashText.color = _dirtyBaseColor;
+                return;
+            }
+            Color target = _dirtyFlashDir > 0 ? UiKit.Green : UiKit.Red;
+            dirtyCashText.color = Color.Lerp(_dirtyBaseColor, target, flashAlpha);
+        }
+
+        // ===================================================================== heat pulse visuals
+
+        private void ApplyHeatPulseVisual(float pulse)
+        {
+            if (heatText == null) return;
+            CaptureBaseColors();
+            float amount = HeatPulseFormat.Clamp01(pulse);
+            if (amount <= 0f)
+            {
+                heatText.color = _heatBaseColor;
+                heatText.rectTransform.localScale = Vector3.one;
+                return;
+            }
+            heatText.color = Color.Lerp(_heatBaseColor, UiKit.Red, amount);
+            float scale = HeatPulseFormat.Scale01(amount);
+            heatText.rectTransform.localScale = new Vector3(scale, scale, 1f);
+        }
+
+        private void CancelHeatPulse()
+        {
+            if (!_heatPulseActive) return;
+            _heatPulseActive = false;
+            _heatPulseElapsed = HeatPulseFormat.PulseDuration;
+            ApplyHeatPulseVisual(0f);
         }
 
         private void SetTime(long tick, BalanceConfig config)

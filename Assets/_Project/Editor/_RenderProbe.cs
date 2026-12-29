@@ -505,10 +505,15 @@ namespace Underlord.EditorTools
             // ---- City_B (Blue Lantern / hardware) depth-pass clutter views ----
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_B.unity", OpenSceneMode.Single);
             try { Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f); } catch (Exception e) { Debug.LogWarning("[RenderProbe] furniture tour: City_B DayNightLightingRig.ApplyAll skipped: " + e.Message); }
-            string[] bNames = { "cb_hw_east", "cb_hw_mid", "cb_bar_front", "cb_bar_back", "cb_bar_dart" };
-            Vector3[] bPos = { new Vector3(53.0f, 1.6f, 15.0f), new Vector3(51.0f, 1.65f, 16.2f), new Vector3(84.5f, 1.65f, 19.2f), new Vector3(79.5f, 1.6f, 9.8f), new Vector3(72.4f, 1.6f, 15.5f) };
-            Vector3[] bLook = { new Vector3(61.6f, 1.3f, 19.2f), new Vector3(50.0f, 2.1f, 10.6f), new Vector3(79.5f, 1.95f, 13.4f), new Vector3(69.2f, 1.15f, 2.9f), new Vector3(69.4f, 1.6f, 11.2f) };
-            float[] bFov = { 68f, 70f, 72f, 72f, 66f };
+            // wave 3: +6 City_B cantina views (Red Mesa clutter: west wall, counter/backbar, arch + dart wall, door wall,
+            // back room wheel, back-room keg/crate stack)
+            string[] bNames = { "cb_hw_east", "cb_hw_mid", "cb_bar_front", "cb_bar_back", "cb_bar_dart",
+                "cb_bar_cantina_west", "cb_bar_cantina_counter", "cb_bar_cantina_arch", "cb_bar_cantina_door", "cb_bar_cantina_backroom", "cb_bar_cantina_backstack" };
+            Vector3[] bPos = { new Vector3(53.0f, 1.6f, 15.0f), new Vector3(51.0f, 1.65f, 16.2f), new Vector3(84.5f, 1.65f, 19.2f), new Vector3(79.5f, 1.6f, 9.8f), new Vector3(72.4f, 1.6f, 15.5f),
+                new Vector3(71.6f, 1.6f, 19.6f), new Vector3(77.6f, 1.65f, 17.4f), new Vector3(72.4f, 1.65f, 14.6f), new Vector3(72.8f, 1.65f, 16.4f), new Vector3(77.6f, 1.65f, 8.4f), new Vector3(73.6f, 1.6f, 6.2f) };
+            Vector3[] bLook = { new Vector3(61.6f, 1.3f, 19.2f), new Vector3(50.0f, 2.1f, 10.6f), new Vector3(79.5f, 1.95f, 13.4f), new Vector3(69.2f, 1.15f, 2.9f), new Vector3(69.4f, 1.6f, 11.2f),
+                new Vector3(66.3f, 1.55f, 19.2f), new Vector3(79.6f, 2.6f, 11.1f), new Vector3(68.2f, 2.4f, 11.1f), new Vector3(68.6f, 2.2f, 21.75f), new Vector3(82.4f, 1.7f, 2.3f), new Vector3(70.7f, 0.8f, 4.4f) };
+            float[] bFov = { 68f, 70f, 72f, 72f, 66f, 68f, 74f, 70f, 70f, 68f, 66f };
             total += bNames.Length;
             ok += FurnShoot(outDir, bNames, bPos, bLook, bFov);
             Debug.Log("[RenderProbe] furniture tour: " + ok + "/" + total + " views into " + outDir);
@@ -599,37 +604,48 @@ namespace Underlord.EditorTools
             // ---- City_Ashford at dusk (t = 0.30) ----
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
             Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
+            // wave 3: +2 Ashford motel-court views of the hero Heartland trees (a_motel_tree_a / a_motel_tree_b)
             string[] aNames = { "a_street_dusk", "a_hardware_front", "a_spur_front", "a_alley_still", "a_alley_back", "a_motel_court", "a_east_lot",
-                "a_motel_walkway", "a_motel_rooms", "a_hardware_windows", "a_spur_windows", "a_spur_door", "a_carwash_office" };
+                "a_motel_walkway", "a_motel_rooms", "a_hardware_windows", "a_spur_windows", "a_spur_door", "a_carwash_office",
+                "a_motel_tree_a", "a_motel_tree_b" };
             Vector3[] aPos = {
                 new Vector3(58.0f, 1.70f, 36.6f), new Vector3(44.0f, 1.65f, 29.5f), new Vector3(15.8f, 1.65f, 26.8f),
                 new Vector3(32.6f, 1.65f, 21.8f), new Vector3(32.9f, 1.65f, 20.4f), new Vector3(20.5f, 1.70f, 40.0f),
                 new Vector3(97.8f, 1.70f, 15.0f),
                 new Vector3(10.0f, 1.60f, 44.2f), new Vector3(24.5f, 1.60f, 44.5f), new Vector3(46.0f, 1.65f, 30.0f),
-                new Vector3(16.2f, 1.65f, 28.8f), new Vector3(27.0f, 1.65f, 27.5f), new Vector3(63.6f, 1.65f, 27.0f) };
+                new Vector3(16.2f, 1.65f, 28.8f), new Vector3(27.0f, 1.65f, 27.5f), new Vector3(63.6f, 1.65f, 27.0f),
+                new Vector3(20.0f, 1.70f, 44.6f), new Vector3(31.5f, 1.65f, 36.8f) };
             Vector3[] aLook = {
                 new Vector3(26.0f, 2.2f, 23.5f), new Vector3(46.5f, 2.0f, 22.0f), new Vector3(15.4f, 2.2f, 22.0f),
                 new Vector3(32.5f, 1.2f, 9.5f), new Vector3(32.5f, 1.3f, 9.0f), new Vector3(9.0f, 2.6f, 46.5f),
                 new Vector3(105.5f, 1.3f, 18.3f),
                 new Vector3(17.5f, 1.90f, 50.0f), new Vector3(30.5f, 2.00f, 50.0f), new Vector3(46.0f, 2.15f, 21.9f),
-                new Vector3(16.0f, 2.05f, 22.0f), new Vector3(27.2f, 1.90f, 22.0f), new Vector3(63.8f, 1.90f, 22.0f) };
-            float[] aFov = { 62f, 62f, 66f, 66f, 68f, 70f, 64f, 66f, 62f, 60f, 64f, 60f, 58f };
+                new Vector3(16.0f, 2.05f, 22.0f), new Vector3(27.2f, 1.90f, 22.0f), new Vector3(63.8f, 1.90f, 22.0f),
+                new Vector3(13.5f, 1.80f, 38.8f), new Vector3(35.8f, 1.90f, 38.78f) };
+            float[] aFov = { 62f, 62f, 66f, 66f, 68f, 70f, 64f, 66f, 62f, 60f, 64f, 60f, 58f, 58f, 58f };
             total += aNames.Length;
             ok += DressShoot(outDir, aNames, aPos, aLook, aFov);
 
             // ---- City_B (3 views; its saved neon-dusk lighting, DayNight rig applied if present) ----
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_B.unity", OpenSceneMode.Single);
             try { Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f); } catch (Exception e) { Debug.LogWarning("[RenderProbe] dressing tour: City_B DayNightLightingRig.ApplyAll skipped: " + e.Message); }
-            string[] bNames = { "b_storefront", "b_bar", "b_motel", "b_storefront_bays", "b_storefront_bay3", "b_motel_walkway", "b_bar_windows", "b_hardware_windows" };
+            // wave 3: +9 City_B views (b_motel_tree_a, b_bar_cantina, b_bar_cantina_w, b_bar_cantina_e, b_gap_wheel,
+            // b_store_redmesa, b_north_redmesa, b_motel_redmesa, b_store_bay1_r)
+            string[] bNames = { "b_storefront", "b_bar", "b_motel", "b_storefront_bays", "b_storefront_bay3", "b_motel_walkway", "b_bar_windows", "b_hardware_windows",
+                "b_motel_tree_a", "b_bar_cantina", "b_bar_cantina_w", "b_bar_cantina_e", "b_gap_wheel", "b_store_redmesa", "b_north_redmesa", "b_motel_redmesa", "b_store_bay1_r" };
             Vector3[] bPos = {
                 new Vector3(22.0f, 1.65f, 28.4f), new Vector3(77.5f, 1.65f, 27.6f), new Vector3(86.0f, 1.70f, 41.5f),
                 new Vector3(20.0f, 1.65f, 31.5f), new Vector3(12.4f, 1.65f, 28.2f), new Vector3(74.5f, 1.60f, 44.3f),
-                new Vector3(78.0f, 1.65f, 28.6f), new Vector3(50.0f, 1.65f, 30.0f) };
+                new Vector3(78.0f, 1.65f, 28.6f), new Vector3(50.0f, 1.65f, 30.0f),
+                new Vector3(86.0f, 1.70f, 44.2f), new Vector3(79.6f, 1.65f, 29.0f), new Vector3(70.8f, 1.65f, 28.4f), new Vector3(85.6f, 1.65f, 28.4f),
+                new Vector3(64.2f, 1.65f, 6.5f), new Vector3(21.5f, 1.65f, 30.2f), new Vector3(21.5f, 1.80f, 48.4f), new Vector3(89.2f, 1.70f, 44.6f), new Vector3(14.5f, 1.65f, 27.6f) };
             Vector3[] bLook = {
                 new Vector3(21.0f, 2.8f, 22.0f), new Vector3(77.2f, 2.2f, 22.0f), new Vector3(74.0f, 2.6f, 46.5f),
                 new Vector3(20.0f, 2.2f, 22.0f), new Vector3(12.4f, 2.0f, 22.0f), new Vector3(82.5f, 1.9f, 50.0f),
-                new Vector3(79.5f, 2.0f, 22.0f), new Vector3(50.0f, 2.15f, 21.9f) };
-            float[] bFov = { 68f, 68f, 72f, 68f, 64f, 66f, 66f, 60f };
+                new Vector3(79.5f, 2.0f, 22.0f), new Vector3(50.0f, 2.15f, 21.9f),
+                new Vector3(79.5f, 1.80f, 38.8f), new Vector3(79.6f, 2.3f, 22.0f), new Vector3(71.5f, 2.25f, 22.0f), new Vector3(86.6f, 2.2f, 22.0f),
+                new Vector3(65.9f, 0.85f, 8.5f), new Vector3(21.5f, 2.9f, 22.0f), new Vector3(28.0f, 1.5f, 42.5f), new Vector3(82.0f, 1.5f, 47.4f), new Vector3(14.2f, 1.2f, 22.3f) };
+            float[] bFov = { 68f, 68f, 72f, 68f, 64f, 66f, 66f, 60f, 58f, 64f, 66f, 62f, 62f, 62f, 70f, 62f, 58f };
             total += bNames.Length;
             ok += DressShoot(outDir, bNames, bPos, bLook, bFov);
 

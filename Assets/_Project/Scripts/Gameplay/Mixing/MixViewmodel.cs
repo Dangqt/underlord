@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Underlord.UI;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -81,6 +82,21 @@ namespace Underlord.Gameplay
     ///                 pour + shake round + margin) so the looping steam ends on its own when the window
     ///                 closes; lifetime 0 would leave it on the station until the station is destroyed.
     ///
+    /// Handheld sway (AAA polish, view only; pure math in MixHandheldSway):
+    ///   idle breathing   bottleRoot bobs +/- IdleBobMeters (0.5 cm) at 0.27 Hz, drifts +/- 0.2 cm
+    ///                    laterally at half that frequency and rolls +/- 0.4 deg, all scaled by planar
+    ///                    speed (1.0 idle, 1.35 walking, up to 1.6 sprinting; read from PlayerController).
+    ///   inertia lag      the camera's yaw / pitch change per frame (cameraRoot.eulerAngles) pulls a
+    ///                    smoothed (7 Hz) lag: lateral = -yawRate * 0.00025 m/(deg/s), vertical =
+    ///                    +pitchRate * 0.00025 m/(deg/s), clamped +/- 1 cm per axis, plus roll up to
+    ///                    0.5 deg with the lateral lag. Composed onto the captured bottleRoot base pose
+    ///                    (added to localPosition / appended to localRotation) — pour tilt, shake burst,
+    ///                    hidden slide, fill, stream/cap/hand toggles, FOV offset and VFX hooks untouched.
+    ///   clock            accumulated scaled Time.deltaTime (freezes at Time.timeScale 0), so it pauses
+    ///                    with the game. AccessibilityState.CameraBob off = zero sway, lag / clock reset
+    ///                    and the bottle snaps back to its base pose (no camera-motion sway). No per-frame
+    ///                    allocations; never touches MixCalculator or the station logic.
+    ///
     /// Null-safe: every reference is optional and skipped when missing; with no station the
     /// viewmodel behaves as if the station were Empty. Station events are subscribed in
     /// OnEnable / unsubscribed in OnDisable, and synced again on each Update so a station
@@ -135,6 +151,20 @@ namespace Underlord.Gameplay
         [Header("VFX (VfxSpawner; missing Resources/VFX prefabs are silent no-ops)")]
         [Tooltip("Seconds the VFX_StillSteam attach lives after the minigame window opens (one attach per window; 0 = until the station is destroyed).")]
         [SerializeField] private float stillSteamLifetimeSeconds = 15f;
+
+        [Header("Handheld sway (view only; CameraBob off = zero sway, snaps to base)")]
+        [Tooltip("Idle breathing bob amplitude in metres at the bottle root (0.005 = +/-0.5 cm), scaled by planar speed (1.0 idle, 1.35 walk, up to 1.6 sprint).")]
+        [SerializeField] private float swayIdleBobMeters = MixHandheldSway.IdleBobMeters;
+        [Tooltip("Idle breathing frequency in Hz (breathing ~0.27 Hz).")]
+        [SerializeField] private float swayIdleHz = MixHandheldSway.IdleBobHz;
+        [Tooltip("Idle roll amplitude in degrees (0.4 deg).")]
+        [SerializeField] private float swayIdleRollDegrees = MixHandheldSway.IdleRollDegrees;
+        [Tooltip("Idle lateral drift amplitude in metres (0.2 cm at half the breathing frequency).")]
+        [SerializeField] private float swayIdleLateralMeters = MixHandheldSway.IdleLateralMeters;
+        [Tooltip("Maximum lateral / vertical inertia lag in metres (0.01 = 1 cm).")]
+        [SerializeField] private float swayMaxInertiaMeters = MixHandheldSway.MaxInertiaMeters;
+        [Tooltip("Smoothing frequency of the inertia lag in Hz (6-8 Hz).")]
+        [SerializeField] private float swaySmoothingHz = MixHandheldSway.InertiaSmoothingHz;
 
         [Header("Shake burst (on ShakeLocked)")]
         [SerializeField] private float shakeBurstSeconds = 0.35f;
@@ -196,6 +226,17 @@ namespace Underlord.Gameplay
         private float _lightBaseIntensity = 1f;
         private Color _lightBaseColor = Color.white;
 
+        // handheld sway state (view only; pure math in MixHandheldSway)
+        private float _swayClock;
+        private MixHandheldSway.HandheldLag _swayLag;
+        private float _swayYaw;
+        private float _swayPitch;
+        private bool _swayHasAngles;
+        private float _swayLateral;
+        private float _swayVertical;
+        private float _swayRoll;
+        private float _swaySpeedScale = 1f;
+
         // runtime fallback bottle rig (built only when no bottleRoot is wired; owned + destroyed by this component)
         private bool _runtimeRigBuilt;
         private GameObject _runtimeRigRoot;
@@ -230,6 +271,7 @@ namespace Underlord.Gameplay
             _flash01 = 0f;
             _sway01 = 0f;
             _swayTime = 0f;
+            ResetHandheldSway();
             ApplyBottleVisibility(false);
             _pourSplashLatched = false;
             _stillSteamLatched = false;
@@ -326,13 +368,17 @@ namespace Underlord.Gameplay
                 }
             }
 
+            // handheld sway (idle breathing + camera inertia lag; zero and snapped to base when CameraBob is off)
+            UpdateHandheldSway(dt);
+
             if (bottleRoot != null)
             {
                 float tiltDegrees = pourTiltDegrees * PourTiming.Clamp01(tilt01);
-                bottleRoot.localPosition = _bottleBasePos + EffectiveHiddenOffset() * (1f - _window01) + Vector3.up * (burstOffsetY + pourBob);
+                Vector3 handheldOffset = new Vector3(_swayLateral, _swayVertical, 0f);
+                bottleRoot.localPosition = _bottleBasePos + EffectiveHiddenOffset() * (1f - _window01) + Vector3.up * (burstOffsetY + pourBob) + handheldOffset;
                 bottleRoot.localRotation = _bottleBaseRot
                     * Quaternion.Euler(pourTiltAxis * tiltDegrees)
-                    * Quaternion.Euler(0f, 0f, burstRoll + swayDegrees);
+                    * Quaternion.Euler(0f, 0f, burstRoll + swayDegrees + _swayRoll);
             }
 
             if (fillRoot != null)
@@ -379,6 +425,26 @@ namespace Underlord.Gameplay
         /// <summary>Current pour bob added to the bottle (metres, MixFeel.BobOffset).</summary>
         public float BobMeters { get { return MixFeel.BobOffset(_swayTime, _sway01); } }
 
+        // ------------------------------------------------------------------ handheld sway read-outs (view only)
+
+        /// <summary>Lateral handheld sway offset added to bottleRoot.localPosition.x this frame, metres (idle drift + inertia lag).</summary>
+        public float SwayLateralMeters { get { return _swayLateral; } }
+
+        /// <summary>Vertical handheld sway offset added to bottleRoot.localPosition.y this frame, metres (breathing bob + inertia lag).</summary>
+        public float SwayVerticalMeters { get { return _swayVertical; } }
+
+        /// <summary>Roll added to the bottle rotation this frame, degrees (idle roll + inertia roll).</summary>
+        public float SwayRollDegrees { get { return _swayRoll; } }
+
+        /// <summary>Accumulated scaled time driving the idle sway, seconds (freezes at timeScale 0; reset by OnDisable / CameraBob off).</summary>
+        public float SwayClock { get { return _swayClock; } }
+
+        /// <summary>Inertia lag vector (X lateral, Y vertical) in metres, each axis clamped to +/- swayMaxInertiaMeters.</summary>
+        public MixHandheldSway.HandheldLag SwayLag { get { return _swayLag; } }
+
+        /// <summary>Idle sway strength from planar speed this frame (1.0 idle, 1.35 walk, up to 1.6 sprint).</summary>
+        public float SwaySpeedScale { get { return _swaySpeedScale; } }
+
         // ------------------------------------------------------------------ runtime rig read-outs
 
         /// <summary>The bottle root in use: the wired serialized root, or the runtime-built rig root (null before capture / after destroy).</summary>
@@ -416,6 +482,78 @@ namespace Underlord.Gameplay
                 if (m != null && m.name == wanted) return m;
             }
             return null;
+        }
+
+        // ------------------------------------------------------------------ handheld sway (view only)
+
+        /// <summary>Clears the handheld sway state so the next frame starts from the captured base pose.</summary>
+        private void ResetHandheldSway()
+        {
+            _swayClock = 0f;
+            _swayLag = default(MixHandheldSway.HandheldLag);
+            _swayYaw = 0f;
+            _swayPitch = 0f;
+            _swayHasAngles = false;
+            _swayLateral = 0f;
+            _swayVertical = 0f;
+            _swayRoll = 0f;
+            _swaySpeedScale = 1f;
+        }
+
+        /// <summary>
+        /// Idle breathing + camera inertia lag for the bottle root (pure math in MixHandheldSway).
+        /// AccessibilityState.CameraBob off = no sway at all (lag / clock reset, offsets zeroed ->
+        /// the bottle sits on its captured base pose). Scaled dt only: freezes at Time.timeScale 0.
+        /// Reads PlayerController.PlanarSpeed / IsSprinting when available for the walk sway scale.
+        /// </summary>
+        private void UpdateHandheldSway(float dt)
+        {
+            if (!AccessibilityState.CameraBob)
+            {
+                if (_swayLateral != 0f || _swayVertical != 0f || _swayRoll != 0f || _swayClock != 0f
+                    || _swayLag.X != 0f || _swayLag.Y != 0f || _swayHasAngles)
+                {
+                    ResetHandheldSway();
+                }
+                return;
+            }
+            if (float.IsNaN(dt) || dt < 0f) dt = 0f;
+            _swayClock += dt;
+
+            float speedScale = 1f;
+            if (_playerController != null)
+            {
+                speedScale = MixHandheldSway.SpeedSwayScale(_playerController.PlanarSpeed, _playerController.IsSprinting);
+            }
+            _swaySpeedScale = speedScale;
+
+            float yawDelta = 0f;
+            float pitchDelta = 0f;
+            Transform cam = cameraRoot != null ? cameraRoot.transform : null;
+            if (cam != null)
+            {
+                Vector3 euler = cam.eulerAngles;
+                if (_swayHasAngles)
+                {
+                    yawDelta = Mathf.DeltaAngle(_swayYaw, euler.y);
+                    pitchDelta = Mathf.DeltaAngle(_swayPitch, euler.x);
+                }
+                _swayYaw = euler.y;
+                _swayPitch = euler.x;
+                _swayHasAngles = true;
+            }
+            else
+            {
+                _swayHasAngles = false;
+            }
+
+            _swayLag = MixHandheldSway.StepInertia(_swayLag, yawDelta, pitchDelta, dt, swayMaxInertiaMeters, swaySmoothingHz);
+            float idleX = MixHandheldSway.IdleDriftX(_swayClock, speedScale, swayIdleLateralMeters, swayIdleHz);
+            float idleY = MixHandheldSway.IdleBobY(_swayClock, speedScale, swayIdleBobMeters, swayIdleHz);
+            float idleRoll = MixHandheldSway.IdleRoll(_swayClock, speedScale, swayIdleRollDegrees, swayIdleHz);
+            _swayLateral = idleX + _swayLag.X;
+            _swayVertical = idleY + _swayLag.Y;
+            _swayRoll = idleRoll + MixHandheldSway.InertiaRoll(_swayLag.X, swayMaxInertiaMeters);
         }
 
         // ------------------------------------------------------------------ station events

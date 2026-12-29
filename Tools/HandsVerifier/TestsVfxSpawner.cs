@@ -676,7 +676,7 @@ namespace Underlord.HandsVerifier
             Check.True(CountOccurrences(grow, "SyncGrowFx();") >= 4, "grow: SyncGrowFx called on plant / complete / abort / harvest (+ OnEnable)");
             Check.False(grow.Contains("private void Update()"), "grow: no per-frame Update hook");
 
-            // CopBrain: VFX_PoliceStrobe while stopping / wanted, street dust on Lamp_Street_1..4
+            // CopBrain: VFX_PoliceStrobe while stopping / wanted only (street dust moved to CityRuntimeBinder)
             string cop = ReadSource("Gameplay/AI/CopBrain.cs");
             Check.True(cop.Contains("VfxSpawner.Attach(\"VFX_PoliceStrobe\", transform, strobeOffset, 1f, 0f)"), "cop: VFX_PoliceStrobe attached near the cop");
             Check.True(cop.Contains("strobeOffset = new Vector3(0f, 1.9f, 0f)"), "cop: strobe offset (0, 1.9, 0)");
@@ -685,17 +685,21 @@ namespace Underlord.HandsVerifier
             string probe = ReadSource("Gameplay/AI/InvestigationProbe.cs");
             Check.True(probe.Contains("CheckpointFlow.IsWantedState(gm.State.player.investigationState)"), "probe: wanted state read from Core's investigationState");
             Check.True(probe.Contains("if (gm == null || gm.State == null || gm.State.player == null) return false;"), "probe: IsWanted null-safe");
-            Check.True(probe.Contains("public static bool GameActive()"), "probe: GameActive() for the street-dust dressing");
-            Check.True(cop.Contains("if (!InvestigationProbe.GameActive())"), "cop: street dust waits for an active game");
+            Check.True(probe.Contains("public static bool GameActive()"), "probe: GameActive() for the ambient-town gate");
             Check.True(cop.Contains("VfxSpawner.Stop(fx);"), "cop: strobe stopped when the state clears");
-            Check.True(cop.Contains("VfxSpawner.Attach(\"VFX_StreetDustMotes\", lampTransform, Vector3.zero, 1f, 0f)"), "cop: street dust attached to lamps");
-            Check.True(cop.Contains("\"Lamp_Street_\" + i"), "cop: lamps looked up as Lamp_Street_1..4");
-            Check.True(cop.Contains("for (int i = 1; i <= 4; i++)"), "cop: exactly Lamp_Street_1..4");
-            Check.True(cop.Contains("lampTransform.Find(\"VFX_StreetDustMotes\") != null"), "cop: dust not re-attached when the lamp already carries it");
             Check.Equal(1, CountOccurrences(cop, "VfxSpawner.Attach(\"VFX_PoliceStrobe\""), "cop: one strobe attach call site");
-            Check.Equal(1, CountOccurrences(cop, "VfxSpawner.Attach(\"VFX_StreetDustMotes\""), "cop: one dust attach call site");
+            Check.Equal(0, CountOccurrences(cop, "VfxSpawner.Attach(\"VFX_StreetDustMotes\""), "cop: street dust attach call site removed from CopBrain");
+            Check.False(cop.Contains("StreetDust"), "cop: no street-dust retry state left in CopBrain");
+            Check.False(cop.Contains("Lamp_Street"), "cop: CopBrain no longer looks up lamps");
+            Check.False(cop.Contains("InvestigationProbe.GameActive"), "cop: street dust retry gate removed from CopBrain");
             Check.True(cop.Contains("UpdateStrobe();"), "cop: strobe kept in step from OnStateEnter");
             Check.True(cop.Contains("TickPresentationFx();"), "cop: throttled poll in OnStateUpdate");
+
+            // CityRuntimeBinder now owns the street-lamp dust (see TestsAmbientTown for the full guards)
+            string binder = ReadSource("Gameplay/City/CityRuntimeBinder.cs");
+            Check.True(binder.Contains("AttachStreetLampDust"), "binder: street lamp dust owner");
+            Check.Equal(1, CountOccurrences(binder, "VfxSpawner.Attach(StreetDustPrefab"), "binder: one dust attach call site");
+            Check.True(binder.Contains("\"VFX_StreetDustMotes\""), "binder: VFX_StreetDustMotes prefab name");
 
             // VfxSpawner: Resource.Load is only in Resolve (cached + miss-remembered), guarded
             string spawner = ReadSource("Gameplay/Presentation/VfxSpawner.cs");

@@ -6,12 +6,25 @@ using UnityEngine;
 
 namespace Underlord.Gameplay.Characters
 {
+    // Mirrors the real enum values in Scripts/Gameplay/Characters/CharacterRecipe.cs (stub keeps the harness light).
+    public enum CharacterArchetype
+    {
+        Player = 0,
+        Darlene = 1,
+        Randy = 2,
+        Shopkeeper = 3,
+        Customer = 4,
+        Cop = 5,
+        Botanist = 6
+    }
+
     public sealed class ProceduralCharacter : MonoBehaviour
     {
         public const string HeadAnchorObjectName = "HeadAnchor";
         public string DisplayName { get; set; } = "";
         public bool IsPlayer { get; set; }
         public Transform HeadAnchor { get; set; }
+        public CharacterArchetype Archetype { get; set; } = CharacterArchetype.Customer;
     }
 }
 

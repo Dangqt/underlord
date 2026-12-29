@@ -653,6 +653,240 @@ namespace Underlord.CharacterVerifier
             }
         }
 
+        // ------------------------------------------------------------------ slow idle life: head tilt + weight shift
+
+        [Test]
+        private void IdleTilt_AndWeightShift_OnlyInIdleLayer_ComposesWithLookAtAndGesture()
+        {
+            // --- limbless rig: head roll = breath micro roll + slow tilt (0.125 Hz, +-2.5 deg); wrapper x = weight shift ---
+            Rig r = MakeRig(false, 0f);
+            float peakTilt = 0f, peakShift = 0f, peakRoll = 0f, peakRollNoTilt = 0f;
+            float peakHeadY = 0f;
+            for (int i = 1; i <= 160; i++) // 8 s = one full 0.125 Hz tilt cycle
+            {
+                r.animator.Step(0.05f, 0f);
+                float t = i * 0.05f;
+                float theta = CharacterAnimRules.BreathOmega * t;
+                float breathRoll = CharacterAnimRules.HeadRollDeg * Mathf.Sin(theta + CharacterAnimRules.HeadRollPhase);
+                float tilt = CharacterAnimRules.HeadTiltOffset(t, 0f, 1f);
+                float breathPitch = CharacterAnimRules.HeadPitchDeg * Mathf.Sin(theta + CharacterAnimRules.HeadPitchPhase);
+                float breathYaw = CharacterAnimRules.HeadYawDeg * Mathf.Sin(theta + CharacterAnimRules.HeadYawPhase);
+                float expRoll = breathRoll + tilt;
+                Near(EulerZ(r.head.localRotation), expRoll, 0.15f, "head roll = breath micro roll + HeadTiltOffset(t, phase, 1) at t=" + t.ToString("0.00"));
+                Near(EulerX(r.head.localRotation), breathPitch, 0.15f, "head pitch unchanged by the slow tilt");
+                Near(EulerY(r.head.localRotation), breathYaw, 0.15f, "head yaw unchanged by the slow tilt");
+                float expShift = CharacterAnimRules.TorsoShiftMeters(t, 0f, 1f);
+                Near(r.model.localPosition.x, expShift, 1e-4f, "Model wrapper local X = TorsoShiftMeters (lateral weight shift) at t=" + t.ToString("0.00"));
+                Near(r.model.localPosition.z, 0f, 1e-6f, "weight shift never moves the wrapper in Z");
+                float expShiftRoll = CharacterAnimRules.TorsoShiftDeg(t, 0f, 1f);
+                float chestRoll = CharacterAnimRules.ChestRollDeg * Mathf.Sin(theta + CharacterAnimRules.ChestRollPhase);
+                float chestPitch = CharacterAnimRules.ChestPitchDeg * Mathf.Sin(theta + CharacterAnimRules.ChestPitchPhase);
+                float chestYaw = CharacterAnimRules.ChestYawDeg * Mathf.Sin(theta + CharacterAnimRules.ChestYawPhase);
+                NearRot(r.model.localRotation, Quaternion.Euler(chestPitch, chestYaw, chestRoll + expShiftRoll), 0.2f, "torso rotation = breath sway + weight-shift roll at t=" + t.ToString("0.00"));
+                // breathing semantics kept: Head.localPosition.y still bobs +-0.004 m, chest y = BreathOffset(0.010 m)
+                float headBob = CharacterAnimRules.HeadBobMeters * Mathf.Sin(theta + CharacterAnimRules.HeadBobLag);
+                Near(r.head.localPosition.y - 1.50f, headBob, 1e-4f, "Head bob semantics kept (0.004 m, lagging the breath)");
+                Near(r.model.localPosition.y, CharacterAnimRules.BreathOffset(t, 0f, CharacterAnimRules.ChestBreathMeters), 1e-4f, "limbless chest breath semantics kept (0.010 m)");
+                if (Mathf.Abs(tilt) > peakTilt) peakTilt = Mathf.Abs(tilt);
+                if (Mathf.Abs(expShift) > peakShift) peakShift = Mathf.Abs(expShift);
+                if (Mathf.Abs(expRoll) > peakRoll) peakRoll = Mathf.Abs(expRoll);
+                if (Mathf.Abs(breathRoll) > peakRollNoTilt) peakRollNoTilt = Mathf.Abs(breathRoll);
+                if (Mathf.Abs(headBob) > peakHeadY) peakHeadY = Mathf.Abs(headBob);
+            }
+            Check.InRange(peakTilt, 2.0f, 3.0f, "slow head tilt reaches 2.0-3.0 deg over the cycle");
+            Check.InRange(peakTilt, CharacterAnimRules.HeadTiltDeg * 0.99f, CharacterAnimRules.HeadTiltDeg + 1e-3f, "tilt reaches +-HeadTiltDeg");
+            Check.InRange(peakShift, CharacterAnimRules.TorsoSwayMeters * 0.99f, CharacterAnimRules.TorsoSwayMeters + 1e-5f, "lateral weight shift reaches +-0.35 cm");
+            Check.InRange(peakShift, 0f, 0.0035f + 1e-6f, "lateral weight shift <= 0.35 cm");
+            Check.True(peakRoll > peakRollNoTilt + 1f, "the tilt visibly adds to the breath roll");
+            Check.InRange(peakHeadY, CharacterAnimRules.HeadBobMeters * 0.95f, CharacterAnimRules.HeadBobMeters + 1e-4f, "head bob peak still 0.004 m");
+            Check.False(r.animator.transform.localRotation.x != 0f || r.animator.transform.localPosition.x != 0f, "character root untouched by tilt / weight shift");
+
+            // --- walking (limbed rig): at full amplitude every idle term is 0 -> tilt / weight shift do not fight the walk ---
+            Rig w = MakeRig(true, 0f);
+            StepN(w.animator, 4, 0.05f, 1.3f);
+            Check.Equal(1f, w.animator.Amplitude, "walk amplitude 1");
+            for (int i = 0; i < 12; i++)
+            {
+                w.animator.Step(0.05f, 1.3f);
+                Near(EulerZ(w.head.localRotation), 0f, 0.01f, "walking: no head tilt / idle roll (head Euler Z = 0)");
+                Near(w.model.localPosition.x, 0f, 1e-6f, "walking: no lateral weight shift (Model x = rest)");
+            }
+            // partial amplitude: tilt and weight shift scale by idleW = 1 - amplitude
+            Rig half = MakeRig(false, 0f);
+            StepN(half.animator, 1, 0.05f, 0f); // t = 0.05, idleW 1
+            Near(EulerZ(half.head.localRotation), CharacterAnimRules.HeadRollDeg * Mathf.Sin(CharacterAnimRules.BreathOmega * 0.05f + CharacterAnimRules.HeadRollPhase) + CharacterAnimRules.HeadTiltOffset(0.05f, 0f, 1f), 0.1f, "idle rig: tilt at idleW 1");
+            Rig limb = MakeRig(true, 0f);
+            limb.animator.Step(0.05f, 1.3f); // amplitude 0.3 -> idleW 0.7
+            float idleW = 1f - limb.animator.Amplitude;
+            Near(idleW, 0.7f, 1e-4f, "idle weight 0.7 at amplitude 0.3");
+            float rollHalf = CharacterAnimRules.HeadRollDeg * idleW * Mathf.Sin(CharacterAnimRules.BreathOmega * 0.05f + CharacterAnimRules.HeadRollPhase) + CharacterAnimRules.HeadTiltOffset(0.05f, 0f, idleW);
+            Near(EulerZ(limb.head.localRotation), rollHalf, 0.15f, "partial amplitude: tilt/dle roll scaled by (1 - amplitude)");
+            Near(limb.model.localPosition.x, CharacterAnimRules.TorsoShiftMeters(0.05f, 0f, idleW), 1e-4f, "partial amplitude: weight shift scaled by (1 - amplitude)");
+
+            // --- look-at composes on top: idle baseline (incl. tilt) first, look deltas added in the same rest-pose Euler ---
+            Rig l = MakeRig(false, 0f);
+            Rig twin = MakeRig(false, 0f);
+            GameObject targetGo = new GameObject("Player");
+            targetGo.transform.position = new Vector3(0.8f, 0f, 3.0f);
+            l.animator.SetLookAtTarget(targetGo.transform);
+            StepN(l.animator, 164, 0.05f, 0f); // t = 8.2 s
+            StepN(twin.animator, 164, 0.05f, 0f);
+            float tl = 8.2f;
+            float thetaL = CharacterAnimRules.BreathOmega * tl;
+            float lRoll = CharacterAnimRules.HeadRollDeg * Mathf.Sin(thetaL + CharacterAnimRules.HeadRollPhase) + CharacterAnimRules.HeadTiltOffset(tl, 0f, 1f);
+            float lPitch = CharacterAnimRules.HeadPitchDeg * Mathf.Sin(thetaL + CharacterAnimRules.HeadPitchPhase);
+            float lYaw = CharacterAnimRules.HeadYawDeg * Mathf.Sin(thetaL + CharacterAnimRules.HeadYawPhase);
+            Check.InRange(l.animator.LookBlend, 0.99f, 1f, "look-at blended in");
+            Check.True(Mathf.Abs(l.animator.LookYawDeg) > 5f, "look-at yaw toward the target");
+            float lookPitch = l.animator.LookPitchDeg * l.animator.LookBlend;
+            float lookYaw = (l.animator.LookYawDeg - l.animator.LookTorsoYawDeg) * l.animator.LookBlend;
+            NearRot(l.head.localRotation, Quaternion.Euler(lPitch + lookPitch, lYaw + lookYaw, lRoll), 0.25f, "look-at pitch/yaw added on top of the idle tilt (rest pose * Euler(idle + look))");
+            NearRot(twin.head.localRotation, Quaternion.Euler(lPitch, lYaw, lRoll), 0.15f, "twin without look-at = pure idle pose (with tilt)");
+            Check.InRange(EulerZ(l.head.localRotation), lRoll - 0.6f, lRoll + 0.6f, "tilt survives look-at");
+            Check.InRange(l.animator.LookYawDeg, 14.5f, 15.3f, "look-at yaw sane (~15 deg right target)");
+            l.animator.ClearLookAtTarget();
+
+            // --- gesture composes on top of the idle tilt too (react on a limbed rig, acknowledge on a limbless one) ---
+            Rig g = MakeRig(false, 0f);
+            Rig gTwin = MakeRig(false, 0f);
+            Check.True(g.animator.PlayGesture("react"), "react accepted");
+            StepN(g.animator, 5, 0.05f, 0f); // 0.25 s -> t01 = 0.5
+            StepN(gTwin.animator, 5, 0.05f, 0f);
+            float tg = 0.25f;
+            float gTheta = CharacterAnimRules.BreathOmega * tg;
+            GestureSample reactMid = CharacterAnimRules.GesturePose(CharacterGesture.React, 0.5f);
+            float gPitch = CharacterAnimRules.HeadPitchDeg * Mathf.Sin(gTheta + CharacterAnimRules.HeadPitchPhase) + reactMid.HeadNodDeg;
+            float gYaw = CharacterAnimRules.HeadYawDeg * Mathf.Sin(gTheta + CharacterAnimRules.HeadYawPhase) + reactMid.HeadYawDeg;
+            float gRoll = CharacterAnimRules.HeadRollDeg * Mathf.Sin(gTheta + CharacterAnimRules.HeadRollPhase) + CharacterAnimRules.HeadTiltOffset(tg, 0f, 1f) + reactMid.HeadTiltDeg;
+            NearRot(g.head.localRotation, Quaternion.Euler(gPitch, gYaw, gRoll), 0.2f, "react head delta (back/up + tiny tilt) adds on top of the idle tilt");
+            float gTorsoPitch = CharacterAnimRules.ChestPitchDeg * Mathf.Sin(gTheta + CharacterAnimRules.ChestPitchPhase) + reactMid.TorsoLeanDeg;
+            Near(EulerX(g.model.localRotation), gTorsoPitch, 0.2f, "react torso lean-back adds on top of the idle chest sway");
+            Near(g.model.localPosition.x, CharacterAnimRules.TorsoShiftMeters(tg, 0f, 1f), 1e-4f, "weight shift stays under the gesture");
+            Check.InRange(EulerX(g.head.localRotation) - EulerX(gTwin.head.localRotation), -8f, -6f, "react head pulls back/up 6-8 deg vs the idle twin");
+        }
+
+        // ------------------------------------------------------------------ acknowledge / react
+
+        [Test]
+        private void Gestures_AcknowledgeReact_PlayRetriggerIgnoreHold()
+        {
+            // ---- acknowledge: short nod 10-12 deg + 3-4 deg tilt, returns cleanly, duration 0.55 s ----
+            Rig a = MakeRig(true, 0f);
+            Rig aTwin = MakeRig(true, 0f);
+            Check.True(a.animator.PlayGesture("ACKNOWLEDGE"), "PlayGesture('ACKNOWLEDGE') accepted (case-insensitive)");
+            Check.Equal("acknowledge", a.animator.CurrentGesture, "CurrentGesture canonical 'acknowledge'");
+            StepN(a.animator, 5, 0.05f, 0f); // 0.25 s of 0.55 s -> t01 = 0.4545 (nod ~10.8 deg, tilt ~3.5 deg)
+            StepN(aTwin.animator, 5, 0.05f, 0f);
+            float nod = EulerX(a.head.localRotation) - EulerX(aTwin.head.localRotation);
+            float tilt = EulerZ(a.head.localRotation) - EulerZ(aTwin.head.localRotation);
+            Check.InRange(nod, 9f, 12f, "acknowledge: head nods down 10-12 deg");
+            Check.InRange(tilt, 2.6f, 4f, "acknowledge: head tilts 3-4 deg");
+            Check.InRange(Angle(a.armR.localRotation, aTwin.armR.localRotation), 0f, 0.1f, "acknowledge leaves the right arm alone");
+            Check.InRange(Angle(a.armL.localRotation, aTwin.armL.localRotation), 0f, 0.1f, "acknowledge leaves the left arm alone");
+            Check.InRange(Angle(a.legL.localRotation, aTwin.legL.localRotation), 0f, 0.01f, "acknowledge never moves the legs");
+            StepN(a.animator, 5, 0.05f, 0f); // 0.5 s < 0.55 s
+            StepN(aTwin.animator, 5, 0.05f, 0f);
+            Check.True(a.animator.IsPlayingGesture, "acknowledge still playing at 0.5 s (0.55 s cycle)");
+            Check.InRange(a.animator.GestureTime, 0.49f, 0.51f, "GestureTime counts");
+            StepN(a.animator, 2, 0.05f, 0f); // 0.6 s >= 0.55 s
+            StepN(aTwin.animator, 2, 0.05f, 0f);
+            Check.False(a.animator.IsPlayingGesture, "acknowledge ends after its 0.55 s cycle");
+            Check.Equal(string.Empty, a.animator.CurrentGesture, "CurrentGesture empty after the cycle");
+            Check.InRange(Angle(a.head.localRotation, aTwin.head.localRotation), 0f, 0.1f, "acknowledge returns cleanly (head back on the idle pose)");
+            Check.InRange(Angle(a.model.localRotation, aTwin.model.localRotation), 0f, 0.1f, "acknowledge returns cleanly (torso back on the idle pose)");
+
+            // ---- react: startle / flinch — head back/up 7 deg, torso back 3 deg, both arms guard 10 deg, 0.5 s ----
+            Rig r = MakeRig(true, 0f);
+            Rig rTwin = MakeRig(true, 0f);
+            Check.True(r.animator.PlayGesture("React"), "PlayGesture('React') accepted (case-insensitive)");
+            Check.Equal("react", r.animator.CurrentGesture, "CurrentGesture canonical 'react'");
+            StepN(r.animator, 5, 0.05f, 0f); // 0.25 s -> t01 = 0.5
+            StepN(rTwin.animator, 5, 0.05f, 0f);
+            float headBack = EulerX(r.head.localRotation) - EulerX(rTwin.head.localRotation);
+            float leanBack = EulerX(r.model.localRotation) - EulerX(rTwin.model.localRotation);
+            Check.InRange(headBack, -8f, -6f, "react: head pulls back/up 6-8 deg (negative Euler X)");
+            Check.InRange(leanBack, -3.5f, -2.5f, "react: torso leans back ~3 deg");
+            Check.InRange(Angle(r.armR.localRotation, rTwin.armR.localRotation), 8.5f, 11.5f, "react: right arm guards (~10 deg)");
+            Check.InRange(Angle(r.armL.localRotation, rTwin.armL.localRotation), 8.5f, 11.5f, "react: left arm guards (~10 deg)");
+            Check.InRange(Angle(r.legL.localRotation, rTwin.legL.localRotation), 0f, 0.01f, "react never moves the legs");
+            StepN(r.animator, 4, 0.05f, 0f); // 0.45 s < 0.5 s
+            Check.True(r.animator.IsPlayingGesture, "react still playing at 0.45 s");
+            StepN(r.animator, 1, 0.05f, 0f); // 0.5 s >= duration
+            StepN(rTwin.animator, 5, 0.05f, 0f);
+            Check.False(r.animator.IsPlayingGesture, "react ends after its 0.5 s cycle");
+            Check.Equal(string.Empty, r.animator.CurrentGesture, "CurrentGesture empty after react");
+            Check.InRange(Angle(r.head.localRotation, rTwin.head.localRotation), 0f, 0.1f, "react settles back to the idle pose (head)");
+            Check.InRange(Angle(r.model.localRotation, rTwin.model.localRotation), 0f, 0.1f, "react settles back to the idle pose (torso)");
+            Check.InRange(Angle(r.armR.localRotation, rTwin.armR.localRotation), 0f, 0.1f, "react settles back to the idle pose (right arm)");
+            Check.InRange(Angle(r.armL.localRotation, rTwin.armL.localRotation), 0f, 0.1f, "react settles back to the idle pose (left arm)");
+
+            // limbless rig: react plays its head/torso part (no arm transforms, no exception)
+            Rig noArms = MakeRig(false, 0f);
+            Rig noArmsTwin = MakeRig(false, 0f);
+            Check.True(noArms.animator.PlayGesture("react", 0f), "limbless rig accepts react");
+            StepN(noArms.animator, 5, 0.05f, 0f);
+            StepN(noArmsTwin.animator, 5, 0.05f, 0f);
+            Check.InRange(EulerX(noArms.head.localRotation) - EulerX(noArmsTwin.head.localRotation), -8f, -6f, "limbless react: head still pulls back/up");
+            Check.InRange(EulerX(noArms.model.localRotation) - EulerX(noArmsTwin.model.localRotation), -3.5f, -2.5f, "limbless react: torso still leans back");
+            StepN(noArms.animator, 5, 0.05f, 0f);
+            Check.False(noArms.animator.IsPlayingGesture, "limbless react ends after 0.5 s");
+
+            // acknowledge on a limbless rig: nod + tilt still play
+            Rig noArmsAck = MakeRig(false, 0f);
+            Rig noArmsAckTwin = MakeRig(false, 0f);
+            Check.True(noArmsAck.animator.PlayGesture("acknowledge"), "limbless rig accepts acknowledge");
+            StepN(noArmsAck.animator, 5, 0.05f, 0f);
+            StepN(noArmsAckTwin.animator, 5, 0.05f, 0f);
+            Check.InRange(EulerX(noArmsAck.head.localRotation) - EulerX(noArmsAckTwin.head.localRotation), 9f, 12f, "limbless acknowledge: nod plays");
+            Check.InRange(EulerZ(noArmsAck.head.localRotation) - EulerZ(noArmsAckTwin.head.localRotation), 2.6f, 4f, "limbless acknowledge: tilt plays");
+
+            // gestures compose with walking (react guard on top of the walk arm swing)
+            Rig w = MakeRig(true, 0f);
+            Rig wTwin = MakeRig(true, 0f);
+            StepN(w.animator, 4, 0.05f, 1.3f);
+            StepN(wTwin.animator, 4, 0.05f, 1.3f);
+            Check.True(w.animator.PlayGesture("react"), "react while walking");
+            StepN(w.animator, 5, 0.05f, 1.3f);
+            StepN(wTwin.animator, 5, 0.05f, 1.3f);
+            Check.InRange(Angle(w.armR.localRotation, wTwin.armR.localRotation), 8.5f, 11.5f, "react arm guard adds on top of the walk arm swing");
+            NearRot(w.legL.localRotation, wTwin.legL.localRotation, 0.01f, "walking legs unaffected by react");
+
+            // ---- re-trigger restarts and replaces; unknown names are ignored and leave the state untouched ----
+            Rig x = MakeRig(true, 0f);
+            Check.True(x.animator.PlayGesture("acknowledge"), "acknowledge");
+            StepN(x.animator, 3, 0.05f, 0f);
+            Check.True(x.animator.GestureTime > 0.14f, "acknowledge time advanced");
+            Check.True(x.animator.PlayGesture("react"), "re-trigger with react replaces the gesture");
+            Check.Equal("react", x.animator.CurrentGesture, "re-trigger replaces the gesture name");
+            Check.Equal(0f, x.animator.GestureTime, "re-trigger restarts the cycle");
+            StepN(x.animator, 2, 0.05f, 0f);
+            Check.True(x.animator.PlayGesture("React"), "re-trigger with the same gesture");
+            Check.Equal("react", x.animator.CurrentGesture, "same-gesture re-trigger keeps the name");
+            Check.Equal(0f, x.animator.GestureTime, "same-gesture re-trigger restarts the cycle");
+            float timeBefore = x.animator.GestureTime;
+            Check.False(x.animator.PlayGesture("ack"), "unknown 'ack' ignored");
+            Check.False(x.animator.PlayGesture("jump"), "unknown 'jump' ignored");
+            Check.Equal("react", x.animator.CurrentGesture, "ignored trigger leaves the playing gesture untouched");
+            Check.Equal(timeBefore, x.animator.GestureTime, "ignored trigger leaves the timer untouched");
+            x.animator.ClearGesture();
+            Check.False(x.animator.IsPlayingGesture, "ClearGesture stops the new gestures too");
+
+            // ---- holdSeconds loops the cycle like the existing gestures ----
+            Rig h = MakeRig(true, 0f);
+            Rig hTwin = MakeRig(true, 0f);
+            Check.True(h.animator.PlayGesture("acknowledge", 1.4f), "acknowledge held 1.4 s");
+            StepN(h.animator, 11, 0.05f, 0f); // 0.55 s: end of first cycle, second cycle starts
+            StepN(hTwin.animator, 11, 0.05f, 0f);
+            Check.True(h.animator.IsPlayingGesture, "held acknowledge still playing after one cycle");
+            StepN(h.animator, 5, 0.05f, 0f); // 0.8 s -> second cycle t01 = (0.8 % 0.55)/0.55 = 0.4545
+            StepN(hTwin.animator, 5, 0.05f, 0f);
+            Check.InRange(EulerX(h.head.localRotation) - EulerX(hTwin.head.localRotation), 9f, 12f, "held acknowledge loops its nod in the second cycle");
+            StepN(h.animator, 13, 0.05f, 0f); // 1.45 s > 1.4 s
+            Check.False(h.animator.IsPlayingGesture, "held acknowledge ends at the end of its hold window");
+            StepN(hTwin.animator, 13, 0.05f, 0f);
+            Check.InRange(Angle(h.head.localRotation, hTwin.head.localRotation), 0f, 0.1f, "after the hold the head is back on the idle pose");
+        }
+
         // ------------------------------------------------------------------ source guards
 
         private static string SourceFile(string fileName)
@@ -785,6 +1019,12 @@ namespace Underlord.CharacterVerifier
             Check.True(walk.Contains("public bool PlayGesture(string kind, float holdSeconds)"), "PlayGesture(string,float) signature");
             Check.True(walk.Contains("LookAtAngles(") && walk.Contains("LookAtGate(") && walk.Contains("GesturePose("), "animator delegates the math to CharacterAnimRules");
             Check.True(walk.Contains("owner.EnsureWalkAnimator()"), "Awake self-configures through ProceduralCharacter");
+            // slow idle life: tilt / weight shift applied in the idle layer, composed in the same rest-pose Euler (look/gesture on top)
+            Check.True(walk.Contains("CharacterAnimRules.HeadTiltOffset(") && walk.Contains("CharacterAnimRules.TorsoShiftMeters(") && walk.Contains("CharacterAnimRules.TorsoShiftDeg("), "idle layer applies HeadTiltOffset / TorsoShiftMeters / TorsoShiftDeg");
+            Check.True(walk.Contains("headRollIdle + headTiltIdle + _gestureSample.HeadTiltDeg"), "head tilt composes with breath roll, look-at and gesture in the rest-pose Euler (never the root)");
+            Check.True(walk.Contains("rootPos.x += torsoShift"), "lateral weight shift rides on the Model wrapper local X");
+            Check.False(walk.Contains("Random"), "animator: no randomness (seeded phase only)");
+            Check.False(walk.Contains("DateTime") || walk.Contains("Stopwatch"), "animator: no clocks");
 
             // no per-frame allocations in the hot paths (Step / ApplyPose / UpdateLookAt / UpdateGesture / LateUpdate / OnEnable / OnDisable)
             NoAllocationTokens(MethodBody(walk, "public void Step(float dt, float planarSpeed)"), "CharacterWalkAnimator.Step");
@@ -800,6 +1040,9 @@ namespace Underlord.CharacterVerifier
             Check.False(rules.Contains("ToString(") || rules.Contains("string.Format") || rules.Contains(" + \""), "CharacterAnimRules: no string building");
             Check.False(rules.Contains("DateTime") || rules.Contains("Random") || rules.Contains("Time.") || rules.Contains("Stopwatch"), "CharacterAnimRules: no clocks / randomness (deterministic pure math)");
             Check.True(rules.Contains("public static void LookAtAngles(") && rules.Contains("public static float Damp(") && rules.Contains("public static float BreathOffset(") && rules.Contains("public static GestureSample GesturePose("), "CharacterAnimRules exposes LookAtAngles / Damp / BreathOffset / GesturePose");
+            Check.True(rules.Contains("public static float HeadTiltOffset(float t, float phase, float weight)") && rules.Contains("public static float TorsoShiftMeters(float t, float phase, float weight)") && rules.Contains("public static float TorsoShiftDeg(float t, float phase, float weight)"), "CharacterAnimRules exposes the tilt / weight-shift helpers");
+            Check.True(rules.Contains("\"acknowledge\"") && rules.Contains("\"react\"") && rules.Contains("CharacterGesture.Acknowledge") && rules.Contains("CharacterGesture.React"), "CharacterAnimRules knows the acknowledge / react gestures");
+            Check.True(rules.Contains("public const float HeadTiltHz") && rules.Contains("public const float TorsoSwayMeters") && rules.Contains("public const float AcknowledgeDuration") && rules.Contains("public const float ReactDuration"), "tilt / weight-shift / new gesture constants present");
             // ProceduralCharacter lifecycle guards
             string pcl = MethodBody(pc, "private void LateUpdate()");
             Check.True(pcl != null && pcl.Contains("_isPlayer") && pcl.Contains("EnsureWalkAnimator()"), "ProceduralCharacter.LateUpdate guards the player and ensures the animator");

@@ -75,7 +75,24 @@ namespace UnityEngine
     public struct Quaternion
     {
         public float x, y, z, w;
+        public Vector3 euler;
         public static readonly Quaternion identity = new Quaternion { x = 0f, y = 0f, z = 0f, w = 1f };
+
+        /// <summary>HARNESS STUB: records the euler angles only (no real rotation math).</summary>
+        public static Quaternion Euler(float x, float y, float z)
+        {
+            return new Quaternion { x = 0f, y = 0f, z = 0f, w = 1f, euler = new Vector3(x, y, z) };
+        }
+    }
+
+    public enum PrimitiveType
+    {
+        Sphere = 0,
+        Capsule = 1,
+        Cylinder = 2,
+        Cube = 3,
+        Plane = 4,
+        Quad = 5
     }
 
     public enum RuntimeInitializeLoadType
@@ -278,6 +295,14 @@ namespace UnityEngine
             for (int i = 0; i < t.childCount; i++) CollectInChildren(t.GetChild(i), found, includeInactive);
         }
 
+        /// <summary>HARNESS STUB of GameObject.CreatePrimitive: a new object with a Renderer (no mesh, no collider).</summary>
+        public static GameObject CreatePrimitive(PrimitiveType type)
+        {
+            GameObject go = new GameObject(type.ToString() + "_Stub");
+            go.AddComponent<Renderer>();
+            return go;
+        }
+
         /// <summary>Stub of GameObject.Find: first registered scene object with that exact name.</summary>
         public static GameObject Find(string name)
         {
@@ -297,6 +322,7 @@ namespace UnityEngine
         public Quaternion rotation = Quaternion.identity;
         public Quaternion localRotation = Quaternion.identity;
         public Vector3 localScale = Vector3.one;
+        public Vector3 eulerAngles = Vector3.zero;
 
         private Transform _parent;
         private readonly List<Transform> _children = new List<Transform>();
@@ -334,6 +360,24 @@ namespace UnityEngine
 
         public GameObject gameObject { get { return owner; } }
         public Transform transform { get { return owner != null ? owner.transform : null; } }
+
+        public T GetComponent<T>() where T : Component
+        {
+            return owner != null ? owner.GetComponent<T>() : null;
+        }
+
+        public T GetComponentInChildren<T>(bool includeInactive) where T : Component
+        {
+            if (owner == null) return null;
+            T[] found = owner.GetComponentsInChildren<T>(includeInactive);
+            return found != null && found.Length > 0 ? found[0] : null;
+        }
+
+        public T[] GetComponentsInChildren<T>(bool includeInactive) where T : Component
+        {
+            if (owner == null) return new T[0];
+            return owner.GetComponentsInChildren<T>(includeInactive);
+        }
     }
 
     public class Behaviour : Component
@@ -353,6 +397,74 @@ namespace UnityEngine
     }
 
     public class Collider : Component
+    {
+        public bool enabled = true;
+    }
+
+    /// <summary>HARNESS STUB of Shader: Find records every requested name and returns a stub (or null when ReturnNull is set).</summary>
+    public class Shader : Object
+    {
+        public static readonly List<string> FindCalls = new List<string>();
+        public static bool ReturnNull;
+        public static bool ThrowOnFind;
+
+        public static Shader Find(string name)
+        {
+            FindCalls.Add(name ?? "");
+            if (ThrowOnFind) throw new Exception("Shader.Find simulated failure: " + name);
+            if (ReturnNull) return null;
+            return new Shader { name = name ?? "" };
+        }
+
+        public static void Clear()
+        {
+            FindCalls.Clear();
+            ReturnNull = false;
+            ThrowOnFind = false;
+        }
+    }
+
+    /// <summary>HARNESS STUB of Material: a runtime material with a property dictionary (HasProperty / SetColor / GetColor).</summary>
+    public class Material : Object
+    {
+        public readonly Dictionary<string, Color> Colors = new Dictionary<string, Color>();
+        public Shader shader;
+
+        public Material(Shader shader)
+        {
+            this.shader = shader;
+        }
+
+        public bool HasProperty(string name)
+        {
+            return name == "_BaseColor" || name == "_Color" || name == "_EmissionColor";
+        }
+
+        public void SetColor(string name, Color value)
+        {
+            Colors[name] = value;
+        }
+
+        public Color GetColor(string name)
+        {
+            Color c;
+            return Colors.TryGetValue(name, out c) ? c : new Color(0f, 0f, 0f, 0f);
+        }
+    }
+
+    /// <summary>HARNESS STUB of Renderer (lit by AmbientTownAtmosphere silhouette tests).</summary>
+    public class Renderer : Component
+    {
+        public Material sharedMaterial;
+        public Material material;
+    }
+
+    public class MeshRenderer : Renderer
+    {
+    }
+
+    /// <summary>HARNESS STUB of Light: only presence checks (AmbientTownAtmosphere must never add one; lamp lookup uses GetComponent&lt;Light&gt;).</summary>
+    public class Light : Behaviour
     {
     }
 
@@ -515,6 +627,12 @@ namespace UnityEngine.UI
 
 namespace Underlord.Gameplay
 {
+    /// <summary>HARNESS STUB of DayNightLightingRig (real: Scripts/Gameplay/Presentation/DayNightLightingRig.cs, needs URP/rendering). Only TimeOfDay01 is read by AmbientTownAtmosphere.</summary>
+    public class DayNightLightingRig : UnityEngine.MonoBehaviour
+    {
+        public float TimeOfDay01 = 0.30f;
+    }
+
     // MinigameDirector is NOT stubbed any more: the real Scripts/Gameplay/Minigames/MinigameDirector.cs
     // is compiled (BEE Core minigame engines come from Core/Sim/Minigames/*).
 

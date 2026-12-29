@@ -24,9 +24,14 @@ namespace Underlord.Gameplay.Characters
     ///   deterministic per-character phase offset <see cref="CharacterAnimRules.PhaseFor(int,int,string)"/>
     ///   (0.25 Hz): chest breath on the Model wrapper (+0.010 m limbless / +0.006 m with limbs, scaled by
     ///   1 - amplitude), Head bob +0.004 m, micro sway on the chest (pitch/roll/yaw <= 0.7 deg), the Head
-    ///   (<= 0.9 deg) and the arms (<= 2 deg). All idle terms are multiplied by (1 - amplitude), so at full
-    ///   walk amplitude the walk pose is exactly the old T-077 pose. The procedural fallback has no Model
-    ///   wrapper (the body mesh sits on the root): only its Head child is animated.
+    ///   (<= 0.9 deg) and the arms (<= 2 deg). On top of the breath the idle layer carries a slow seeded
+    ///   life term at 0.125 Hz (half the breath rate, phase-offset from it): a head roll (tilt) of
+    ///   +-2.5 deg (<see cref="CharacterAnimRules.HeadTiltOffset"/>) and a lateral torso weight shift of
+    ///   +-0.0035 m / +-0.5 deg roll (<see cref="CharacterAnimRules.TorsoShiftMeters"/> /
+    ///   <see cref="CharacterAnimRules.TorsoShiftDeg"/>) on the Model wrapper's local X. All idle terms
+    ///   are multiplied by (1 - amplitude), so at full walk amplitude the walk pose is exactly the old
+    ///   T-077 pose. The procedural fallback has no Model wrapper (the body mesh sits on the root): only
+    ///   its Head child is animated (breath bob + tilt).
     ///
     /// 3. LOOK-AT + GESTURES (additive on top of both layers) —
     ///   SetLookAtTarget(target, weight) / ClearLookAtTarget(): the Head turns toward the target's head
@@ -36,8 +41,9 @@ namespace Underlord.Gameplay.Characters
     ///   also takes up to +-20 deg of the yaw ("torso" turn), the Head carries the remainder; while walking
     ///   the torso yaw share is 0 so the body keeps facing the movement direction. Never touches the root.
     ///   PlayGesture(kind[, holdSeconds]) plays "sale" (right-hand offer + nod, 0.9 s), "talk" (head bob +
-    ///   both-arm emphasis beats, 0.8 s cycle), "nod" (0.6 s) or "wave" (right arm up + wave, 1.0 s) as an
-    ///   additive pose from <see cref="CharacterAnimRules.GesturePose(CharacterGesture,float)"/>; arms move
+    ///   both-arm emphasis beats, 0.8 s cycle), "nod" (0.6 s), "wave" (right arm up + wave, 1.0 s),
+    ///   "acknowledge" (short nod + head tilt, 0.55 s) or "react" (startle / flinch: head back/up, torso
+    ///   back, arm guard, 0.5 s) as an additive pose from <see cref="CharacterAnimRules.GesturePose(CharacterGesture,float)"/>; arms move
     ///   around the shoulder pivots (ArmR / ArmL) when the rig has them, otherwise only the head/torso part
     ///   plays. Holds loop the cycle for holdSeconds; re-triggering restarts; unknown kinds are ignored.
     ///   IsPlayingGesture / CurrentGesture report the state.
@@ -179,7 +185,7 @@ namespace Underlord.Gameplay.Characters
         /// <summary>True while a gesture is playing (one-shot cycle or hold window).</summary>
         public bool IsPlayingGesture { get { return _gesture != CharacterGesture.None; } }
 
-        /// <summary>Name of the gesture being played ("sale" / "talk" / "nod" / "wave"); empty when none. Static string, no allocation.</summary>
+        /// <summary>Name of the gesture being played ("sale" / "talk" / "nod" / "wave" / "acknowledge" / "react"); empty when none. Static string, no allocation.</summary>
         public string CurrentGesture { get { return _gestureName; } }
 
         /// <summary>Seconds elapsed in the current gesture cycle (0 when none).</summary>
@@ -383,7 +389,7 @@ namespace Underlord.Gameplay.Characters
             _lookWeight = 0f;
         }
 
-        /// <summary>Plays a gesture once: "sale" (0.9 s), "talk" (0.8 s), "nod" (0.6 s) or "wave" (1.0 s); case-insensitive. Returns false (ignored) for unknown names.</summary>
+        /// <summary>Plays a gesture once: "sale" (0.9 s), "talk" (0.8 s), "nod" (0.6 s), "wave" (1.0 s), "acknowledge" (0.55 s) or "react" (0.5 s); case-insensitive. Returns false (ignored) for unknown names.</summary>
         public bool PlayGesture(string kind)
         {
             return PlayGesture(kind, 0f);
@@ -570,6 +576,10 @@ namespace Underlord.Gameplay.Characters
             float headPitchIdle = CharacterAnimRules.HeadPitchDeg * idleW * Mathf.Sin(theta + CharacterAnimRules.HeadPitchPhase);
             float headRollIdle = CharacterAnimRules.HeadRollDeg * idleW * Mathf.Sin(theta + CharacterAnimRules.HeadRollPhase);
             float headYawIdle = CharacterAnimRules.HeadYawDeg * idleW * Mathf.Sin(theta + CharacterAnimRules.HeadYawPhase);
+            // slow idle life (0.125 Hz, phase-offset from the breath): seeded head tilt + lateral torso weight shift
+            float headTiltIdle = CharacterAnimRules.HeadTiltOffset(_time, _phaseOffset, idleW);
+            float torsoShift = CharacterAnimRules.TorsoShiftMeters(_time, _phaseOffset, idleW);
+            float torsoShiftRoll = CharacterAnimRules.TorsoShiftDeg(_time, _phaseOffset, idleW);
 
             // ---- look-at + gesture (additive) ----
             float lookW = _lookBlend;
@@ -589,7 +599,7 @@ namespace Underlord.Gameplay.Characters
                 _head.localRotation = _baseHeadRotation * Quaternion.Euler(
                     headPitchIdle + lookPitch + _gestureSample.HeadNodDeg,
                     headYawIdle + lookYawHead + _gestureSample.HeadYawDeg,
-                    headRollIdle + _gestureSample.HeadTiltDeg);
+                    headRollIdle + headTiltIdle + _gestureSample.HeadTiltDeg);
                 Vector3 headPos = _baseHeadPosition;
                 headPos.y += headBob;
                 _head.localPosition = headPos;
@@ -599,12 +609,13 @@ namespace Underlord.Gameplay.Characters
             {
                 float bob = BobMeters * amp * (0.5f - 0.5f * Mathf.Cos(2f * _phase));
                 Vector3 rootPos = _baseRootPosition;
+                rootPos.x += torsoShift;
                 rootPos.y += bob + breath + _gestureSample.LiftMeters;
                 _modelRoot.localPosition = rootPos;
                 _modelRoot.localRotation = _baseRootRotation * Quaternion.Euler(
                     LeanDegrees * amp + chestPitch + _gestureSample.TorsoLeanDeg,
                     chestYaw + lookTorsoTurn + _gestureSample.TorsoYawDeg,
-                    chestRoll);
+                    chestRoll + torsoShiftRoll);
             }
         }
 

@@ -30,10 +30,9 @@ namespace Underlord.Gameplay
     ///            out"); stopped when neither holds or on Leave. Re-checked on every state
     ///            change and polled at strobePollSec (0.5 s) while patrolling - never per frame
     ///            work beyond the poll check. The emitter dies with the cop (child of transform).
-    ///   VFX_StreetDustMotes - ambient dressing: attached once per lamp to the scene transforms
-    ///            named Lamp_Street_1 .. Lamp_Street_4 when the game is active (bounded retries
-    ///            while the scene loads; skipped when the lamp already carries the emitter). The
-    ///            emitter is a child of the lamp, so it dies with the lamp - no leak.
+    /// (The ambient street-lamp dust dressing moved out of this brain into
+    /// CityRuntimeBinder.EnsureAmbientTown - one attach per lamp head when the gameplay scene
+    /// becomes active, independent of how many cops are pooled or spawned.)
     /// </summary>
     public sealed class CopBrain : NpcBrain
     {
@@ -69,12 +68,9 @@ namespace Underlord.Gameplay
         private bool _leaveReached;
         private bool _leaveUnreachable;
 
-        // VFX state: strobe instance (child of this transform) + bounded street-dust dressing.
+        // VFX state: strobe instance (child of this transform).
         private GameObject _strobe;
         private float _nextStrobePoll;
-        private bool _dustSettled;
-        private float _nextDustPoll;
-        private int _dustAttempts;
 
         /// <summary>Raised once when a Leaving cop reaches its exit (or cannot walk) and should be pooled.</summary>
         public event Action<CopBrain> LeaveCompleted;
@@ -293,7 +289,7 @@ namespace Underlord.Gameplay
 
         // ------------------------------------------------------------------ VFX (presentation only)
 
-        /// <summary>Throttled VFX upkeep: strobe wanted-state poll + one-time street dust dressing.</summary>
+        /// <summary>Throttled VFX upkeep: strobe wanted-state poll (0.5 s cadence, never per frame).</summary>
         private void TickPresentationFx()
         {
             float now = Time.time;
@@ -301,10 +297,6 @@ namespace Underlord.Gameplay
             {
                 _nextStrobePoll = now + (strobePollSec > 0f ? strobePollSec : 0.5f);
                 UpdateStrobe();
-            }
-            if (!_dustSettled && now >= _nextDustPoll)
-            {
-                TryAttachStreetDustMotes();
             }
         }
 
@@ -338,33 +330,6 @@ namespace Underlord.Gameplay
             GameObject fx = _strobe;
             _strobe = null;
             VfxSpawner.Stop(fx);
-        }
-
-        /// <summary>
-        /// One-time ambient dressing: a looping VFX_StreetDustMotes child on each Lamp_Street_1..4
-        /// once the game is active. Bounded retries (5 one-second polls) while the scene / game
-        /// is still loading, then it settles; skipped when another cop already dressed the lamp.
-        /// </summary>
-        private void TryAttachStreetDustMotes()
-        {
-            float now = Time.time;
-            _nextDustPoll = now + 1f;
-            if (!InvestigationProbe.GameActive())
-            {
-                _dustAttempts++;
-                if (_dustAttempts >= 5) _dustSettled = true;
-                return;
-            }
-            _dustSettled = true;
-            for (int i = 1; i <= 4; i++)
-            {
-                GameObject lamp = GameObject.Find("Lamp_Street_" + i);
-                if (lamp == null) continue;
-                Transform lampTransform = lamp.transform;
-                if (lampTransform == null) continue;
-                if (lampTransform.Find("VFX_StreetDustMotes") != null) continue;
-                VfxSpawner.Attach("VFX_StreetDustMotes", lampTransform, Vector3.zero, 1f, 0f);
-            }
         }
 
         private static int ClampIndex(int index, int count)

@@ -11,8 +11,12 @@ namespace Underlord.Gameplay.Characters.Nameplates
     ///     No viewer -> hidden immediately. Never shows for the player's own body (viewer inside the character's hierarchy,
     ///     or the character is/inside playerOverride).
     ///   - distance: 3D distance in metres from the viewer position to the head anchor (or the character root + heightAboveRootMeters).
-    ///   - opacity: NameplateVisibility.Opacity01(distance, full, show) -> 1 inside 4 m, linear fade to 0 at 6 m, hidden beyond.
-    ///     onlyWhenPlayerClose = false forces opacity 1 while a viewer exists.
+    ///   - opacity / scale: NameplateStyle.Evaluate(distance, full, show) -> eased curve: crisp fade-in over the first
+    ///     0.6 m inside the show edge (to a 0.55 plateau), settles to 1 over the last 1.2 m before full opacity;
+    ///     0 at/beyond 6 m (hidden); world scale eases 0.92 -> 1.0 approaching the full-opacity band.
+    ///     onlyWhenPlayerClose = false forces opacity 1 and scale 1 while a viewer exists.
+    ///   - role accent: SetRole(NameplateRole) / NameplateAttacher -> thin underline bar (child "Accent", built lazily
+    ///     only when a role is known; Default = no bar) in the role family colour; same alpha fade as the name.
     ///   - look: legacy TextMesh renderer (no TextMeshPro), cream text + dark drop-shadow copy built in code when no
     ///     label is wired. TextMesh reads correctly when its local +Z points away from the viewer, so the billboard is
     ///     Quaternion.Euler(pitch, yaw, 0) with forward = normalize(anchor - viewer), pitch clamped to +/-maxPitchDegrees
@@ -62,6 +66,24 @@ namespace Underlord.Gameplay.Characters.Nameplates
         private Renderer _labelRenderer;
         private Renderer _outlineRenderer;
         private bool _outlineActive;
+        private float _easeScale = 1f;
+
+        // ---- role accent (thin underline bar, built lazily when a role is known) ----
+        private const int AccentSortingOrder = -2;
+        private NameplateRole _role = NameplateRole.Default;
+        private bool _accentVisible;
+        private float _accentWidth;
+        private float _accentHeight;
+        private GameObject _accentObject;
+        private Transform _accentTransform;
+        private MeshFilter _accentFilter;
+        private MeshRenderer _accentRenderer;
+        private Mesh _accentMesh;
+        private Material _accentMaterial;
+        private Texture2D _accentTexture;
+        private bool _accentColourApplied;
+        private float _appliedAccentAlpha = -1f;
+        private NameplateRole _accentAppliedRole = NameplateRole.Default;
 
         private bool _hasLastAngles;
         private float _lastYaw;
@@ -91,8 +113,20 @@ namespace Underlord.Gameplay.Characters.Nameplates
         /// <summary>True while the label is being drawn (renderers on, opacity &gt; 0, text non-empty, viewer present).</summary>
         public bool IsVisible { get { return _visible; } }
 
-        /// <summary>Current opacity 0..1 (0 while hidden).</summary>
+        /// <summary>Current opacity 0..1 (0 while hidden), eased by NameplateStyle.Evaluate.</summary>
         public float Opacity { get { return _opacity; } }
+
+        /// <summary>Current eased world scale multiplier (0.92..1.0) from the last evaluation.</summary>
+        public float OpacityScale { get { return _easeScale; } }
+
+        /// <summary>Role family for the thin accent bar (Default = no bar).</summary>
+        public NameplateRole Role { get { return _role; } }
+
+        /// <summary>Accent colour for the current role (parchment for Default).</summary>
+        public NameplateAccent Accent { get { return NameplateStyle.AccentFor(_role); } }
+
+        /// <summary>True while the accent bar ("Accent" child) is actually drawn.</summary>
+        public bool AccentVisible { get { return _accentVisible; } }
 
         /// <summary>Last evaluated 3D distance in metres from the viewer to the head anchor; +infinity while there is no viewer.</summary>
         public float DistanceToViewer { get { return _distance; } }
@@ -182,7 +216,33 @@ namespace Underlord.Gameplay.Characters.Nameplates
         public void Rebuild()
         {
             EnsureBuilt();
+            if (HasAccentRole()) EnsureAccentBar();
+            UpdateAccentGeometry();
+            _accentColourApplied = false;
             Evaluate();
+        }
+
+        /// <summary>
+        /// Set the role family for the thin accent bar (AAA Wave 3). Default removes the bar (hidden, not destroyed,
+        /// so re-roling is allocation-free); the first non-default role builds the "Accent" child lazily, once.
+        /// </summary>
+        public void SetRole(NameplateRole role)
+        {
+            if (_role == role) return;
+            _role = role;
+            if (_built)
+            {
+                if (HasAccentRole()) EnsureAccentBar();
+                UpdateAccentGeometry();
+                _accentColourApplied = false;
+                _appliedAccentAlpha = -1f;
+                Evaluate();
+            }
+        }
+
+        private bool HasAccentRole()
+        {
+            return _role != NameplateRole.Default && settings != null && settings.accentEnabled;
         }
 
         /// <summary>Character root used for the own-body guard, fallback height and scale compensation.</summary>
@@ -214,12 +274,29 @@ namespace Underlord.Gameplay.Characters.Nameplates
             _opacity = 0f;
             _coloursApplied = false;
             _appliedOpacity = -1f;
+            _accentVisible = false;
+            _accentColourApplied = false;
+            _appliedAccentAlpha = -1f;
             _hasLastAngles = false;
             if (_renderersOn)
             {
                 _renderersOn = false;
                 SetRenderersEnabled(false);
             }
+            else if (_accentRenderer != null && _accentRenderer.enabled)
+            {
+                _accentRenderer.enabled = false;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_accentMaterial != null) Destroy(_accentMaterial);
+            if (_accentTexture != null) Destroy(_accentTexture);
+            if (_accentMesh != null) Destroy(_accentMesh);
+            _accentMaterial = null;
+            _accentTexture = null;
+            _accentMesh = null;
         }
 
         private void LateUpdate()
@@ -260,6 +337,9 @@ namespace Underlord.Gameplay.Characters.Nameplates
 
             label.text = _text;
             if (outlineLabel != null) outlineLabel.text = _text;
+
+            if (HasAccentRole()) EnsureAccentBar();
+            UpdateAccentGeometry();
 
             // ConfigureLabel reset the text alpha to 0. Turn the renderers on here (alpha 0 = invisible) so the
             // state is consistent; Evaluate() then either disables them or paints the fade colour in.
@@ -330,6 +410,134 @@ namespace Underlord.Gameplay.Characters.Nameplates
             return f;
         }
 
+        // ---- role accent bar (built lazily, once, only when a role is known) ----
+
+        private void EnsureAccentBar()
+        {
+            if (_accentObject != null) return;
+            if (!HasAccentRole()) return;
+            if (_accentMaterial == null) _accentMaterial = CreateAccentMaterial();
+            if (_accentMaterial == null) return;   // no usable shader: the name still shows, no bar
+
+            GameObject go = new GameObject("Accent");
+            if (settings.labelLayer >= 0) go.layer = settings.labelLayer;
+            _accentObject = go;
+            _accentTransform = go.transform;
+            _accentTransform.SetParent(transform, false);
+            _accentFilter = go.AddComponent<MeshFilter>();
+            _accentRenderer = go.AddComponent<MeshRenderer>();
+            _accentMesh = new Mesh();
+            _accentMesh.name = "CharacterNameplateAccent";
+            _accentFilter.sharedMesh = _accentMesh;
+            _accentRenderer.sharedMaterial = _accentMaterial;
+            _accentRenderer.sortingOrder = AccentSortingOrder;
+            _accentRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _accentRenderer.receiveShadows = false;
+            _accentRenderer.enabled = false;
+            _accentWidth = 0f;
+            _accentHeight = 0f;
+            _accentColourApplied = false;
+            _appliedAccentAlpha = -1f;
+            _accentAppliedRole = _role;
+        }
+
+        private Material CreateAccentMaterial()
+        {
+            // Accent bar: same depth behaviour as the legacy TextMesh label (no overlay shader here) — a small
+            // unlit transparent tinted quad. Sprites/Default multiplies texture × vertex colour × _Color.
+            Shader shader = null;
+            try { shader = Shader.Find("Sprites/Default"); } catch (Exception) { shader = null; }
+            if (shader == null) { try { shader = Shader.Find("Unlit/Transparent"); } catch (Exception) { shader = null; } }
+            if (shader == null) { try { shader = Shader.Find("UI/Default"); } catch (Exception) { shader = null; } }
+            if (shader == null) return null;
+
+            _accentTexture = BuildWhiteTexture();
+            Material m = new Material(shader);
+            m.name = "CharacterNameplateAccent";
+            if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", _accentTexture);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
+            return m;
+        }
+
+        private static Texture2D BuildWhiteTexture()
+        {
+            Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            tex.name = "CharacterNameplateAccentWhite";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] pixels = { Color.white, Color.white, Color.white, Color.white };
+            tex.SetPixels(pixels);
+            tex.Apply(false, true);
+            return tex;
+        }
+
+        /// <summary>
+        /// Position/size the accent bar directly under the name line box. Runs on build / text / role / Rebuild
+        /// only — never per frame; the mesh is rebuilt only when its width actually changes.
+        /// </summary>
+        private void UpdateAccentGeometry()
+        {
+            if (_accentObject == null) return;
+            float h = settings.accentHeightMeters;
+            if (float.IsNaN(h) || float.IsInfinity(h) || h <= 0f) h = NameplateSettings.DefaultAccentHeightMeters;
+            float gap = settings.accentGapMeters;
+            if (float.IsNaN(gap) || float.IsInfinity(gap) || gap < 0f) gap = NameplateSettings.DefaultAccentGapMeters;
+
+            float fontSize = settings.fontSize > 0 ? settings.fontSize : NameplateSettings.DefaultFontSize;
+            float charSize = settings.characterSize > 0f && !float.IsNaN(settings.characterSize) && !float.IsInfinity(settings.characterSize)
+                ? settings.characterSize : NameplateSettings.DefaultCharacterSize;
+            float lineH = MeasureLabelSize(true, fontSize * charSize * 0.13f);
+            float lineW = MeasureLabelSize(false,
+                NameplateStyle.AccentWidthForChars(_text.Length, settings.fontSize, settings.characterSize));
+            if (lineW <= 0f) lineW = NameplateStyle.AccentWidthForChars(_text.Length, settings.fontSize, settings.characterSize);
+            float w = NameplateStyle.AccentWidth(lineW);
+            float y = NameplateStyle.AccentCenterY(-lineH * 0.5f, gap, h);
+            Vector3 place = new Vector3(0f, y, 0f);
+            if (_accentTransform.localPosition != place) _accentTransform.localPosition = place;
+            if (Mathf.Abs(w - _accentWidth) > 0.0005f || Mathf.Abs(h - _accentHeight) > 0.0005f || _accentMesh.vertexCount == 0)
+            {
+                _accentWidth = w;
+                _accentHeight = h;
+                BuildBarMesh(_accentMesh, w, h);
+            }
+        }
+
+        private float MeasureLabelSize(bool height, float fallback)
+        {
+            if (label != null)
+            {
+                MeshFilter mf = label.GetComponent<MeshFilter>();
+                if (mf != null && mf.sharedMesh != null)
+                {
+                    Bounds b = mf.sharedMesh.bounds;
+                    float v = height ? b.size.y : b.size.x;
+                    if (height ? (v > 0.005f && v < 5f && !float.IsNaN(v)) : (v > 0.001f && v < 100f && !float.IsNaN(v))) return v;
+                }
+            }
+            return fallback;
+        }
+
+        private static void BuildBarMesh(Mesh mesh, float widthMeters, float heightMeters)
+        {
+            if (mesh == null) return;
+            float halfW = widthMeters * 0.5f;
+            float halfH = heightMeters * 0.5f;
+            mesh.Clear();
+            mesh.name = "CharacterNameplateAccent";
+            mesh.vertices = new[]
+            {
+                new Vector3(-halfW, -halfH, 0f), new Vector3(halfW, -halfH, 0f),
+                new Vector3(halfW, halfH, 0f), new Vector3(-halfW, halfH, 0f)
+            };
+            mesh.uv = new[]
+            {
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f)
+            };
+            // No vertex-colour channel: Unity treats a colourless mesh as white, so the tint lives in _Color only.
+            mesh.triangles = new[] { 0, 3, 1, 1, 3, 2 };   // normal -Z: faces the viewer
+            mesh.RecalculateBounds();
+        }
+
         // ---- text ----
 
         private bool SetTextInternal(string displayName)
@@ -340,6 +548,7 @@ namespace Underlord.Gameplay.Characters.Nameplates
             _hasText = text.Length > 0;
             if (label != null) label.text = text;
             if (outlineLabel != null) outlineLabel.text = text;
+            UpdateAccentGeometry();
             return true;
         }
 
@@ -371,14 +580,25 @@ namespace Underlord.Gameplay.Characters.Nameplates
                 return;
             }
 
-            float opacity = s.onlyWhenPlayerClose
-                ? NameplateVisibility.Opacity01(distance, s.fullOpacityDistanceMeters, s.showDistanceMeters)
-                : 1f;
+            float opacity;
+            float easeScale;
+            if (s.onlyWhenPlayerClose)
+            {
+                NameplatePresentation pres = NameplateStyle.Evaluate(distance, s.fullOpacityDistanceMeters, s.showDistanceMeters);
+                opacity = pres.Alpha;
+                easeScale = pres.Scale;
+            }
+            else
+            {
+                opacity = 1f;
+                easeScale = 1f;
+            }
             if (opacity <= 0f)
             {
                 HideNow(distance);
                 return;
             }
+            _easeScale = easeScale;
 
             if (s.maxViewAngleDegrees > 0f)
             {
@@ -401,10 +621,16 @@ namespace Underlord.Gameplay.Characters.Nameplates
 
             _opacity = opacity;
             _visible = true;
+            bool accentOn = HasAccentRole() && _accentObject != null && _accentMaterial != null;
+            _accentVisible = accentOn;
             if (!_renderersOn)
             {
                 _renderersOn = true;
                 SetRenderersEnabled(true);
+            }
+            else if (_accentRenderer != null && _accentRenderer.enabled != accentOn)
+            {
+                _accentRenderer.enabled = accentOn;
             }
             ApplyOpacity(opacity, s);
             PlaceAndBillboard(anchorPos, viewerPos, dx, dz, s);
@@ -415,30 +641,58 @@ namespace Underlord.Gameplay.Characters.Nameplates
             _distance = distance;
             _opacity = 0f;
             _visible = false;
+            _accentVisible = false;
             if (_renderersOn)
             {
                 _renderersOn = false;
                 SetRenderersEnabled(false);
             }
+            else if (_accentRenderer != null && _accentRenderer.enabled)
+            {
+                _accentRenderer.enabled = false;
+            }
         }
 
         private void ApplyOpacity(float opacity, NameplateSettings s)
         {
-            if (_coloursApplied && Mathf.Abs(opacity - _appliedOpacity) < OpacityWriteEpsilon) return;
-            if (label != null)
+            bool labelChanged = !_coloursApplied || Mathf.Abs(opacity - _appliedOpacity) >= OpacityWriteEpsilon;
+            if (labelChanged)
             {
-                Color c = s.textColor;
-                c.a = s.textColor.a * opacity;
-                label.color = c;
+                if (label != null)
+                {
+                    Color c = s.textColor;
+                    c.a = s.textColor.a * opacity;
+                    label.color = c;
+                }
+                if (_outlineActive && outlineLabel != null)
+                {
+                    Color o = s.outlineColor;
+                    o.a = s.outlineColor.a * opacity;
+                    outlineLabel.color = o;
+                }
+                _appliedOpacity = opacity;
+                _coloursApplied = true;
             }
-            if (_outlineActive && outlineLabel != null)
+
+            if (_accentVisible && _accentRenderer != null && _accentMaterial != null &&
+                (!_accentColourApplied || _accentAppliedRole != _role || Mathf.Abs(opacity - _appliedAccentAlpha) >= OpacityWriteEpsilon))
             {
-                Color o = s.outlineColor;
-                o.a = s.outlineColor.a * opacity;
-                outlineLabel.color = o;
+                float accentOpacity = s.accentOpacity;
+                if (float.IsNaN(accentOpacity) || float.IsInfinity(accentOpacity) || accentOpacity < 0f) accentOpacity = NameplateStyle.AccentMaxOpacity;
+                else if (accentOpacity > 1f) accentOpacity = 1f;
+                Color ac = AccentColor(_role);
+                ac.a = opacity * accentOpacity;
+                if (_accentMaterial.HasProperty("_Color")) _accentMaterial.SetColor("_Color", ac);
+                _accentAppliedRole = _role;
+                _appliedAccentAlpha = opacity;
+                _accentColourApplied = true;
             }
-            _appliedOpacity = opacity;
-            _coloursApplied = true;
+        }
+
+        private static Color AccentColor(NameplateRole role)
+        {
+            NameplateAccent a = NameplateStyle.AccentFor(role);
+            return new Color(a.R, a.G, a.B, a.A);
         }
 
         private void PlaceAndBillboard(Vector3 anchorPos, Vector3 viewerPos, float dx, float dz, NameplateSettings s)
@@ -465,17 +719,21 @@ namespace Underlord.Gameplay.Characters.Nameplates
                 _hasLastAngles = true;
             }
 
-            // Keep the label's world size constant even when the character root is scaled (exact for uniform scale).
+            // Keep the label's world size constant even when the character root is scaled (exact for uniform scale),
+            // multiplied by the eased proximity scale (0.92 -> 1.0 over the fade band).
             float labelScale = s.labelScale;
             if (!(labelScale > 0f) || float.IsInfinity(labelScale)) labelScale = NameplateSettings.DefaultLabelScale;
+            float ease = _easeScale;
+            if (!(ease > 0f) || float.IsNaN(ease) || float.IsInfinity(ease)) ease = 1f;
+            float effectiveScale = labelScale * ease;
             Transform parent = t.parent;
             Vector3 parentScale = parent != null ? parent.lossyScale : Vector3.one;
-            if (!_hasLastParentScale || parentScale != _lastParentScale || labelScale != _lastLabelScale)
+            if (!_hasLastParentScale || parentScale != _lastParentScale || effectiveScale != _lastLabelScale)
             {
                 _lastParentScale = parentScale;
-                _lastLabelScale = labelScale;
+                _lastLabelScale = effectiveScale;
                 _hasLastParentScale = true;
-                ApplyConstantWorldScale(parentScale, labelScale);
+                ApplyConstantWorldScale(parentScale, effectiveScale);
             }
         }
 
@@ -588,6 +846,7 @@ namespace Underlord.Gameplay.Characters.Nameplates
         {
             if (_labelRenderer != null) _labelRenderer.enabled = on;
             if (_outlineRenderer != null) _outlineRenderer.enabled = on && _outlineActive;
+            if (_accentRenderer != null) _accentRenderer.enabled = on && _accentVisible && _accentMaterial != null;
         }
     }
 }

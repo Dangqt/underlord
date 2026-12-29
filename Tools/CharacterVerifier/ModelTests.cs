@@ -968,10 +968,11 @@ namespace Underlord.CharacterVerifier
             Check.Equal(phaseBefore, walk.Phase, "limb-less model: no walk phase advance");
             float breathDy = walk.ModelRoot.localPosition.y - posBefore.y;
             Check.InRange(Math.Abs(breathDy), 0f, CharacterAnimRules.ChestBreathMeters + 1e-4f, "limb-less model: Model y moves only by the bounded idle breathing");
-            Check.InRange(Math.Abs(walk.ModelRoot.localPosition.x - posBefore.x), 0f, 1e-5f, "idle breathing is vertical (x)");
+            // (alive-NPC idle life: lateral weight shift lives on local X, bounded by TorsoSwayMeters = 0.0035 m)
+            Check.InRange(Math.Abs(walk.ModelRoot.localPosition.x - posBefore.x), 0f, CharacterAnimRules.TorsoSwayMeters + 1e-5f, "idle lateral weight shift stays inside +-0.35 cm (x)");
             Check.InRange(Math.Abs(walk.ModelRoot.localPosition.z - posBefore.z), 0f, 1e-5f, "idle breathing is vertical (z)");
             Check.True(Quaternion.Angle(walk.ModelRoot.localRotation, rotBefore) > 0f || Math.Abs(breathDy) > 0f || walk.HeadTransform.localPosition.y != headPosBefore.y, "idle layer is alive on the limb-less model");
-            Check.InRange(Quaternion.Angle(walk.ModelRoot.localRotation, rotBefore), 0f, 1.5f, "no 3.5 deg walk lean on a limb-less model (micro sway only)");
+            Check.InRange(Quaternion.Angle(walk.ModelRoot.localRotation, rotBefore), 0f, 1.8f, "no 3.5 deg walk lean on a limb-less model (micro sway + <= 0.5 deg weight-shift roll only)");
             Check.InRange(Math.Abs(walk.HeadTransform.localPosition.y - headPosBefore.y), 0f, CharacterAnimRules.HeadBobMeters + 1e-4f, "Head bob stays within its 4 mm budget");
 
             // -> CustomerB (4 limbs again): reconfigured on the same component

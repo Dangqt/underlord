@@ -327,21 +327,25 @@ namespace Underlord.CharacterVerifier
             float chestPitch = CharacterAnimRules.ChestPitchDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.ChestPitchPhase);
             float chestRoll = CharacterAnimRules.ChestRollDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.ChestRollPhase);
             float chestYaw = CharacterAnimRules.ChestYawDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.ChestYawPhase);
+            // slow idle life at partial amplitude (scaled by the same idleW = 1 - amplitude)
+            float shiftRoll = CharacterAnimRules.TorsoShiftDeg(0.05f, 0f, idleW);
+            float shiftX = CharacterAnimRules.TorsoShiftMeters(0.05f, 0f, idleW);
+            float headTilt = CharacterAnimRules.HeadTiltOffset(0.05f, 0f, idleW);
 
             AngleNear(rig.legL.localRotation, baseLegL * Quaternion.Euler(swing, 0f, 0f), 0.1f, "LegL = rest rotation * swing");
             AngleNear(rig.armR.localRotation, baseArmR * Quaternion.Euler(swing * 0.65f - idleArm, 0f, idleArmOut), 0.1f, "ArmR = rest rotation * (walk swing + idle sway)");
-            AngleNear(rig.model.localRotation, baseModelRot * Quaternion.Euler(3.5f * amp + chestPitch, chestYaw, chestRoll), 0.15f, "Model rotation = rest * (lean + chest sway)");
+            AngleNear(rig.model.localRotation, baseModelRot * Quaternion.Euler(3.5f * amp + chestPitch, chestYaw, chestRoll + shiftRoll), 0.15f, "Model rotation = rest * (lean + chest sway + weight-shift roll)");
 
             double bob = 0.035 * amp * (0.5 - 0.5 * Math.Cos(2.0 * phase));
             float breath = CharacterAnimRules.BreathOffset(0.05f, 0f, CharacterAnimRules.LimbedChestBreathMeters) * idleW;
-            NearVec(rig.model.localPosition, baseModelPos + new Vector3(0f, (float)bob + breath, 0f), 2e-4f, "Model position = rest + bob + limb-rig breath");
+            NearVec(rig.model.localPosition, baseModelPos + new Vector3(shiftX, (float)bob + breath, 0f), 2e-4f, "Model position = rest + bob + limb-rig breath + lateral weight shift");
             Transform head = CharacterWalkAnimator.FindDeep(rig.model, "Head");
             float headBob = CharacterAnimRules.HeadBobMeters * idleW * (float)Math.Sin(theta + CharacterAnimRules.HeadBobLag);
             Near(head.localPosition.y, 1.40f + headBob, 1e-4f, "Head y = rest + idle head bob");
             AngleNear(head.localRotation, Quaternion.Euler(
                 CharacterAnimRules.HeadPitchDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.HeadPitchPhase),
                 CharacterAnimRules.HeadYawDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.HeadYawPhase),
-                CharacterAnimRules.HeadRollDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.HeadRollPhase)), 0.1f, "Head micro sway at partial amplitude");
+                CharacterAnimRules.HeadRollDeg * idleW * (float)Math.Sin(theta + CharacterAnimRules.HeadRollPhase) + headTilt), 0.1f, "Head micro sway + slow tilt at partial amplitude");
 
             rig.animator.ResetPose();
             AngleNear(rig.legL.localRotation, baseLegL, 0.01f, "ResetPose restores the non-identity LegL rest rotation");
@@ -390,12 +394,24 @@ namespace Underlord.CharacterVerifier
             AngleNear(rig.armL.localRotation, Quaternion.Euler(CharacterAnimRules.ArmIdleSwayDeg * sinLag, 0f, -CharacterAnimRules.ArmIdleOutDeg * sinLag), 0.05f, "ArmL idle sway (no walk swing when idle)");
             AngleNear(rig.armR.localRotation, Quaternion.Euler(-CharacterAnimRules.ArmIdleSwayDeg * sinLag, 0f, CharacterAnimRules.ArmIdleOutDeg * sinLag), 0.05f, "ArmR idle sway (no walk swing when idle)");
             Check.InRange(Quaternion.Angle(rig.armL.localRotation, rig.armR.localRotation), 0f, 4.5f, "idle arm sway stays within +-2 deg per arm (<= ~4.3 deg between the arms)");
-            // chest: micro sway only (no 3.5 deg walk lean)
-            Check.InRange(Quaternion.Angle(rig.model.localRotation, baseRot), 0f, 1.2f, "idle chest sway is micro (<= ~1 deg), no walk lean");
-            // head: bob + micro rotation
+            // chest: micro sway + slow weight-shift roll only (no 3.5 deg walk lean)
+            float expectedT0 = 0.4f; // 8 steps * 0.05 s
+            float chestPitch0 = CharacterAnimRules.ChestPitchDeg * (float)Math.Sin(CharacterAnimRules.BreathOmega * expectedT0 + CharacterAnimRules.ChestPitchPhase);
+            float chestYaw0 = CharacterAnimRules.ChestYawDeg * (float)Math.Sin(CharacterAnimRules.BreathOmega * expectedT0 + CharacterAnimRules.ChestYawPhase);
+            float chestRoll0 = CharacterAnimRules.ChestRollDeg * (float)Math.Sin(CharacterAnimRules.BreathOmega * expectedT0 + CharacterAnimRules.ChestRollPhase);
+            Quaternion expectedChest = Quaternion.Euler(chestPitch0, chestYaw0, chestRoll0 + CharacterAnimRules.TorsoShiftDeg(expectedT0, 0f, 1f));
+            AngleNear(rig.model.localRotation, baseRot * expectedChest, 0.1f, "idle chest sway + weight-shift roll follow the rules");
+            Check.InRange(Quaternion.Angle(rig.model.localRotation, baseRot), 0f, 1.8f, "idle torso motion stays micro (breath sway <= ~1 deg + <= 0.5 deg weight-shift roll), no walk lean");
+            // head: bob + micro rotation + slow tilt (0.125 Hz, +-2.5 deg)
             float expectedHeadBob = CharacterAnimRules.HeadBobMeters * (float)Math.Sin(theta + CharacterAnimRules.HeadBobLag);
             Near(head.localPosition.y, 1.40f + expectedHeadBob, 1e-4f, "idle head bob = +-0.004 m, lagging the chest");
-            Check.InRange(Quaternion.Angle(Quaternion.identity, head.localRotation), 0.01f, 1.7f, "idle head micro sway in (0, ~1.6] deg");
+            float headRoll0 = CharacterAnimRules.HeadRollDeg * (float)Math.Sin(CharacterAnimRules.BreathOmega * expectedT0 + CharacterAnimRules.HeadRollPhase);
+            Quaternion expectedHead0 = Quaternion.Euler(
+                CharacterAnimRules.HeadPitchDeg * (float)Math.Sin(CharacterAnimRules.BreathOmega * expectedT0 + CharacterAnimRules.HeadPitchPhase),
+                CharacterAnimRules.HeadYawDeg * (float)Math.Sin(CharacterAnimRules.BreathOmega * expectedT0 + CharacterAnimRules.HeadYawPhase),
+                headRoll0 + CharacterAnimRules.HeadTiltOffset(expectedT0, 0f, 1f));
+            AngleNear(head.localRotation, expectedHead0, 0.1f, "idle head micro sway + slow tilt follow the rules");
+            Check.InRange(Quaternion.Angle(Quaternion.identity, head.localRotation), 0.01f, 4.0f, "idle head motion = micro sway + <= 2.5 deg tilt (<= ~3.5 deg combined)");
             Check.InRange(CharacterAnimRules.HeadBobMeters, 0.0035f, 0.0045f, "head bob amplitude 0.4 cm");
 
             // breath moves over time, stays within +-0.006 m (limb rig); head bob within +-0.004 m
@@ -416,8 +432,11 @@ namespace Underlord.CharacterVerifier
             Check.InRange(peak, 0.0055f, 0.00601f, "limb-rig idle breath peak == 0.006 m");
             Check.InRange(headPeak, 0.0037f, 0.00401f, "head bob peak == 0.004 m");
             Check.InRange(armPeak, 3.9f, 4.4f, "idle arm sway peak ~ 4.3 deg between the arms (2 deg sway + 0.8 deg out each)");
-            Near(rig.model.localPosition.x, basePos.x, 1e-6f, "breath is purely vertical (x)");
-            Near(rig.model.localPosition.z, basePos.z, 1e-6f, "breath is purely vertical (z)");
+            // lateral weight shift (local X, +-0.0035 m at 0.125 Hz) rides on the vertical breath
+            float tEnd = 0.45f + 120 * 0.05f;
+            Near(rig.model.localPosition.x - basePos.x, CharacterAnimRules.TorsoShiftMeters(tEnd, 0f, 1f), 1e-4f, "idle lateral weight shift = TorsoShiftMeters(t, 0, 1) (<= 0.0035 m)");
+            Check.InRange(Math.Abs(rig.model.localPosition.x - basePos.x), 0f, CharacterAnimRules.TorsoSwayMeters + 1e-5f, "lateral weight shift stays inside +-0.35 cm");
+            Near(rig.model.localPosition.z, basePos.z, 1e-6f, "no forward/back drift (z)");
 
             // breathing only when amplitude is below 1: half-ramped -> bob and breath mixed
             Rig half = MakeRig(true, true, true);
@@ -457,12 +476,14 @@ namespace Underlord.CharacterVerifier
             Check.Equal(0f, none.animator.Phase, "no phase advance without limbs");
             Check.Equal(0f, none.animator.Amplitude, "no amplitude without limbs");
             Check.Equal(0f, none.animator.CurrentSpeed, "no speed tracking without limbs");
-            Near(none.model.localPosition.x, baseModelPos.x, 1e-6f, "idle breathing is purely vertical (x)");
-            Near(none.model.localPosition.z, baseModelPos.z, 1e-6f, "idle breathing is purely vertical (z)");
+            float t2 = 40 * 0.05f;
+            Near(none.model.localPosition.x - baseModelPos.x, CharacterAnimRules.TorsoShiftMeters(t2, 0f, 1f), 1e-4f, "limbless idle lateral weight shift = TorsoShiftMeters(t, 0, 1) (local X, <= 0.0035 m)");
+            Check.InRange(Math.Abs(none.model.localPosition.x - baseModelPos.x), 0f, CharacterAnimRules.TorsoSwayMeters + 1e-5f, "lateral weight shift stays inside +-0.35 cm");
+            Near(none.model.localPosition.z, baseModelPos.z, 1e-6f, "no forward/back drift (z)");
             Check.InRange(peakRoot, 0.006f, CharacterAnimRules.ChestBreathMeters + 1e-4f, "limbless Model wrapper breathes at the chest breath budget (0.010 m)");
             Check.InRange(peakHead, 0.002f, CharacterAnimRules.HeadBobMeters + 1e-4f, "Head bobs within its 4 mm budget");
-            Check.InRange(Quaternion.Angle(baseModelRot, none.model.localRotation), 0.01f, 1.5f, "limbless chest sways gently (micro rotation)");
-            Check.InRange(Quaternion.Angle(headRot, head.localRotation), 0.01f, 1.8f, "Head micro sway on the limbless rig");
+            Check.InRange(Quaternion.Angle(baseModelRot, none.model.localRotation), 0.01f, 1.8f, "limbless chest sways gently (micro rotation + <= 0.5 deg weight-shift roll)");
+            Check.InRange(Quaternion.Angle(headRot, head.localRotation), 0.01f, 4.0f, "Head micro sway + <= 2.5 deg tilt on the limbless rig");
             Check.Equal(0f, none.animator.HeadTransform.localScale.x - 1f, "head local scale untouched");
 
             // the component's own transform (character root) is never moved by the idle layer

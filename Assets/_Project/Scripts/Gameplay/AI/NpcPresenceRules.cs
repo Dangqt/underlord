@@ -20,6 +20,15 @@ namespace Underlord.Gameplay
     ///     Shopkeeper preset (not a custom recipe / fixed model) has priority inside the range,
     ///     otherwise the nearest one wins, ties keep the incumbent (InSaleRange,
     ///     IsBetterSaleTarget, IsShopkeeperPreset).
+    ///   * Acknowledge: a small farewell when an interaction ends - either the look-at is released
+    ///     after the player had really come close (inside 3.5 m during that look-at, now beyond
+    ///     5.5 m: IsCloseForAcknowledge, EndsInteractionByLookExit) or the NPC's dialogue just
+    ///     closed; played only while no dialogue is open and no gesture is playing, at most once
+    ///     per 6 s (ShouldAcknowledge).
+    ///   * React: a startle when the player rushes (planar speed >= 4.8 m/s and plausible, i.e.
+    ///     sprint 6.24 m/s vs walk 3.9 m/s) into personal space (2.2 m, exit 2.6 m: IsInPersonalSpace,
+    ///     PlanarSpeed, IsRushing) on the rising edge of "sprinting inside personal space", never
+    ///     during dialogue or while a gesture plays, at most once per 10 s (ShouldReact).
     ///   * RetrySeconds: the slow probe cadence for re-resolving the player / dialogue runner /
     ///     sale points (never per-frame lookups).
     ///
@@ -61,6 +70,31 @@ namespace Underlord.Gameplay
         /// <summary>Planar distance from the sale point within which a presenter reacts to a sale.</summary>
         public const float SaleGestureRangeMeters = 8f;
         public const float SaleGestureRangeSqr = SaleGestureRangeMeters * SaleGestureRangeMeters;
+
+        // ---- acknowledge (subtle farewell: player leaves / dialogue closes)
+        /// <summary>Gesture kind played when an interaction ends (look-at release after a close approach, or dialogue close).</summary>
+        public const string AcknowledgeGestureKind = "acknowledge";
+        /// <summary>Planar distance the player must have reached during a look-at for leaving it to count as an ended interaction.</summary>
+        public const float AckCloseMeters = 3.5f;
+        public const float AckCloseSqr = AckCloseMeters * AckCloseMeters;
+        /// <summary>Minimum seconds between two acknowledge gestures of the same NPC.</summary>
+        public const float AcknowledgeCooldownSeconds = 6f;
+
+        // ---- react (startle: the player rushes into personal space)
+        /// <summary>Gesture kind played when the player rushes into personal space.</summary>
+        public const string ReactGestureKind = "react";
+        /// <summary>Planar distance within which a rushing player triggers the startle (hysteresis enter).</summary>
+        public const float ReactPersonalSpaceMeters = 2.2f;
+        /// <summary>Planar distance beyond which the personal-space latch resets (hysteresis exit).</summary>
+        public const float ReactPersonalSpaceExitMeters = 2.6f;
+        public const float ReactPersonalSpaceSqr = ReactPersonalSpaceMeters * ReactPersonalSpaceMeters;
+        public const float ReactPersonalSpaceExitSqr = ReactPersonalSpaceExitMeters * ReactPersonalSpaceExitMeters;
+        /// <summary>Minimum seconds between two react gestures of the same NPC.</summary>
+        public const float ReactCooldownSeconds = 10f;
+        /// <summary>Planar player speed (m/s) from which the player counts as rushing: PlayerController walk is 3.9 m/s, sprint 1.6x = 6.24 m/s.</summary>
+        public const float ReactRushSpeedMetersPerSecond = 4.8f;
+        /// <summary>Planar player speed (m/s) above which the motion is treated as a teleport / respawn, not a rush (never startles).</summary>
+        public const float ReactTeleportSpeedMetersPerSecond = 12f;
 
         // ---- slow probe cadence (player / dialogue runner / SalePoint rescan)
         /// <summary>Seconds between two re-resolution attempts of a missing reference.</summary>
@@ -205,6 +239,94 @@ namespace Underlord.Gameplay
         public static bool IsShopkeeperPreset(bool presetIsShopkeeper, bool useCustomRecipe, bool useCustomModel)
         {
             return presetIsShopkeeper && !useCustomRecipe && !useCustomModel;
+        }
+
+        // ------------------------------------------------------------------ acknowledge
+
+        /// <summary>True when the player is close enough during a look-at (within AckCloseMeters, 3.5 m) for a later look-at release to read as an ended interaction. NaN is never close.</summary>
+        public static bool IsCloseForAcknowledge(float planarDistSq)
+        {
+            return !float.IsNaN(planarDistSq) && planarDistSq <= AckCloseSqr;
+        }
+
+        /// <summary>
+        /// True on the frame a look-at is released because the player walked away after having
+        /// really come close: wasLookingAtPlayer (bound last frame) -&gt; lookingNow false (the
+        /// hysteresis release beyond 5.5 m), the player is still present (not null / not disabled),
+        /// the player had been within AckCloseMeters (3.5 m) during this look-at and the distance
+        /// is beyond the look-at exit (5.5 m). NaN never triggers.
+        /// </summary>
+        public static bool EndsInteractionByLookExit(bool wasLookingAtPlayer, bool lookingNow, bool playerPresent, bool lookedClose, float planarDistSq)
+        {
+            if (!wasLookingAtPlayer || lookingNow || !playerPresent || !lookedClose) return false;
+            if (float.IsNaN(planarDistSq)) return false;
+            return planarDistSq > LookAtExitSqr;
+        }
+
+        /// <summary>
+        /// True when a pending acknowledge cue may play now: a cue is pending (look-at released after
+        /// a close approach, or dialogue just closed), no dialogue is open (never fights "talk"),
+        /// no gesture is playing (waits for the talk / other gesture to finish) and at least
+        /// AcknowledgeCooldownSeconds (6 s) elapsed since the last acknowledge.
+        /// secondsSinceLastAcknowledge is now - lastAckAt (the first cue passes when seeded
+        /// negative). NaN elapsed never plays.
+        /// </summary>
+        public static bool ShouldAcknowledge(bool cuePending, bool dialogueOpen, bool gesturePlaying, float secondsSinceLastAcknowledge)
+        {
+            if (!cuePending || dialogueOpen || gesturePlaying) return false;
+            if (float.IsNaN(secondsSinceLastAcknowledge)) return false;
+            return secondsSinceLastAcknowledge >= AcknowledgeCooldownSeconds;
+        }
+
+        // ------------------------------------------------------------------ react
+
+        /// <summary>
+        /// Personal-space latch with hysteresis: enters at ReactPersonalSpaceMeters (2.2 m), stays
+        /// latched until farther than ReactPersonalSpaceExitMeters (2.6 m). NaN returns false.
+        /// </summary>
+        public static bool IsInPersonalSpace(bool wasIn, float planarDistSq)
+        {
+            if (float.IsNaN(planarDistSq)) return false;
+            return wasIn ? planarDistSq <= ReactPersonalSpaceExitSqr : planarDistSq <= ReactPersonalSpaceSqr;
+        }
+
+        /// <summary>
+        /// Planar (x/z) speed in metres per second between two samples; NaN when the sample interval
+        /// is invalid (&lt;= 0, NaN, Infinity) or a coordinate is NaN.
+        /// </summary>
+        public static float PlanarSpeed(float fromX, float fromZ, float toX, float toZ, float deltaSeconds)
+        {
+            if (float.IsNaN(deltaSeconds) || float.IsInfinity(deltaSeconds) || deltaSeconds <= 0f) return float.NaN;
+            float dist = PlanarDistance(fromX, fromZ, toX, toZ);
+            if (float.IsNaN(dist) || float.IsInfinity(dist)) return float.NaN;
+            return dist / deltaSeconds;
+        }
+
+        /// <summary>
+        /// True when the planar player speed reads as a rush: at least ReactRushSpeedMetersPerSecond
+        /// (4.8 m/s - walking is 3.9 m/s, sprinting 6.24 m/s) and at most
+        /// ReactTeleportSpeedMetersPerSecond (12 m/s; faster jumps are respawns / teleports and
+        /// never startle). NaN / negative never rush.
+        /// </summary>
+        public static bool IsRushing(float planarSpeedMetersPerSecond)
+        {
+            if (float.IsNaN(planarSpeedMetersPerSecond)) return false;
+            return planarSpeedMetersPerSecond >= ReactRushSpeedMetersPerSecond && planarSpeedMetersPerSecond <= ReactTeleportSpeedMetersPerSecond;
+        }
+
+        /// <summary>
+        /// True when the startle should play: the player is rushing inside personal space
+        /// (inPersonalSpace = latched IsInPersonalSpace) and was not already alert last frame
+        /// (wasAlert = rushing &amp;&amp; inPersonalSpace on the previous tick - so the startle is the
+        /// rising edge of "sprinting inside personal space", never a loop while sprinting stays on),
+        /// no dialogue is open, no gesture is playing (never fights talk / wave / sale) and at least
+        /// ReactCooldownSeconds (10 s) elapsed since the last react. NaN elapsed never plays.
+        /// </summary>
+        public static bool ShouldReact(bool wasAlert, bool rushing, bool dialogueOpen, bool gesturePlaying, bool inPersonalSpace, float secondsSinceLastReact)
+        {
+            if (wasAlert || !rushing || dialogueOpen || gesturePlaying || !inPersonalSpace) return false;
+            if (float.IsNaN(secondsSinceLastReact)) return false;
+            return secondsSinceLastReact >= ReactCooldownSeconds;
         }
     }
 }

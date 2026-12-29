@@ -34,6 +34,16 @@ namespace Underlord.UI
     /// unscaled time); OnEnable subscribes GameEvents.OnStateReplaced / OnWorldEvent /
     /// OnTimeChanged / OnHeatChanged → immediate refresh (OnDisable unsubscribes and collapses).
     ///
+    /// AAA micro-polish (HeatPulseFormat): when InvestigationHeat rises or the law tier escalates
+    /// (clear -> investigating -> wanted -> wanted_dead_or_alive / under_arrest) the label (and the
+    /// icon tint) plays one deterministic 0.6 s pulse — colour lerps from the tone colour toward
+    /// hot red and localScale breathes 1 + 0.05 * pulse (peak at 0.12 s), settling back to the
+    /// exact tone colour and scale 1. No pulse on a decrease or steady value; a new escalation
+    /// restarts it cleanly; state replaced / hidden / no game only re-baseline. Skips the pulse
+    /// while Time.timeScale &lt;= 0 and under reduced motion (AccessibilityState.CameraBob == false);
+    /// ticks pulse frames on Time.unscaledDeltaTime alongside the existing 0.25 s refresh. No node
+    /// names, anchors or rects change (only colour + localScale on HUD_LawChip_Text / _Icon).
+    ///
     /// UNITY-UNVERIFIED (no Editor here): real rendered layout/slicing, play-mode behaviour, and
     /// EventSystem/legacy input are validated only by the real-DLL csc compile (UL.UI) + the pure
     /// LawStatusFormat tests + the offline harness with the real Core.
@@ -78,6 +88,12 @@ namespace Underlord.UI
         private string _wakeLine = "";
         private string _iconId = "";
         private LawChipTone _tone = LawChipTone.Muted;
+        private Color _tint = UiKit.Muted;
+        private bool _hasPulseBaseline;
+        private int _lastPulseHeat;
+        private int _lastPulseTier;
+        private bool _pulseActive;
+        private float _pulseElapsed;
 
         // ------------------------------------------------------------------ read-outs
 
@@ -105,6 +121,9 @@ namespace Underlord.UI
         /// <summary>True when the runtime chip was built in code.</summary>
         public bool UsesRuntimeChip { get { return _built; } }
 
+        /// <summary>True while the 0.6 s heat / wanted escalation pulse is playing (label + icon colour/scale).</summary>
+        public bool PulseActive { get { return _pulseActive; } }
+
         // ------------------------------------------------------------------ lifecycle
 
         private void Awake()
@@ -122,6 +141,8 @@ namespace Underlord.UI
         private void OnDisable()
         {
             Unsubscribe();
+            CancelHeatPulse();
+            ResetPulseBaseline();
             SetVisible(false);
             _chipText = "";
             _wakeLine = "";
@@ -142,6 +163,7 @@ namespace Underlord.UI
         {
             _timer += Time.unscaledDeltaTime;
             if (_timer >= RefreshInterval) RefreshNow();
+            TickHeatPulse();
         }
 
         // ------------------------------------------------------------------ public API
@@ -165,6 +187,8 @@ namespace Underlord.UI
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.State == null || gm.State.player == null || gm.Config == null)
             {
+                ResetPulseBaseline();
+                CancelHeatPulse();
                 Apply(false, "", LawChipTone.Muted, "");
                 return;
             }
@@ -173,15 +197,31 @@ namespace Underlord.UI
             long tick = gm.State.tickIndex;
             long wantedUntil = gm.WantedUntilTick;
             long jailedUntil = gm.JailUntilTick;
+            string effective = LawStatusFormat.EffectiveState(state, jailedUntil, tick);
+            int tier = HeatPulseFormat.StateTier(effective);
             bool visible = LawStatusFormat.Visible(state, heat, jailedUntil, tick);
             if (!visible)
             {
+                // Hidden while clear below the heat threshold; keep the baseline so the chip pulses
+                // when it first appears on a heat rise, but never play a pulse while hidden.
+                CancelHeatPulse();
+                RecordPulseBaseline(heat, tier);
                 Apply(false, "", LawChipTone.Muted, "");
                 return;
             }
+            if (_hasPulseBaseline && HeatPulseFormat.ShouldPulse(_lastPulseHeat, heat, _lastPulseTier, tier))
+            {
+                if (!UiTransitionFormat.ReducedMotion(AccessibilityState.CameraBob) && Time.timeScale > 0f) StartHeatPulse();
+                else CancelHeatPulse();
+            }
+            else if (_hasPulseBaseline && (heat < _lastPulseHeat || tier < _lastPulseTier))
+            {
+                CancelHeatPulse();
+            }
+            RecordPulseBaseline(heat, tier);
             string text = LawStatusFormat.ChipText(state, heat, wantedUntil, jailedUntil, tick, gm.Config);
             LawChipTone tone = LawStatusFormat.ToneFor(state, jailedUntil, tick);
-            string iconId = LawStatusFormat.IconIdFor(LawStatusFormat.EffectiveState(state, jailedUntil, tick));
+            string iconId = LawStatusFormat.IconIdFor(effective);
             Apply(true, text, tone, iconId);
         }
 
@@ -207,7 +247,7 @@ namespace Underlord.UI
             GameEvents.OnHeatChanged -= HandleHeatChanged;
         }
 
-        private void HandleStateReplaced() { RefreshNow(); }
+        private void HandleStateReplaced() { CancelHeatPulse(); ResetPulseBaseline(); RefreshNow(); }
         private void HandleWorldEvent(WorldEvent worldEvent) { RefreshNow(); }
         private void HandleTimeChanged(long tick) { RefreshNow(); }
         private void HandleHeatChanged(string cityId, int heat) { RefreshNow(); }
@@ -262,11 +302,15 @@ namespace Underlord.UI
             _chipText = visible ? (text ?? "") : "";
             _tone = visible ? tone : LawChipTone.Muted;
             _iconId = visible ? (iconId ?? "") : "";
-            Color tint = ToneColor(_tone);
+            _tint = ToneColor(_tone);
+            float pulse = _pulseActive ? HeatPulseFormat.Pulse(_pulseElapsed, HeatPulseFormat.PulseDuration) : 0f;
+            Color tint = pulse > 0f ? Color.Lerp(_tint, UiKit.Red, pulse) : _tint;
+            float scale = pulse > 0f ? HeatPulseFormat.Scale01(pulse) : 1f;
             if (_label != null)
             {
                 if (_label.text != _chipText) _label.text = _chipText;
                 _label.color = tint;
+                _label.rectTransform.localScale = new Vector3(scale, scale, 1f);
             }
             if (_icon != null)
             {
@@ -276,10 +320,77 @@ namespace Underlord.UI
                     IconSprites.Apply(_icon, _iconId, tint, IconSize);
                     hasIcon = true;
                 }
+                _icon.rectTransform.localScale = new Vector3(scale, scale, 1f);
                 SetActiveSafe(_icon.gameObject, hasIcon);
             }
             SetVisible(visible);
             UpdateWake();
+        }
+
+        // ------------------------------------------------------------------ heat / wanted pulse
+
+        private void RecordPulseBaseline(int heat, int tier)
+        {
+            _hasPulseBaseline = true;
+            _lastPulseHeat = heat;
+            _lastPulseTier = tier;
+        }
+
+        private void ResetPulseBaseline()
+        {
+            _hasPulseBaseline = false;
+            _lastPulseHeat = 0;
+            _lastPulseTier = 0;
+        }
+
+        private void StartHeatPulse()
+        {
+            _pulseActive = true;
+            _pulseElapsed = 0f;
+        }
+
+        private void CancelHeatPulse()
+        {
+            if (!_pulseActive) return;
+            _pulseActive = false;
+            _pulseElapsed = HeatPulseFormat.PulseDuration;
+            ApplyPulseVisual(0f);
+        }
+
+        private void TickHeatPulse()
+        {
+            if (!_pulseActive) return;
+            if (UiTransitionFormat.ReducedMotion(AccessibilityState.CameraBob) || Time.timeScale <= 0f)
+            {
+                CancelHeatPulse();
+                return;
+            }
+            float dt = Time.unscaledDeltaTime;
+            if (float.IsNaN(dt) || dt <= 0f) return;
+            _pulseElapsed += dt;
+            if (_pulseElapsed >= HeatPulseFormat.PulseDuration)
+            {
+                CancelHeatPulse();
+                return;
+            }
+            ApplyPulseVisual(HeatPulseFormat.Pulse(_pulseElapsed, HeatPulseFormat.PulseDuration));
+        }
+
+        private void ApplyPulseVisual(float pulse)
+        {
+            float amount = HeatPulseFormat.Clamp01(pulse);
+            Color tint = amount <= 0f ? _tint : Color.Lerp(_tint, UiKit.Red, amount);
+            float scale = HeatPulseFormat.Scale01(amount);
+            if (_label != null)
+            {
+                _label.color = tint;
+                _label.rectTransform.localScale = new Vector3(scale, scale, 1f);
+            }
+            if (_icon != null)
+            {
+                if (_icon.gameObject.activeSelf) _icon.color = tint;
+                _icon.rectTransform.localScale = new Vector3(scale, scale, 1f);
+            }
         }
 
         private void UpdateWake()

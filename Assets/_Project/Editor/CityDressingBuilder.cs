@@ -26,6 +26,10 @@
 //
 // Scene saves are done with EditorSceneManager.SaveScene. Logs "[CityDressing] <scene>: N parts under City_Dressing,
 // colliders M, groups G (saved True)" + "[CityDressing] keepout check ...".
+// Wave 3 (2026-12-29): the primitive 3-sphere trees are replaced by instances of the Phase-2 hero model
+// Art/Models/Hero/Prop_Hero_HeartlandTree.obj (Hero materials M_Tree_Bark / M_Tree_CanopyMain / M_Tree_CanopyAlt assigned
+// per slot); City_B gets a Red Mesa / cantina street layer (wagon wheels, desert-sun plates, sombreros, chilli ristras,
+// wall lanterns, horse trough, cactus pots, saguaros, barrels/crates). Ashford is unchanged apart from the tree swap.
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEditor;
@@ -71,6 +75,19 @@ namespace Underlord.EditorTools
             { "D_CurtainLit_Rose",   new Color(0.560f, 0.310f, 0.310f, 1f) },
             { "D_BlindLit",          new Color(0.560f, 0.440f, 0.290f, 1f) },
         };
+        // Wave 3: hero Heartland tree swap (same call sites / spots as the old primitive Tree()). The model is 5.46 m tall
+        // at scale 1 (trunk r 0.34, canopy from y 3.0); HeroTreeScale 0.60 keeps the old ~3 m street-tree silhouette.
+        private const string HeroTreePath = "Assets/_Project/Art/Models/Hero/Prop_Hero_HeartlandTree.obj";
+        private const string HeroMatDir = "Assets/_Project/Art/Materials/Hero";
+        private const float HeroTreeScale = 0.60f;
+        private const StaticEditorFlags TreeStaticFlags =
+            StaticEditorFlags.ContributeGI | StaticEditorFlags.BatchingStatic | StaticEditorFlags.ReflectionProbeStatic;
+        private static readonly string[] TreeSlotNames = { "M_Tree_Bark", "M_Tree_CanopyMain", "M_Tree_CanopyAlt" };
+        private static GameObject _treeAsset;
+        private static Material[] _treeMats;
+        private static int _treeOld, _treeNew, _treeRenderers, _treeFallbackSlots;
+        private static string _treeMatSummary = "";
+
         private static readonly List<Bounds> _parts = new List<Bounds>();
         private static readonly List<Bounds> _colliders = new List<Bounds>();
         private static readonly List<NamedBox> StrictKeep = new List<NamedBox>();
@@ -94,6 +111,7 @@ namespace Underlord.EditorTools
         private static void BuildScene(string scenePath, bool cityB)
         {
             Mats.Clear(); _parts.Clear(); _colliders.Clear(); StrictKeep.Clear(); WalkKeep.Clear();
+            _treeOld = 0; _treeNew = 0; _treeRenderers = 0; _treeFallbackSlots = 0; _treeMatSummary = "";
             _tag = cityB ? "cityb" : "ashford";
             _lit = Shader.Find("Universal Render Pipeline/Lit");
             if (_lit == null) Debug.LogError("[CityDressing] URP/Lit shader not found - D_* dressing materials may fall back to Standard");
@@ -119,6 +137,10 @@ namespace Underlord.EditorTools
             string breakdown = "";
             foreach (Transform c in _root) breakdown += c.name.Replace("CD_", "") + "=" + (c.GetComponentsInChildren<Transform>(true).Length - 1) + " ";
             Debug.Log("[CityDressing] parts by group (" + _tag + "): " + breakdown);
+            Debug.Log("[CityDressing] hero trees (" + _tag + "): old primitive trees " + _treeOld + " -> hero instances " + _treeNew
+                + " (" + _treeRenderers + " mesh renderers, " + (_treeNew * 3) + " material slots: " + _treeMatSummary + ", index-fallback slots " + _treeFallbackSlots + ")");
+            if (_treeOld != _treeNew)
+                Debug.LogWarning("[CityDressing] hero tree swap incomplete (" + _tag + "): " + (_treeOld - _treeNew) + " tree(s) fell back to the primitive 3-sphere builder");
         }
 
         // =====================================================================================================
@@ -375,6 +397,15 @@ namespace Underlord.EditorTools
                 case "D_Blind": c = Hex(0xB6A98C); smooth = 0.18f; return true;
                 case "D_Blind_Dark": c = Hex(0x7A705C); smooth = 0.18f; return true;
                 case "D_Mat_Coir": c = Hex(0x4E3D2B); smooth = 0.06f; return true;
+                // wave 3: Red Mesa / cantina furniture colours (normally created under Art/Materials/Furniture by
+                // StoreFurnitureBuilder.ColorFor; these cases are only a fallback when the dressing builder runs first)
+                case "Furniture_Terracotta": c = Hex(0xA85A34); smooth = 0.18f; return true;
+                case "Furniture_Chili": c = Hex(0xB3281A); smooth = 0.18f; return true;
+                case "Furniture_Agave": c = Hex(0x5E8064); smooth = 0.18f; return true;
+                case "Furniture_Leather": c = Hex(0x7A4B2A); smooth = 0.18f; return true;
+                case "Furniture_SunGold": c = Hex(0xD9A441); smooth = 0.18f; return true;
+                case "Furniture_Straw": c = Hex(0xC7A566); smooth = 0.18f; return true;
+                case "Furniture_Wrought": c = Hex(0x2A2623); smooth = 0.18f; return true;
                 default: return false;
             }
         }
@@ -735,13 +766,113 @@ namespace Underlord.EditorTools
             Shrub(t, name + "_Shrub", h + 0.02f, Mathf.Min(1.25f, d * 1.55f), seed, flowers);
         }
 
+        // Wave 3: street tree = instance of the Phase-2 hero Heartland tree model (same call sites as before).
+        // Falls back to the old 3-sphere primitive tree only if the model / hero materials are missing.
         private static void Tree(Transform g, string name, float x, float z, float y, float s, int seed)
+        {
+            _treeOld++;
+            if (HeroTree(g, name, x, z, y, s, seed)) { _treeNew++; return; }
+            PrimitiveTree(g, name, x, z, y, s, seed);
+        }
+
+        private static void PrimitiveTree(Transform g, string name, float x, float z, float y, float s, int seed)
         {
             Transform t = Group(g, name, x, y, z, seed * 23f);
             Cyl(t, "Trunk", 0, 0, 0, 0.17f * s, 1.95f * s, "Kit_Wood_Dark", true);
             Ball(t, "CrownA", 0.05f, 2.25f * s, 0.02f, 1.30f, 1.05f, 1.20f, "D_Bush");
             Ball(t, "CrownB", 0.42f, 2.02f * s, -0.22f, 0.95f, 0.82f, 0.92f, "D_Bush_Dry");
             Ball(t, "CrownC", -0.36f, 2.12f * s, 0.22f, 0.88f, 0.78f, 0.86f, "D_Bush");
+        }
+
+        private static void EnsureTreeAssets()
+        {
+            if (_treeAsset == null) _treeAsset = AssetDatabase.LoadAssetAtPath<GameObject>(HeroTreePath);
+            if (_treeMats == null)
+            {
+                _treeMats = new Material[TreeSlotNames.Length];
+                for (int i = 0; i < TreeSlotNames.Length; i++)
+                    _treeMats[i] = AssetDatabase.LoadAssetAtPath<Material>(HeroMatDir + "/" + TreeSlotNames[i] + ".mat");
+            }
+        }
+
+        // Slot index (0 Bark, 1 CanopyMain, 2 CanopyAlt) for renderer mr submesh k: by the renderer's group-name suffix
+        // (Prop_Hero_HeartlandTree_M_Tree_*), else by the material already on that slot, else by submesh index.
+        private static int TreeSlotFor(MeshRenderer mr, int k, Material[] cur)
+        {
+            string rn = mr.gameObject.name;
+            for (int i = 0; i < TreeSlotNames.Length; i++)
+                if (rn.EndsWith("_" + TreeSlotNames[i], System.StringComparison.Ordinal) || rn == TreeSlotNames[i]) return i;
+            Material cm = (cur != null && k < cur.Length) ? cur[k] : null;
+            if (cm != null)
+                for (int i = 0; i < TreeSlotNames.Length; i++)
+                    if (cm.name == TreeSlotNames[i] || cm.name.EndsWith("_" + TreeSlotNames[i], System.StringComparison.Ordinal)) return i;
+            _treeFallbackSlots++;
+            return Mathf.Clamp(k, 0, TreeSlotNames.Length - 1);
+        }
+
+        private static bool HeroTree(Transform g, string name, float x, float z, float y, float s, int seed)
+        {
+            EnsureTreeAssets();
+            if (_treeAsset == null || _treeMats == null || _treeMats[0] == null || _treeMats[1] == null || _treeMats[2] == null)
+            {
+                Debug.LogWarning("[CityDressing] hero tree asset/materials missing (" + HeroTreePath + " / " + HeroMatDir + "/M_Tree_*.mat) - using the primitive tree for " + name);
+                return false;
+            }
+            float sc = s * HeroTreeScale;
+            GameObject inst = Object.Instantiate(_treeAsset);
+            inst.name = name;
+            inst.transform.SetParent(g, false);
+            inst.transform.position = new Vector3(x, y, z);
+            inst.transform.rotation = Quaternion.Euler(0f, seed * 23f, 0f);
+            inst.transform.localScale = Vector3.one * sc;
+            // the hero model carries no colliders; drop any the importer might add and use one trunk capsule on the root
+            Collider[] stray = inst.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < stray.Length; i++) Object.DestroyImmediate(stray[i]);
+            MeshRenderer[] mrs = inst.GetComponentsInChildren<MeshRenderer>(true);
+            Bounds bb = new Bounds(new Vector3(x, y, z), Vector3.zero);
+            bool hasBb = false;
+            int[] use = new int[3];
+            for (int i = 0; i < mrs.Length; i++)
+            {
+                MeshRenderer mr = mrs[i];
+                Material[] cur = mr.sharedMaterials;
+                int n = Mathf.Max(1, cur != null ? cur.Length : 1);
+                Material[] assign = new Material[n];
+                for (int k = 0; k < n; k++)
+                {
+                    int idx = TreeSlotFor(mr, k, cur);
+                    assign[k] = _treeMats[idx];
+                    use[idx]++;
+                }
+                mr.sharedMaterials = assign;
+                mr.shadowCastingMode = ShadowCastingMode.On;
+                mr.receiveShadows = true;
+                if (!hasBb) { bb = mr.bounds; hasBb = true; } else bb.Encapsulate(mr.bounds);
+                _treeRenderers++;
+            }
+            if (mrs.Length == 0 || use[0] == 0 || use[1] == 0 || use[2] == 0)
+                Debug.LogWarning("[CityDressing] hero tree " + name + ": unexpected material slots (renderers " + mrs.Length + ", Bark " + use[0] + ", CanopyMain " + use[1] + ", CanopyAlt " + use[2] + ")");
+            // static like the hero perimeter trees (HeroVisualBuilder.HeroStaticFlags = 69)
+            Transform[] all = inst.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                all[i].gameObject.layer = 0;
+                GameObjectUtility.SetStaticEditorFlags(all[i].gameObject, TreeStaticFlags);
+            }
+            // trunk collider (replaces the old primitive CapsuleCollider: old dia 0.17*s x 1.95*s tall; hero trunk r 0.34*sc)
+            CapsuleCollider cc = inst.AddComponent<CapsuleCollider>();
+            cc.direction = 1;
+            cc.radius = 0.30f;
+            cc.height = 3.2f;
+            cc.center = new Vector3(0f, 1.6f, 0f);
+            cc.isTrigger = false;
+            _colliders.Add(new Bounds(new Vector3(x, y + 1.6f * sc, z), new Vector3(0.60f * sc, 3.2f * sc, 0.60f * sc)));
+            if (hasBb) _parts.Add(bb);
+            _treeMatSummary += name + ": " + mrs.Length + "r/B" + use[0] + "M" + use[1] + "A" + use[2] + " ";
+            Debug.Log("[CityDressing] hero tree " + name + " at (" + x.ToString("F2", CultureInfo.InvariantCulture) + ", " + z.ToString("F2", CultureInfo.InvariantCulture)
+                + ") scale " + sc.ToString("F3", CultureInfo.InvariantCulture) + ": " + mrs.Length + " renderers, slots Bark " + use[0] + " / CanopyMain " + use[1] + " / CanopyAlt " + use[2]
+                + ", bounds " + bb.size.ToString("F2", CultureInfo.InvariantCulture));
+            return true;
         }
 
         private static void GardenPots(Transform g, string name, float x, float z, float y, float yaw)
@@ -1439,6 +1570,260 @@ namespace Underlord.EditorTools
         }
 
         // =====================================================================================================
+        //  Wave 3: Red Mesa / cantina street props (City_B extras only; ground props cast shadows, wall pieces hang on
+        //  the facade plane and extend outward along local +Z; colliders only on pots / trough / barrels / saguaros)
+        // =====================================================================================================
+
+        // Wagon wheel leaning on a wall (wall plane at z, facing yaw; centre at height y, radius r to the rim centre).
+        private static void WagonWheel(Transform g, string name, float x, float y, float z, float yaw, float r)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            const int seg = 10, spokes = 8;
+            float rimLen = r * 2f * Mathf.PI / seg * 1.04f;
+            for (int i = 0; i < seg; i++)
+            {
+                float a = i * 360f / seg, ar = a * Mathf.Deg2Rad;
+                Box(t, "Rim" + i, Mathf.Cos(ar) * r, Mathf.Sin(ar) * r, 0.075f, rimLen, 0.075f, 0.075f, "Furniture_Wood", false, 0f, 0f, a + 90f);
+                Box(t, "Tyre" + i, Mathf.Cos(ar) * (r + 0.045f), Mathf.Sin(ar) * (r + 0.045f), 0.075f, rimLen * 0.96f, 0.03f, 0.085f, "Kit_Metal_Rust", false, 0f, 0f, a + 90f);
+            }
+            for (int i = 0; i < spokes; i++)
+            {
+                float a = i * 360f / spokes + 22.5f, ar = a * Mathf.Deg2Rad;
+                Box(t, "Spoke" + i, Mathf.Cos(ar) * r * 0.56f, Mathf.Sin(ar) * r * 0.56f, 0.075f, r * 0.72f, 0.05f, 0.045f, "Furniture_Wood", false, 0f, 0f, a);
+            }
+            CylC(t, "Hub", 0, 0, 0.075f, r * 0.36f, 0.13f, "Furniture_Wood", 90f, 0f, 0f);
+            CylC(t, "HubBand", 0, 0, 0.075f, r * 0.38f, 0.035f, "Kit_Metal_Rust", 90f, 0f, 0f);
+        }
+
+        // Desert-sun wall plaque (rim + disc + inner ring + boss + 8 rays) on a wall plane facing yaw.
+        private static void SunPlate(Transform g, string name, float x, float y, float z, float yaw, float dia, string plateMat, string trimMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            CylC(t, "Rim", 0, 0, 0.018f, dia + 0.07f, 0.036f, trimMat, 90f, 0f, 0f);
+            CylC(t, "Disc", 0, 0, 0.030f, dia, 0.05f, plateMat, 90f, 0f, 0f);
+            CylC(t, "Ring", 0, 0, 0.058f, dia * 0.58f, 0.02f, trimMat, 90f, 0f, 0f);
+            Ball(t, "Boss", 0, 0, 0.07f, dia * 0.24f, dia * 0.24f, 0.07f, plateMat);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * 45f + 22.5f, ar = a * Mathf.Deg2Rad;
+                Box(t, "Ray" + i, Mathf.Cos(ar) * dia * 0.40f, Mathf.Sin(ar) * dia * 0.40f, 0.036f, dia * 0.22f, 0.04f, 0.024f, trimMat, false, 0f, 0f, a);
+            }
+        }
+
+        // Wall-hung sombrero (brim + rolled edge + band + crown + 2 tassels), facing yaw.
+        private static void Sombrero(Transform g, string name, float x, float y, float z, float yaw, float dia, string strawMat, string bandMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            CylC(t, "Edge", 0, 0, 0.018f, dia + 0.03f, 0.036f, bandMat, 90f, 0f, 0f);
+            CylC(t, "Brim", 0, 0, 0.036f, dia, 0.04f, strawMat, 90f, 0f, 0f);
+            CylC(t, "Band", 0, 0.01f, 0.075f, dia * 0.46f, 0.07f, bandMat, 90f, 0f, 0f);
+            Ball(t, "Crown", 0, 0.015f, 0.085f, dia * 0.42f, dia * 0.40f, dia * 0.26f, strawMat);
+            Ball(t, "CrownTop", 0, 0.015f, 0.10f, dia * 0.24f, dia * 0.20f, dia * 0.16f, strawMat);
+            Box(t, "TasselA", -dia * 0.30f, -dia * 0.34f, 0.035f, 0.025f, 0.12f, 0.025f, bandMat, false);
+            Box(t, "TasselB", dia * 0.30f, -dia * 0.34f, 0.035f, 0.025f, 0.12f, 0.025f, bandMat, false);
+        }
+
+        // Hanging string of dried chillies (hook + cord + knot + pods + tip). (x, yTop, z) = hook anchor on the wall.
+        private static void Ristra(Transform g, string name, float x, float yTop, float z, float yaw, float len, string chiliMat, string stemMat)
+        {
+            Transform t = Group(g, name, x, yTop, z, yaw);
+            CylC(t, "Hook", 0, 0.03f, 0.055f, 0.085f, 0.022f, "Furniture_Brass", 90f, 0f, 0f);
+            Box(t, "Cord", 0, -len * 0.5f + 0.02f, 0.055f, 0.018f, len - 0.04f, 0.018f, "Furniture_Straw", false, 0, 0, 0, false);
+            Ball(t, "Knot", 0, -0.045f, 0.06f, 0.12f, 0.10f, 0.10f, stemMat);
+            int n = Mathf.Max(4, Mathf.RoundToInt((len - 0.10f) / 0.075f));
+            for (int i = 0; i < n; i++)
+            {
+                float u = i / (float)(n - 1);
+                float yy = -0.10f - u * (len - 0.20f);
+                float side = (i % 2 == 0) ? 1f : -1f;
+                float w = Mathf.Lerp(1f, 0.62f, u);
+                Ball(t, "Pod" + i, side * 0.035f * w, yy, 0.065f, 0.06f * w, 0.15f * w, 0.06f * w, i % 3 == 2 ? "Furniture_Red" : chiliMat);
+            }
+            Ball(t, "Tip", 0.01f, -len + 0.05f, 0.065f, 0.045f, 0.12f, 0.045f, chiliMat);
+        }
+
+        // Wall-bracket lantern (iron frame + Kit_Glow_Warm panes; no realtime light). (x, y, z) = bracket anchor on the wall.
+        private static void WallLantern(Transform g, string name, float x, float y, float z, float yaw, string frameMat)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "BackPlate", 0, 0, 0.02f, 0.11f, 0.30f, 0.04f, frameMat);
+            Box(t, "Arm", 0, 0.13f, 0.15f, 0.035f, 0.035f, 0.26f, frameMat);
+            Box(t, "Brace", 0, 0.065f, 0.12f, 0.03f, 0.03f, 0.22f, frameMat, false, -42f);
+            Box(t, "Hook", 0, 0.085f, 0.275f, 0.02f, 0.09f, 0.02f, frameMat);
+            const float lz = 0.275f, ly = -0.135f;
+            CylC(t, "CapLo", 0, ly + 0.155f, lz, 0.23f, 0.035f, frameMat, 0f, 0f, 0f);
+            CylC(t, "CapHi", 0, ly + 0.195f, lz, 0.11f, 0.06f, frameMat, 0f, 0f, 0f);
+            Ball(t, "CapTop", 0, ly + 0.225f, lz, 0.06f, 0.05f, 0.06f, frameMat);
+            foreach (float sx in new[] { -1f, 1f })
+                foreach (float sz in new[] { -1f, 1f })
+                    Box(t, "Post", sx * 0.075f, ly, lz + sz * 0.075f, 0.024f, 0.24f, 0.024f, frameMat);
+            Box(t, "GlassA", 0, ly, lz, 0.125f, 0.20f, 0.10f, "Kit_Glow_Warm", false, 0, 0, 0, false);
+            Box(t, "GlassB", 0, ly, lz, 0.10f, 0.20f, 0.125f, "Kit_Glow_Warm", false, 0, 0, 0, false);
+            CylC(t, "Base", 0, ly - 0.13f, lz, 0.17f, 0.035f, frameMat, 0f, 0f, 0f);
+            Ball(t, "Finial", 0, ly - 0.165f, lz, 0.05f, 0.06f, 0.05f, frameMat);
+        }
+
+        // Painted wooden cantina sign plate (frame, board, 2 accent stripes, 3 little suns, text bar) on a wall facing yaw.
+        private static void CantinaSign(Transform g, string name, float x, float y, float z, float yaw, float w, float h)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Board", 0, 0, 0.03f, w, h, 0.06f, "Furniture_Wood");
+            Box(t, "FrameT", 0, h * 0.5f + 0.03f, 0.035f, w + 0.10f, 0.06f, 0.07f, "Kit_Wood_Dark");
+            Box(t, "FrameB", 0, -h * 0.5f - 0.03f, 0.035f, w + 0.10f, 0.06f, 0.07f, "Kit_Wood_Dark");
+            Box(t, "FrameL", -w * 0.5f - 0.02f, 0, 0.035f, 0.06f, h, 0.07f, "Kit_Wood_Dark");
+            Box(t, "FrameR", w * 0.5f + 0.02f, 0, 0.035f, 0.06f, h, 0.07f, "Kit_Wood_Dark");
+            Box(t, "StripeA", 0, h * 0.28f, 0.062f, w - 0.16f, 0.05f, 0.012f, "CityB_Accent_A", false, 0, 0, 0, false);
+            Box(t, "StripeB", 0, h * 0.16f, 0.062f, w - 0.16f, 0.03f, 0.012f, "CityB_Accent_B", false, 0, 0, 0, false);
+            for (int i = 0; i < 3; i++)
+            {
+                float u = (i - 1) * w * 0.28f;
+                CylC(t, "Sun" + i, u, -h * 0.14f, 0.064f, 0.20f, 0.02f, "Furniture_SunGold", 90f, 0f, 0f);
+                CylC(t, "SunCore" + i, u, -h * 0.14f, 0.075f, 0.09f, 0.02f, "Furniture_Terracotta", 90f, 0f, 0f);
+            }
+            Box(t, "TextBar", 0, -h * 0.34f, 0.062f, w * 0.52f, 0.035f, 0.012f, "Furniture_Chalk", false, 0, 0, 0, false);
+        }
+
+        // Horse trough (plank box, rim, water surface, 2 iron straps + feet); colliders on the two side planks.
+        private static void HorseTrough(Transform g, string name, float x, float z, float y, float yaw, float len)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Box(t, "Bottom", 0, 0.13f, 0, len, 0.08f, 0.46f, "Furniture_Wood");
+            Box(t, "SideF", 0, 0.37f, 0.205f, len, 0.40f, 0.05f, "Furniture_Wood", true);
+            Box(t, "SideB", 0, 0.37f, -0.205f, len, 0.40f, 0.05f, "Furniture_Wood", true);
+            Box(t, "EndL", -len * 0.5f + 0.025f, 0.37f, 0, 0.05f, 0.40f, 0.46f, "Furniture_Wood");
+            Box(t, "EndR", len * 0.5f - 0.025f, 0.37f, 0, 0.05f, 0.40f, 0.46f, "Furniture_Wood");
+            Box(t, "RimF", 0, 0.585f, 0.225f, len + 0.06f, 0.07f, 0.07f, "Kit_Wood_Dark");
+            Box(t, "RimB", 0, 0.585f, -0.225f, len + 0.06f, 0.07f, 0.07f, "Kit_Wood_Dark");
+            Box(t, "RimL", -len * 0.5f - 0.005f, 0.585f, 0, 0.07f, 0.07f, 0.52f, "Kit_Wood_Dark");
+            Box(t, "RimR", len * 0.5f + 0.005f, 0.585f, 0, 0.07f, 0.07f, 0.52f, "Kit_Wood_Dark");
+            Box(t, "Water", 0, 0.52f, 0, len - 0.12f, 0.02f, 0.36f, "D_Puddle", false, 0, 0, 0, false);
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                float bx = sx * (len * 0.5f - 0.14f);
+                Box(t, "Strap" + (sx < 0 ? "L" : "R"), bx, 0.36f, 0, 0.06f, 0.44f, 0.50f, "Kit_Metal_Rust");
+                Box(t, "Foot" + (sx < 0 ? "L" : "R"), bx, 0.035f, 0, 0.12f, 0.07f, 0.58f, "Kit_Wood_Dark");
+            }
+        }
+
+        // Terracotta pot with a barrel cactus (variant 0) or prickly pear (variant 1).
+        private static void CactusPot(Transform g, string name, float x, float z, float y, float yaw, float s, int variant, bool col, bool flower)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Cyl(t, "Pot", 0, 0, 0, 0.46f * s, 0.40f * s, "Furniture_Terracotta", col);
+            Cyl(t, "PotRim", 0, 0.34f * s, 0, 0.54f * s, 0.08f * s, "Furniture_Terracotta");
+            Cyl(t, "Soil", 0, 0.415f * s, 0, 0.44f * s, 0.02f * s, "D_Soil", false);
+            if (variant == 0)
+            {
+                Ball(t, "Barrel", 0, 0.68f * s, 0, 0.42f * s, 0.62f * s, 0.42f * s, "Furniture_Agave");
+                Ball(t, "RibA", 0.02f * s, 0.72f * s, 0, 0.20f * s, 0.52f * s, 0.46f * s, "Furniture_Agave");
+                Ball(t, "RibB", 0.02f * s, 0.72f * s, 0, 0.46f * s, 0.52f * s, 0.20f * s, "Furniture_Agave");
+                if (flower)
+                {
+                    Ball(t, "BloomA", 0.07f * s, 0.98f * s, 0.03f, 0.10f * s, 0.09f * s, 0.10f * s, "D_Flower_Red");
+                    Ball(t, "BloomB", -0.09f * s, 0.95f * s, -0.02f, 0.09f * s, 0.08f * s, 0.09f * s, "D_Flower_Yellow");
+                }
+            }
+            else
+            {
+                Ball(t, "PadA", 0, 0.58f * s, 0, 0.34f * s, 0.44f * s, 0.16f * s, "Furniture_Agave");
+                Ball(t, "PadB", 0.16f * s, 0.80f * s, 0.02f, 0.26f * s, 0.36f * s, 0.14f * s, "D_Bush");
+                Ball(t, "PadC", -0.14f * s, 0.76f * s, -0.02f, 0.22f * s, 0.30f * s, 0.13f * s, "Furniture_Agave");
+                Ball(t, "PadD", 0.02f * s, 1.00f * s, 0, 0.20f * s, 0.28f * s, 0.13f * s, "D_Bush");
+                Ball(t, "FruitA", 0.24f * s, 0.95f * s, 0.03f, 0.09f * s, 0.10f * s, 0.09f * s, "Furniture_Chili");
+            }
+        }
+
+        // Saguaro-style column cactus (trunk + cap + 0-2 arms). Collider on the trunk only.
+        private static void Saguaro(Transform g, string name, float x, float z, float y, float h, int arms, bool col, int seed)
+        {
+            Transform t = Group(g, name, x, y, z, seed * 31f);
+            float d = 0.17f * h / 2.4f + 0.15f;
+            Cyl(t, "Trunk", 0, 0, 0, d, h, "Furniture_Agave", col);
+            Ball(t, "Cap", 0, h, 0, d, d * 0.9f, d, "Furniture_Agave");
+            for (int i = 0; i < arms; i++)
+            {
+                float side = i == 0 ? 1f : -1f;
+                float ay = h * (i == 0 ? 0.42f : 0.56f);
+                float reach = d * 0.95f;
+                Tube(t, "Arm" + i, new Vector3(0, ay, 0), new Vector3(side * reach, ay + 0.04f, 0), d * 0.62f, "Furniture_Agave", false, true);
+                Ball(t, "Elbow" + i, side * reach, ay + 0.04f, 0, d * 0.62f, d * 0.62f, d * 0.62f, "Furniture_Agave");
+                float au = (i == 0 ? 0.62f : 0.50f) * h * 0.36f;
+                Cyl(t, "ArmUp" + i, side * reach, ay - 0.02f, 0, d * 0.62f, au, "Furniture_Agave");
+                Ball(t, "ArmCap" + i, side * reach, ay - 0.02f + au, 0, d * 0.62f, d * 0.56f, d * 0.62f, "Furniture_Agave");
+            }
+        }
+
+        // Wooden barrel (staved body + belly + 2 hoops + lid). Collider on the body cylinder.
+        private static void WoodBarrel(Transform g, string name, float x, float z, float y, float yaw, string bodyMat, bool col)
+        {
+            Transform t = Group(g, name, x, y, z, yaw);
+            Cyl(t, "Body", 0, 0, 0, 0.58f, 0.80f, bodyMat, col);
+            Cyl(t, "Belly", 0, 0.22f, 0, 0.63f, 0.36f, bodyMat);
+            Cyl(t, "HoopA", 0, 0.10f, 0, 0.61f, 0.05f, "Kit_Trim_Dark");
+            Cyl(t, "HoopB", 0, 0.62f, 0, 0.61f, 0.05f, "Kit_Trim_Dark");
+            Cyl(t, "Lid", 0, 0.785f, 0, 0.50f, 0.03f, "Furniture_Wood");
+        }
+
+        // ---- City_B Red Mesa layout blocks (called from the City_B group functions) ----
+        private static void BarFrontRedMesa(Transform g)
+        {
+            // wall decor on the facade plane z = 22.0 (outward +Z), clear of the door / desk / board corridors
+            WagonWheel(g, "CD_Bar_WagonWheel_A", 71.9f, 2.42f, 22.0f, 0f, 0.50f);
+            WagonWheel(g, "CD_Bar_WagonWheel_B", 82.45f, 2.42f, 22.0f, 0f, 0.50f);
+            SunPlate(g, "CD_Bar_SunPlate_A", 85.2f, 3.42f, 22.0f, 0f, 0.56f, "Furniture_Terracotta", "Furniture_SunGold");   // above window-2 awning
+            CantinaSign(g, "CD_Bar_CantinaSign", 77.65f, 2.74f, 22.0f, 0f, 1.80f, 0.46f);   // free wall 76.7..79.5 (was behind the window-1 awning)
+            Sombrero(g, "CD_Bar_Sombrero_A", 87.55f, 2.62f, 22.0f, 0f, 0.74f, "Furniture_Straw", "Furniture_Chili");
+            Ristra(g, "CD_Bar_Ristra_A", 70.25f, 2.98f, 22.0f, 0f, 0.50f, "Furniture_Chili", "Furniture_Agave");
+            Ristra(g, "CD_Bar_Ristra_B", 73.05f, 2.98f, 22.0f, 0f, 0.46f, "Furniture_Chili", "Furniture_Agave");
+            Ristra(g, "CD_Bar_Ristra_C", 79.2f, 3.06f, 22.0f, 0f, 0.54f, "Furniture_Chili", "Furniture_Agave");
+            Ristra(g, "CD_Bar_Ristra_D", 81.25f, 2.96f, 22.0f, 0f, 0.44f, "Furniture_Chili", "Furniture_Agave");
+            WallLantern(g, "CD_Bar_WallLantern_A", 67.55f, 2.66f, 22.0f, 0f, "Furniture_Wrought");
+            WallLantern(g, "CD_Bar_WallLantern_B", 80.85f, 2.92f, 22.0f, 0f, "Furniture_Wrought");
+            // sidewalk props in the free stretches (x < 69.3 door, 78.0..80.4 between desks and boards, x > 86.4 east)
+            HorseTrough(g, "CD_Bar_HitchTrough", 79.2f, 22.44f, F, 0f, 1.45f);
+            CactusPot(g, "CD_Bar_CactusPot_A", 86.95f, 22.31f, F, 12f, 1.0f, 1, true, false);
+            CactusPot(g, "CD_Bar_CactusPot_B", 71.62f, 22.31f, F, -8f, 0.92f, 0, true, true);
+        }
+
+        private static void StorefrontRedMesa(Transform g)
+        {
+            // chilli ristras on the front of the three bay-awning valances (z 23.0, valance bottom 3.83) + 2 cactus pots
+            Ristra(g, "CD_Store_Ristra_Bay1", 12.35f, 3.84f, 22.965f, 0f, 0.46f, "Furniture_Chili", "Furniture_Agave");
+            Ristra(g, "CD_Store_Ristra_Bay2", 19.95f, 3.84f, 22.965f, 0f, 0.46f, "Furniture_Chili", "Furniture_Agave");
+            Ristra(g, "CD_Store_Ristra_Bay3", 27.6f, 3.84f, 22.965f, 0f, 0.46f, "Furniture_Chili", "Furniture_Agave");
+            CactusPot(g, "CD_Store_CactusPot_A", 14.55f, 22.31f, F, 10f, 0.95f, 0, true, true);
+            CactusPot(g, "CD_Store_CactusPot_B", 28.55f, 22.31f, F, -6f, 0.90f, 1, true, false);
+        }
+
+        private static void GapRedMesa(Transform g)
+        {
+            // free strip z 7..9.8 in the gap (stations start z 10.6): wheel on the Blue Lantern west wall (x 66.0, outward -X)
+            WagonWheel(g, "CD_Gap_WagonWheel", 66.0f, 0.64f, 7.62f, 270f, 0.50f);
+            CactusPot(g, "CD_Gap_CactusPot", 65.42f, 8.86f, 0f, 25f, 0.95f, 0, true, true);
+            WoodBarrel(g, "CD_Gap_Barrel_A", 64.45f, 9.35f, 0f, 0f, "Furniture_Wood", true);
+            WoodBarrel(g, "CD_Gap_Barrel_B", 65.12f, 9.55f, 0f, 20f, "Furniture_Terracotta", true);
+        }
+
+        private static void MotelRedMesa(Transform g)
+        {
+            // pots on the walkway edge (z 47.72, south of the 48.3..50 walk lane) + 2 court saguaros
+            CactusPot(g, "CD_Motel_CactusPot_A", 82.2f, 47.72f, F, 8f, 1.0f, 0, true, true);
+            CactusPot(g, "CD_Motel_CactusPot_B", 92.3f, 47.72f, F, -14f, 0.95f, 1, true, false);
+            Saguaro(g, "CD_Motel_Saguaro_A", 72.6f, 40.7f, Court, 2.1f, 2, true, 3);
+            Saguaro(g, "CD_Motel_Saguaro_B", 106.2f, 41.2f, Court, 2.4f, 1, true, 7);
+        }
+
+        private static void NorthLotRedMesa(Transform g)
+        {
+            Saguaro(g, "CD_North_Saguaro_A", 30.6f, 43.6f, 0f, 2.5f, 2, true, 5);
+            Saguaro(g, "CD_North_Saguaro_B", 52.6f, 40.4f, 0f, 1.9f, 1, true, 9);
+            Saguaro(g, "CD_North_Saguaro_C", 22.8f, 44.6f, 0f, 1.7f, 1, true, 13);
+            WoodBarrel(g, "CD_North_Barrel_A", 31.9f, 42.9f, 0f, 0f, "Furniture_Wood", true);
+            WoodBarrel(g, "CD_North_Barrel_B", 32.55f, 43.35f, 0f, 30f, "Furniture_Terracotta", true);
+            BeerCrate(g, "CD_North_Crate_A", 27.4f, 43.1f, 0f, 12f, "CityB_Accent_B", false);
+        }
+
+        // =====================================================================================================
         //  ASHFORD layout
         // =====================================================================================================
         private static void DressingAshford()
@@ -1803,6 +2188,7 @@ namespace Underlord.EditorTools
             RoofHVAC(g, "CD_Store_RoofHVAC", 12.5f, 15.5f, 5.60f, 0f);
             Cyl(g, "CD_Store_VentStack", 28.0f, 5.60f, 13.5f, 0.45f, 2.4f, "Kit_Metal_Rust");
             Cyl(g, "CD_Store_VentStackCap", 28.0f, 7.96f, 13.5f, 0.64f, 0.10f, "Kit_Trim_Dark");
+            StorefrontRedMesa(g);   // wave 3: chilli ristras under the bay awnings + 2 cactus pots
         }
 
         private static void CityBBarFront()
@@ -1831,6 +2217,7 @@ namespace Underlord.EditorTools
             Tube(g, "CD_Bar_StringTieE", new Vector3(88.35f, 3.38f, 22.02f), new Vector3(88.4f, F + 3.07f, 23.55f), 0.024f, "Kit_Trim_Dark", false, false);
             // roof line (top 4.55)
             RoofWaterTank(g, "CD_Bar_RoofTank", 84.0f, 6.5f, 4.55f);
+            BarFrontRedMesa(g);   // wave 3: cantina wall decor (wheels, sun plate, sign, sombrero, ristras, lanterns) + trough + cactus pots
         }
 
         private static void CityBHardwareFront()
@@ -1863,6 +2250,7 @@ namespace Underlord.EditorTools
             Dumpster(g, "CD_Gap_Dumpster", 63.4f, 5.8f, 0f, 0f, 1.50f, 0.90f, 1.00f, true);
             TrashBag(g, "CD_Gap_BagA", 64.3f, 5.55f, 0f, 1.0f, 20f);
             LeaningPallet(g, "CD_Gap_PalletLean", 62.0f, 8.0f, 0f, 90f);
+            GapRedMesa(g);   // wave 3: leaning wagon wheel + cactus pot + 2 barrels in the free z 7..9.8 strip
         }
 
         private static void CityBAlley()
@@ -1916,6 +2304,7 @@ namespace Underlord.EditorTools
             LuggageCart(g, "CD_Motel_LuggageCart", 70.6f, 49.2f, F, 180f);
             Bench(g, "CD_Motel_SmokingBench", 79.0f, 47.95f, F, 0f, 1.5f);
             PlanterBox(g, "CD_Motel_PlanterA", 86.6f, 47.80f, F, 0f, 1.0f, 0.5f, 0.5f, 13, true);
+            MotelRedMesa(g);   // wave 3: 2 cactus pots on the walkway edge + 2 court saguaros
             // roof (top 3.55)
         }
 
@@ -1939,6 +2328,7 @@ namespace Underlord.EditorTools
             Tree(g, "CD_North_Tree_B", 55.0f, 42.5f, 0f, 0.9f, 12);
             OilDrum(g, "CD_North_Drum", 51.8f, 43.4f, 0f, 0f, "D_Drum_Blue", false);
             FenceRun(g, "CD_North_WaterTowerFence", 12.9f, 47.9f, 19.1f, 47.9f, 0f, 1.8f, 3);
+            NorthLotRedMesa(g);   // wave 3: 3 saguaros + 2 barrels + crate around the north lot trees
         }
 
         private static void CityBPowerLine()

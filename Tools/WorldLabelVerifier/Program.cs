@@ -378,11 +378,11 @@ internal static class Program
         EqStr(w.PromptLine, "[E] Talk to Darlene", "attach: PromptLine");
         Check(!w.IsFocused, "attach: not focused");
 
-        // hierarchy: WorldLabel -> Billboard -> Pill, Title, TitleOutline, Subtitle, SubtitleOutline, Prompt, PromptOutline, AltHint, AltHintOutline
+        // hierarchy: WorldLabel -> Billboard -> Pill, Title, TitleOutline, Subtitle, SubtitleOutline, Prompt, PromptOutline, AltHint, AltHintOutline (+ Accent lazily for role-accented labels; Darlene = Ally)
         Transform bb = FindT(w.transform, "Billboard");
         Check(bb != null, "hierarchy: Billboard child");
-        EqInt(bb.childCount, 9, "hierarchy: 9 children under Billboard");
-        string[] expected = { "Pill", "Title", "TitleOutline", "Subtitle", "SubtitleOutline", "Prompt", "PromptOutline", "AltHint", "AltHintOutline" };
+        EqInt(bb.childCount, 10, "hierarchy: 9 base children + Accent under Billboard");
+        string[] expected = { "Pill", "Title", "TitleOutline", "Subtitle", "SubtitleOutline", "Prompt", "PromptOutline", "AltHint", "AltHintOutline", "Accent" };
         for (int i = 0; i < expected.Length; i++) EqStr(bb.GetChild(i).name, expected[i], "hierarchy child " + i);
 
         TextMesh title = Tm(w, "Title");
@@ -541,11 +541,12 @@ internal static class Program
         Check(w.HasPrompt, "8 m: HasPrompt still true (prompt text polled)");
         EqStr(w.PromptLine, "[E] Talk to Darlene", "8 m: PromptLine cached");
         Check(!Rn(w, "Prompt").enabled && !Rn(w, "Pill").enabled && !Rn(w, "PromptOutline").enabled, "8 m: prompt+pill renderers off");
-        Near(w.Opacity, 0.25f, 1e-4f, "8 m: opacity 0.25");
-        Near(Tm(w, "Title").color.a, 0.25f, 1e-4f, "8 m: title colour alpha 0.25");
-        Near(Tm(w, "TitleOutline").color.a, 0.25f, 1e-4f, "8 m: title outline alpha 0.25");
-        Near(Tm(w, "Subtitle").color.a, 0.25f, 1e-4f, "8 m: subtitle alpha 0.25");
-        Near(Tm(w, "SubtitleOutline").color.a, 0.25f, 1e-4f, "8 m: subtitle outline alpha 0.25");
+        // AAA Wave 3: eased title curve — smoothstep(p) instead of linear (p = 0.25 at 8 m -> 0.15625)
+        Near(w.Opacity, 0.15625f, 1e-4f, "8 m: eased opacity 0.15625");
+        Near(Tm(w, "Title").color.a, 0.15625f, 1e-4f, "8 m: title colour alpha 0.15625");
+        Near(Tm(w, "TitleOutline").color.a, 0.15625f, 1e-4f, "8 m: title outline alpha 0.15625");
+        Near(Tm(w, "Subtitle").color.a, 0.15625f, 1e-4f, "8 m: subtitle alpha 0.15625");
+        Near(Tm(w, "SubtitleOutline").color.a, 0.15625f, 1e-4f, "8 m: subtitle outline alpha 0.15625");
         Near(w.DistanceToViewer, 8f, 1e-4f, "8 m: DistanceToViewer");
         Near(w.PillWidthMeters, 0f, 1e-6f, "8 m: PillWidthMeters 0 while hidden");
 
@@ -677,10 +678,10 @@ internal static class Program
         // title/subtitle/outline alpha writes continue while only the title is shown
         cam.transform.position = new Vector3(2f + 6f, 0f, 0f); // 6 m
         w.RefreshNow();
-        Near(w.Opacity, 0.75f, 1e-4f, "6 m: opacity 0.75");
-        Near(Tm(w, "Title").color.a, 0.75f, 1e-4f, "6 m: title alpha 0.75");
-        Near(Tm(w, "TitleOutline").color.a, 0.75f, 1e-4f, "6 m: outline alpha 0.75");
-        Near(Tm(w, "Subtitle").color.a, 0.75f, 1e-4f, "6 m: subtitle alpha 0.75");
+        Near(w.Opacity, 0.84375f, 1e-4f, "6 m: eased opacity 0.84375");
+        Near(Tm(w, "Title").color.a, 0.84375f, 1e-4f, "6 m: title alpha 0.84375");
+        Near(Tm(w, "TitleOutline").color.a, 0.84375f, 1e-4f, "6 m: outline alpha 0.84375");
+        Near(Tm(w, "Subtitle").color.a, 0.84375f, 1e-4f, "6 m: subtitle alpha 0.84375");
     }
 
     private static void TestFocus()
@@ -2782,13 +2783,13 @@ internal static class Program
 
         // alpha fade follows the label (only reachable if a tag widens promptRange beyond 5 m)
         tag.PromptRange = 7f;
-        cam.transform.position = new Vector3(0f, 0f, -6f);   // 6 m from the anchor -> alpha 0.75
+        cam.transform.position = new Vector3(0f, 0f, -6f);   // 6 m from the anchor -> eased alpha 0.84375
         w.RefreshNow();
-        Near(w.Opacity, 0.75f, 1e-4f, "alt fade: label alpha 0.75 at 6 m");
+        Near(w.Opacity, 0.84375f, 1e-4f, "alt fade: label alpha 0.84375 at 6 m");
         Check(w.IsPromptVisible && w.IsAltHintVisible, "alt fade: pill + alt visible at 6 m (range 7)");
-        Near(alt.color.a, 0.75f, 1e-4f, "alt fade: alt hint alpha 0.75");
+        Near(alt.color.a, 0.84375f, 1e-4f, "alt fade: alt hint alpha 0.84375");
         Near(alt.color.r, 0xBE / 255f, 1e-4f, "alt fade: alt hint keeps its hue while fading");
-        Near(altOutline.color.a, 0.75f, 1e-4f, "alt fade: outline alpha 0.75");
+        Near(altOutline.color.a, 0.84375f, 1e-4f, "alt fade: outline alpha 0.84375");
         tag.PromptRange = WorldLabelStyle.DefaultPromptRangeMeters;
         cam.transform.position = new Vector3(0f, 1.6f, -3f);
         w.RefreshNow();
@@ -2940,7 +2941,200 @@ internal static class Program
         TestL8Evidence();
         TestL8Prompts();
         TestHandsPresets();
+        TestRoleAccentAndEasing();
         Console.WriteLine("TOTAL PASSED " + _pass + " FAILED " + _fail);
         return _fail == 0 ? 0 : 1;
+    }
+
+    // ==================================================================================== AAA Wave 3: role accent + eased distance presentation
+    private static void TestRoleAccentAndEasing()
+    {
+        // ---- pure: TitlePresentation (smoothstep alpha + 0.92..1.0 scale) ----
+        NameplatePresentation settled = WorldLabelStyle.TitlePresentation(3f, 5f, 9f);
+        Near(settled.Alpha, 1f, 1e-6f, "eased: inside near -> alpha 1");
+        Near(settled.Scale, 1f, 1e-6f, "eased: inside near -> scale 1");
+        NameplatePresentation hidden = WorldLabelStyle.TitlePresentation(9f, 5f, 9f);
+        Near(hidden.Alpha, 0f, 1e-6f, "eased: at far -> alpha 0");
+        Near(hidden.Scale, NameplateStyle.MinScale, 1e-6f, "eased: at far -> scale 0.92");
+        Near(WorldLabelStyle.TitlePresentation(float.NaN, 5f, 9f).Alpha, 0f, 1e-6f, "eased: NaN -> alpha 0");
+        Near(WorldLabelStyle.TitlePresentation(6f, 5f, 9f).Alpha, 0.84375f, 1e-5f, "eased: 6 m (p=0.75) smoothstep 0.84375");
+        Near(WorldLabelStyle.TitlePresentation(7f, 5f, 9f).Alpha, 0.5f, 1e-5f, "eased: 7 m (p=0.5) smoothstep 0.5");
+        Near(WorldLabelStyle.TitlePresentation(8f, 5f, 9f).Alpha, 0.15625f, 1e-5f, "eased: 8 m (p=0.25) smoothstep 0.15625");
+        Near(WorldLabelStyle.EasedTitleAlpha(6f, 5f, 9f), 0.84375f, 1e-5f, "eased: EasedTitleAlpha 6 m");
+        float s7 = 0.92f + 0.08f * NameplateStyle.SmoothStep01((0.5f - 0.35f) / 0.65f);
+        Near(WorldLabelStyle.TitlePresentation(7f, 5f, 9f).Scale, s7, 1e-5f, "eased: 7 m scale ramp");
+        Near(WorldLabelStyle.EasedTitleScale(7f, 5f, 9f), s7, 1e-5f, "eased: EasedTitleScale 7 m");
+        Near(WorldLabelStyle.TitleAlpha(7f, 5f, 9f), 0.5f, 1e-6f, "linear TitleAlpha kept (7 m 0.5)");
+        Near(WorldLabelStyle.TitleAlpha(6f, 5f, 9f), 0.75f, 1e-6f, "linear TitleAlpha kept (6 m 0.75)");
+        float prevA = 0f, prevS = 0.92f;
+        bool mono = true;
+        for (float d = 9f; d >= 4.5f; d -= 0.25f)
+        {
+            NameplatePresentation pr = WorldLabelStyle.TitlePresentation(d, 5f, 9f);
+            if (pr.Alpha < prevA - 1e-6f || pr.Scale < prevS - 1e-6f) mono = false;
+            if (pr.Alpha > 1f || pr.Scale < 0.92f - 1e-6f || pr.Scale > 1f + 1e-6f) mono = false;
+            prevA = pr.Alpha; prevS = pr.Scale;
+        }
+        Check(mono, "eased: alpha and scale monotonic non-decreasing as the viewer approaches");
+
+        // ---- pure: accent width / centre ----
+        Near(WorldLabelStyle.AccentWidth(0.01f), WorldLabelStyle.AccentMinWidthMeters, 1e-6f, "accent width clamps to min 0.16");
+        Near(WorldLabelStyle.AccentWidth(99f), WorldLabelStyle.AccentMaxWidthMeters, 1e-6f, "accent width clamps to max 1.90");
+        Near(WorldLabelStyle.AccentWidth(0.8f), 0.8f, 1e-6f, "accent width passes through 0.8");
+        Near(WorldLabelStyle.AccentWidth(float.NaN), WorldLabelStyle.AccentMinWidthMeters, 1e-6f, "accent width NaN -> min");
+        Near(WorldLabelStyle.AccentCenterY(0f), -(WorldLabelStyle.AccentGapMeters + WorldLabelStyle.AccentHeightMeters * 0.5f), 1e-6f, "accent centre Y = -gap - h/2");
+
+        // ---- builders: accent mesh ----
+        Mesh am = new Mesh();
+        WorldLabelStyle.BuildAccentMesh(am, 0.8f, 0.022f);
+        EqInt(am.vertexCount, 4, "accent mesh: 4 verts");
+        EqInt(am.triangles.Length, 6, "accent mesh: 6 indices");
+        Near(am.bounds.size.x, 0.8f, 1e-5f, "accent mesh: bounds width 0.8");
+        Near(am.bounds.size.y, 0.022f, 1e-6f, "accent mesh: bounds height 0.022");
+        WorldLabelStyle.BuildAccentMesh(am, float.NaN, float.NaN);
+        Near(am.bounds.size.x, WorldLabelStyle.AccentMinWidthMeters, 1e-6f, "accent mesh: NaN width -> min");
+        Near(am.bounds.size.y, WorldLabelStyle.AccentHeightMeters, 1e-6f, "accent mesh: NaN height -> default");
+        Texture2D white = WorldLabelStyle.BuildWhiteTexture();
+        Check(white != null && white.width == 2 && white.height == 2, "accent white texture 2x2");
+
+        // ---- WorldTitleTag role override ----
+        ResetWorld();
+        GameObject troot = Go("TagRoot");
+        WorldTitleTag tag = troot.AddComponent<WorldTitleTag>();
+        tag.Configure("Officer Tatum", "Night cop");
+        Check(tag.Role == NameplateRole.Default && !tag.HasRole, "tag: empty role override -> Default / no HasRole");
+        tag.SetRole(NameplateRole.Law);
+        Check(tag.Role == NameplateRole.Law && tag.HasRole, "tag: SetRole(Law)");
+        EqStr(tag.RoleName, "Law", "tag: RoleName serialises enum name");
+        tag.SetRole(NameplateRole.Default);
+        Check(tag.Role == NameplateRole.Default && !tag.HasRole && tag.RoleName.Length == 0, "tag: SetRole(Default) clears override");
+        tag.RoleName = "Officer";
+        Check(tag.Role == NameplateRole.Law, "tag: keyword RoleName 'Officer' -> Law");
+        tag.RoleName = "Rival";
+        Check(tag.Role == NameplateRole.Rival, "tag: 'Rival' -> Rival");
+        tag.RoleName = "zzz unrecognised";
+        Check(tag.Role == NameplateRole.Default && !tag.HasRole, "tag: unknown RoleName -> Default");
+        tag.Configure("Darlene", "Back Room", 0f, true, WorldLabelStyle.DefaultPromptRangeMeters, "Shopkeeper");
+        Check(tag.Role == NameplateRole.Shopkeeper, "tag: Configure roleName override");
+        tag.Configure("Darlene", "Back Room");
+        Check(tag.Role == NameplateRole.Shopkeeper, "tag: Configure without roleName keeps previous role");
+
+        // ---- widget: buildings/unknown labels stay accent-free (hierarchy unchanged) ----
+        ResetWorld();
+        MakeCamera(0f, 1.6f, -3f);
+        GameObject site = Go("RustySpur", null, 0f, 0f, 0f);
+        WorldLabelWidget siteW = MakeWidget(site, "The Rusty Spur", "Dive bar — neutral spot", null);
+        Check(siteW.Role == NameplateRole.Default, "widget: neutral label role Default");
+        Check(!siteW.AccentVisible, "widget: Default role -> no accent visible");
+        EqInt(FindT(siteW.transform, "Billboard").childCount, 9, "widget: Default role keeps 9 Billboard children (no Accent built)");
+        Check(FindT(siteW.transform, "Billboard/Accent") == null, "widget: Default role builds no Accent child");
+
+        // ---- widget: title keyword -> Law accent bar (lazy child, tinted, eased alpha) ----
+        GameObject off = Go("Tatum", null, 0f, 0f, 0f);
+        WorldLabelWidget w = MakeWidget(off, "Officer Tatum", "Night cop", null);
+        Check(w.Role == NameplateRole.Law, "widget: 'Officer Tatum' -> Law");
+        Transform bb = FindT(w.transform, "Billboard");
+        Transform acc = FindT(w.transform, "Billboard/Accent");
+        Check(acc != null, "widget: Accent child built lazily for Law role");
+        if (acc != null)
+        {
+            EqInt(bb.childCount, 10, "widget: 9 base + Accent children under Billboard");
+            EqStr(bb.GetChild(9).name, "Accent", "widget: Accent is the last Billboard child");
+            Renderer ar = acc.GetComponent<Renderer>();
+            MeshRenderer amr = ar as MeshRenderer;
+            Check(amr != null && amr.enabled, "widget: accent renderer enabled at 3 m");
+            EqInt(ar.sortingOrder, WorldLabelStyle.AccentSortingOrder, "widget: accent sortingOrder 9");
+            Material amat = ar.sharedMaterial;
+            Color ac;
+            Check(amat != null && amat.colors.TryGetValue("_Color", out ac), "widget: accent material has _Color");
+            if (amat != null && amat.colors.TryGetValue("_Color", out ac))
+            {
+                Near(ac.r, 0x7F / 255f, 1e-4f, "widget: Law accent R steel blue");
+                Near(ac.g, 0xA8 / 255f, 1e-4f, "widget: Law accent G steel blue");
+                Near(ac.b, 0xDC / 255f, 1e-4f, "widget: Law accent B steel blue");
+                Near(ac.a, WorldLabelStyle.AccentMaxOpacity, 1e-4f, "widget: accent alpha = label alpha * 0.95");
+            }
+            Check(amat != null && amat.textures.ContainsKey("_MainTex"), "widget: accent material uses white _MainTex");
+            MeshFilter mf = acc.GetComponent<MeshFilter>();
+            Check(mf != null && mf.sharedMesh != null && mf.sharedMesh.vertexCount == 4, "widget: accent mesh has 4 verts");
+            TextMesh titleMesh = Tm(w, "Title");
+            MeshFilter tmf = titleMesh.GetComponent<MeshFilter>();
+            float titleH = tmf != null && tmf.sharedMesh != null && tmf.sharedMesh.bounds.size.y > 0.005f ? tmf.sharedMesh.bounds.size.y : WorldLabelStyle.TitleLineHeightMeters;
+            float titleBottom = titleMesh.transform.localPosition.y - titleH * 0.5f;
+            Near(acc.localPosition.y, WorldLabelStyle.AccentCenterY(titleBottom), 1e-4f, "widget: accent sits directly under the title line");
+            Near(acc.localPosition.x, 0f, 1e-6f, "widget: accent centred horizontally");
+            Check(w.AccentVisible, "widget: AccentVisible true at 3 m");
+        }
+
+        // ---- tag explicit override beats keywords ----
+        GameObject off2 = Go("Override", null, 0f, 0f, 0f);
+        WorldTitleTag otag = off2.AddComponent<WorldTitleTag>();
+        otag.Configure("Shopkeeper", "Vendor");
+        otag.SetRole(NameplateRole.Rival);
+        WorldLabelWidget ow = MakeWidget(off2, "Shopkeeper", "Vendor", null, otag);
+        Check(ow.Role == NameplateRole.Rival, "widget: tag role override beats title keywords");
+        Material om = Field<Material>(ow, "_accentMaterial");
+        Color oc;
+        if (om != null && om.colors.TryGetValue("_Color", out oc))
+        {
+            Near(oc.r, 0xD9 / 255f, 1e-4f, "widget: Rival accent R crimson");
+            Near(oc.g, 0x64 / 255f, 1e-4f, "widget: Rival accent G crimson");
+            Near(oc.b, 0x5E / 255f, 1e-4f, "widget: Rival accent B crimson");
+        }
+        else Check(false, "widget: override accent material _Color set");
+
+        // ---- archetype auto-resolution (ProceduralCharacter child) ----
+        GameObject copRoot = Go("CopRoot", null, 0f, 0f, 0f);
+        GameObject body = Go("Body", copRoot.transform, 0f, 0f, 0f);
+        ProceduralCharacter pc = body.AddComponent<ProceduralCharacter>();
+        pc.Archetype = CharacterArchetype.Cop;
+        WorldLabelWidget cw = MakeWidget(copRoot, "Tatum", "", null);
+        Check(cw.Role == NameplateRole.Law, "widget: archetype Cop -> Law (even without keywords)");
+        Check(cw.AccentVisible && Field<MeshRenderer>(cw, "_accentRenderer") != null && Field<MeshRenderer>(cw, "_accentRenderer").enabled, "widget: archetype accent visible at 3 m");
+
+        // ---- SetRole retints and hides, keeps the child ----
+        cw.SetRole(NameplateRole.Rival);
+        Check(cw.Role == NameplateRole.Rival && cw.AccentVisible, "widget: SetRole(Rival) keeps bar visible");
+        Material cm = Field<Material>(cw, "_accentMaterial");
+        Color cc;
+        if (cm != null && cm.colors.TryGetValue("_Color", out cc)) Near(cc.r, 0xD9 / 255f, 1e-4f, "widget: SetRole retints accent (Crimson R)");
+        else Check(false, "widget: SetRole retint colour");
+        cw.SetRole(NameplateRole.Default);
+        Check(cw.Role == NameplateRole.Default && !cw.AccentVisible, "widget: SetRole(Default) hides accent");
+        Check(!Field<MeshRenderer>(cw, "_accentRenderer").enabled, "widget: Default disables accent renderer");
+        Check(FindT(cw.transform, "Billboard/Accent") != null, "widget: SetRole(Default) keeps Accent child (hidden, no rebuild)");
+
+        // ---- eased presentation on the widget: alpha + billboard scale follow TitlePresentation ----
+        ResetWorld();
+        MakeCamera(0f, 0f, -7f);   // 7 m from anchor -> p = 0.5
+        GameObject eas = Go("EasedLabel", null, 0f, 0f, 0f);
+        WorldLabelWidget ew = MakeWidget(eas, "Officer Tatum", "Night cop", null);
+        Near(ew.Opacity, 0.5f, 1e-4f, "widget: 7 m eased opacity 0.5");
+        Near(ew.LabelScale, s7, 1e-4f, "widget: 7 m LabelScale = 0.9307...");
+        Transform ebb = FindT(ew.transform, "Billboard");
+        Near(ebb.localScale.x, s7, 1e-4f, "widget: billboard localScale.x follows eased scale at 7 m");
+        Near(ebb.localScale.y, s7, 1e-4f, "widget: billboard localScale.y follows eased scale at 7 m");
+        Material eam = Field<Material>(ew, "_accentMaterial");
+        Color eac;
+        if (eam != null && eam.colors.TryGetValue("_Color", out eac))
+            Near(eac.a, 0.5f * WorldLabelStyle.AccentMaxOpacity, 1e-4f, "widget: 7 m accent alpha follows eased label alpha * 0.95");
+        else Check(false, "widget: 7 m accent colour");
+        // near edge -> settled 1.0 scale
+        Camera.main.transform.position = new Vector3(0f, 0f, -4f);
+        ew.RefreshNow();
+        Near(ew.LabelScale, 1f, 1e-6f, "widget: 4 m inside near -> scale 1");
+        Near(ebb.localScale.x, 1f, 1e-6f, "widget: billboard scale 1 inside near band");
+        // far edge -> hidden, accent renderer off
+        Camera.main.transform.position = new Vector3(0f, 0f, -9f);
+        ew.RefreshNow();
+        Check(!ew.IsVisible && !ew.AccentVisible, "widget: 9 m hidden -> accent hidden");
+        Check(!Field<MeshRenderer>(ew, "_accentRenderer").enabled, "widget: 9 m accent renderer disabled");
+        // scaled root: billboard localScale = eased / parentScale
+        ResetWorld();
+        MakeCamera(0f, 0f, -7f);
+        GameObject sroot = Go("ScaledEased", null, 0f, 0f, 0f);
+        sroot.transform.localScale = new Vector3(2f, 2f, 2f);
+        WorldLabelWidget sw = MakeWidget(sroot, "Officer Tatum", "", null);
+        Near(FindT(sw.transform, "Billboard").localScale.x, 0.5f * s7, 1e-4f, "widget: scaled root billboard scale = eased / 2");
     }
 }

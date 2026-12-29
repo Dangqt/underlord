@@ -49,11 +49,24 @@ namespace Underlord.Gameplay
     /// customerPrefabs empty for procedural customers (default) or assign prefabs and uncheck
     /// proceduralBodies. Needs an edit-time baked NavMesh (NavMeshSurface) at the spawn points;
     /// nothing rebakes at runtime.
+    ///
+    /// Ambient idle clusters (AAA Wave 3, additive, separate from the sale queue): up to
+    /// maxIdleClusters extra customers (own pool _idlePool, never counted in maxConcurrent /
+    /// ActiveCustomers and never registered at the SalePoint) are spawned every
+    /// idleSpawnIntervalSec: they walk from spawnPoints[0] to a deterministic cluster spot
+    /// outside the Rusty Spur / Hardware front (AmbientTownRules.ClusterSpot, anchors resolved
+    /// from the scene's Spur_RustySpurDoor and the Hardware_DoorLeaf_L/R midpoint), dwell 8-20 s
+    /// facing a clustered peer (within ClusterPeerRange) or the venue door, play the body's
+    /// "talk" gesture while a peer stands beside them, then Leave through exitPoint back into
+    /// the idle pool (LeaveCompleted -> HandleIdleCustomerLeft). SpawnOne() / Tick's sale path
+    /// are unchanged.
     /// </summary>
     public sealed class CustomerSpawner : MonoBehaviour
     {
         /// <summary>Seed stride between consecutive procedurally created customers (prime, spreads the generator's height/name draws).</summary>
         public const int CustomerSeedStride = 7919;
+        /// <summary>Salt offset added to idle-cluster body seeds so idle regulars never duplicate the sale-queue regulars' recipes.</summary>
+        public const int IdleBodySaltOffset = 500;
 
         [Header("Bodies (T-022)")]
         [Tooltip("True (default): newly created customers are procedurally generated characters (CharacterAssembler.SpawnCustomer, seeded by the spawn sequence) with a nameplate; customerPrefabs is ignored. False: instantiate customerPrefabs (hand-made prefabs carrying CustomerBrain + NavMeshAgent).")]
@@ -79,12 +92,28 @@ namespace Underlord.Gameplay
         [Tooltip("Real seconds between spawns at night (19:00-07:00). AI-side scene tunable (starting guess 6 s, shorter than day per plan section 05) until BalanceConfig gains spawn-rate fields; not from BalanceConfig.")]
         [SerializeField] private float nightIntervalSec = 6f;
 
+        [Header("Ambient idle clusters (visual browsing outside the venues; separate from the sale queue)")]
+        [Tooltip("True: spawn a few ambient customers that idle-cluster outside the Rusty Spur / Hardware front (never queued at the SalePoint, not counted in maxConcurrent).")]
+        [SerializeField] private bool idleClustersEnabled = true;
+        [Tooltip("Maximum ambient idle-cluster customers alive at once (0 disables).")]
+        [SerializeField] private int maxIdleClusters = 2;
+        [Tooltip("Real seconds between ambient idle-cluster spawns.")]
+        [SerializeField] private float idleSpawnIntervalSec = 14f;
+
         private readonly Queue<CustomerBrain> _pool = new Queue<CustomerBrain>();
         private readonly List<CustomerBrain> _active = new List<CustomerBrain>();
+        private readonly Queue<CustomerBrain> _idlePool = new Queue<CustomerBrain>();
+        private readonly List<CustomerBrain> _idleActive = new List<CustomerBrain>();
+        private readonly bool[] _venueValid = new bool[AmbientTownRules.ClusterVenueCount];
+        private readonly float[] _venueAnchorX = new float[AmbientTownRules.ClusterVenueCount];
+        private readonly float[] _venueAnchorZ = new float[AmbientTownRules.ClusterVenueCount];
+        private bool _venuesResolved;
         private float _accumulator;
+        private float _idleAccumulator;
         private int _nextSpawnIndex;
         private int _nextPrefabIndex;
         private int _spawnSequence;
+        private int _idleSpawnSequence;
         private int _proceduralCreated;
 
         /// <summary>Customers spawned and not yet returned to the pool.</summary>
@@ -122,6 +151,33 @@ namespace Underlord.Gameplay
         /// <summary>Customers spawned and not yet returned to the pool (read-only view).</summary>
         public IReadOnlyList<CustomerBrain> ActiveCustomers { get { return _active; } }
 
+        /// <summary>Ambient idle-cluster customers alive (not part of ActiveCount / the sale queue).</summary>
+        public int IdleActiveCount { get { return _idleActive.Count; } }
+
+        /// <summary>Idle-cluster customers parked in the idle pool.</summary>
+        public int IdlePooledCount { get { return _idlePool.Count; } }
+
+        public bool IdleClustersEnabled
+        {
+            get { return idleClustersEnabled; }
+            set { idleClustersEnabled = value; }
+        }
+
+        public int MaxIdleClusters
+        {
+            get { return maxIdleClusters; }
+            set { maxIdleClusters = value < 0 ? 0 : value; }
+        }
+
+        public float IdleSpawnIntervalSec
+        {
+            get { return idleSpawnIntervalSec; }
+            set { idleSpawnIntervalSec = value; }
+        }
+
+        /// <summary>Idle-cluster customers alive (read-only view).</summary>
+        public IReadOnlyList<CustomerBrain> IdleCustomers { get { return _idleActive; } }
+
         /// <summary>Deterministic recipe seed for the customer created by spawn-sequence number <paramref name="spawnSequence"/> (0, 1, 2, ...).</summary>
         public static int CustomerSeedFor(int spawnSequence)
         {
@@ -158,6 +214,7 @@ namespace Underlord.Gameplay
         {
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.State == null || gm.Config == null) return;
+            TickIdleClusters(deltaTime);
             if (salePoint == null || spawnPoints == null || spawnPoints.Length == 0 || !HasBodySource()) return;
 
             bool night = GameClock.IsNight(gm.State.tickIndex, gm.Config);
@@ -232,6 +289,15 @@ namespace Underlord.Gameplay
                 customer.ReturnToPool();
                 _pool.Enqueue(customer);
             }
+            for (int i = _idleActive.Count - 1; i >= 0; i--)
+            {
+                CustomerBrain customer = _idleActive[i];
+                _idleActive.RemoveAt(i);
+                if (customer == null) continue;
+                customer.LeaveCompleted -= HandleIdleCustomerLeft;
+                customer.ReturnToPool();
+                _idlePool.Enqueue(customer);
+            }
         }
 
         private bool HasBodySource()
@@ -271,7 +337,23 @@ namespace Underlord.Gameplay
             }
 
             if (proceduralBodies) return CreateProceduralCustomer(salt, point);
+            return RentPrefabCustomer();
+        }
 
+        private CustomerBrain RentIdleCustomer(int salt, Transform point)
+        {
+            while (_idlePool.Count > 0)
+            {
+                CustomerBrain pooled = _idlePool.Dequeue();
+                if (pooled != null) return pooled;
+            }
+            if (proceduralBodies) return CreateProceduralCustomer(salt, point);
+            return RentPrefabCustomer();
+        }
+
+        /// <summary>Instantiates the next customer prefab (prefab mode only; shared by the sale and idle pools).</summary>
+        private CustomerBrain RentPrefabCustomer()
+        {
             int count = customerPrefabs.Length;
             for (int i = 0; i < count; i++)
             {
@@ -292,6 +374,122 @@ namespace Underlord.Gameplay
                 return brain;
             }
             return null;
+        }
+
+        // ------------------------------------------------------------------ ambient idle clusters
+
+        private void TickIdleClusters(float deltaTime)
+        {
+            if (!idleClustersEnabled || maxIdleClusters <= 0 || !HasBodySource()) return;
+            if (spawnPoints == null || spawnPoints.Length == 0) return;
+            if (_idleActive.Count >= maxIdleClusters)
+            {
+                _idleAccumulator = 0f;
+                return;
+            }
+            if (idleSpawnIntervalSec <= 0f) return;
+            float dt = deltaTime > 0f ? deltaTime : 0f;
+            _idleAccumulator += dt;
+            if (_idleAccumulator < idleSpawnIntervalSec) return;
+            _idleAccumulator = 0f;
+            SpawnIdleClusterOne();
+        }
+
+        /// <summary>
+        /// Spawns one ambient idle-cluster customer immediately (ignores the idle interval; cap
+        /// idleClustersEnabled / maxIdleClusters still apply): picks venue + slot from
+        /// AmbientTownRules (hash of the idle sequence), starts it at spawnPoints[0], assigns
+        /// the cluster spot and peer/venue facing, and tracks it in the separate idle pool.
+        /// Returns null when disabled, at the cap, no venue anchors in the scene, or no body.
+        /// </summary>
+        public CustomerBrain SpawnIdleClusterOne()
+        {
+            if (!idleClustersEnabled || maxIdleClusters <= 0 || _idleActive.Count >= maxIdleClusters) return null;
+            if (!HasBodySource() || spawnPoints == null || spawnPoints.Length == 0) return null;
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.Config == null) return null;
+            Transform spawn = spawnPoints[0];
+            if (spawn == null) return null;
+
+            EnsureClusterVenues();
+            int salt = _idleSpawnSequence;
+            int hash = AmbientTownRules.ClusterHash(salt);
+            int venue = AmbientTownRules.ClusterVenueFor(hash);
+            if (!_venueValid[venue]) venue = venue == AmbientTownRules.ClusterVenueSpur ? AmbientTownRules.ClusterVenueHardware : AmbientTownRules.ClusterVenueSpur;
+            if (!_venueValid[venue]) return null;
+
+            float anchorX = _venueAnchorX[venue];
+            float anchorZ = _venueAnchorZ[venue];
+            int slot = AmbientTownRules.ClusterSlotFor(hash, venue);
+            float spotX, spotZ;
+            if (!AmbientTownRules.ClusterSpot(venue, slot, anchorX, anchorZ, out spotX, out spotZ)) return null;
+            float faceX, faceZ;
+            AmbientTownRules.ClusterFacingPoint(venue, anchorX, anchorZ, out faceX, out faceZ);
+            bool hasPeer = false;
+            for (int i = 0; i < _idleActive.Count; i++)
+            {
+                CustomerBrain peer = _idleActive[i];
+                if (peer == null || !peer.IsIdleClustered) continue;
+                Vector3 peerSpot = peer.ClusterSpot;
+                if (AmbientTownRules.PlanarDistance(spotX, spotZ, peerSpot.x, peerSpot.z) > AmbientTownRules.ClusterPeerRange) continue;
+                hasPeer = true;
+                faceX = peerSpot.x;
+                faceZ = peerSpot.z;
+                break;
+            }
+
+            // Body seeds are offset so the first idle-cluster regular is never a clone of the first sale customer.
+            CustomerBrain customer = RentIdleCustomer(salt + IdleBodySaltOffset, spawn);
+            if (customer == null) return null;
+            customer.transform.SetPositionAndRotation(spawn.position, spawn.rotation);
+            customer.gameObject.SetActive(true);
+            customer.PrepareForVisit(0, exitPoint);
+            customer.BeginIdleCluster(
+                new Vector3(spotX, AmbientTownRules.ClusterY, spotZ),
+                new Vector3(faceX, AmbientTownRules.ClusterY, faceZ),
+                exitPoint, hash, hasPeer);
+            customer.LeaveCompleted += HandleIdleCustomerLeft;
+            _idleActive.Add(customer);
+            _idleSpawnSequence = salt == int.MaxValue ? 0 : salt + 1;
+            return customer;
+        }
+
+        private void HandleIdleCustomerLeft(CustomerBrain customer)
+        {
+            if (customer == null) return;
+            customer.LeaveCompleted -= HandleIdleCustomerLeft;
+            _idleActive.Remove(customer);
+            customer.ReturnToPool();
+            _idlePool.Enqueue(customer);
+        }
+
+        /// <summary>
+        /// Resolves the venue anchors once per spawner: the Spur anchor is the Spur_RustySpurDoor
+        /// transform; the Hardware anchor is the midpoint of Hardware_DoorLeaf_L and
+        /// Hardware_DoorLeaf_R (both scenes). A venue whose objects are absent stays invalid.
+        /// </summary>
+        private void EnsureClusterVenues()
+        {
+            if (_venuesResolved) return;
+            _venuesResolved = true;
+            GameObject spur = GameObject.Find("Spur_RustySpurDoor");
+            if (spur != null)
+            {
+                Vector3 p = spur.transform.position;
+                _venueValid[AmbientTownRules.ClusterVenueSpur] = true;
+                _venueAnchorX[AmbientTownRules.ClusterVenueSpur] = p.x;
+                _venueAnchorZ[AmbientTownRules.ClusterVenueSpur] = p.z;
+            }
+            GameObject left = GameObject.Find("Hardware_DoorLeaf_L");
+            GameObject right = GameObject.Find("Hardware_DoorLeaf_R");
+            if (left != null && right != null)
+            {
+                Vector3 a = left.transform.position;
+                Vector3 b = right.transform.position;
+                _venueValid[AmbientTownRules.ClusterVenueHardware] = true;
+                _venueAnchorX[AmbientTownRules.ClusterVenueHardware] = (a.x + b.x) * 0.5f;
+                _venueAnchorZ[AmbientTownRules.ClusterVenueHardware] = (a.z + b.z) * 0.5f;
+            }
         }
 
         /// <summary>

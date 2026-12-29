@@ -69,6 +69,17 @@ namespace Underlord.Gameplay
     ///       (phase-staggered per instance, waits for a playing gesture to finish).
     ///     - greet: player's first step inside 3.0 m (exit 3.4 m) -> PlayGesture("wave"), at most
     ///       once per 20 s.
+    ///     - acknowledge: a subtle farewell when an interaction ends - the look-at is released
+    ///       beyond 5.5 m after the player had come within 3.5 m during it, or this object's
+    ///       dialogue just closed -> PlayGesture("acknowledge") once no dialog is open and no
+    ///       gesture is playing (waits for the last "talk" to finish; a reopened dialogue drops the
+    ///       pending cue), at most once per 6 s.
+    ///     - react: a startle when the player rushes (planar speed sampled from the player position
+    ///       each tick: 4.8-12 m/s - sprint is 6.24 m/s, walk 3.9 m/s, faster jumps are teleports)
+    ///       into personal space (2.2 m, exit 2.6 m) on the rising edge of "sprinting inside
+    ///       personal space", never during dialogue or while a gesture is playing, at most once
+    ///       per 10 s -> PlayGesture("react"). The speed is read from the player probe transform
+    ///       itself, so the presenter has no PlayerController dependency.
     ///   presenceAnimation / greetPlayer toggle the layer; view-only, no Core writes, no per-frame
     ///   allocations; everything is null-safe and inert when the body has no animatable parts.
     /// </summary>
@@ -107,7 +118,7 @@ namespace Underlord.Gameplay
         [SerializeField] private float faceTurnSpeedDeg = 300f;
 
         [Header("Presence animation (look-at + gestures; CharacterWalkAnimator on the body)")]
-        [Tooltip("When set, the NPC looks at a nearby player (starts within ~4.5 m, released past ~5.5 m), speaks with a 'talk' gesture while its DialogueRunner is open and plays 'sale' when a nearby SalePoint completes a sale.")]
+        [Tooltip("When set, the NPC looks at a nearby player (starts within ~4.5 m, released past ~5.5 m), speaks with a 'talk' gesture while its DialogueRunner is open, plays 'sale' when a nearby SalePoint completes a sale, 'acknowledge' when the player leaves / dialogue closes and 'react' when the player sprints into personal space.")]
         [SerializeField] private bool presenceAnimation = true;
         [Tooltip("Wave once when the player first comes within ~3 m (at most once every ~20 s).")]
         [SerializeField] private bool greetPlayer = true;
@@ -129,6 +140,16 @@ namespace Underlord.Gameplay
         private float _lastGreetAt = -NpcPresenceRules.GreetCooldownSeconds;
         private float _nextTalkAt;
         private bool _talking;
+        private bool _lookedClose;
+        private bool _ackPending;
+        private float _lastAckAt = -NpcPresenceRules.AcknowledgeCooldownSeconds;
+        private bool _playerInPersonalSpace;
+        private bool _reactAlerted;
+        private float _lastReactAt = -NpcPresenceRules.ReactCooldownSeconds;
+        private float _prevPlayerX;
+        private float _prevPlayerZ;
+        private float _playerSampleAt;
+        private bool _hasPlayerSample;
         private int _instanceKey;
         private static int _nextInstanceKey;
 
@@ -268,6 +289,7 @@ namespace Underlord.Gameplay
             _instanceKey = ++_nextInstanceKey;
             _playerNear = false;
             _talking = false;
+            ResetReactionState();
             if (ActivePresenters.Count == 1)
             {
                 _nextSaleScanAt = 0f;
@@ -281,6 +303,7 @@ namespace Underlord.Gameplay
             ClearLookAt();
             _talking = false;
             _playerNear = false;
+            ResetReactionState();
             _dialogueLookupDone = false;
             if (ActivePresenters.Count == 0) UnhookAllSalePoints();
         }
@@ -288,11 +311,13 @@ namespace Underlord.Gameplay
         /// <summary>
         /// Per-frame presence tick (no allocations, no scene lookups): one planar distance² to the
         /// player, then the pure NpcPresenceRules decisions drive the look-at target, the dialogue
-        /// talk loop and the greet wave. Sale gestures arrive through the static SalePoint hook
-        /// (HandleSale), never from here. The face-player turn below is the legacy standing
-        /// presence for brain-less dialogue NPCs (Randy, Shopkeeper, Rosa, the recruits): turn the
-        /// root smoothly toward a nearby player (shortest arc at faceTurnSpeedDeg, yaw only). The
-        /// presenter never moves the root; a brain on the same object (Darlene) owns facing.
+        /// talk loop, the acknowledge / react cues and the greet wave. Sale gestures arrive through
+        /// the static SalePoint hook (HandleSale), never from here. The body only calls helpers -
+        /// every GetComponent / probe stays in the throttled helpers outside this method. The
+        /// face-player turn below is the legacy standing presence for brain-less dialogue NPCs
+        /// (Randy, Shopkeeper, Rosa, the recruits): turn the root smoothly toward a nearby player
+        /// (shortest arc at faceTurnSpeedDeg, yaw only). The presenter never moves the root; a brain
+        /// on the same object (Darlene) owns facing.
         /// </summary>
         private void Update()
         {
@@ -311,6 +336,7 @@ namespace Underlord.Gameplay
                 RefreshSaleHooks(now);
                 UpdateLookAt(player, distSq);
                 UpdateDialogue(now);
+                UpdateReactions(player, distSq, now);
                 if (greetPlayer) UpdateGreet(distSq, now);
                 else _playerNear = false;
             }
@@ -319,6 +345,7 @@ namespace Underlord.Gameplay
                 if (_lookingAtPlayer || _lookTarget != null) ClearLookAt();
                 _talking = false;
                 _playerNear = false;
+                ResetReactionState();
             }
 
             UpdateFacePlayer(player, distSq);
@@ -375,7 +402,14 @@ namespace Underlord.Gameplay
             bool shouldLook = player != null && NpcPresenceRules.ShouldLookAt(_lookingAtPlayer, distSq);
             if (!shouldLook)
             {
-                if (_lookingAtPlayer || _lookTarget != null) ClearLookAt();
+                if (_lookingAtPlayer || _lookTarget != null)
+                {
+                    // released: acknowledge only if the player had really come close during this look-at
+                    if (NpcPresenceRules.EndsInteractionByLookExit(_lookingAtPlayer, false, player != null, _lookedClose, distSq))
+                        _ackPending = true;
+                    ClearLookAt();
+                }
+                _lookedClose = false;
                 return;
             }
             CharacterWalkAnimator anim = ResolveAnimator();
@@ -384,13 +418,17 @@ namespace Underlord.Gameplay
                 _lookTarget = null;
                 _lookAnimator = null;
                 _lookingAtPlayer = false;
+                _lookedClose = false;
                 return;
             }
-            if (_lookingAtPlayer && _lookTarget == player && _lookAnimator == anim) return; // already bound to this animator
-            anim.SetLookAtTarget(player);
-            _lookTarget = player;
-            _lookAnimator = anim;
-            _lookingAtPlayer = true;
+            if (!(_lookingAtPlayer && _lookTarget == player && _lookAnimator == anim))
+            {
+                anim.SetLookAtTarget(player);
+                _lookTarget = player;
+                _lookAnimator = anim;
+                _lookingAtPlayer = true;
+            }
+            if (NpcPresenceRules.IsCloseForAcknowledge(distSq)) _lookedClose = true;
         }
 
         private DialogueRunner ResolveDialogueRunner(float now)
@@ -409,12 +447,17 @@ namespace Underlord.Gameplay
             bool open = runner != null && runner.IsOpen;
             if (!open)
             {
-                _talking = false;
+                if (_talking)
+                {
+                    _talking = false;
+                    _ackPending = true; // dialogue closed -> acknowledge once the talk gesture is idle
+                }
                 return;
             }
             if (!_talking)
             {
                 _talking = true;
+                _ackPending = false; // a reopened dialogue supersedes a pending farewell; never fights talk
                 float stagger = NpcPresenceRules.TalkStaggerSeconds(_instanceKey, NpcPresenceRules.TalkGesturePeriodSeconds);
                 _nextTalkAt = NpcPresenceRules.OpenTalkSchedule(now, stagger, NpcPresenceRules.TalkGesturePeriodSeconds);
             }
@@ -424,6 +467,84 @@ namespace Underlord.Gameplay
             if (anim.IsPlayingGesture) return; // let the current gesture finish; the talk tick stays due
             anim.PlayGesture(NpcPresenceRules.TalkGestureKind);
             _nextTalkAt = NpcPresenceRules.NextTalkTime(now, _nextTalkAt, NpcPresenceRules.TalkGesturePeriodSeconds);
+        }
+
+        /// <summary>
+        /// Subtle reaction cues (view only): acknowledge (interaction ended) and react (the player
+        /// rushed into personal space). Runs after UpdateLookAt / UpdateDialogue so a look-at
+        /// release or a dialogue close on this frame already set the pending acknowledge cue.
+        /// </summary>
+        private void UpdateReactions(Transform player, float distSq, float now)
+        {
+            UpdateAcknowledgement(now);
+            UpdateReact(distSq, SamplePlayerSpeed(player, now), now);
+        }
+
+        /// <summary>Plays the pending "acknowledge" once: never during dialogue, never while a gesture is playing, 6 s cooldown.</summary>
+        private void UpdateAcknowledgement(float now)
+        {
+            if (!_ackPending) return;
+            CharacterWalkAnimator anim = ResolveAnimator();
+            if (anim == null)
+            {
+                _ackPending = false;
+                return;
+            }
+            if (!NpcPresenceRules.ShouldAcknowledge(true, _talking, anim.IsPlayingGesture, now - _lastAckAt)) return;
+            _ackPending = false;
+            if (anim.PlayGesture(NpcPresenceRules.AcknowledgeGestureKind)) _lastAckAt = now;
+        }
+
+        /// <summary>
+        /// Startle when the player rushes into personal space: edge of "rushing while inside the
+        /// 2.2 m (exit 2.6 m) personal-space latch", never during dialogue / while a gesture plays,
+        /// 10 s cooldown. A teleport / respawn speed spike is not a rush (IsRushing upper bound).
+        /// </summary>
+        private void UpdateReact(float distSq, float playerSpeed, float now)
+        {
+            bool inSpace = NpcPresenceRules.IsInPersonalSpace(_playerInPersonalSpace, distSq);
+            _playerInPersonalSpace = inSpace;
+            bool rushing = NpcPresenceRules.IsRushing(playerSpeed);
+            bool wasAlert = _reactAlerted;
+            _reactAlerted = rushing && inSpace;
+            if (wasAlert || !rushing || !inSpace || _talking) return;
+            if (now - _lastReactAt < NpcPresenceRules.ReactCooldownSeconds) return;
+            CharacterWalkAnimator anim = ResolveAnimator();
+            if (anim == null) return;
+            if (!NpcPresenceRules.ShouldReact(wasAlert, rushing, _talking, anim.IsPlayingGesture, inSpace, now - _lastReactAt)) return;
+            if (anim.PlayGesture(NpcPresenceRules.ReactGestureKind)) _lastReactAt = now;
+        }
+
+        /// <summary>
+        /// Planar player speed (m/s) from the probe transform position between two ticks: no
+        /// component lookup, no allocation. NaN on the first tick, a null player, a non-positive
+        /// frame time or NaN coordinates (never a rush).
+        /// </summary>
+        private float SamplePlayerSpeed(Transform player, float now)
+        {
+            if (player == null)
+            {
+                _hasPlayerSample = false;
+                return float.NaN;
+            }
+            Vector3 pp = player.position;
+            float speed = float.NaN;
+            if (_hasPlayerSample) speed = NpcPresenceRules.PlanarSpeed(_prevPlayerX, _prevPlayerZ, pp.x, pp.z, now - _playerSampleAt);
+            _prevPlayerX = pp.x;
+            _prevPlayerZ = pp.z;
+            _playerSampleAt = now;
+            _hasPlayerSample = true;
+            return speed;
+        }
+
+        /// <summary>Drops every tick-local reaction latch (disable / presence off / enable): no stale cue or startle survives.</summary>
+        private void ResetReactionState()
+        {
+            _lookedClose = false;
+            _ackPending = false;
+            _playerInPersonalSpace = false;
+            _reactAlerted = false;
+            _hasPlayerSample = false;
         }
 
         private void UpdateGreet(float distSq, float now)

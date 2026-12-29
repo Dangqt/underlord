@@ -26,6 +26,13 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/HandsPromptFormat.cs" />
     <!-- VFX spawner static helper (Presentation/VfxSpawner.cs): Play/Attach/Has/Stop/ClearCache contract + TributeDirector hook. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Presentation/VfxSpawner.cs" />
+    <!-- AAA Wave 3 ambient town: pure rules + runtime atmosphere (UnityEngine stubbed; DayNightLightingRig stubbed). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/AmbientTownRules.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Presentation/AmbientTownAtmosphere.cs" />
+    <!-- CityRuntimeBinder (ambient-town activation / lamp dust) + its site binding dependencies (Core only). -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/City/BusinessSite.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/City/SiteBinding.cs" />
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/City/CityRuntimeBinder.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/AI/InvestigationProbe.cs" />
     <!-- Real ticker + pure report formatter. -->
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Economy/WorldTicker.cs" />

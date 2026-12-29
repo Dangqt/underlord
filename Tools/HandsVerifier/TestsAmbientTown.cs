@@ -1,0 +1,1061 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using Underlord.Core;
+using Underlord.Gameplay;
+using UnityEngine;
+
+namespace Underlord.HandsVerifier
+{
+    /// <summary>
+    /// AAA Wave 3 ambient-town pass (offline: pure AmbientTownRules + AmbientTownAtmosphere with
+    /// UnityEngine stubbed + source guards for CityRuntimeBinder / CopBrain / CustomerBrain /
+    /// CustomerSpawner hooks). No Unity Editor ran; visual look and in-scene coordinates are
+    /// covered only by the source guards + scene-YAML-derived anchor values in the rule tests.
+    /// </summary>
+    public static partial class Tests
+    {
+        public static IEnumerable<KeyValuePair<string, Action>> AmbientTownTests()
+        {
+            List<KeyValuePair<string, Action>> l = new List<KeyValuePair<string, Action>>();
+            l.Add(T("AmbientTown_Traffic_Constants_And_Loop_Wrap", AmbientTown_Traffic_Constants_And_Loop_Wrap));
+            l.Add(T("AmbientTown_DuskGate_And_HeadlightIntensity_Table", AmbientTown_DuskGate_And_HeadlightIntensity_Table));
+            l.Add(T("AmbientTown_ParkedSpots_NearVenues_OnRoad", AmbientTown_ParkedSpots_NearVenues_OnRoad));
+            l.Add(T("AmbientTown_Cluster_Spots_Bounded_ClearOfDoorways_BothScenes", AmbientTown_Cluster_Spots_Bounded_ClearOfDoorways_BothScenes));
+            l.Add(T("AmbientTown_Cluster_HashRules_Deterministic_And_Ranges", AmbientTown_Cluster_HashRules_Deterministic_And_Ranges));
+            l.Add(T("AmbientTownAtmosphere_Build_Structure_NoCollidersOrLights", AmbientTownAtmosphere_Build_Structure_NoCollidersOrLights));
+            l.Add(T("AmbientTownAtmosphere_DuskFade_TrafficVisibility_And_Tick", AmbientTownAtmosphere_DuskFade_TrafficVisibility_And_Tick));
+            l.Add(T("AmbientTownAtmosphere_NullSafe_Fallbacks_And_Teardown", AmbientTownAtmosphere_NullSafe_Fallbacks_And_Teardown));
+            l.Add(T("AmbientTown_SourceGuards_Atmosphere_NoAlloc_NoColliders_NoLights", AmbientTown_SourceGuards_Atmosphere_NoAlloc_NoColliders_NoLights));
+            l.Add(T("AmbientTown_SourceGuards_CityRuntimeBinder_LampDust", AmbientTown_SourceGuards_CityRuntimeBinder_LampDust));
+            l.Add(T("AmbientTown_Binder_LateRun_WithinBudget_AttachesOnTick", AmbientTown_Binder_LateRun_WithinBudget_AttachesOnTick));
+            l.Add(T("AmbientTown_Binder_LateNewGame_AfterBudget_EventPath_StillAttaches_NoDuplicates", AmbientTown_Binder_LateNewGame_AfterBudget_EventPath_StillAttaches_NoDuplicates));
+            l.Add(T("AmbientTown_SourceGuards_CustomerClustering_Hook", AmbientTown_SourceGuards_CustomerClustering_Hook));
+            l.Add(T("AmbientTownRules_Source_Pure_BCL", AmbientTownRules_Source_Pure_BCL));
+            return l;
+        }
+
+        // ------------------------------------------------------------------ fixture
+
+        private static void AmbientFixtureReset()
+        {
+            VfxFixtureReset();
+            Shader.Clear();
+            UnityEngine.Debug.Clear();
+        }
+
+        private static void AmbientFixtureTeardown()
+        {
+            Shader.Clear();
+            VfxFixtureTeardown();
+        }
+
+        private static float CountOccurrencesIn(string text, string needle)
+        {
+            int n = 0, i = 0;
+            while ((i = text.IndexOf(needle, i, StringComparison.Ordinal)) >= 0) { n++; i += needle.Length; }
+            return n;
+        }
+
+        /// <summary>Body of the method that starts at <paramref name="signature"/> up to its matching closing brace.</summary>
+        private static string MethodBody(string source, string signature)
+        {
+            int start = source.IndexOf(signature, StringComparison.Ordinal);
+            if (start < 0) return "";
+            int open = source.IndexOf('{', start);
+            if (open < 0) return "";
+            int depth = 0;
+            for (int i = open; i < source.Length; i++)
+            {
+                if (source[i] == '{') depth++;
+                else if (source[i] == '}')
+                {
+                    depth--;
+                    if (depth == 0) return source.Substring(open, i - open + 1);
+                }
+            }
+            return "";
+        }
+
+        // ------------------------------------------------------------------ 1. traffic rules
+
+        private static void AmbientTown_Traffic_Constants_And_Loop_Wrap()
+        {
+            Check.Equal(2, AmbientTownRules.TrafficCount, "two distant traffic silhouettes");
+            float span = AmbientTownRules.TrafficSpanEndX - AmbientTownRules.TrafficSpanStartX;
+            Check.Near(240f, span, 1e-4f, "highway span 240 m (-60..180, 60 m past each block end)");
+            Check.True(AmbientTownRules.TrafficSpanStartX <= -1f && AmbientTownRules.TrafficSpanEndX >= 121f, "span starts before x=0 and ends after x=120");
+
+            for (int i = 0; i < AmbientTownRules.TrafficCount; i++)
+            {
+                float speed = AmbientTownRules.TrafficSpeed(i);
+                float period = AmbientTownRules.TrafficPeriod(i);
+                Check.True(speed >= AmbientTownRules.TrafficMinSpeed && speed <= AmbientTownRules.TrafficMaxSpeed, "speed " + i + " in 8..12 m/s: " + speed);
+                Check.True(period >= AmbientTownRules.TrafficMinPeriod && period <= AmbientTownRules.TrafficMaxPeriod, "period " + i + " in 18..35 s: " + period);
+                Check.Near(span / speed, period, 1e-3f, "period = span / speed");
+                float laneZ = AmbientTownRules.TrafficLaneZ(i);
+                Check.True(laneZ > 24f && laneZ < 36f, "lane z " + i + " inside Main Street road band 24..36: " + laneZ);
+                Check.True(laneZ < 30f || laneZ > 30f, "lane is not on the centre line");
+                Check.True(AmbientTownRules.TrafficY > 0.02f && AmbientTownRules.TrafficY < 0.2f, "traffic rides just above the road surface (y ~ 0.03)");
+
+                for (int k = 0; k < 40; k++)
+                {
+                    float t = k * 1.37f;
+                    float u = AmbientTownRules.TrafficOffset(t, i);
+                    Check.True(u >= 0f && u < 1f, "TrafficOffset in [0,1): " + u);
+                    Check.Near(u, AmbientTownRules.TrafficOffset(t + period, i), 1e-4f, "TrafficOffset wraps at the period (" + i + ", t=" + t + ")");
+                }
+                // 3 full periods wrap exactly (within float epsilon)
+                Check.Near(AmbientTownRules.TrafficOffset(2f, i), AmbientTownRules.TrafficOffset(2f + period * 3f, i), 1e-3f, "offset after 3 periods matches");
+                // monotonic X within one loop, opposite direction for index 1
+                float x0 = AmbientTownRules.TrafficX(0f, i);
+                float x1 = AmbientTownRules.TrafficX(period * 0.25f, i);
+                float x2 = AmbientTownRules.TrafficX(period * 0.5f, i);
+                if (i == 0)
+                {
+                    Check.True(x1 > x0 && x2 > x1, "index 0 drives east (+X): " + x0 + " < " + x1 + " < " + x2);
+                }
+                else
+                {
+                    Check.True(x1 < x0 && x2 < x1, "index 1 drives west (-X): " + x0 + " > " + x1 + " > " + x2);
+                }
+                Check.True(AmbientTownRules.TrafficX(0f, i) >= AmbientTownRules.TrafficSpanStartX - 1e-3f && AmbientTownRules.TrafficX(0f, i) <= AmbientTownRules.TrafficSpanEndX + 1e-3f, "TrafficX inside the span");
+            }
+            Check.Equal(1f, AmbientTownRules.TrafficDirection(0), "index 0 direction +1");
+            Check.Equal(-1f, AmbientTownRules.TrafficDirection(1), "index 1 direction -1");
+            Check.Equal(90f, AmbientTownRules.TrafficYaw(0), "index 0 faces +X (yaw 90)");
+            Check.Equal(270f, AmbientTownRules.TrafficYaw(1), "index 1 faces -X (yaw 270)");
+            Check.True(AmbientTownRules.TrafficLaneZ(0) != AmbientTownRules.TrafficLaneZ(1), "the two silhouettes use opposite lanes");
+            Check.True(Math.Abs(AmbientTownRules.TrafficStagger(0) - AmbientTownRules.TrafficStagger(1)) > 1f, "index 1 is staggered against index 0");
+            Check.True(Math.Abs(AmbientTownRules.TrafficOffset(0f, 0) - AmbientTownRules.TrafficOffset(0f, 1)) > 0.05f, "staggered offsets at t=0");
+            Check.Equal(0f, AmbientTownRules.TrafficOffset(float.NaN, 0), "NaN time -> offset 0");
+            Check.Equal(0f, AmbientTownRules.TrafficOffset(float.PositiveInfinity, 1), "Infinity time -> offset 0");
+            // the 2010 sample: offset 0 -> start of span, index 1 -> end of span
+            Check.Near(AmbientTownRules.TrafficSpanStartX, AmbientTownRules.TrafficX(-AmbientTownRules.TrafficStagger(0), 0), 1e-3f, "index 0 starts at the west end");
+            Check.Near(AmbientTownRules.TrafficSpanEndX, AmbientTownRules.TrafficX(-AmbientTownRules.TrafficStagger(1), 1), 1e-3f, "index 1 starts at the east end");
+        }
+
+        // ------------------------------------------------------------------ 2. dusk / headlights
+
+        private static void AmbientTown_DuskGate_And_HeadlightIntensity_Table()
+        {
+            // day window: no dusk, no headlights
+            float[] day = { 0.30f, 0.40f, 0.55f, 0.60f, 0.70f };
+            for (int i = 0; i < day.Length; i++)
+            {
+                Check.False(AmbientTownRules.IsDusk(day[i]), "day phase not dusk: " + day[i]);
+                Check.Equal(0f, AmbientTownRules.HeadlightIntensity(day[i]), "day headlights off: " + day[i]);
+            }
+            // dusk / night window
+            float[] dusk = { 0.0f, 0.10f, 0.20f, 0.25f, 0.29f, 0.71f, 0.75f, 0.85f, 0.90f, 0.99f };
+            for (int i = 0; i < dusk.Length; i++) Check.True(AmbientTownRules.IsDusk(dusk[i]), "dusk/night phase: " + dusk[i]);
+            // night full
+            float[] night = { 0f, 0.05f, 0.12f, 0.20f, 0.80f, 0.88f, 0.95f, 0.999f };
+            for (int i = 0; i < night.Length; i++) Check.Near(1f, AmbientTownRules.HeadlightIntensity(night[i]), 1e-4f, "full headlights at night: " + night[i]);
+            // evening ramp 0.70 -> 0.80 smooth
+            Check.Near(0f, AmbientTownRules.HeadlightIntensity(0.70f), 1e-5f, "evening ramp starts at 0");
+            Check.Near(0.5f, AmbientTownRules.HeadlightIntensity(0.75f), 1e-4f, "evening ramp midpoint 0.5");
+            Check.Near(1f, AmbientTownRules.HeadlightIntensity(0.80f), 1e-5f, "evening ramp ends at 1");
+            float prev = 0f;
+            for (int k = 1; k <= 20; k++)
+            {
+                float v = AmbientTownRules.HeadlightIntensity(0.70f + 0.10f * k / 20f);
+                Check.True(v >= prev - 1e-5f, "evening ramp monotonic");
+                prev = v;
+            }
+            // morning ramp 0.20 -> 0.30 smooth down
+            Check.Near(1f, AmbientTownRules.HeadlightIntensity(0.20f), 1e-5f, "morning ramp starts at 1");
+            Check.Near(0.5f, AmbientTownRules.HeadlightIntensity(0.25f), 1e-4f, "morning ramp midpoint 0.5");
+            Check.Near(0f, AmbientTownRules.HeadlightIntensity(0.30f), 1e-5f, "morning ramp ends at 0");
+            prev = 1f;
+            for (int k = 1; k <= 20; k++)
+            {
+                float v = AmbientTownRules.HeadlightIntensity(0.20f + 0.10f * k / 20f);
+                Check.True(v <= prev + 1e-5f, "morning ramp monotonic down");
+                prev = v;
+            }
+            // wrapping + invalid input
+            Check.Near(AmbientTownRules.HeadlightIntensity(0.95f), AmbientTownRules.HeadlightIntensity(-0.05f), 1e-4f, "negative phase wraps");
+            Check.Near(AmbientTownRules.HeadlightIntensity(0.25f), AmbientTownRules.HeadlightIntensity(1.25f), 1e-4f, "phase > 1 wraps");
+            Check.Equal(0f, AmbientTownRules.HeadlightIntensity(float.NaN), "NaN -> 0 headlights");
+            Check.Equal(0f, AmbientTownRules.HeadlightIntensity(float.PositiveInfinity), "Infinity -> 0 headlights");
+            Check.False(AmbientTownRules.IsDusk(float.NaN), "NaN phase is not dusk");
+            Check.Near(0.75f, AmbientTownRules.Wrap01(-0.25f), 1e-5f, "Wrap01(-0.25) is 0.75");
+            Check.Near(0.75f, AmbientTownRules.Wrap01(1.75f), 1e-5f, "Wrap01(1.75) = 0.75");
+            Check.Equal(0f, AmbientTownRules.Wrap01(float.NaN), "Wrap01(NaN) = 0");
+        }
+
+        // ------------------------------------------------------------------ 3. parked spots
+
+        private static void AmbientTown_ParkedSpots_NearVenues_OnRoad()
+        {
+            Check.True(AmbientTownRules.ParkedCount >= 2 && AmbientTownRules.ParkedCount <= 4, "2..4 parked vehicles");
+            Check.True(AmbientTownRules.ParkedY > 0.02f && AmbientTownRules.ParkedY < 0.1f, "parked y ~ road surface (0.03)");
+            Check.Equal(90f, AmbientTownRules.ParkedYaw, "parked vehicles face east along the south kerb");
+            Check.True(AmbientTownRules.ParkedZ > 24.15f && AmbientTownRules.ParkedZ < 25.9f, "parked lane sits on the road beside the south kerb (24..26)");
+            bool spurCovered = false, hardwareCovered = false;
+            for (int i = 0; i < AmbientTownRules.ParkedCount; i++)
+            {
+                float x = AmbientTownRules.ParkedX(i);
+                Check.True(x > 2f && x < 118f, "parked x " + i + " inside the block road (0..120): " + x);
+                float dSpur = Math.Abs(x - 27.15f);
+                float dHardware = Math.Abs(x - 46.0f);
+                Check.True(dSpur <= 6f || dHardware <= 6f, "parked vehicle " + i + " at x=" + x + " near the Spur or Hardware frontage");
+                if (dSpur <= 6f) spurCovered = true;
+                if (dHardware <= 6f) hardwareCovered = true;
+                for (int k = 0; k < i; k++)
+                {
+                    Check.True(Math.Abs(x - AmbientTownRules.ParkedX(k)) >= 4.4f, "parked vehicles " + k + " and " + i + " do not overlap (4.2 m bodies)");
+                }
+            }
+            Check.True(spurCovered, "at least one parked vehicle in front of the Rusty Spur");
+            Check.True(hardwareCovered, "at least one parked vehicle in front of the Hardware store");
+            // cars in the parking lane must not sit in the moving traffic lanes
+            for (int i = 0; i < AmbientTownRules.TrafficCount; i++)
+            {
+                float lane = AmbientTownRules.TrafficLaneZ(i);
+                Check.True(Math.Abs(lane - AmbientTownRules.ParkedZ) > 1.9f, "traffic lane " + i + " clears the parked lane (car half-widths 0.89 + 0.89)");
+            }
+        }
+
+        // ------------------------------------------------------------------ 4. cluster spots
+
+        private static void AmbientTown_Cluster_Spots_Bounded_ClearOfDoorways_BothScenes()
+        {
+            Check.Equal(2, AmbientTownRules.ClusterVenueCount, "two cluster venues");
+            Check.Equal(3, AmbientTownRules.ClusterSpotCount, "three spots per venue");
+
+            // Anchor world coords read from City_Ashford.unity / City_B.unity (Spur_RustySpurDoor + Hardware_DoorLeaf_L/R midpoint).
+            float[][] scenes =
+            {
+                new[] { 0f, 27.2f, 23.1f, 0f, 46.0f, 22.03f, 26.6f, 27.7f, 44.75f, 47.25f },   // Ashford
+                new[] { 1f, 67.55f, 23.1f, 1f, 50.0f, 22.03f, 67.0f, 68.1f, 48.75f, 51.25f }, // City_B
+            };
+            for (int s = 0; s < scenes.Length; s++)
+            {
+                float[] sc = scenes[s];
+                float spurAnchorX = sc[1], spurAnchorZ = sc[2], hwAnchorX = sc[4], hwAnchorZ = sc[5];
+                float spurDoorX = (sc[6] + sc[7]) * 0.5f, spurMin = sc[6], spurMax = sc[7];
+                float hwDoorX = (sc[8] + sc[9]) * 0.5f, hwMin = sc[8], hwMax = sc[9];
+
+                float[] xs = new float[AmbientTownRules.ClusterSpotCount];
+                float[] zs = new float[AmbientTownRules.ClusterSpotCount];
+                for (int venue = 0; venue < AmbientTownRules.ClusterVenueCount; venue++)
+                {
+                    float ax = venue == AmbientTownRules.ClusterVenueSpur ? spurAnchorX : hwAnchorX;
+                    float az = venue == AmbientTownRules.ClusterVenueSpur ? spurAnchorZ : hwAnchorZ;
+                    float doorX = venue == AmbientTownRules.ClusterVenueSpur ? spurDoorX : hwDoorX;
+                    float doorMin = venue == AmbientTownRules.ClusterVenueSpur ? spurMin : hwMin;
+                    float doorMax = venue == AmbientTownRules.ClusterVenueSpur ? spurMax : hwMax;
+                    for (int slot = 0; slot < AmbientTownRules.ClusterSpotCount; slot++)
+                    {
+                        float x, z;
+                        Check.True(AmbientTownRules.ClusterSpot(venue, slot, ax, az, out x, out z), "ClusterSpot resolves venue " + venue + " slot " + slot);
+                        xs[slot] = x;
+                        zs[slot] = z;
+                        Check.True(z >= 22.45f && z <= 23.55f, "scene " + s + " venue " + venue + " slot " + slot + " on the south sidewalk (z 22..24): z=" + z);
+                        Check.True(x > 0f && x < 120f, "spot x inside the block");
+                        float dCentre = Math.Abs(x - doorX);
+                        Check.True(dCentre >= 1.8f && dCentre <= 4.0f, "scene " + s + " venue " + venue + " slot " + slot + " 1.8..4 m from the door centre: " + dCentre);
+                        Check.True(x < doorMin - 0.35f || x > doorMax + 0.35f, "scene " + s + " venue " + venue + " slot " + slot + " clear of the doorway lane (x=" + x + ", door " + doorMin + ".." + doorMax + ")");
+                        // facing point: Spur faces the door (spur anchor + 1.1 m south), Hardware faces its anchor (the door centre)
+                        float fx, fz;
+                        AmbientTownRules.ClusterFacingPoint(venue, ax, az, out fx, out fz);
+                        if (venue == AmbientTownRules.ClusterVenueSpur)
+                        {
+                            Check.Near(ax, fx, 1e-4f, "spur cluster faces the door (x)");
+                            Check.Near(22.0f, fz, 1e-3f, "spur cluster faces the door (z = anchor z - 1.1)");
+                        }
+                        else
+                        {
+                            Check.Near(ax, fx, 1e-4f, "hardware cluster faces the door centre (x)");
+                            Check.Near(az, fz, 1e-4f, "hardware cluster faces the door centre (z)");
+                        }
+                        float yaw = AmbientTownRules.ClusterFacingYaw(x, z, fx, fz);
+                        Check.True(yaw > -180f && yaw <= 180f, "facing yaw normalised");
+                    }
+                    for (int a = 0; a < AmbientTownRules.ClusterSpotCount; a++)
+                    {
+                        for (int b = a + 1; b < AmbientTownRules.ClusterSpotCount; b++)
+                        {
+                            float d = AmbientTownRules.PlanarDistance(xs[a], zs[a], xs[b], zs[b]);
+                            Check.True(d >= 0.9f, "scene " + s + " venue " + venue + " spots " + a + "/" + b + " are separate standing spots: " + d);
+                        }
+                    }
+                }
+            }
+            float ox, oz;
+            Check.False(AmbientTownRules.ClusterSpot(9, 0, 5f, 6f, out ox, out oz), "unknown venue refused");
+            Check.Equal(5f, ox, "unknown venue leaves x at anchor");
+            Check.Equal(6f, oz, "unknown venue leaves z at anchor");
+            Check.False(AmbientTownRules.ClusterSpot(0, 7, 5f, 6f, out ox, out oz), "unknown slot refused");
+            Check.Equal(0.10f, AmbientTownRules.ClusterY, "cluster spots stand on the sidewalk slab top (y 0.10)");
+            Check.Near(2.5f, AmbientTownRules.ClusterPeerRange, 1e-4f, "peer range 2.5 m");
+        }
+
+        // ------------------------------------------------------------------ 5. cluster hash rules
+
+        private static void AmbientTown_Cluster_HashRules_Deterministic_And_Ranges()
+        {
+            // determinism
+            for (int seq = 0; seq < 12; seq++)
+            {
+                int h = AmbientTownRules.ClusterHash(seq);
+                Check.Equal(h, AmbientTownRules.ClusterHash(seq), "ClusterHash deterministic for seq " + seq);
+                Check.True(h >= 0, "ClusterHash is a non-negative 31-bit hash");
+                Check.Equal(AmbientTownRules.ClusterDwellSeconds(h), AmbientTownRules.ClusterDwellSeconds(h), "dwell deterministic");
+                Check.Equal(AmbientTownRules.ClusterSlotFor(h, 0), AmbientTownRules.ClusterSlotFor(h, 0), "slot deterministic");
+                Check.Equal(AmbientTownRules.ClusterVenueFor(h), AmbientTownRules.ClusterVenueFor(h), "venue deterministic");
+                Check.Equal(AmbientTownRules.ClusterTalkInterval(h, 2), AmbientTownRules.ClusterTalkInterval(h, 2), "talk interval deterministic");
+            }
+            bool sawSpur = false, sawHardware = false;
+            bool[] slotSeen = new bool[AmbientTownRules.ClusterSpotCount];
+            for (int seq = 0; seq < 40; seq++)
+            {
+                int h = AmbientTownRules.ClusterHash(seq);
+                int venue = AmbientTownRules.ClusterVenueFor(h);
+                Check.True(venue == AmbientTownRules.ClusterVenueSpur || venue == AmbientTownRules.ClusterVenueHardware, "venue is Spur or Hardware");
+                if (venue == AmbientTownRules.ClusterVenueSpur) sawSpur = true; else sawHardware = true;
+                int slot = AmbientTownRules.ClusterSlotFor(h, venue);
+                Check.True(slot >= 0 && slot < AmbientTownRules.ClusterSpotCount, "slot in 0..2: " + slot);
+                slotSeen[slot] = true;
+                float dwell = AmbientTownRules.ClusterDwellSeconds(h);
+                Check.True(dwell >= 8f && dwell <= 20f, "dwell 8..20 s: " + dwell);
+                float lead = AmbientTownRules.ClusterTalkLeadSeconds(h);
+                Check.True(lead >= 0.8f && lead <= 2.4f, "talk lead 0.8..2.4 s: " + lead);
+                for (int k = 0; k < 4; k++)
+                {
+                    float iv = AmbientTownRules.ClusterTalkInterval(h, k);
+                    Check.True(iv >= 3f && iv <= 5f, "talk interval 3..5 s: " + iv);
+                }
+            }
+            Check.True(sawSpur && sawHardware, "both venues are picked over 40 sequences");
+            for (int i = 0; i < slotSeen.Length; i++) Check.True(slotSeen[i], "slot " + i + " is picked over 40 sequences");
+            // both venues offered on a fixed hash: ClusterSlotFor accepts the venue argument
+            int hh = AmbientTownRules.ClusterHash(7);
+            int s0 = AmbientTownRules.ClusterSlotFor(hh, AmbientTownRules.ClusterVenueSpur);
+            int s1 = AmbientTownRules.ClusterSlotFor(hh, AmbientTownRules.ClusterVenueHardware);
+            Check.True(s0 >= 0 && s0 < 3 && s1 >= 0 && s1 < 3, "slot valid for both venues");
+            Check.True(AmbientTownRules.ClusterHash01(hh, 1) >= 0f && AmbientTownRules.ClusterHash01(hh, 1) < 1f, "ClusterHash01 in [0,1)");
+            // facing yaw: from the east spot toward the Spur door is south-west (~ -113.5 deg)
+            float yaw = AmbientTownRules.ClusterFacingYaw(29.45f, 23.0f, 27.15f, 22.0f);
+            float expected = (float)(Math.Atan2(-2.3, -1.0) * 180.0 / Math.PI);
+            Check.Near(expected, yaw, 1e-3f, "ClusterFacingYaw uses atan2(dx, dz)");
+            // spot 1 (29.45, 23.0) is 2.72 m from spot 0 (25.10, 23.0) at Ashford: within peer range? 4.35 -> not peer
+            Check.True(AmbientTownRules.PlanarDistance(29.45f, 23.0f, 25.10f, 23.0f) > AmbientTownRules.ClusterPeerRange, "opposite flank spots are not peers");
+            // spot 2 (24.15, 23.30) is 1.0 m from spot 0 -> peers
+            Check.True(AmbientTownRules.PlanarDistance(24.15f, 23.30f, 25.10f, 23.0f) <= AmbientTownRules.ClusterPeerRange, "neighbouring spur spots are peers");
+            _ = AmbientTownRules.ClusterHash(0x7FFFFFFF);
+            _ = AmbientTownRules.ClusterDwellSeconds(int.MinValue);
+        }
+
+        // ------------------------------------------------------------------ 6. atmosphere build
+
+        private static void AmbientTownAtmosphere_Build_Structure_NoCollidersOrLights()
+        {
+            try
+            {
+                AmbientFixtureReset();
+                DayNightLightingRig rig = Attach<DayNightLightingRig>("Lighting_Rig");
+                rig.TimeOfDay01 = 0.92f;
+
+                AmbientTownAtmosphere atm = Attach<AmbientTownAtmosphere>("AmbientTownAtmosphere");
+                atm.Build();
+
+                Check.True(atm.IsBuilt, "atmosphere built");
+                Check.Equal("Underlord/EmissiveGlow", Shader.FindCalls.Count > 0 ? Shader.FindCalls[0] : "", "first shader tried is Underlord/EmissiveGlow");
+                Check.True(atm.HeadlightMaterial != null && atm.BodyMaterial != null && atm.WheelMaterial != null, "three runtime materials cached");
+                Check.True(ReferenceEquals(atm.HeadlightMaterial.shader, atm.BodyMaterial.shader), "materials share the found shader");
+                Check.Equal(AmbientTownRules.ParkedCount, atm.ParkedCount, "all parked silhouettes built");
+                Check.Equal(AmbientTownRules.TrafficCount, atm.TrafficCount, "all traffic silhouettes built");
+                Check.Equal(AmbientTownRules.ParkedCount + AmbientTownRules.TrafficCount, atm.transform.childCount, "single root parents every silhouette");
+                Check.True(AmbientTownRules.ParkedCount + AmbientTownRules.TrafficCount <= 10, "silhouette roots <= ~10");
+
+                for (int i = 0; i < AmbientTownRules.ParkedCount; i++)
+                {
+                    Transform root = atm.ParkedVehicle(i);
+                    Check.True(root != null, "parked root " + i + " exists");
+                    Check.Equal(AmbientTownAtmosphere.ParkedNamePrefix + i, root.gameObject.name, "parked root name");
+                    Check.True(root.gameObject.GetComponent<Renderer>() == null, "vehicle root itself has no renderer (children only)");
+                    Check.Near(AmbientTownRules.ParkedX(i), root.position.x, 1e-4f, "parked x");
+                    Check.Near(AmbientTownRules.ParkedY, root.position.y, 1e-4f, "parked y");
+                    Check.Near(AmbientTownRules.ParkedZ, root.position.z, 1e-4f, "parked z");
+                    Check.Near(AmbientTownRules.ParkedYaw, root.rotation.euler.y, 1e-3f, "parked yaw");
+                    CheckVehicleChildren(root, "parked " + i);
+                }
+                for (int i = 0; i < AmbientTownRules.TrafficCount; i++)
+                {
+                    Transform root = atm.TrafficVehicle(i);
+                    Check.True(root != null, "traffic root " + i + " exists");
+                    Check.Equal(AmbientTownAtmosphere.TrafficNamePrefix + i, root.gameObject.name, "traffic root name");
+                    Check.Near(AmbientTownRules.TrafficX(0f, i), root.position.x, 1e-3f, "traffic initial x = TrafficX(0, i)");
+                    Check.Near(AmbientTownRules.TrafficY, root.position.y, 1e-4f, "traffic y");
+                    Check.Near(AmbientTownRules.TrafficLaneZ(i), root.position.z, 1e-4f, "traffic lane z");
+                    Check.Near(AmbientTownRules.TrafficYaw(i), root.rotation.euler.y, 1e-3f, "traffic yaw");
+                    CheckVehicleChildren(root, "traffic " + i);
+                }
+                Check.True(atm.ParkedVehicle(-1) == null && atm.ParkedVehicle(99) == null, "ParkedVehicle out of range is null");
+                Check.True(atm.TrafficVehicle(-1) == null && atm.TrafficVehicle(99) == null, "TrafficVehicle out of range is null");
+
+                // no colliders, no lights anywhere under the root
+                Check.Equal(0, atm.GetComponentsInChildren<Collider>(true).Length, "no Collider component in the atmosphere hierarchy");
+                Check.Equal(0, atm.GetComponentsInChildren<Light>(true).Length, "no Light component in the atmosphere hierarchy");
+                int renderers = CountRenderers(atm.transform);
+                Check.Equal((AmbientTownRules.ParkedCount + AmbientTownRules.TrafficCount) * 6, renderers, "6 primitives per silhouette (body, cabin, 2 axles, 2 headlights)");
+                CheckNoCollidersOrLights(atm.transform);
+
+                // idempotent
+                int before = atm.transform.childCount;
+                atm.Build();
+                Check.Equal(before, atm.transform.childCount, "second Build is a no-op");
+            }
+            finally
+            {
+                AmbientFixtureTeardown();
+            }
+        }
+
+        private static int CountRenderers(Transform root)
+        {
+            if (root == null) return 0;
+            int n = 0;
+            Renderer r = root.gameObject.GetComponent<Renderer>();
+            if (r != null)
+            {
+                Check.True(r.sharedMaterial != null, "renderer has a shared material: " + root.gameObject.name);
+                n++;
+            }
+            for (int i = 0; i < root.childCount; i++) n += CountRenderers(root.GetChild(i));
+            return n;
+        }
+
+        private static void CheckNoCollidersOrLights(Transform root)
+        {
+            if (root == null) return;
+            Check.True(root.gameObject.GetComponent<Collider>() == null, "no collider on " + root.gameObject.name);
+            Check.True(root.gameObject.GetComponent<Light>() == null, "no light on " + root.gameObject.name);
+            for (int i = 0; i < root.childCount; i++) CheckNoCollidersOrLights(root.GetChild(i));
+        }
+
+        private static void CheckVehicleChildren(Transform root, string label)
+        {
+            Check.Equal(6, root.childCount, label + ": body + cabin + 2 wheel axles + 2 headlights");
+            Transform body = root.Find("Body");
+            Transform cabin = root.Find("Cabin");
+            Transform wheelF = root.Find("Wheel_Front");
+            Transform wheelR = root.Find("Wheel_Rear");
+            Transform lightL = root.Find("Headlight_L");
+            Transform lightR = root.Find("Headlight_R");
+            Check.True(body != null && cabin != null && wheelF != null && wheelR != null && lightL != null && lightR != null, label + ": all six children present");
+            Check.Near(AmbientTownAtmosphere.BodyLength, body.localScale.z, 1e-4f, label + ": body length 4.2 m along +Z");
+            Check.Near(AmbientTownAtmosphere.BodyWidth, body.localScale.x, 1e-4f, label + ": body width 1.78 m");
+            Check.Near(AmbientTownAtmosphere.BodyCentreY, body.localPosition.y, 1e-4f, label + ": body centre height");
+            Check.Near(AmbientTownAtmosphere.CabinCentreZ, cabin.localPosition.z, 1e-4f, label + ": cabin offset");
+            Check.Near(90f, wheelF.localRotation.euler.z, 1e-3f, label + ": wheel cylinder axle laid along X");
+            Check.Near(AmbientTownAtmosphere.WheelRadius, wheelF.localPosition.y, 1e-4f, label + ": wheel centre at radius height");
+            Check.Near(AmbientTownAtmosphere.WheelAxleZ, wheelF.localPosition.z, 1e-4f, label + ": front axle");
+            Check.Near(-AmbientTownAtmosphere.WheelAxleZ, wheelR.localPosition.z, 1e-4f, label + ": rear axle");
+            Check.Near(AmbientTownAtmosphere.HeadlightZ, lightL.localPosition.z, 1e-4f, label + ": headlights on the front face (+Z)");
+            Check.Near(-AmbientTownAtmosphere.HeadlightX, lightL.localPosition.x, 1e-4f, label + ": left headlight x");
+            Check.Near(AmbientTownAtmosphere.HeadlightX, lightR.localPosition.x, 1e-4f, label + ": right headlight x");
+            Check.True(body.gameObject.GetComponent<Renderer>() != null && cabin.gameObject.GetComponent<Renderer>() != null, label + ": body/cabin renderers present");
+        }
+
+        // ------------------------------------------------------------------ 7. dusk fade + traffic tick
+
+        private static void AmbientTownAtmosphere_DuskFade_TrafficVisibility_And_Tick()
+        {
+            try
+            {
+                AmbientFixtureReset();
+                DayNightLightingRig rig = Rig(0.92f);
+                AmbientTownAtmosphere atm = Attach<AmbientTownAtmosphere>("AmbientTownAtmosphere");
+                atm.Build();
+
+                Check.True(atm.TrafficVisible, "night (0.92): traffic visible");
+                Check.Near(1f, atm.CurrentHeadlightIntensity, 1e-4f, "night: full headlights");
+                Check.True(atm.TrafficVehicle(0).gameObject.activeSelf && atm.TrafficVehicle(1).gameObject.activeSelf, "night: traffic roots active");
+                Check.True(HeadlightActive(atm, true), "night: parked headlights shown");
+                Color emission = atm.HeadlightMaterial.GetColor("_EmissionColor");
+                Check.Near(AmbientTownAtmosphere.GlowEmissionColor.r * AmbientTownAtmosphere.GlowHdrGain, emission.r, 1e-3f, "night emission r = glow * HDR gain");
+                Check.Near(AmbientTownAtmosphere.GlowEmissionColor.g * AmbientTownAtmosphere.GlowHdrGain, emission.g, 1e-3f, "night emission g");
+                Color baseColor = atm.HeadlightMaterial.GetColor("_BaseColor");
+                Check.Near(AmbientTownAtmosphere.GlowBaseColor.r, baseColor.r, 1e-3f, "night base colour full");
+
+                // dusk ramp mid point
+                atm.ApplyPhase(0.75f);
+                Check.True(atm.TrafficVisible, "dusk (0.75): traffic visible");
+                Check.Near(0.5f, atm.CurrentHeadlightIntensity, 1e-3f, "dusk (0.75): half headlights");
+                Check.True(HeadlightActive(atm, true), "dusk: parked headlights shown");
+                float mid = AmbientTownAtmosphere.GlowDayBase + (1f - AmbientTownAtmosphere.GlowDayBase) * 0.5f;
+                Check.Near(AmbientTownAtmosphere.GlowBaseColor.r * mid, atm.HeadlightMaterial.GetColor("_BaseColor").r, 1e-3f, "dusk base colour faded half way");
+                Check.Near(AmbientTownAtmosphere.GlowEmissionColor.r * AmbientTownAtmosphere.GlowHdrGain * 0.5f, atm.HeadlightMaterial.GetColor("_EmissionColor").r, 1e-3f, "dusk emission faded half way");
+
+                // day
+                atm.ApplyPhase(0.55f);
+                Check.False(atm.TrafficVisible, "day (0.55): traffic hidden");
+                Check.Equal(0f, atm.CurrentHeadlightIntensity, "day: headlights off");
+                Check.False(atm.TrafficVehicle(0).gameObject.activeSelf || atm.TrafficVehicle(1).gameObject.activeSelf, "day: traffic roots inactive");
+                Check.True(HeadlightActive(atm, false), "day: parked headlights hidden");
+                Check.Near(AmbientTownAtmosphere.GlowBaseColor.r * AmbientTownAtmosphere.GlowDayBase, atm.HeadlightMaterial.GetColor("_BaseColor").r, 1e-3f, "day base colour at the dim floor");
+                Check.Near(0f, atm.HeadlightMaterial.GetColor("_EmissionColor").r, 1e-4f, "day emission 0");
+
+                // Tick: day -> traffic positions are not touched (rig agrees it is day)
+                Vector3 parkedBefore = atm.TrafficVehicle(0).position;
+                rig.TimeOfDay01 = 0.55f;
+                Time.time = 0f;
+                atm.Tick(0.016f, 12f);
+                Check.False(atm.TrafficVisible, "rig day (0.55) keeps traffic hidden on Tick");
+                Check.Near(parkedBefore.x, atm.TrafficVehicle(0).position.x, 1e-5f, "day Tick does not move traffic");
+
+                // Tick with the rig at night: traffic follows TrafficX(time, i)
+                rig.TimeOfDay01 = 0.95f;
+                atm.Tick(0.016f, 12f);
+                Check.True(atm.TrafficVisible, "rig night picked up by Tick");
+                Check.Near(AmbientTownRules.TrafficX(12f, 0), atm.TrafficVehicle(0).position.x, 1e-3f, "traffic 0 x = TrafficX(12, 0)");
+                Check.Near(AmbientTownRules.TrafficX(12f, 1), atm.TrafficVehicle(1).position.x, 1e-3f, "traffic 1 x = TrafficX(12, 1)");
+                Check.Near(AmbientTownRules.TrafficY, atm.TrafficVehicle(0).position.y, 1e-4f, "traffic y");
+                Check.Near(AmbientTownRules.TrafficLaneZ(0), atm.TrafficVehicle(0).position.z, 1e-4f, "traffic lane z");
+                float t0 = 12f;
+                float period0 = AmbientTownRules.TrafficPeriod(0);
+                atm.Tick(0.016f, t0 + period0 * 0.1f);
+                Check.Near(AmbientTownRules.TrafficX(t0 + period0 * 0.1f, 0), atm.TrafficVehicle(0).position.x, 1e-3f, "traffic 0 advances deterministically");
+                float later = AmbientTownRules.TrafficX(t0 + period0 * 0.1f, 0);
+                Check.True(later > AmbientTownRules.TrafficX(t0, 0), "traffic 0 moves east while a period is running");
+                // wraps back to the same place after one full period
+                atm.Tick(0.016f, t0 + period0);
+                Check.Near(AmbientTownRules.TrafficX(t0, 0), atm.TrafficVehicle(0).position.x, 1e-2f, "traffic 0 wraps to the same x after one period");
+
+                // NaN phase falls back to the neutral phase (day) and never throws
+                atm.ApplyPhase(float.NaN);
+                Check.Near(AmbientTownAtmosphere.DefaultPhaseFallback, atm.CurrentPhase01, 1e-5f, "NaN phase -> fallback phase");
+                Check.False(atm.TrafficVisible, "NaN phase -> day (fallback 0.30), traffic hidden");
+                atm.ApplyPhase(float.PositiveInfinity);
+                Check.Near(AmbientTownAtmosphere.DefaultPhaseFallback, atm.CurrentPhase01, 1e-5f, "Infinity phase -> fallback phase");
+
+                // Tick before Build is a quiet no-op
+                AmbientTownAtmosphere unbuilt = Attach<AmbientTownAtmosphere>("Unbuilt");
+                unbuilt.Tick(0.016f, 5f);
+                unbuilt.ApplyPhase(0.9f);
+                Check.False(unbuilt.IsBuilt, "unbuilt atmosphere stays unbuilt after Tick/ApplyPhase");
+                Check.True(unbuilt.TrafficVehicle(0) == null, "no silhouettes before Build");
+            }
+            finally
+            {
+                AmbientFixtureTeardown();
+            }
+        }
+
+        private static DayNightLightingRig Rig(float phase)
+        {
+            DayNightLightingRig rig = Attach<DayNightLightingRig>("Lighting_Rig");
+            rig.TimeOfDay01 = phase;
+            return rig;
+        }
+
+        private static bool HeadlightActive(AmbientTownAtmosphere atm, bool expected)
+        {
+            for (int i = 0; i < AmbientTownRules.ParkedCount; i++)
+            {
+                Transform root = atm.ParkedVehicle(i);
+                if (root == null) return false;
+                Transform l = root.Find("Headlight_L");
+                Transform r = root.Find("Headlight_R");
+                if (l == null || r == null) return false;
+                if (l.gameObject.activeSelf != expected || r.gameObject.activeSelf != expected) return false;
+            }
+            return true;
+        }
+
+        // ------------------------------------------------------------------ 8. null-safety / fallbacks / teardown
+
+        private static void AmbientTownAtmosphere_NullSafe_Fallbacks_And_Teardown()
+        {
+            try
+            {
+                AmbientFixtureReset();
+                // no rig, no game: fallback phase (day), still builds, never throws
+                AmbientTownAtmosphere atm = Attach<AmbientTownAtmosphere>("AmbientTownAtmosphere");
+                atm.Build();
+                Check.True(atm.IsBuilt, "builds without a rig / game");
+                Check.Near(AmbientTownAtmosphere.DefaultPhaseFallback, atm.CurrentPhase01, 1e-5f, "fallback phase without rig/game");
+                Check.False(atm.TrafficVisible, "fallback phase (0.30) hides traffic");
+
+                // game clock fallback: hour 22 -> 22/24 = 0.9167 -> night
+                GameManager gm = NewGame();
+                SetInstance(gm);
+                gm.State.tickIndex = 22L * gm.Config.ticksPerHour;
+                AmbientTownAtmosphere clockAtm = Attach<AmbientTownAtmosphere>("ClockAtmosphere");
+                clockAtm.Build();
+                float expectedPhase = AmbientTownRules.Wrap01(GameClock.HourOf(gm.State.tickIndex, gm.Config) / (float)gm.Config.hoursPerDay);
+                Check.Near(expectedPhase, clockAtm.CurrentPhase01, 1e-4f, "game clock fallback phase = hour / hoursPerDay");
+                Check.True(clockAtm.TrafficVisible, "22:00 via game clock -> night traffic visible");
+                SetInstance(null);
+
+                // layout: materials destroyed with the manager
+                Material glow = atm.HeadlightMaterial;
+                Material body = atm.BodyMaterial;
+                Material wheel = atm.WheelMaterial;
+                UnityEngine.Object.DestroyCalls.Clear();
+                InvokePrivate(atm, "OnDestroy");
+                Check.True(atm.HeadlightMaterial == null && atm.BodyMaterial == null && atm.WheelMaterial == null, "OnDestroy releases the cached materials");
+                Check.Equal(3, UnityEngine.Object.DestroyCalls.Count, "three runtime materials scheduled for destroy");
+                Check.True(UnityEngine.Object.DestroyCalls.Exists(d => ReferenceEquals(d.Key, glow)), "headlight material scheduled for destroy");
+                Check.True(UnityEngine.Object.DestroyCalls.Exists(d => ReferenceEquals(d.Key, body)), "body material scheduled for destroy");
+                Check.True(UnityEngine.Object.DestroyCalls.Exists(d => ReferenceEquals(d.Key, wheel)), "wheel material scheduled for destroy");
+                atm.ApplyPhase(0.9f);
+                atm.Tick(0.016f, 3f);
+                atm.Build();
+                Check.False(atm.TrafficVisible, "no work after OnDestroy");
+                Check.Equal(AmbientTownRules.ParkedCount + AmbientTownRules.TrafficCount, atm.transform.childCount, "Build after OnDestroy does not rebuild");
+
+                // no shader at all: quiet no-op, nothing built
+                Shader.FindCalls.Clear();
+                Shader.ReturnNull = true;
+                AmbientTownAtmosphere noShader = Attach<AmbientTownAtmosphere>("NoShader");
+                noShader.Build();
+                Check.False(noShader.IsBuilt, "no shader -> IsBuilt false");
+                Check.Equal(0, noShader.transform.childCount, "no shader -> no silhouettes");
+                Check.Equal(3, Shader.FindCalls.Count, "all three shader candidates tried once");
+                Check.Equal("Underlord/EmissiveGlow", Shader.FindCalls[0], "tried EmissiveGlow first");
+                Check.Equal("Universal Render Pipeline/Unlit", Shader.FindCalls[1], "then URP Unlit");
+                Check.Equal("Sprites/Default", Shader.FindCalls[2], "then Sprites/Default");
+                noShader.Tick(0.016f, 1f);
+                noShader.ApplyPhase(0.9f);
+                InvokePrivate(noShader, "OnDestroy");
+                Shader.ReturnNull = false;
+
+                // Shader.Find throwing is swallowed (fallback chain continues)
+                Shader.ThrowOnFind = true;
+                AmbientTownAtmosphere throwing = Attach<AmbientTownAtmosphere>("ThrowingShader");
+                bool threw = false;
+                try { throwing.Build(); } catch (Exception) { threw = true; }
+                Check.False(threw, "Build never throws when Shader.Find throws");
+                Check.False(throwing.IsBuilt, "throwing shader find -> not built");
+                Shader.ThrowOnFind = false;
+
+                // Update with no build / destroyed atmosphere is a quiet no-op
+                UnityEngine.Time.deltaTime = 0.016f;
+                UnityEngine.Time.time = 1f;
+                InvokePrivate(unbuiltSafe(), "Update");
+            }
+            finally
+            {
+                AmbientFixtureTeardown();
+            }
+        }
+
+        private static AmbientTownAtmosphere unbuiltSafe()
+        {
+            return Attach<AmbientTownAtmosphere>("UpdateSafe");
+        }
+
+        // ------------------------------------------------------------------ 9. atmosphere source guards
+
+        private static void AmbientTown_SourceGuards_Atmosphere_NoAlloc_NoColliders_NoLights()
+        {
+            string src = ReadSource("Gameplay/Presentation/AmbientTownAtmosphere.cs");
+            string tick = MethodBody(src, "public void Tick(float deltaTime, float time)");
+            string update = MethodBody(src, "private void Update()");
+            string applyPhase = MethodBody(src, "public void ApplyPhase(float phase01)");
+            string resolve = MethodBody(src, "private float ResolvePhase()");
+            Check.True(tick.Length > 50 && update.Length > 10 && applyPhase.Length > 50 && resolve.Length > 50, "method bodies found");
+
+            // visual only: no colliders / lights / physics created
+            Check.False(src.Contains("AddComponent<Collider"), "never adds a Collider");
+            Check.False(src.Contains("AddComponent<BoxCollider"), "never adds a BoxCollider");
+            Check.False(src.Contains("AddComponent<MeshCollider"), "never adds a MeshCollider");
+            Check.False(src.Contains("AddComponent<Light"), "never adds a Light");
+            Check.False(src.Contains("Physics."), "no physics calls");
+            Check.False(src.Contains("Rigidbody"), "no rigidbody");
+            Check.True(src.Contains("collider.enabled = false;") && src.Contains("UnityEngine.Object.Destroy(collider);"), "primitive colliders are disabled and destroyed");
+            Check.Equal(1, CountOccurrencesIn(src, "GameObject.CreatePrimitive("), "single primitive factory (AddPrimitive)");
+
+            // materials: runtime only, cached, destroyed
+            Check.True(src.Contains("Shader.Find(EmissiveShaderName)") && src.Contains("\"Underlord/EmissiveGlow\""), "Shader.Find Underlord/EmissiveGlow first");
+            Check.True(src.Contains("\"Universal Render Pipeline/Unlit\"") && src.Contains("\"Sprites/Default\""), "URP Unlit + Sprites/Default fallbacks");
+            Check.Equal(1, CountOccurrencesIn(src, "new Material(shader)"), "materials only created in CreateMaterial (Build)");
+            Check.True(src.Contains("private void OnDestroy()") && CountOccurrencesIn(MethodBody(src, "private void OnDestroy()"), "Destroy(") == 3, "OnDestroy destroys the three runtime materials");
+            Check.True(src.Contains("FindAnyObjectByType<DayNightLightingRig>(FindObjectsInactive.Include)"), "reads DayNightLightingRig.TimeOfDay01 via FindAnyObjectByType");
+
+            // per-frame path: no allocations, no lookups
+            Check.True(update.Contains("Tick(Time.deltaTime, Time.time);"), "Update forwards to Tick");
+            Check.Equal(1, CountOccurrencesIn(update, ";"), "Update has one statement (Tick)");
+            string[] allocTokens = { "new GameObject", "new Material", "new List", "new HashSet", "new Dictionary", "FindAnyObjectByType", "FindObjectsByType", "GetComponent", "GetComponentsInChildren", "ToString(", "string.Format", "string.Concat", ".Split(", "Instantiate(" };
+            for (int i = 0; i < allocTokens.Length; i++)
+            {
+                Check.False(tick.Contains(allocTokens[i]), "Tick has no '" + allocTokens[i] + "'");
+                Check.False(applyPhase.Contains(allocTokens[i]), "ApplyPhase has no '" + allocTokens[i] + "'");
+                if (allocTokens[i] == "FindAnyObjectByType") continue;   // ResolvePhase's throttled rig lookup is the only one
+                Check.False(resolve.Contains(allocTokens[i]), "ResolvePhase has no '" + allocTokens[i] + "'");
+            }
+            Check.Equal(1, CountOccurrencesIn(src, "FindAnyObjectByType"), "single FindAnyObjectByType site (throttled rig lookup)");
+            Check.False(tick.Replace("new Vector3(", "(").Contains("new "), "Tick allocates nothing on the heap (only the Vector3 struct)");
+            Check.False(applyPhase.Contains("new "), "ApplyPhase allocates nothing (no 'new' at all)");
+            Check.True(tick.Contains("if (!_trafficVisible) return;"), "day phases skip traffic work entirely");
+            Check.True(src.Contains("private void Update()") && CountOccurrencesIn(src, "void Update(") == 1, "one Update, no coroutines");
+
+            // rules routed through AmbientTownRules
+            Check.True(src.Contains("AmbientTownRules.HeadlightIntensity(") && src.Contains("AmbientTownRules.IsDusk(") && src.Contains("AmbientTownRules.TrafficX("), "dusk / headlight / traffic rules come from AmbientTownRules");
+            Check.True(src.Contains("AmbientTownRules.ParkedX(i)") && src.Contains("AmbientTownRules.ParkedZ") && src.Contains("AmbientTownRules.TrafficLaneZ(i)"), "placement comes from AmbientTownRules");
+            Check.True(src.Contains("AmbientTownAtmosphere") && src.Contains("public sealed class AmbientTownAtmosphere : MonoBehaviour"), "sealed MonoBehaviour");
+            Check.False(src.Contains("void Start()"), "no Start work (explicit Build from CityRuntimeBinder)");
+        }
+
+        // ------------------------------------------------------------------ 10. binder + cop source guards
+
+        private static void AmbientTown_SourceGuards_CityRuntimeBinder_LampDust()
+        {
+            string binder = ReadSource("Gameplay/City/CityRuntimeBinder.cs");
+            string code = string.Join("\n", Array.FindAll(binder.Split('\n'), line => !line.TrimStart().StartsWith("//")));
+
+            // contract: one attach site, exact prefab name, zero offset on the lamp head
+            Check.True(binder.Contains("public const string StreetDustPrefab = \"VFX_StreetDustMotes\";"), "prefab name constant VFX_StreetDustMotes");
+            Check.Equal(1, CountOccurrencesIn(binder, "VfxSpawner.Attach(StreetDustPrefab, anchor, offset, 1f, 0f)"), "single attach call site with lifetime 0");
+            Check.Equal(1, CountOccurrencesIn(binder, "VfxSpawner.Attach("), "binder has exactly one VfxSpawner.Attach call");
+            Check.True(binder.Contains("public int AttachStreetLampDust()"), "public AttachStreetLampDust entry");
+
+            // lamp discovery: Lamp_Street_1..4, StreetLamp_1..4, *Lamp_* light-head fallback
+            Check.True(binder.Contains("for (int i = 1; i <= StreetLampCount; i++)"), "numbered loops over 1..StreetLampCount");
+            Check.Equal(2, CountOccurrencesIn(binder, "for (int i = 1; i <= StreetLampCount; i++)"), "one loop for Lamp_Street_N, one for StreetLamp_N");
+            Check.True(binder.Contains("GameObject.Find(\"Lamp_Street_\" + i)"), "looks up Lamp_Street_1..4");
+            Check.True(binder.Contains("GameObject.Find(\"StreetLamp_\" + i)"), "looks up StreetLamp_1..4");
+            Check.True(binder.Contains("t.name.IndexOf(\"Lamp_\", StringComparison.Ordinal) < 0"), "fallback matches transforms whose name contains Lamp_");
+            Check.True(binder.Contains("FindObjectsByType<Transform>(FindObjectsInactive.Exclude)"), "fallback scans scene transforms (non-deprecated overload, no FindObjectsSortMode)");
+            Check.False(binder.Contains("FindObjectsSortMode"), "no deprecated FindObjectsSortMode usage");
+            Check.True(binder.Contains("candidate.GetComponent<Light>() != null") && binder.Contains("light.GetComponent<Light>() != null"), "fallback requires a real Light head (self or direct child Light)");
+            Check.Equal(2, CountOccurrencesIn(binder, "FindLightHead("), "FindLightHead declared once and called once from the fallback loop");
+            // head anchor preference + fallback offset
+            Check.True(binder.Contains("Transform light = lampRoot.Find(\"Light\");") && binder.Contains("Transform head = lampRoot.Find(\"Head\");") && binder.Contains("Transform lens = lampRoot.Find(\"Lens\");"), "StreetLamp head resolved Light -> Head -> Lens");
+            Check.True(binder.Contains("public const float LampHeadFallbackOffsetY = 4.2f;") && binder.Contains("offset = new Vector3(0f, LampHeadFallbackOffsetY, 0f);"), "+4.2 m head fallback offset when no child exists");
+            Check.True(binder.Contains("if (lampRoot.childCount > 0)"), "first-child fallback before the root offset");
+
+            // once guards + existing-child skip
+            Check.True(binder.Contains("if (_lampAnchors.Contains(anchor)) return false;"), "a lamp anchor is never dressed twice");
+            Check.True(binder.Contains("if (HasStreetDustChild(anchor)) return false;"), "skips lamps that already carry the emitter");
+            Check.True(binder.Contains("child.name.StartsWith(StreetDustPrefab, StringComparison.Ordinal)"), "existing child recognised by VFX_StreetDustMotes prefix (covers Clone)");
+            Check.True(binder.Contains("private bool _lampDustDone;") && binder.Contains("private bool _ambientSettled;"), "one-shot flags on the binder");
+
+            // activation gating + retries + deterministic call points
+            Check.True(binder.Contains("if (!ambientTown)") && binder.Contains("if (!Application.isPlaying) return;"), "edit-mode + disable guard");
+            Check.True(binder.Contains("if (!InvestigationProbe.GameActive())"), "waits for an active game");
+            Check.True(binder.Contains("_nextAmbientAttempt = Time.time + (ambientRetrySec > 0f ? ambientRetrySec : 0.5f);"), "bounded poll cadence");
+            // Ada Wave 3 audit MAJOR-1: waiting for a run must never settle the ambient town
+            Check.False(binder.Contains("_ambientAttempts >= ambientMaxAttempts) _ambientSettled = true"), "inactive give-up no longer settles the ambient town (MAJOR-1)");
+            Check.True(binder.Contains("if (ambientMaxAttempts > 0 && _ambientAttempts >= ambientMaxAttempts) _ambientIdle = true;"), "bounded retry pauses the timer (AmbientTownPaused) after ambientMaxAttempts inactive tries");
+            Check.True(binder.Contains("public bool AmbientTownPaused { get { return _ambientIdle; } }"), "AmbientTownPaused read-out");
+            Check.Equal(4, CountOccurrencesIn(binder, "EnsureAmbientTown();"), "EnsureAmbientTown called from OnEnable, Start, HandleStateReplaced and Update");
+            Check.Equal(2, CountOccurrencesIn(binder, "ResetAmbientRetry();"), "ResetAmbientRetry called from OnEnable and HandleStateReplaced");
+            Check.True(MethodBody(binder, "private void OnEnable()").Contains("EnsureAmbientTown();") && MethodBody(binder, "private void OnEnable()").Contains("ResetAmbientRetry();"), "OnEnable restarts the retry + bootstraps ambient town");
+            Check.True(MethodBody(binder, "private void Start()").Contains("EnsureAmbientTown();"), "Start bootstraps ambient town");
+            Check.True(MethodBody(binder, "private void HandleStateReplaced()").Contains("EnsureAmbientTown();") && MethodBody(binder, "private void HandleStateReplaced()").Contains("ResetAmbientRetry();"), "NewGame/LoadGame restarts the retry + bootstraps ambient town");
+            string updateBody = MethodBody(binder, "private void Update()");
+            Check.True(updateBody.Contains("if (!ambientTown || _ambientSettled || _ambientIdle) return;"), "Update idles when settled or paused (no spin)");
+            Check.True(updateBody.Contains("if (Time.time < _nextAmbientAttempt) return;") && updateBody.Contains("EnsureAmbientTown();"), "Update retries on the ambientRetrySec cadence");
+            Check.True(MethodBody(binder, "public void EnsureAmbientTown()").Contains("_ambientSettled = true;\n            _ambientIdle = false;\n            _ambientAttempts = 0;"), "settling only happens after GameActive() succeeded, resetting the retry budget");
+            Check.True(MethodBody(binder, "public void ResetAmbientRetry()").Contains("_ambientIdle = false;") && !MethodBody(binder, "public void ResetAmbientRetry()").Contains("_ambientSettled = false"), "ResetAmbientRetry keeps a completed ambient town settled");
+
+            // atmosphere is a child of the binder, built once
+            Check.True(binder.Contains("new GameObject(AmbientTownAtmosphere.RootName)") && binder.Contains("go.transform.SetParent(transform, false);"), "atmosphere root is a child of the binder");
+            Check.True(binder.Contains("go.AddComponent<AmbientTownAtmosphere>()") && binder.Contains("atmosphere.Build();"), "atmosphere added + built explicitly");
+            Check.True(binder.Contains("public AmbientTownAtmosphere Atmosphere { get { return _atmosphere; } }"), "Atmosphere read-out");
+            Check.True(binder.Contains("public int StreetLampFxCount { get { return _streetLampFxCount; } }"), "StreetLampFxCount read-out");
+            Check.True(MethodBody(binder, "public AmbientTownAtmosphere EnsureAtmosphere()").Contains("if (_atmosphere != null) return _atmosphere;"), "EnsureAtmosphere is idempotent");
+
+            // CopBrain duplicate removed
+            string cop = ReadSource("Gameplay/AI/CopBrain.cs");
+            Check.False(cop.Contains("VFX_StreetDustMotes"), "CopBrain no longer references VFX_StreetDustMotes");
+            Check.False(cop.Contains("StreetDust"), "CopBrain has no street-dust code");
+            Check.False(cop.Contains("Lamp_Street") && cop.Contains("GameObject.Find"), "CopBrain no longer finds lamps");
+            Check.False(cop.Contains("GameManager"), "CopBrain pure-brain guard stays green");
+            Check.Equal(1, CountOccurrencesIn(cop, "VfxSpawner.Attach("), "CopBrain keeps only the strobe attach");
+            Check.True(cop.Contains("VfxSpawner.Attach(\"VFX_PoliceStrobe\""), "CopBrain strobe attach intact");
+            Check.True(MethodBody(cop, "private void TickPresentationFx()").Contains("UpdateStrobe();"), "CopBrain strobe poll intact");
+        }
+
+        // ------------------------------------------------------------------ 10b. binder runtime (stub-driven)
+
+        /// <summary>Scene fixture: Lamp_Street_1 (Light on the transform) + StreetLamp_1 (Pole/Head/Lens/Light children).</summary>
+        private static void BuildLampFixture(out GameObject lamp, out GameObject streetLamp, out GameObject head, out GameObject lightChild)
+        {
+            lamp = new GameObject("Lamp_Street_1");
+            lamp.AddComponent<Light>();
+            UnityEngine.Object.Register(lamp);
+
+            streetLamp = new GameObject("StreetLamp_1");
+            GameObject pole = new GameObject("Pole");
+            pole.transform.SetParent(streetLamp.transform, false);
+            pole.AddComponent<Renderer>();
+            head = new GameObject("Head");
+            head.transform.SetParent(streetLamp.transform, false);
+            head.AddComponent<Renderer>();
+            GameObject lens = new GameObject("Lens");
+            lens.transform.SetParent(streetLamp.transform, false);
+            lens.AddComponent<Renderer>();
+            lightChild = new GameObject("Light");
+            lightChild.transform.SetParent(streetLamp.transform, false);
+            lightChild.AddComponent<Light>();
+            UnityEngine.Object.Register(streetLamp);
+        }
+
+        private static void AmbientTown_Binder_LateRun_WithinBudget_AttachesOnTick()
+        {
+            try
+            {
+                AmbientFixtureReset();
+                MakeVfxPrefab("VFX_StreetDustMotes", 0.4f, 0.4f);
+                Application.isPlaying = true;
+                Time.time = 0f;
+
+                GameObject lamp, streetLamp, head, lightChild;
+                BuildLampFixture(out lamp, out streetLamp, out head, out lightChild);
+
+                // title-screen GameManager: exists, but State is null until New Game
+                GameManager gm = new GameManager(NewConfig(), NewCatalog());
+                Check.True(gm.State == null, "fixture: title-screen GameManager has no State");
+                SetInstance(gm);
+
+                CityRuntimeBinder binder = Attach<CityRuntimeBinder>("GameRoot");
+                InvokePrivate(binder, "OnEnable");
+                Check.False(binder.AmbientTownReady, "inactive: not settled");
+                Check.False(binder.AmbientTownPaused, "inactive, budget not spent: timer still polling");
+                Check.Equal(1, (int)GetField(binder, "_ambientAttempts"), "OnEnable counts one inactive attempt");
+                Check.Equal(0, VfxSpawner.SpawnCount, "inactive: nothing spawned");
+                Check.True(binder.Atmosphere == null, "inactive: no atmosphere");
+
+                // inside the retry window Update does not spin
+                InvokePrivate(binder, "Update");
+                Check.Equal(1, (int)GetField(binder, "_ambientAttempts"), "same-time Update is throttled by ambientRetrySec");
+
+                // one more cadence tick while still on title
+                Time.time = 0.6f;
+                InvokePrivate(binder, "Update");
+                Check.Equal(2, (int)GetField(binder, "_ambientAttempts"), "second cadence tick counted");
+                Check.False(binder.AmbientTownReady, "still not settled before the run exists");
+
+                // the run loads (State assigned); the next Update picks it up without any event
+                WorldState state = GameManager.CreateNewState(NewConfig(), NewCatalog());
+                PropertyInfo stateProp = typeof(GameManager).GetProperty("State", BindingFlags.Public | BindingFlags.Instance);
+                stateProp.SetValue(gm, state, null);
+                Check.True(InvestigationProbe.GameActive(), "fixture: run is active after State is assigned");
+
+                Time.time = 1.2f;
+                InvokePrivate(binder, "Update");
+                Check.True(binder.AmbientTownReady, "settled on the first Update after the run exists");
+                Check.False(binder.AmbientTownPaused, "not paused after settling");
+                Check.Equal(0, (int)GetField(binder, "_ambientAttempts"), "settling resets the retry counter");
+                Check.Equal(2, binder.StreetLampFxCount, "lamp dust attached on Lamp_Street_1 and StreetLamp_1/Light");
+                Check.Equal(2, VfxSpawner.SpawnCount, "two dust emitters spawned");
+                Check.True(lamp.transform.Find("VFX_StreetDustMotes") != null, "dust on Lamp_Street_1");
+                Check.True(lightChild.transform.Find("VFX_StreetDustMotes") != null, "dust on StreetLamp_1/Light child (preferred over Head)");
+                Check.True(head.transform.Find("VFX_StreetDustMotes") == null, "StreetLamp_1/Head not dressed");
+                Check.True(streetLamp.transform.Find("VFX_StreetDustMotes") == null, "StreetLamp_1 root not dressed");
+                Check.True(binder.Atmosphere != null && binder.Atmosphere.IsBuilt, "AmbientTownAtmosphere built");
+                Check.Equal(1, binder.transform.childCount, "single atmosphere root child under the binder");
+                Check.True(ReferenceEquals(binder.Atmosphere.transform.parent, binder.transform), "atmosphere parented to the binder");
+                Check.Equal(AmbientTownRules.ParkedCount + AmbientTownRules.TrafficCount, binder.Atmosphere.transform.childCount, "parked + traffic silhouettes built");
+
+                // following ticks and a state replace are no-ops (no duplicates, same atmosphere)
+                AmbientTownAtmosphere atmo = binder.Atmosphere;
+                for (int i = 0; i < 3; i++)
+                {
+                    Time.time += 1f;
+                    InvokePrivate(binder, "Update");
+                }
+                GameEvents.RaiseStateReplaced();
+                binder.ResetAmbientRetry();
+                Time.time += 1f;
+                InvokePrivate(binder, "Update");
+                Check.Equal(2, VfxSpawner.SpawnCount, "no duplicate lamp dust after ticks / state replace / ResetAmbientRetry");
+                Check.Equal(2, binder.StreetLampFxCount, "lamp count stable");
+                Check.True(ReferenceEquals(atmo, binder.Atmosphere), "atmosphere not rebuilt");
+                Check.Equal(1, binder.transform.childCount, "still one atmosphere child");
+                Check.Equal(1, lamp.transform.childCount, "Lamp_Street_1 still has exactly one dust child");
+                Check.Equal(1, lightChild.transform.childCount, "StreetLamp_1/Light carries exactly one (dust) child");
+            }
+            finally
+            {
+                SetInstance(null);
+                AmbientFixtureTeardown();
+            }
+        }
+
+        /// <summary>Ada Wave 3 audit MAJOR-1 regression: lingering on title/character select past ambientMaxAttempts * ambientRetrySec must not disable the ambient town.</summary>
+        private static void AmbientTown_Binder_LateNewGame_AfterBudget_EventPath_StillAttaches_NoDuplicates()
+        {
+            try
+            {
+                AmbientFixtureReset();
+                MakeVfxPrefab("VFX_StreetDustMotes", 0.4f, 0.4f);
+                Application.isPlaying = true;
+                Time.time = 0f;
+
+                GameObject lamp, streetLamp, head, lightChild;
+                BuildLampFixture(out lamp, out streetLamp, out head, out lightChild);
+
+                GameManager gm = new GameManager(NewConfig(), NewCatalog());
+                Check.True(gm.State == null, "fixture: title-screen GameManager has no State");
+                SetInstance(gm);
+
+                CityRuntimeBinder binder = Attach<CityRuntimeBinder>("GameRoot");
+                InvokePrivate(binder, "OnEnable");
+                Check.Equal(40, (int)GetField(binder, "ambientMaxAttempts"), "default budget 40 attempts x 0.5 s = 20 s");
+
+                // 1) linger on the title / character-select screen far longer than the 20 s budget
+                int maxAttempts = (int)GetField(binder, "ambientMaxAttempts");
+                for (int i = 0; i < maxAttempts + 30; i++)
+                {
+                    Time.time += 0.5f;
+                    InvokePrivate(binder, "Update");
+                }
+                Check.False(InvestigationProbe.GameActive(), "fixture: still no loaded run");
+                Check.False(binder.AmbientTownReady, "MAJOR-1: not settled after lingering inactive past the budget");
+                Check.True(binder.AmbientTownPaused, "after the budget the Update timer pauses (idle) instead of settling");
+                Check.Equal(maxAttempts, (int)GetField(binder, "_ambientAttempts"), "attempts stop at the budget (no endless polling)");
+                Check.Equal(0, VfxSpawner.SpawnCount, "no dust spawned while inactive");
+                Check.Equal(0, binder.StreetLampFxCount, "no lamp head targeted while inactive");
+                Check.True(binder.Atmosphere == null, "no atmosphere while inactive");
+                Check.Equal(0, binder.transform.childCount, "no child built while inactive");
+
+                // paused Update is a cheap no-op: no EnsureAmbientTown calls, no attempt growth, no spawns
+                for (int i = 0; i < 20; i++)
+                {
+                    Time.time += 2f;
+                    InvokePrivate(binder, "Update");
+                }
+                Check.Equal(maxAttempts, (int)GetField(binder, "_ambientAttempts"), "paused Update never re-enters EnsureAmbientTown");
+                Check.Equal(0, VfxSpawner.SpawnCount, "paused Update spawns nothing");
+                Check.True(binder.Atmosphere == null, "paused Update builds nothing");
+
+                // 2) the player finally presses New Game -> GameEvents.OnStateReplaced -> ambient town attaches
+                UnityEngine.Debug.Clear();
+                gm.NewGame();
+                Check.True(gm.State != null, "NewGame loaded a run");
+                Check.True(binder.AmbientTownReady, "state replaced + active: settled immediately");
+                Check.False(binder.AmbientTownPaused, "pause cleared on settle");
+                Check.Equal(0, (int)GetField(binder, "_ambientAttempts"), "retry counter reset on settle");
+                Check.Equal(2, binder.StreetLampFxCount, "lamp dust attached to both lamp heads");
+                Check.Equal(2, VfxSpawner.SpawnCount, "exactly two VFX_StreetDustMotes spawned");
+                Check.True(lamp.transform.Find("VFX_StreetDustMotes") != null, "dust on Lamp_Street_1");
+                Check.True(lightChild.transform.Find("VFX_StreetDustMotes") != null, "dust on StreetLamp_1/Light child");
+                Check.True(head.transform.Find("VFX_StreetDustMotes") == null, "StreetLamp_1/Head not dressed");
+                Check.True(binder.Atmosphere != null && binder.Atmosphere.IsBuilt, "AmbientTownAtmosphere built after New Game");
+                Check.Equal(1, binder.transform.childCount, "single atmosphere root child");
+                Check.True(ReferenceEquals(binder.Atmosphere.transform.parent, binder.transform), "atmosphere parented to the binder");
+                Check.Equal(AmbientTownRules.ParkedCount + AmbientTownRules.TrafficCount, binder.Atmosphere.transform.childCount, "parked + traffic silhouettes built");
+                Check.Equal(0, UnityEngine.Debug.Warnings.Count + UnityEngine.Debug.Errors.Count, "no warning / error logged by the late activation");
+
+                // a couple of ticks after settling do nothing
+                AmbientTownAtmosphere atmo = binder.Atmosphere;
+                for (int i = 0; i < 2; i++)
+                {
+                    Time.time += 0.6f;
+                    InvokePrivate(binder, "Update");
+                }
+                Check.Equal(2, VfxSpawner.SpawnCount, "ticks after settling are no-ops");
+                Check.True(ReferenceEquals(atmo, binder.Atmosphere), "atmosphere stays the same instance");
+
+                // 3) re-entering state replaced (LoadGame / another NewGame) after settled never duplicates anything
+                GameEvents.RaiseStateReplaced();
+                GameEvents.RaiseStateReplaced();
+                gm.NewGame();
+                Time.time += 0.6f;
+                InvokePrivate(binder, "Update");
+                Check.True(binder.AmbientTownReady, "still settled after state replaces");
+                Check.Equal(2, VfxSpawner.SpawnCount, "state replaced after settled never duplicates lamp dust");
+                Check.Equal(2, binder.StreetLampFxCount, "lamp head count stable");
+                Check.Equal(1, lamp.transform.childCount, "Lamp_Street_1 still carries exactly one dust child");
+                Check.Equal(1, lightChild.transform.childCount, "StreetLamp_1/Light still carries exactly one (dust) child");
+                Check.True(ReferenceEquals(atmo, binder.Atmosphere), "atmosphere not rebuilt on a second state replace");
+                Check.Equal(1, binder.transform.childCount, "still a single atmosphere root child");
+                Check.Equal(AmbientTownRules.ParkedCount + AmbientTownRules.TrafficCount, binder.Atmosphere.transform.childCount, "silhouette count unchanged");
+            }
+            finally
+            {
+                SetInstance(null);
+                AmbientFixtureTeardown();
+            }
+        }
+
+        // ------------------------------------------------------------------ 11. customer clustering guards
+
+        private static void AmbientTown_SourceGuards_CustomerClustering_Hook()
+        {
+            string customer = ReadSource("Gameplay/AI/CustomerBrain.cs");
+            string cCode = string.Join("\n", Array.FindAll(customer.Split('\n'), line => !line.TrimStart().StartsWith("//")));
+
+            // additive idle layer: public entry, Work state only, guarded hooks
+            Check.True(customer.Contains("public void BeginIdleCluster(Vector3 spot, Vector3 facePoint, Transform leavePoint, int hash, bool hasPeer)"), "BeginIdleCluster API");
+            Check.True(MethodBody(customer, "public void BeginIdleCluster(Vector3 spot, Vector3 facePoint, Transform leavePoint, int hash, bool hasPeer)").Contains("ChangeState(NpcState.Work)"), "cluster entry enters Work");
+            Check.True(MethodBody(customer, "public void BeginIdleCluster(Vector3 spot, Vector3 facePoint, Transform leavePoint, int hash, bool hasPeer)").Contains("_salePoint = null;"), "cluster entry clears the ShoppingPoint goal");
+            Check.True(customer.Contains("if (_clusterPhase != 0) EnterIdleClusterWalk();"), "Work enter guarded by _clusterPhase");
+            Check.True(customer.Contains("if (_clusterPhase != 0) UpdateIdleCluster();"), "Work update guarded by _clusterPhase");
+            Check.True(customer.Contains("public bool IsIdleClustered") && customer.Contains("public bool IsClusterDwelling") && customer.Contains("public Vector3 ClusterSpot") && customer.Contains("public bool ClusterHasPeer"), "cluster read-outs");
+
+            // pure rules drive dwell / facing / talk
+            Check.True(customer.Contains("AmbientTownRules.ClusterDwellSeconds(_clusterHash)"), "dwell from AmbientTownRules");
+            Check.True(customer.Contains("AmbientTownRules.ClusterTalkLeadSeconds(_clusterHash)"), "talk lead from AmbientTownRules");
+            Check.True(customer.Contains("AmbientTownRules.ClusterTalkInterval(_clusterHash, _clusterTalkIndex)"), "talk cadence from AmbientTownRules");
+            Check.True(customer.Contains("FacePoint(_clusterFacePoint, TickDelta);"), "dwell faces peer / venue smoothly (no snap)");
+            Check.False(cCode.Contains("Quaternion.LookRotation"), "no snap rotation in CustomerBrain");
+            Check.True(customer.Contains("SampleNavMesh(_clusterSpot, out sampled, 1.2f)"), "cluster spot sampled on the baked NavMesh");
+            Check.True(customer.Contains("if (!HasArrived()) return;"), "waits for arrival before dwelling");
+            Check.True(customer.Contains("ChangeState(NpcState.Leave);"), "dwell end leaves through the normal Leave path");
+
+            // talk gesture through the body's public PlayGesture (presenter has no public PlayGesture path)
+            Check.True(customer.Contains("_clusterVisual = GetComponentInChildren<ProceduralCharacter>(true);"), "cached body lookup");
+            Check.True(customer.Contains("if (_clusterVisual == null) return;") && customer.Contains("if (_clusterVisual.IsPlayingGesture) return;"), "talk gesture null-safe + not interrupting");
+            Check.True(customer.Contains("_clusterVisual.PlayGesture(NpcPresenceRules.TalkGestureKind);"), "plays the 'talk' gesture");
+            Check.False(customer.Contains("GetComponent<NpcCharacterPresenter>()"), "presenter untouched / not required (no public PlayGesture path on it)");
+
+            // shopping flow intact
+            Check.True(customer.Contains("get { return State == NpcState.Buy && !_saleSettled && _salePoint != null && _queueIndex == 0 && _atServePoint; }"), "ReadyToServe semantics unchanged");
+            Check.True(customer.Contains("TryGetServeStand") && customer.Contains("_serveLeg") && customer.Contains("QueueStandPosition"), "serve side-step + queue gap intact");
+            Check.True(MethodBody(customer, "public void PrepareForVisit(int budget, Transform leavePoint)").Contains("ResetClusterState();"), "pool reuse resets the cluster state (PrepareForVisit)");
+            Check.True(MethodBody(customer, "public void ReturnToPool()").Contains("ResetClusterState();"), "pool return resets the cluster state");
+            Check.False(cCode.Contains("gm.Sell(") || cCode.Contains("TrySpend") || cCode.Contains("AddBottle(") || cCode.Contains("AdvanceTick"), "no Core mutation verbs added");
+            Check.False(cCode.Contains("System.Random") || cCode.Contains("DateTime") || cCode.Contains("Guid"), "no dice/clocks in CustomerBrain");
+            Check.False(cCode.Contains("WorldState") || cCode.Contains("CityState"), "never touches WorldState/CityState");
+
+            // spawner: separate idle pool, sale path untouched
+            string spawner = ReadSource("Gameplay/AI/CustomerSpawner.cs");
+            Check.True(spawner.Contains("private bool idleClustersEnabled = true;") && spawner.Contains("private int maxIdleClusters = 2;") && spawner.Contains("private float idleSpawnIntervalSec = 14f;"), "idle cluster defaults (enabled, 2, 14 s)");
+            Check.True(spawner.Contains("private readonly List<CustomerBrain> _idleActive = new List<CustomerBrain>();") && spawner.Contains("private readonly Queue<CustomerBrain> _idlePool = new Queue<CustomerBrain>();"), "separate idle list + pool");
+            Check.True(MethodBody(spawner, "public void Tick(float deltaTime)").Contains("TickIdleClusters(deltaTime);"), "Tick drives idle clusters");
+            int idleCall = spawner.IndexOf("TickIdleClusters(deltaTime);", StringComparison.Ordinal);
+            int saleGuard = spawner.IndexOf("if (salePoint == null || spawnPoints == null", StringComparison.Ordinal);
+            Check.True(idleCall > 0 && saleGuard > idleCall, "idle clusters tick before the sale-source guard");
+            Check.True(spawner.Contains("public CustomerBrain SpawnIdleClusterOne()"), "SpawnIdleClusterOne API");
+            Check.True(spawner.Contains("if (!idleClustersEnabled || maxIdleClusters <= 0 || _idleActive.Count >= maxIdleClusters) return null;"), "idle cap guard");
+            Check.True(spawner.Contains("AmbientTownRules.ClusterHash(salt)") && spawner.Contains("AmbientTownRules.ClusterVenueFor(hash)") && spawner.Contains("AmbientTownRules.ClusterSlotFor(hash, venue)"), "cluster hash rules");
+            Check.True(spawner.Contains("AmbientTownRules.ClusterSpot(venue, slot, anchorX, anchorZ, out spotX, out spotZ)"), "cluster spot from AmbientTownRules");
+            Check.True(spawner.Contains("AmbientTownRules.ClusterFacingPoint(venue, anchorX, anchorZ, out faceX, out faceZ)"), "venue facing point from AmbientTownRules");
+            Check.True(spawner.Contains("AmbientTownRules.PlanarDistance(spotX, spotZ, peerSpot.x, peerSpot.z) > AmbientTownRules.ClusterPeerRange"), "peer range test");
+            Check.True(spawner.Contains("GameObject.Find(\"Spur_RustySpurDoor\")") && spawner.Contains("GameObject.Find(\"Hardware_DoorLeaf_L\")") && spawner.Contains("GameObject.Find(\"Hardware_DoorLeaf_R\")"), "venue anchors resolved from scene objects");
+            Check.True(spawner.Contains("customer.BeginIdleCluster("), "spawner starts the cluster on the customer");
+            Check.True(spawner.Contains("_idleActive.Add(customer);"), "idle customer tracked in the idle list (not _active)");
+            Check.Equal(1, CountOccurrencesIn(spawner, "_active.Add(customer);"), "sale list only gets SpawnOne customers");
+            Check.Equal(1, CountOccurrencesIn(spawner, "salePoint.RegisterCustomer(customer)"), "only SpawnOne registers at the SalePoint");
+            Check.True(spawner.Contains("public int IdleActiveCount") && spawner.Contains("public int IdlePooledCount") && spawner.Contains("public int ActiveCount { get { return _active.Count; } }"), "ActiveCount still the sale queue only");
+            Check.True(spawner.Contains("public CustomerBrain SpawnOne()") && spawner.Contains("customer.LeaveCompleted += HandleCustomerLeft;"), "SpawnOne flow unchanged");
+            string recycle = MethodBody(spawner, "public void RecycleAll()");
+            Check.True(recycle.Contains("_idleActive.RemoveAt(i);") && recycle.Contains("_idlePool.Enqueue(customer);"), "RecycleAll recycles idle customers too");
+            Check.True(spawner.Contains("private void HandleIdleCustomerLeft(CustomerBrain customer)"), "idle leave handler returns to the idle pool");
+        }
+
+        // ------------------------------------------------------------------ 12. pure rules source
+
+        private static void AmbientTownRules_Source_Pure_BCL()
+        {
+            Type t = typeof(AmbientTownRules);
+            Check.True(t.IsAbstract && t.IsSealed, "AmbientTownRules is a static class");
+            string src = ReadSource("Gameplay/AI/AmbientTownRules.cs");
+            string code = string.Join("\n", Array.FindAll(src.Split('\n'), line => !line.TrimStart().StartsWith("//")));
+            Check.False(code.Contains("UnityEngine"), "no UnityEngine");
+            Check.False(code.Contains("Underlord.Core"), "no Core dependency");
+            Check.False(code.Contains("MonoBehaviour"), "not a MonoBehaviour");
+            string[] forbidden = { "WorldState", "CityState", "System.Random", "new Random", "Random.", "DateTime", "Guid", "PlayerPrefs", "UnityEngine", "Console.", "Stopwatch" };
+            for (int i = 0; i < forbidden.Length; i++) Check.False(code.Contains(forbidden[i]), "AmbientTownRules has no '" + forbidden[i] + "'");
+        }
+    }
+}

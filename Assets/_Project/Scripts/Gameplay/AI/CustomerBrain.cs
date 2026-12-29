@@ -1,5 +1,6 @@
 using System;
 using Underlord.Core;
+using Underlord.Gameplay.Characters;
 using UnityEngine;
 
 namespace Underlord.Gameplay
@@ -31,6 +32,19 @@ namespace Underlord.Gameplay
     /// in the queue it plays the cheap idle look-around; at the serve spot it turns smoothly to
     /// face the player (or the till when the player is far).
     ///
+    /// Ambient idle clusters (AAA Wave 3, additive, only when there is NO shopping goal):
+    /// CustomerSpawner.SpawnIdleClusterOne hands a pooled customer to BeginIdleCluster(spot,
+    /// facePoint, leavePoint, hash, hasPeer). The customer walks to the cluster anchor outside
+    /// the Rusty Spur / Hardware front in the otherwise unused Work state, dwells there for
+    /// AmbientTownRules.ClusterDwellSeconds (8..20 s) facing a clustered peer or the venue door,
+    /// plays the character's public "talk" gesture on the AmbientTownRules.ClusterTalkInterval
+    /// cadence (3..5 s) while a peer stands within ClusterPeerRange, then ChangeState(Leave)
+    /// walks it out through the normal Leave path (LeaveCompleted -> spawner idle pool).
+    /// _salePoint stays null and _queueIndex stays -1 for the whole cluster stay, so the
+    /// shopping flow (Idle -> Travel -> Buy -> Leave, queue registration, serve side-step,
+    /// ReadyToServe, Sell) is untouched; Work is never entered by the shopping flow and the
+    /// cluster branch is guarded by (_clusterPhase != 0) everywhere it hooks into the FSM.
+    ///
     /// The customer never rolls dice, never touches WorldState / CityState and never calls Sell:
     /// the budget is rolled by the spawner through CustomerDecision.RollBudget (Core
     /// CustomerRules.RollBudget with WorldState.tickIndex) and handed in via PrepareForVisit.
@@ -58,6 +72,33 @@ namespace Underlord.Gameplay
         private int _serveLeg;
         private Vector3 _serveStand;
         private bool _hasServeTarget;
+
+        // Ambient idle cluster (AAA Wave 3): 0 = off, 1 = walking to the cluster spot, 2 = dwelling.
+        private int _clusterPhase;
+        private int _clusterHash;
+        private int _clusterTalkIndex;
+        private bool _clusterHasPeer;
+        private Vector3 _clusterSpot;
+        private Vector3 _clusterFacePoint;
+        private float _clusterDwellLeft;
+        private float _clusterTalkLeft;
+        private ProceduralCharacter _clusterVisual;
+        private bool _clusterVisualResolved;
+
+        /// <summary>True while this customer is in an ambient idle cluster (walking to or standing at a cluster spot).</summary>
+        public bool IsIdleClustered { get { return _clusterPhase != 0; } }
+
+        /// <summary>True once the clustered customer arrived at its cluster spot and is dwelling there.</summary>
+        public bool IsClusterDwelling { get { return _clusterPhase == 2; } }
+
+        /// <summary>Cluster anchor spot assigned by BeginIdleCluster (world position on the sidewalk).</summary>
+        public Vector3 ClusterSpot { get { return _clusterSpot; } }
+
+        /// <summary>True when a clustered peer stood within AmbientTownRules.ClusterPeerRange at assignment (talk + face peer).</summary>
+        public bool ClusterHasPeer { get { return _clusterHasPeer; } }
+
+        /// <summary>Dwell seconds left at the cluster spot (0 when not dwelling).</summary>
+        public float ClusterDwellRemaining { get { return _clusterPhase == 2 ? _clusterDwellLeft : 0f; } }
 
         /// <summary>Budget in whole dollars rolled for this visit (read-only).</summary>
         public int Budget { get { return _budget; } }
@@ -113,6 +154,10 @@ namespace Underlord.Gameplay
             {
                 if (_queueIndex == 0 && !_atServePoint && !_headingToServe) BeginServingPosition();
             }
+            else if (State == NpcState.Work && _clusterPhase == 1)
+            {
+                EnterIdleClusterWalk();
+            }
             else if (State == NpcState.Leave && !_leaveReached)
             {
                 _leaveUnreachable = _leavePoint == null || !SetDestination(_leavePoint.position);
@@ -139,10 +184,45 @@ namespace Underlord.Gameplay
             _saleSettled = false;
             _leaveReached = false;
             _leaveUnreachable = false;
+            ResetClusterState();
             LastSale = null;
             LastDeclinedPrice = -1;
             ResetIdleLook();
             ChangeState(NpcState.Idle);
+        }
+
+        /// <summary>
+        /// Ambient idle layer entry (CustomerSpawner idle clusters): walks to <paramref name="spot"/>
+        /// (the cluster anchor outside a venue), dwells AmbientTownRules.ClusterDwellSeconds (rolled
+        /// from <paramref name="hash"/>) facing <paramref name="facePoint"/> (a clustered peer or
+        /// the venue door), then leaves through <paramref name="leavePoint"/> via the normal Leave
+        /// path. Only for customers with no shopping goal: clears the SalePoint references and
+        /// never registers at a SalePoint. Uses the Work state (unused by the shopping flow).
+        /// </summary>
+        public void BeginIdleCluster(Vector3 spot, Vector3 facePoint, Transform leavePoint, int hash, bool hasPeer)
+        {
+            ResolveEffects();
+            _salePoint = null;
+            _queueIndex = -1;
+            _slotTargetIndex = -1;
+            _atServePoint = false;
+            _headingToServe = false;
+            _serveLeg = 0;
+            _hasServeTarget = false;
+            _saleSettled = true;
+            _leavePoint = leavePoint;
+            _leaveReached = false;
+            _leaveUnreachable = false;
+            _clusterSpot = spot;
+            _clusterFacePoint = facePoint;
+            _clusterHash = hash;
+            _clusterHasPeer = hasPeer;
+            _clusterPhase = 1;
+            _clusterTalkIndex = 0;
+            _clusterDwellLeft = AmbientTownRules.ClusterDwellSeconds(hash);
+            _clusterTalkLeft = AmbientTownRules.ClusterTalkLeadSeconds(hash);
+            ResetIdleLook();
+            ChangeState(NpcState.Work);
         }
 
         /// <summary>
@@ -208,6 +288,7 @@ namespace Underlord.Gameplay
             _serveLeg = 0;
             _hasServeTarget = false;
             _leavePoint = null;
+            ResetClusterState();
             ResetIdleLook();
             if (gameObject.activeSelf) gameObject.SetActive(false);
         }
@@ -237,9 +318,15 @@ namespace Underlord.Gameplay
                     _serveLeg = 0;
                     _hasServeTarget = false;
                     _leaveReached = false;
+                    _clusterPhase = 0;
                     ResetIdleLook();
                     if (_leavePoint != null) _leaveUnreachable = !SetDestination(_leavePoint.position);
                     else _leaveUnreachable = true;
+                    break;
+
+                case NpcState.Work:
+                    // Only the ambient idle cluster uses Work; the shopping flow never enters it.
+                    if (_clusterPhase != 0) EnterIdleClusterWalk();
                     break;
             }
         }
@@ -263,6 +350,10 @@ namespace Underlord.Gameplay
                 case NpcState.Leave:
                     if (_leaveReached) break;
                     if (_leaveUnreachable || _leavePoint == null || HasArrived()) FinishLeave();
+                    break;
+
+                case NpcState.Work:
+                    if (_clusterPhase != 0) UpdateIdleCluster();
                     break;
             }
         }
@@ -471,6 +562,91 @@ namespace Underlord.Gameplay
             if (gm == null || gm.Catalog == null) return;
             EffectData data = gm.Catalog.FindEffect(effectId);
             if (data != null) effects.Apply(data);
+        }
+
+        // ------------------------------------------------------------------ ambient idle cluster
+
+        private void ResetClusterState()
+        {
+            _clusterPhase = 0;
+            _clusterHash = 0;
+            _clusterTalkIndex = 0;
+            _clusterHasPeer = false;
+            _clusterDwellLeft = 0f;
+            _clusterTalkLeft = 0f;
+            _clusterSpot = Vector3.zero;
+            _clusterFacePoint = Vector3.zero;
+        }
+
+        /// <summary>Starts / re-issues the walk to the cluster spot (NavMesh-sampled; falls back to Leave when unreachable).</summary>
+        private void EnterIdleClusterWalk()
+        {
+            _clusterPhase = 1;
+            Vector3 sampled;
+            Vector3 target = SampleNavMesh(_clusterSpot, out sampled, 1.2f) ? sampled : _clusterSpot;
+            _clusterSpot = target;
+            if (SetDestination(target)) return;
+            // No usable agent yet (deferred at cold load): OnAgentReady re-issues. A usable agent
+            // that refuses the destination means the spot is off the baked NavMesh -> walk off.
+            if (agent != null && agent.enabled && agent.isOnNavMesh) ChangeState(NpcState.Leave);
+        }
+
+        private void UpdateIdleCluster()
+        {
+            if (_clusterPhase == 1)
+            {
+                if (!HasArrived()) return;
+                _clusterPhase = 2;
+                StopMoving();
+                ResetIdleLook();
+                _clusterTalkIndex = 0;
+                _clusterDwellLeft = AmbientTownRules.ClusterDwellSeconds(_clusterHash);
+                _clusterTalkLeft = AmbientTownRules.ClusterTalkLeadSeconds(_clusterHash);
+                return;
+            }
+            if (_clusterPhase != 2) return;
+
+            // Stand facing the clustered peer or the venue door; the player-facing look-at is the
+            // NpcCharacterPresenter / CharacterWalkAnimator's own layer (3 m look-at).
+            FacePoint(_clusterFacePoint, TickDelta);
+
+            if (_clusterHasPeer)
+            {
+                _clusterTalkLeft -= TickDelta;
+                if (_clusterTalkLeft <= 0f)
+                {
+                    _clusterTalkLeft = AmbientTownRules.ClusterTalkInterval(_clusterHash, _clusterTalkIndex);
+                    _clusterTalkIndex++;
+                    PlayClusterTalkGesture();
+                }
+            }
+
+            _clusterDwellLeft -= TickDelta;
+            if (_clusterDwellLeft <= 0f)
+            {
+                _clusterPhase = 0;
+                _leaveReached = false;
+                _leaveUnreachable = _leavePoint == null;
+                ChangeState(NpcState.Leave);
+            }
+        }
+
+        /// <summary>
+        /// Plays the character body's public "talk" gesture (ProceduralCharacter.PlayGesture) on
+        /// the clustered-peer cadence. NpcCharacterPresenter has no public PlayGesture path (its
+        /// talk loop is dialogue-driven only), so the gesture goes straight to the body animator;
+        /// cached, null-safe, never throws when the character is missing or already gesturing.
+        /// </summary>
+        private void PlayClusterTalkGesture()
+        {
+            if (!_clusterVisualResolved)
+            {
+                _clusterVisualResolved = true;
+                _clusterVisual = GetComponentInChildren<ProceduralCharacter>(true);
+            }
+            if (_clusterVisual == null) return;
+            if (_clusterVisual.IsPlayingGesture) return;
+            _clusterVisual.PlayGesture(NpcPresenceRules.TalkGestureKind);
         }
 
         private void ResolveEffects()

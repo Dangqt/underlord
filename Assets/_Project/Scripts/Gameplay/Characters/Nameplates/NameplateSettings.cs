@@ -25,6 +25,8 @@ namespace Underlord.Gameplay.Characters.Nameplates
         public const float DefaultMaxViewAngleDegrees = 0f;       // 0 = view-cone check off
         public const int DefaultLabelLayer = 0;                   // 0 = Unity "Default" layer; -1 = leave layers untouched
         public const float DefaultViewerRetrySeconds = 0.5f;      // how often a missing Camera.main is looked up again
+        public const float DefaultAccentHeightMeters = NameplateStyle.AccentHeightMeters;   // thin role accent bar height
+        public const float DefaultAccentGapMeters = NameplateStyle.AccentGapMeters;         // gap under the name line box
 
         // ---- proximity (3D distance from the viewer/camera position to the head anchor) ----
         [Header("Proximity (metres)")]
@@ -60,6 +62,17 @@ namespace Underlord.Gameplay.Characters.Nameplates
         public float outlineOffsetMeters = DefaultOutlineOffsetMeters;
         [Tooltip("Outline copy depth offset in metres along local +Z (away from the viewer), so the main text draws in front.")]
         public float outlineDepthMeters = DefaultOutlineDepthMeters;
+
+        // ---- role accent (thin underline bar; default role draws nothing) ----
+        [Header("Role accent (docs/narrative/nameplate-spec.md §13)")]
+        [Tooltip("Draw the thin role accent bar under the name when a NameplateRole is known. Default role never draws it.")]
+        public bool accentEnabled = true;
+        [Tooltip("Accent bar height in metres (default 0.022 m).")]
+        public float accentHeightMeters = DefaultAccentHeightMeters;
+        [Tooltip("Gap in metres between the name line box bottom and the accent bar top (default 0.028 m).")]
+        public float accentGapMeters = DefaultAccentGapMeters;
+        [Tooltip("Accent opacity multiplier at full label opacity (default 0.95 — accent sits just behind the name).")]
+        public float accentOpacity = NameplateStyle.AccentMaxOpacity;
 
         // ---- viewer & billboard ----
         [Header("Viewer & billboard")]

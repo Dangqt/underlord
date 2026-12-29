@@ -6,9 +6,10 @@ namespace Underlord.HandsVerifier
 {
     /// <summary>
     /// Alive-NPC presence layer: pure decisions in NpcPresenceRules.cs (look-at hysteresis,
-    /// greet edge + cooldown, talk-loop cadence + catch-up, sale targeting, planar distance) and
-    /// source guards for the NpcCharacterPresenter wiring (animator lookup, SalePoint hook,
-    /// dialogue state, slow probes, no Core writes, no per-frame scene lookups).
+    /// greet edge + cooldown, talk-loop cadence + catch-up, sale targeting, planar distance,
+    /// acknowledge on look exit / dialogue close, react on a sprint approach) and source guards
+    /// for the NpcCharacterPresenter wiring (animator lookup, SalePoint hook, dialogue state,
+    /// slow probes, no Core writes, no per-frame scene lookups or allocations).
     /// </summary>
     public static partial class Tests
     {
@@ -22,6 +23,9 @@ namespace Underlord.HandsVerifier
             l.Add(T("NpcPresence_Sale_Range_ShopkeeperPriority_Nearest_TieStable", NpcPresence_Sale_Range_ShopkeeperPriority_Nearest_TieStable));
             l.Add(T("NpcPresence_TalkLoop_Simulation_Staggered_NoBurst", NpcPresence_TalkLoop_Simulation_Staggered_NoBurst));
             l.Add(T("NpcPresence_Static_SourceGuards_Rules_Pure_Presenter_Wiring", NpcPresence_Static_SourceGuards_Rules_Pure_Presenter_Wiring));
+            l.Add(T("NpcPresence_Acknowledge_Rules_LookExit_DialogueClose_Cooldown", NpcPresence_Acknowledge_Rules_LookExit_DialogueClose_Cooldown));
+            l.Add(T("NpcPresence_React_Rules_PersonalSpace_Speed_RushEdge_Cooldown", NpcPresence_React_Rules_PersonalSpace_Speed_RushEdge_Cooldown));
+            l.Add(T("NpcPresence_Static_SourceGuards_AckReact_Presenter_Wiring", NpcPresence_Static_SourceGuards_AckReact_Presenter_Wiring));
             return l;
         }
 
@@ -370,6 +374,277 @@ namespace Underlord.HandsVerifier
             Check.False(code.Contains("UnityEngine.Random") || code.Contains("System.Random"), "no Random");
             // unchanged legacy face-player presence
             Check.True(presenter.Contains("private bool facePlayerInRange = true;") && presenter.Contains("NpcMovementRules.TurnStep(") && presenter.Contains("GetComponent<NpcBrain>()"), "legacy face-player turn kept");
+        }
+
+        private static void NpcPresence_Acknowledge_Rules_LookExit_DialogueClose_Cooldown()
+        {
+            Check.Equal("acknowledge", NpcPresenceRules.AcknowledgeGestureKind, "acknowledge gesture kind");
+            Check.Near(3.5f, NpcPresenceRules.AckCloseMeters, PEps, "close approach 3.5 m");
+            Check.Near(Sq(3.5f), NpcPresenceRules.AckCloseSqr, PEps, "close approach sqr");
+            Check.Near(6f, NpcPresenceRules.AcknowledgeCooldownSeconds, PEps, "acknowledge cooldown 6 s");
+
+            // close-approach latch
+            Check.True(NpcPresenceRules.IsCloseForAcknowledge(0f), "0 m counts as close");
+            Check.True(NpcPresenceRules.IsCloseForAcknowledge(Sq(3.5f)), "3.5 m boundary counts as close");
+            Check.False(NpcPresenceRules.IsCloseForAcknowledge(Sq(3.51f)), "3.51 m is not close");
+            Check.False(NpcPresenceRules.IsCloseForAcknowledge(Sq(4.4f)), "4.4 m look-at zone entry is not close");
+            Check.False(NpcPresenceRules.IsCloseForAcknowledge(float.NaN), "NaN is never close");
+
+            // look-exit edge: was looking at a player who had come within 3.5 m, now beyond 5.5 m
+            Check.True(NpcPresenceRules.EndsInteractionByLookExit(true, false, true, true, Sq(5.6f)), "close look, released at 5.6 m -> interaction ended");
+            Check.True(NpcPresenceRules.EndsInteractionByLookExit(true, false, true, true, float.PositiveInfinity), "player vanished beyond range (inf) still ended");
+            Check.False(NpcPresenceRules.EndsInteractionByLookExit(true, false, true, true, Sq(5.5f)), "5.5 m boundary is not an exit");
+            Check.False(NpcPresenceRules.EndsInteractionByLookExit(true, true, true, true, Sq(5.6f)), "still looking -> not ended");
+            Check.False(NpcPresenceRules.EndsInteractionByLookExit(false, false, true, true, Sq(5.6f)), "was not looking -> not ended");
+            Check.False(NpcPresenceRules.EndsInteractionByLookExit(true, false, false, true, Sq(5.6f)), "player null / disabled -> no farewell");
+            Check.False(NpcPresenceRules.EndsInteractionByLookExit(true, false, true, false, Sq(5.6f)), "never came within 3.5 m -> no farewell");
+            Check.False(NpcPresenceRules.EndsInteractionByLookExit(true, false, true, true, float.NaN), "NaN distance -> no farewell");
+
+            // play gate: pending cue, no dialogue, no gesture playing, 6 s cooldown
+            Check.True(NpcPresenceRules.ShouldAcknowledge(true, false, false, 6f), "pending + idle at 6 s -> play");
+            Check.True(NpcPresenceRules.ShouldAcknowledge(true, false, false, 1000f), "pending + idle long after -> play");
+            Check.False(NpcPresenceRules.ShouldAcknowledge(false, false, false, 1000f), "no cue -> never");
+            Check.False(NpcPresenceRules.ShouldAcknowledge(true, true, false, 1000f), "dialogue open -> wait (never fights talk)");
+            Check.False(NpcPresenceRules.ShouldAcknowledge(true, false, true, 1000f), "a gesture is playing -> wait");
+            Check.False(NpcPresenceRules.ShouldAcknowledge(true, false, false, 5.99f), "inside the 6 s cooldown -> wait");
+            Check.False(NpcPresenceRules.ShouldAcknowledge(true, false, false, float.NaN), "NaN elapsed -> never");
+            Check.False(NpcPresenceRules.ShouldAcknowledge(true, false, false, -5f), "negative elapsed -> never");
+
+            // simulated visit: approach to 2.8 m (close), leave to 5.6 m -> acknowledge; return inside cooldown and leave -> blocked;
+            // a visit that never comes closer than 4.4 m -> no acknowledge
+            bool looking = false, lookedClose = false, pending = false;
+            float lastAck = -NpcPresenceRules.AcknowledgeCooldownSeconds;
+            int acks = 0;
+            float t = 0f;
+            float[] walk = { 6f, 4.4f, 3.0f, 2.8f, 3.0f, 4.4f, 5.2f, 5.6f, 5.4f, 4.4f, 2.8f, 3.0f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f, 5.6f };
+            for (int i = 0; i < walk.Length; i++)
+            {
+                float sq = Sq(walk[i]);
+                t += 0.25f; // 4 Hz sample
+                bool wasLooking = looking;
+                looking = NpcPresenceRules.ShouldLookAt(looking, sq);
+                if (looking && NpcPresenceRules.IsCloseForAcknowledge(sq)) lookedClose = true;
+                if (!looking)
+                {
+                    if (NpcPresenceRules.EndsInteractionByLookExit(wasLooking, false, true, lookedClose, sq)) pending = true;
+                    lookedClose = false;
+                }
+                if (NpcPresenceRules.ShouldAcknowledge(pending, false, false, t - lastAck))
+                {
+                    acks++;
+                    lastAck = t;
+                    pending = false;
+                }
+            }
+            Check.Equal(2, acks, "two qualifying departures (after 6 s cooldown) -> two acknowledges");
+            // replay the first departure alone: close approach at 2.8 -> leaves at 5.6 -> acknowledge
+            looking = false; lookedClose = false; pending = false; lastAck = -6f; acks = 0; t = 0f;
+            float[] walk2 = { 6f, 4.4f, 2.8f, 4.4f, 5.5f, 5.6f };
+            for (int i = 0; i < walk2.Length; i++)
+            {
+                float sq = Sq(walk2[i]);
+                t += 0.25f;
+                bool wasLooking = looking;
+                looking = NpcPresenceRules.ShouldLookAt(looking, sq);
+                if (looking && NpcPresenceRules.IsCloseForAcknowledge(sq)) lookedClose = true;
+                if (!looking) { if (NpcPresenceRules.EndsInteractionByLookExit(wasLooking, false, true, lookedClose, sq)) pending = true; lookedClose = false; }
+                if (NpcPresenceRules.ShouldAcknowledge(pending, false, false, t - lastAck)) { acks++; lastAck = t; pending = false; }
+            }
+            Check.Equal(1, acks, "single close-then-leave visit -> exactly one acknowledge");
+            // never closer than 4.4 m: looks at 4.4, releases at 5.6 -> no acknowledge
+            looking = false; lookedClose = false; pending = false; lastAck = -6f; acks = 0; t = 0f;
+            float[] walk3 = { 6f, 4.4f, 4.5f, 5.2f, 5.6f, 6.2f };
+            for (int i = 0; i < walk3.Length; i++)
+            {
+                float sq = Sq(walk3[i]);
+                t += 0.25f;
+                bool wasLooking = looking;
+                looking = NpcPresenceRules.ShouldLookAt(looking, sq);
+                if (looking && NpcPresenceRules.IsCloseForAcknowledge(sq)) lookedClose = true;
+                if (!looking) { if (NpcPresenceRules.EndsInteractionByLookExit(wasLooking, false, true, lookedClose, sq)) pending = true; lookedClose = false; }
+                if (NpcPresenceRules.ShouldAcknowledge(pending, false, false, t - lastAck)) { acks++; lastAck = t; pending = false; }
+            }
+            Check.Equal(0, acks, "looked at from 4.4 m and left without coming close -> no acknowledge");
+        }
+
+        private static void NpcPresence_React_Rules_PersonalSpace_Speed_RushEdge_Cooldown()
+        {
+            Check.Equal("react", NpcPresenceRules.ReactGestureKind, "react gesture kind");
+            Check.Near(2.2f, NpcPresenceRules.ReactPersonalSpaceMeters, PEps, "personal space 2.2 m");
+            Check.Near(2.6f, NpcPresenceRules.ReactPersonalSpaceExitMeters, PEps, "personal space exit 2.6 m");
+            Check.Near(Sq(2.2f), NpcPresenceRules.ReactPersonalSpaceSqr, PEps, "personal space sqr");
+            Check.Near(Sq(2.6f), NpcPresenceRules.ReactPersonalSpaceExitSqr, PEps, "personal space exit sqr");
+            Check.Near(10f, NpcPresenceRules.ReactCooldownSeconds, PEps, "react cooldown 10 s");
+            Check.Near(4.8f, NpcPresenceRules.ReactRushSpeedMetersPerSecond, PEps, "rush threshold 4.8 m/s (walk 3.9, sprint 6.24)");
+            Check.Near(12f, NpcPresenceRules.ReactTeleportSpeedMetersPerSecond, PEps, "teleport guard 12 m/s");
+
+            // personal-space latch with hysteresis
+            Check.True(NpcPresenceRules.IsInPersonalSpace(false, Sq(2.2f)), "enters at 2.2 m");
+            Check.False(NpcPresenceRules.IsInPersonalSpace(false, Sq(2.21f)), "does not enter at 2.21 m");
+            Check.False(NpcPresenceRules.IsInPersonalSpace(false, Sq(2.5f)), "does not enter inside the exit band");
+            Check.True(NpcPresenceRules.IsInPersonalSpace(true, Sq(2.5f)), "stays inside the exit band");
+            Check.True(NpcPresenceRules.IsInPersonalSpace(true, Sq(2.6f)), "holds at 2.6 m");
+            Check.False(NpcPresenceRules.IsInPersonalSpace(true, Sq(2.61f)), "drops past 2.6 m");
+            Check.False(NpcPresenceRules.IsInPersonalSpace(false, float.NaN), "NaN latch false");
+            Check.False(NpcPresenceRules.IsInPersonalSpace(true, float.NaN), "NaN latch false (was in)");
+
+            // planar speed
+            Check.Near(6f, NpcPresenceRules.PlanarSpeed(0f, 0f, 0.1f, 0f, 1f / 60f), 1e-3f, "0.1 m per 60 Hz frame = 6 m/s");
+            Check.Near(5f, NpcPresenceRules.PlanarSpeed(0f, 0f, 3f, 4f, 1f), 1e-4f, "3-4-5 over 1 s = 5 m/s");
+            Check.Near(0f, NpcPresenceRules.PlanarSpeed(2f, 2f, 2f, 2f, 0.5f), 0f, "standing still = 0 m/s");
+            Check.True(float.IsNaN(NpcPresenceRules.PlanarSpeed(0f, 0f, 1f, 0f, 0f)), "zero dt -> NaN");
+            Check.True(float.IsNaN(NpcPresenceRules.PlanarSpeed(0f, 0f, 1f, 0f, -0.1f)), "negative dt -> NaN");
+            Check.True(float.IsNaN(NpcPresenceRules.PlanarSpeed(0f, 0f, 1f, 0f, float.NaN)), "NaN dt -> NaN");
+            Check.True(float.IsNaN(NpcPresenceRules.PlanarSpeed(0f, 0f, 1f, 0f, float.PositiveInfinity)), "inf dt -> NaN");
+            Check.True(float.IsNaN(NpcPresenceRules.PlanarSpeed(float.NaN, 0f, 1f, 0f, 0.1f)), "NaN coord -> NaN");
+
+            // rush classification
+            Check.False(NpcPresenceRules.IsRushing(float.NaN), "NaN speed never rushes");
+            Check.False(NpcPresenceRules.IsRushing(-3f), "negative speed never rushes");
+            Check.False(NpcPresenceRules.IsRushing(0f), "standing still never rushes");
+            Check.False(NpcPresenceRules.IsRushing(3.9f), "walk (3.9 m/s) never rushes");
+            Check.False(NpcPresenceRules.IsRushing(4.79f), "just under 4.8 m/s never rushes");
+            Check.True(NpcPresenceRules.IsRushing(4.8f), "4.8 m/s boundary rushes");
+            Check.True(NpcPresenceRules.IsRushing(6.24f), "sprint (3.9 x 1.6 = 6.24 m/s) rushes");
+            Check.True(NpcPresenceRules.IsRushing(12f), "12 m/s boundary rushes");
+            Check.False(NpcPresenceRules.IsRushing(12.01f), "faster than 12 m/s is a teleport, not a rush");
+            Check.False(NpcPresenceRules.IsRushing(180f), "frame-jump (3 m per frame) is not a rush");
+            Check.False(NpcPresenceRules.IsRushing(float.PositiveInfinity), "infinite speed is not a rush");
+
+            // startle gate
+            Check.True(NpcPresenceRules.ShouldReact(false, true, false, false, true, 10f), "rushing + inside + edge + cooldown -> react");
+            Check.True(NpcPresenceRules.ShouldReact(false, true, false, false, true, 1000f), "long elapsed -> react");
+            Check.False(NpcPresenceRules.ShouldReact(true, true, false, false, true, 1000f), "already alert last frame -> edge only, no repeat");
+            Check.False(NpcPresenceRules.ShouldReact(false, false, false, false, true, 1000f), "not rushing (walk) -> no startle");
+            Check.False(NpcPresenceRules.ShouldReact(false, true, false, false, false, 1000f), "outside personal space -> no startle");
+            Check.False(NpcPresenceRules.ShouldReact(false, true, true, false, true, 1000f), "dialogue open -> no startle");
+            Check.False(NpcPresenceRules.ShouldReact(false, true, false, true, true, 1000f), "a gesture is playing -> no startle");
+            Check.False(NpcPresenceRules.ShouldReact(false, true, false, false, true, 9.99f), "inside the 10 s cooldown -> no startle");
+            Check.False(NpcPresenceRules.ShouldReact(false, true, false, false, true, float.NaN), "NaN elapsed -> no startle");
+            Check.False(NpcPresenceRules.ShouldReact(false, true, false, false, true, -1f), "negative elapsed -> no startle");
+
+            // simulated sprint-in at 60 fps: 6 m/s from 2.4 m to 1.6 m, then stops, sprints again inside cooldown -> blocked, after 10 s -> react
+            bool alert = false, inSpace = false;
+            float lastReact = -NpcPresenceRules.ReactCooldownSeconds;
+            int reacts = 0;
+            float t = 0f, dist = 2.4f;
+            System.Func<float, float, bool, bool, bool, bool> step = (speed, sq, dialogue, gesture, playerPresent) =>
+            {
+                t += 1f / 60f;
+                inSpace = NpcPresenceRules.IsInPersonalSpace(inSpace, sq);
+                bool rushing = NpcPresenceRules.IsRushing(speed);
+                bool wasAlert = alert;
+                alert = rushing && inSpace;
+                if (playerPresent && NpcPresenceRules.ShouldReact(wasAlert, rushing, dialogue, gesture, inSpace, t - lastReact))
+                {
+                    reacts++;
+                    lastReact = t;
+                    return true;
+                }
+                return false;
+            };
+            bool played = false;
+            for (int i = 0; i < 40 && !played; i++) { dist -= 6f / 60f; played = step(6f, Sq(dist), false, false, true); }
+            Check.True(played, "sprint approach into 2.2 m fires exactly on entry");
+            Check.Equal(1, reacts, "one react on the sprint entry");
+            for (int i = 0; i < 30; i++) step(6f, Sq(1.6f), false, false, true); // keeps sprinting inside
+            Check.Equal(1, reacts, "no repeat while the player keeps rushing inside");
+            for (int i = 0; i < 30; i++) step(0f, Sq(1.6f), false, false, true); // stops (inside 2.6 latch stays)
+            for (int i = 0; i < 30; i++) step(6f, Sq(1.6f), false, false, true); // sprints again ~1 s later
+            Check.Equal(1, reacts, "second sprint inside 10 s cooldown blocked");
+            for (int i = 0; i < 30; i++) step(0f, Sq(1.6f), false, false, true);
+            for (int i = 0; i < 600; i++) step(0f, Sq(1.6f), false, false, true); // stand still inside for 10 s
+            Check.True(t - lastReact >= 10f, "10 s cooldown elapsed (" + (t - lastReact) + " s)");
+            for (int i = 0; i < 10; i++) step(6f, Sq(1.6f), false, false, true); // sprint again
+            Check.Equal(2, reacts, "reacts again after the 10 s cooldown");
+            // walking in at 3.9 m/s never reacts; teleport jump (180 m/s) never reacts
+            bool walkedIn = false;
+            for (int i = 0; i < 40; i++) walkedIn |= step(3.9f, Sq(Math.Max(0.5f, dist - 0.05f)), false, false, true);
+            Check.False(walkedIn, "walking close never startles");
+            bool jumped = false;
+            for (int i = 0; i < 5; i++) jumped |= step(180f, Sq(0.5f), false, false, true);
+            Check.False(jumped, "teleport-speed spike inside the space never startles (teleport guard)");
+            // running in while a dialogue is open / a gesture plays never startles
+            alert = false; inSpace = false; lastReact = -100f; reacts = 0;
+            for (int i = 0; i < 10; i++) step(6f, Sq(1.0f), true, false, true);
+            Check.Equal(0, reacts, "no startle during an open dialogue");
+            alert = false; inSpace = false;
+            for (int i = 0; i < 10; i++) step(6f, Sq(1.0f), false, true, true);
+            Check.Equal(0, reacts, "no startle while a gesture is playing");
+        }
+
+        private static int CountNpcSource(string text, string needle)
+        {
+            int n = 0, i = 0;
+            while ((i = text.IndexOf(needle, i, StringComparison.Ordinal)) >= 0) { n++; i += needle.Length; }
+            return n;
+        }
+
+        private static void NpcPresence_Static_SourceGuards_AckReact_Presenter_Wiring()
+        {
+            string rules = ReadSource("Gameplay/AI/NpcPresenceRules.cs");
+            string rulesCode = StripLineComments(rules);
+            Check.False(rulesCode.Contains("UnityEngine"), "rules stay engine-free (ack/react)");
+            Check.False(rulesCode.Contains("Underlord.Core") || rulesCode.Contains("MonoBehaviour"), "rules stay BCL-only (ack/react)");
+            Check.True(rules.Contains("public const string AcknowledgeGestureKind = \"acknowledge\";"), "AcknowledgeGestureKind == \"acknowledge\"");
+            Check.True(rules.Contains("public const string ReactGestureKind = \"react\";"), "ReactGestureKind == \"react\"");
+            Check.True(rules.Contains("public const float AcknowledgeCooldownSeconds = 6f;"), "acknowledge cooldown 6 s");
+            Check.True(rules.Contains("public const float AckCloseMeters = 3.5f;"), "close approach 3.5 m");
+            Check.True(rules.Contains("public const float ReactCooldownSeconds = 10f;"), "react cooldown 10 s");
+            Check.True(rules.Contains("public const float ReactPersonalSpaceMeters = 2.2f;") && rules.Contains("public const float ReactPersonalSpaceExitMeters = 2.6f;"), "personal space 2.2 / 2.6 m");
+            Check.True(rules.Contains("public const float ReactRushSpeedMetersPerSecond = 4.8f;") && rules.Contains("public const float ReactTeleportSpeedMetersPerSecond = 12f;"), "rush 4.8 m/s, teleport guard 12 m/s");
+            foreach (string sig in new[]
+            {
+                "public static bool IsCloseForAcknowledge(float planarDistSq)",
+                "public static bool EndsInteractionByLookExit(bool wasLookingAtPlayer, bool lookingNow, bool playerPresent, bool lookedClose, float planarDistSq)",
+                "public static bool ShouldAcknowledge(bool cuePending, bool dialogueOpen, bool gesturePlaying, float secondsSinceLastAcknowledge)",
+                "public static bool IsInPersonalSpace(bool wasIn, float planarDistSq)",
+                "public static float PlanarSpeed(float fromX, float fromZ, float toX, float toZ, float deltaSeconds)",
+                "public static bool IsRushing(float planarSpeedMetersPerSecond)",
+                "public static bool ShouldReact(bool wasAlert, bool rushing, bool dialogueOpen, bool gesturePlaying, bool inPersonalSpace, float secondsSinceLastReact)"
+            })
+                Check.True(rules.Contains(sig), "pure rule present: " + sig);
+
+            string presenter = ReadSource("Gameplay/AI/NpcCharacterPresenter.cs");
+            string code = StripLineComments(presenter);
+            // presenter plays the two cues through the rule constants (no string literals)
+            Check.True(code.Contains("anim.PlayGesture(NpcPresenceRules.AcknowledgeGestureKind)"), "presenter plays the acknowledge gesture (rule constant == \"acknowledge\")");
+            Check.True(code.Contains("anim.PlayGesture(NpcPresenceRules.ReactGestureKind)"), "presenter plays the react gesture (rule constant == \"react\")");
+            Check.True(code.Contains("now - _lastAckAt") && code.Contains("now - _lastReactAt"), "acknowledge / react cooldowns measured from the last played time");
+            Check.True(code.Contains("if (anim.PlayGesture(NpcPresenceRules.AcknowledgeGestureKind)) _lastAckAt = now;"), "acknowledge cooldown starts only when the animator accepted the gesture");
+            Check.True(code.Contains("if (anim.PlayGesture(NpcPresenceRules.ReactGestureKind)) _lastReactAt = now;"), "react cooldown starts only when the animator accepted the gesture");
+            // decisions come from the pure rules
+            Check.True(code.Contains("NpcPresenceRules.ShouldAcknowledge(true, _talking, anim.IsPlayingGesture, now - _lastAckAt)"), "acknowledge waits for talk to stop / no gesture playing");
+            Check.True(code.Contains("NpcPresenceRules.ShouldReact(wasAlert, rushing, _talking, anim.IsPlayingGesture, inSpace, now - _lastReactAt)"), "react waits for no dialogue / no gesture playing and uses the alert edge");
+            Check.True(code.Contains("NpcPresenceRules.EndsInteractionByLookExit(_lookingAtPlayer, false, player != null, _lookedClose, distSq)"), "acknowledge cue from the look-at release edge");
+            Check.True(code.Contains("NpcPresenceRules.IsCloseForAcknowledge(distSq)"), "close approach latched during the look-at");
+            Check.True(code.Contains("NpcPresenceRules.IsInPersonalSpace(_playerInPersonalSpace, distSq)"), "personal space latch");
+            Check.True(code.Contains("NpcPresenceRules.PlanarSpeed(_prevPlayerX, _prevPlayerZ, pp.x, pp.z, now - _playerSampleAt)"), "player speed sampled from the probe transform between ticks");
+            Check.True(code.Contains("NpcPresenceRules.IsRushing(playerSpeed)"), "rush decision from the pure rule");
+            Check.True(CountNpcSource(code, "_ackPending = true") >= 2, "acknowledge cue set by both the look-at release and the dialogue close edge");
+            Check.True(code.Contains("_ackPending = false; // a reopened dialogue supersedes a pending farewell; never fights talk"), "reopened dialogue drops a pending acknowledge");
+            Check.True(code.Contains("ResetReactionState();"), "disable / enable / presence-off reset the reaction latches");
+            Check.False(code.Contains("PlayerController"), "presenter has no PlayerController dependency (speed comes from the player probe transform; CharacterVerifier-safe)");
+            // Update body: no lookups, no allocations, no gesture literals (one planar distance + Time.time + helper calls)
+            int upd = code.IndexOf("private void Update()", StringComparison.Ordinal);
+            int updEnd = code.IndexOf("private void UpdateFacePlayer", upd, StringComparison.Ordinal);
+            Check.True(upd >= 0 && updEnd > upd, "Update exists and ends before UpdateFacePlayer");
+            string updBody = code.Substring(upd, updEnd - upd);
+            Check.False(updBody.Contains("FindObjectsByType") || updBody.Contains("GetComponent") || updBody.Contains("GetComponentInParent"), "Update body does no GetComponent / FindObjectsByType");
+            Check.False(updBody.Contains("new ") || updBody.Contains("string.Format") || updBody.Contains("ToString("), "Update body allocates nothing (no new / formatting)");
+            Check.False(updBody.Contains("\"acknowledge\"") || updBody.Contains("\"react\"") || updBody.Contains("\"talk\"") || updBody.Contains("\"sale\"") || updBody.Contains("\"wave\""), "Update body has no gesture string literals");
+            Check.False(updBody.Contains("Camera.main") || updBody.Contains("Random"), "Update body does no camera lookup / random");
+            Check.True(updBody.Contains("UpdateReactions(player, distSq, now);"), "Update delegates the reaction cues to the helper");
+            // acknowledge / react helper bodies never interrupt talk: both gate on _talking
+            int ack = code.IndexOf("private void UpdateAcknowledgement(", StringComparison.Ordinal);
+            int react = code.IndexOf("private void UpdateReact(", StringComparison.Ordinal);
+            Check.True(ack > updEnd && react > ack, "UpdateAcknowledgement / UpdateReact helpers present after UpdateFacePlayer");
+            string ackBody = code.Substring(ack, react - ack);
+            Check.True(ackBody.Contains("anim.IsPlayingGesture"), "acknowledge waits for the playing gesture");
+            Check.True(ackBody.Contains("ResolveAnimator()") && ackBody.Contains("anim == null"), "acknowledge animator null-safe");
+            string reactBody = code.Substring(react, code.IndexOf("private float SamplePlayerSpeed(", react, StringComparison.Ordinal) - react);
+            Check.True(reactBody.Contains("anim.IsPlayingGesture") && reactBody.Contains("_talking"), "react is blocked while talking / gesturing");
+            Check.True(reactBody.Contains("ResolveAnimator()") && reactBody.Contains("anim == null"), "react animator null-safe");
         }
     }
 }

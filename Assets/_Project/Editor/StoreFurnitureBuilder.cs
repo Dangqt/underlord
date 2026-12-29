@@ -421,6 +421,9 @@ namespace Underlord.EditorTools
             WallPicture(g, "Bar_Picture_West", 66.30f, 2.45f, 15.00f, 90f, 0.90f, 0.66f, 1, "Kit_Wood_Dark", "Furniture_Blue");
             WallPicture(g, "Bar_Picture_BackA", 80.3f, 2.62f, 2.25f, 0f, 0.90f, 0.68f, 3, "Kit_Wood_Dark", "Furniture_Green");
             WallPicture(g, "Bar_Picture_BackB", 72.4f, 2.70f, 2.25f, 0f, 1.00f, 0.72f, 1, "Kit_Wood_Dark", "CityB_Accent_B");
+            // ---- wave 3 (Red Mesa cantina flavour): desert-sun plates, sombreros, chilli ristras, wall lanterns, wagon
+            // wheels, saddle / boot / hat racks, serape, cabinet bottle row, table candles, saddle stand, keg + crate stacks
+            BlueLanternCantina(g);
         }
 
         // =====================================================================================================
@@ -1176,6 +1179,375 @@ namespace Underlord.EditorTools
         }
 
         // =====================================================================================================
+        //  Wave 3: Red Mesa cantina clutter (City_B "The Blue Lantern") - desert-sun plates, sombreros, chilli ristras,
+        //  wall lanterns (Kit_Glow_Warm), wagon wheel, saddle / boot / hat racks, serape, cabinet bottle row, table
+        //  candles, saddle stand, barrel & crate stacks. Wall pieces: anchor (x, y, z) on the interior wall face + yaw
+        //  (0 = +Z, 90 = +X, 180 = -Z, 270 = -X); out-normal = (sin yaw, 0, cos yaw); u = wall tangent, d = out offset.
+        //  Wall / ceiling dressing: no colliders. Floor pieces: colliders on the main bodies only.
+        // =====================================================================================================
+        private static Vector3 OnWall(float x, float z, float yaw, float u, float d, float y)
+        {
+            float cs = Mathf.Cos(yaw * Mathf.Deg2Rad), sn = Mathf.Sin(yaw * Mathf.Deg2Rad);
+            return new Vector3(x + u * cs + d * sn, y, z - u * sn + d * cs);
+        }
+
+        private static void CantinaPlate(Transform parent, string name, float x, float y, float z, float yaw, float dia, string plateMat, string trimMat)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            Vector3 c = OnWall(x, z, yaw, 0f, 0.018f, y);
+            Part(g, name + "_Rim", PrimitiveType.Cylinder, c.x, c.y, c.z, dia + 0.06f, 0.018f, dia + 0.06f, trimMat, false, true, 90f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.03f, y);
+            Part(g, name + "_Disc", PrimitiveType.Cylinder, c.x, c.y, c.z, dia, 0.025f, dia, plateMat, false, true, 90f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.058f, y);
+            Part(g, name + "_Ring", PrimitiveType.Cylinder, c.x, c.y, c.z, dia * 0.58f, 0.01f, dia * 0.58f, trimMat, false, true, 90f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.07f, y);
+            Part(g, name + "_Boss", PrimitiveType.Sphere, c.x, c.y, c.z, dia * 0.24f, dia * 0.24f, 0.07f, plateMat, false, false, 0f, yaw, 0f);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * 45f + 22.5f, ar = a * Mathf.Deg2Rad;
+                c = OnWall(x, z, yaw, Mathf.Cos(ar) * dia * 0.40f, 0.036f, y + Mathf.Sin(ar) * dia * 0.40f);
+                Part(g, name + "_Ray" + i, PrimitiveType.Cube, c.x, c.y, c.z, dia * 0.22f, 0.04f, 0.024f, trimMat, false, false, 0f, yaw, a);
+            }
+        }
+
+        private static void CantinaSombrero(Transform parent, string name, float x, float y, float z, float yaw, float dia, string strawMat, string bandMat)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            Vector3 c = OnWall(x, z, yaw, 0f, 0.02f, y);
+            Part(g, name + "_Edge", PrimitiveType.Cylinder, c.x, c.y, c.z, dia + 0.03f, 0.018f, dia + 0.03f, bandMat, false, true, 90f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.036f, y);
+            Part(g, name + "_Brim", PrimitiveType.Cylinder, c.x, c.y, c.z, dia, 0.020f, dia, strawMat, false, true, 90f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.075f, y + 0.01f);
+            Part(g, name + "_Band", PrimitiveType.Cylinder, c.x, c.y, c.z, dia * 0.46f, 0.035f, dia * 0.46f, bandMat, false, true, 90f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.085f, y + 0.015f);
+            Part(g, name + "_Crown", PrimitiveType.Sphere, c.x, c.y, c.z, dia * 0.42f, dia * 0.40f, dia * 0.26f, strawMat, false, false, 0f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.10f, y + 0.015f);
+            Part(g, name + "_CrownTop", PrimitiveType.Sphere, c.x, c.y, c.z, dia * 0.24f, dia * 0.20f, dia * 0.16f, strawMat, false, false, 0f, yaw, 0f);
+            for (int s = 0; s < 2; s++)
+            {
+                c = OnWall(x, z, yaw, (s == 0 ? -1f : 1f) * dia * 0.30f, 0.036f, y - dia * 0.33f);
+                Part(g, name + "_Tassel" + s, PrimitiveType.Cube, c.x, c.y, c.z, 0.025f, 0.11f, 0.025f, bandMat, false, false, 0f, yaw, 0f);
+            }
+        }
+
+        private static void CantinaRistra(Transform parent, string name, float x, float yTop, float z, float yaw, float len, string chiliMat, string stemMat)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            Vector3 c = OnWall(x, z, yaw, 0f, 0.055f, yTop + 0.03f);
+            Part(g, name + "_Hook", PrimitiveType.Cylinder, c.x, c.y, c.z, 0.085f, 0.011f, 0.085f, "Furniture_Brass", false, true, 90f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.055f, yTop - len * 0.5f + 0.02f);
+            Part(g, name + "_Cord", PrimitiveType.Cube, c.x, c.y, c.z, 0.018f, len - 0.04f, 0.018f, "Furniture_Straw", false, false, 0f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.06f, yTop - 0.045f);
+            Part(g, name + "_Knot", PrimitiveType.Sphere, c.x, c.y, c.z, 0.12f, 0.10f, 0.10f, stemMat, false, false, 0f, yaw, 0f);
+            int n = Mathf.Max(4, Mathf.RoundToInt((len - 0.10f) / 0.075f));
+            for (int i = 0; i < n; i++)
+            {
+                float u = i / (float)(n - 1);
+                float yy = yTop - 0.10f - u * (len - 0.20f);
+                float side = (i % 2 == 0) ? 1f : -1f;
+                float w = Mathf.Lerp(1f, 0.62f, u);
+                c = OnWall(x, z, yaw, side * 0.035f * w, 0.065f, yy);
+                Part(g, name + "_Pod" + i, PrimitiveType.Sphere, c.x, c.y, c.z, 0.06f * w, 0.15f * w, 0.06f * w, i % 3 == 2 ? "Furniture_Red" : chiliMat, false, false, 0f, yaw, 0f);
+            }
+            c = OnWall(x, z, yaw, 0.01f, 0.065f, yTop - len + 0.05f);
+            Part(g, name + "_Tip", PrimitiveType.Sphere, c.x, c.y, c.z, 0.045f, 0.12f, 0.045f, chiliMat, false, false, 0f, yaw, 0f);
+        }
+
+        // Wall-bracket lantern: iron frame + 2 crossed Kit_Glow_Warm panes (no realtime light). (x, y, z) = bracket anchor.
+        private static void CantinaLantern(Transform parent, string name, float x, float y, float z, float yaw, string frameMat)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            Vector3 c = OnWall(x, z, yaw, 0f, 0.02f, y);
+            Part(g, name + "_BackPlate", PrimitiveType.Cube, c.x, c.y, c.z, 0.11f, 0.30f, 0.04f, frameMat, false, false, 0f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.15f, y + 0.13f);
+            Part(g, name + "_Arm", PrimitiveType.Cube, c.x, c.y, c.z, 0.035f, 0.035f, 0.26f, frameMat, false, false, 0f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.12f, y + 0.065f);
+            Part(g, name + "_Brace", PrimitiveType.Cube, c.x, c.y, c.z, 0.03f, 0.03f, 0.22f, frameMat, false, false, -42f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.275f, y + 0.085f);
+            Part(g, name + "_Hook", PrimitiveType.Cube, c.x, c.y, c.z, 0.02f, 0.09f, 0.02f, frameMat, false, false, 0f, yaw, 0f);
+            float ly = y - 0.135f;
+            c = OnWall(x, z, yaw, 0f, 0.275f, ly + 0.155f);
+            Part(g, name + "_CapLo", PrimitiveType.Cylinder, c.x, c.y, c.z, 0.23f, 0.0175f, 0.23f, frameMat, false);
+            c = OnWall(x, z, yaw, 0f, 0.275f, ly + 0.195f);
+            Part(g, name + "_CapHi", PrimitiveType.Cylinder, c.x, c.y, c.z, 0.11f, 0.03f, 0.11f, frameMat, false);
+            c = OnWall(x, z, yaw, 0f, 0.275f, ly + 0.225f);
+            Part(g, name + "_CapTop", PrimitiveType.Sphere, c.x, c.y, c.z, 0.06f, 0.05f, 0.06f, frameMat, false, false, 0f, yaw, 0f);
+            foreach (float sx in new[] { -1f, 1f })
+                foreach (float sz in new[] { -1f, 1f })
+                {
+                    c = OnWall(x, z, yaw, sx * 0.075f, 0.275f + sz * 0.075f, ly);
+                    Part(g, name + "_Post", PrimitiveType.Cube, c.x, c.y, c.z, 0.024f, 0.24f, 0.024f, frameMat, false, false, 0f, yaw, 0f);
+                }
+            c = OnWall(x, z, yaw, 0f, 0.275f, ly);
+            Part(g, name + "_GlassA", PrimitiveType.Cube, c.x, c.y, c.z, 0.125f, 0.20f, 0.10f, "Kit_Glow_Warm", false, false, 0f, yaw, 0f);
+            Part(g, name + "_GlassB", PrimitiveType.Cube, c.x, c.y, c.z, 0.10f, 0.20f, 0.125f, "Kit_Glow_Warm", false, false, 0f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0.275f, ly - 0.13f);
+            Part(g, name + "_Base", PrimitiveType.Cylinder, c.x, c.y, c.z, 0.17f, 0.0175f, 0.17f, frameMat, false);
+            c = OnWall(x, z, yaw, 0f, 0.275f, ly - 0.165f);
+            Part(g, name + "_Finial", PrimitiveType.Sphere, c.x, c.y, c.z, 0.05f, 0.06f, 0.05f, frameMat, false, false, 0f, yaw, 0f);
+        }
+
+        // Wall wagon wheel (10 rim segments + iron tyre + 8 spokes + hub), centre at height y, radius r to the rim centre.
+        private static void CantinaWheel(Transform parent, string name, float x, float y, float z, float yaw, float r, string woodMat, string ironMat)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            const int seg = 10, spokes = 8;
+            float rimLen = r * 2f * Mathf.PI / seg * 1.04f;
+            for (int i = 0; i < seg; i++)
+            {
+                float a = i * 360f / seg, ar = a * Mathf.Deg2Rad;
+                Vector3 c = OnWall(x, z, yaw, Mathf.Cos(ar) * r, 0.075f, y + Mathf.Sin(ar) * r);
+                Part(g, name + "_Rim" + i, PrimitiveType.Cube, c.x, c.y, c.z, rimLen, 0.075f, 0.075f, woodMat, false, false, 0f, yaw, a + 90f);
+                c = OnWall(x, z, yaw, Mathf.Cos(ar) * (r + 0.045f), 0.075f, y + Mathf.Sin(ar) * (r + 0.045f));
+                Part(g, name + "_Tyre" + i, PrimitiveType.Cube, c.x, c.y, c.z, rimLen * 0.96f, 0.03f, 0.085f, ironMat, false, false, 0f, yaw, a + 90f);
+            }
+            for (int i = 0; i < spokes; i++)
+            {
+                float a = i * 360f / spokes + 22.5f, ar = a * Mathf.Deg2Rad;
+                Vector3 c = OnWall(x, z, yaw, Mathf.Cos(ar) * r * 0.56f, 0.075f, y + Mathf.Sin(ar) * r * 0.56f);
+                Part(g, name + "_Spoke" + i, PrimitiveType.Cube, c.x, c.y, c.z, r * 0.72f, 0.05f, 0.045f, woodMat, false, false, 0f, yaw, a);
+            }
+            Vector3 h = OnWall(x, z, yaw, 0f, 0.075f, y);
+            Part(g, name + "_Hub", PrimitiveType.Cylinder, h.x, h.y, h.z, r * 0.36f, 0.065f, r * 0.36f, woodMat, false, true, 90f, yaw, 0f);
+            Part(g, name + "_HubBand", PrimitiveType.Cylinder, h.x, h.y, h.z, r * 0.38f, 0.0175f, r * 0.38f, ironMat, false, true, 90f, yaw, 0f);
+        }
+
+        // Saddle slung on a wall rail with a folded serape blanket. y = rail height.
+        private static void CantinaSaddleWall(Transform parent, string name, float x, float y, float z, float yaw)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            Vector3 c = OnWall(x, z, yaw, 0f, 0.02f, y);
+            Part(g, name + "_Rail", PrimitiveType.Cube, c.x, c.y, c.z, 0.96f, 0.08f, 0.035f, "Kit_Wood_Dark", false, false, 0f, yaw, 0f);
+            for (int s = 0; s < 2; s++)
+            {
+                c = OnWall(x, z, yaw, (s == 0 ? -1f : 1f) * 0.30f, 0.06f, y + 0.01f);
+                Part(g, name + "_Peg" + s, PrimitiveType.Cube, c.x, c.y, c.z, 0.04f, 0.11f, 0.10f, "Kit_Wood_Dark", false, false, 0f, yaw, 0f);
+            }
+            // folded serape blanket over the rail
+            c = OnWall(x, z, yaw, 0.02f, 0.05f, y - 0.22f);
+            Part(g, name + "_Blanket", PrimitiveType.Cube, c.x, c.y, c.z, 0.36f, 0.42f, 0.03f, "Furniture_Red", false, false, 0f, yaw, 0f);
+            for (int i = 0; i < 2; i++)
+            {
+                c = OnWall(x, z, yaw, 0.02f, 0.068f, y - 0.11f - i * 0.20f);
+                Part(g, name + "_BlanketStripe" + i, PrimitiveType.Cube, c.x, c.y, c.z, 0.36f, 0.055f, 0.012f, i == 0 ? "Furniture_SunGold" : "Furniture_Agave", false, false, 0f, yaw, 0f);
+            }
+            // saddle: seat, cantle, pommel + horn, 2 skirts, 2 straps + stirrups, 2 studs
+            float sd = 0.20f;
+            c = OnWall(x, z, yaw, 0f, sd, y - 0.46f);
+            Part(g, name + "_Seat", PrimitiveType.Cube, c.x, c.y, c.z, 0.56f, 0.08f, 0.26f, "Furniture_Leather", false, false, 0f, yaw, 0f);
+            c = OnWall(x, z, yaw, -0.27f, sd + 0.02f, y - 0.38f);
+            Part(g, name + "_Cantle", PrimitiveType.Cube, c.x, c.y, c.z, 0.06f, 0.26f, 0.28f, "Furniture_Leather", false, false, 0f, yaw, -12f);
+            c = OnWall(x, z, yaw, 0.26f, sd + 0.02f, y - 0.38f);
+            Part(g, name + "_Pommel", PrimitiveType.Cube, c.x, c.y, c.z, 0.07f, 0.22f, 0.20f, "Furniture_Leather", false, false, 0f, yaw, 14f);
+            c = OnWall(x, z, yaw, 0.27f, sd + 0.08f, y - 0.27f);
+            Part(g, name + "_Horn", PrimitiveType.Cylinder, c.x, c.y, c.z, 0.11f, 0.10f, 0.11f, "Furniture_Leather", false, true, 0f, yaw, 90f);
+            for (int s = 0; s < 2; s++)
+            {
+                float su = s == 0 ? -1f : 1f;
+                c = OnWall(x, z, yaw, su * 0.24f, 0.12f, y - 0.62f);
+                Part(g, name + "_Skirt" + s, PrimitiveType.Cube, c.x, c.y, c.z, 0.20f, 0.44f, 0.035f, "Furniture_Leather", false, false, 0f, yaw, su * 5f);
+                c = OnWall(x, z, yaw, su * 0.27f, 0.12f, y - 0.48f);
+                Part(g, name + "_Strap" + s, PrimitiveType.Cube, c.x, c.y, c.z, 0.035f, 0.30f, 0.02f, "Furniture_Leather", false, false, 0f, yaw, 0f);
+                c = OnWall(x, z, yaw, su * 0.29f, 0.14f, y - 0.88f);
+                Part(g, name + "_Stirrup" + s, PrimitiveType.Cube, c.x, c.y, c.z, 0.035f, 0.13f, 0.11f, "Kit_Metal_Rust", false, false, 0f, yaw, 0f);
+                c = OnWall(x, z, yaw, su * 0.15f, sd + 0.135f, y - 0.46f);
+                Part(g, name + "_Stud" + s, PrimitiveType.Cylinder, c.x, c.y, c.z, 0.07f, 0.012f, 0.07f, "Furniture_SunGold", false, true, 90f, yaw, 0f);
+            }
+        }
+
+        // Wall boot rack: framed board + shelf + 2 pairs of cowboy boots (shaft, foot, toe, cuff, strap). y = shelf height.
+        private static void CantinaBootRack(Transform parent, string name, float x, float y, float z, float yaw)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            Vector3 c = OnWall(x, z, yaw, 0f, 0.02f, y + 0.10f);
+            Part(g, name + "_Board", PrimitiveType.Cube, c.x, c.y, c.z, 0.86f, 0.86f, 0.035f, "Furniture_Wood", false, false, 0f, yaw, 0f);
+            for (int i = 0; i < 2; i++)
+            {
+                c = OnWall(x, z, yaw, 0f, 0.03f, y + 0.10f + (i == 0 ? 0.43f : -0.43f));
+                Part(g, name + "_TrimH" + i, PrimitiveType.Cube, c.x, c.y, c.z, 0.92f, 0.06f, 0.04f, "Kit_Wood_Dark", false, false, 0f, yaw, 0f);
+                c = OnWall(x, z, yaw, i == 0 ? -0.43f : 0.43f, 0.03f, y + 0.10f);
+                Part(g, name + "_TrimV" + i, PrimitiveType.Cube, c.x, c.y, c.z, 0.06f, 0.92f, 0.04f, "Kit_Wood_Dark", false, false, 0f, yaw, 0f);
+            }
+            c = OnWall(x, z, yaw, 0f, 0.10f, y);
+            Part(g, name + "_Shelf", PrimitiveType.Cube, c.x, c.y, c.z, 0.86f, 0.04f, 0.16f, "Kit_Wood_Dark", false, false, 0f, yaw, 0f);
+            for (int s = 0; s < 2; s++)
+            {
+                float su = s == 0 ? -1f : 1f;
+                c = OnWall(x, z, yaw, su * 0.30f, 0.07f, y - 0.12f);
+                Part(g, name + "_Bracket" + s, PrimitiveType.Cube, c.x, c.y, c.z, 0.04f, 0.20f, 0.10f, "Kit_Wood_Dark", false, false, 0f, yaw, 0f);
+                for (int b = 0; b < 2; b++)
+                {
+                    float bu = su * 0.19f + (b == 0 ? -0.065f : 0.065f);
+                    string tag = name + "_Boot" + s + b;
+                    c = OnWall(x, z, yaw, bu, 0.105f, y + 0.02f + 0.17f);
+                    Part(g, tag + "_Shaft", PrimitiveType.Cube, c.x, c.y, c.z, 0.105f, 0.34f, 0.12f, "Furniture_Leather", false, false, 0f, yaw, 0f);
+                    c = OnWall(x, z, yaw, bu, 0.165f, y + 0.02f + 0.05f);
+                    Part(g, tag + "_Foot", PrimitiveType.Cube, c.x, c.y, c.z, 0.105f, 0.10f, 0.24f, "Furniture_Leather", false, false, 0f, yaw, 0f);
+                    c = OnWall(x, z, yaw, bu, 0.285f, y + 0.02f + 0.085f);
+                    Part(g, tag + "_Toe", PrimitiveType.Cube, c.x, c.y, c.z, 0.10f, 0.07f, 0.06f, "Kit_Trim_Dark", false, false, 0f, yaw, 0f);
+                    c = OnWall(x, z, yaw, bu, 0.105f, y + 0.02f + 0.315f);
+                    Part(g, tag + "_Cuff", PrimitiveType.Cube, c.x, c.y, c.z, 0.115f, 0.05f, 0.13f, "Furniture_Terracotta", false, false, 0f, yaw, 0f);
+                    c = OnWall(x, z, yaw, bu, 0.105f, y + 0.02f + 0.16f);
+                    Part(g, tag + "_Strap", PrimitiveType.Cube, c.x, c.y, c.z, 0.03f, 0.26f, 0.128f, "Kit_Wood_Dark", false, false, 0f, yaw, 0f);
+                }
+            }
+        }
+
+        // Wall hat rack: rail + 5 brass pegs + 2 hats (brim, crown, band) + optional hanging serape with 2 stripes.
+        private static void CantinaHatRack(Transform parent, string name, float x, float y, float z, float yaw, bool serape)
+        {
+            Transform g = Group(parent, name, new Vector3(x, 0f, z));
+            Vector3 c = OnWall(x, z, yaw, 0f, 0.022f, y);
+            Part(g, name + "_Rail", PrimitiveType.Cube, c.x, c.y, c.z, 1.06f, 0.09f, 0.04f, "Kit_Wood_Dark", false, false, 0f, yaw, 0f);
+            for (int i = 0; i < 5; i++)
+            {
+                c = OnWall(x, z, yaw, -0.44f + i * 0.22f, 0.07f, y - 0.01f);
+                Part(g, name + "_Peg" + i, PrimitiveType.Cube, c.x, c.y, c.z, 0.04f, 0.04f, 0.12f, "Furniture_Brass", false, false, -14f, yaw, 0f);
+            }
+            for (int i = 0; i < 2; i++)
+            {
+                float hu = i == 0 ? -0.33f : 0.11f;
+                string hm = i == 0 ? "Furniture_Leather" : "Furniture_Straw";
+                c = OnWall(x, z, yaw, hu, 0.10f, y - 0.02f);
+                Part(g, name + "_HatBrim" + i, PrimitiveType.Cylinder, c.x, c.y, c.z, 0.46f, 0.016f, 0.46f, hm, false, true, 90f, yaw, 0f);
+                c = OnWall(x, z, yaw, hu, 0.125f, y + 0.02f);
+                Part(g, name + "_HatCrown" + i, PrimitiveType.Sphere, c.x, c.y, c.z, 0.24f, 0.24f, 0.15f, hm, false, false, 0f, yaw, 0f);
+                c = OnWall(x, z, yaw, hu, 0.10f, y - 0.075f);
+                Part(g, name + "_HatBand" + i, PrimitiveType.Cylinder, c.x, c.y, c.z, 0.25f, 0.03f, 0.25f, i == 0 ? "Furniture_Terracotta" : "Furniture_Chili", false, true, 90f, yaw, 0f);
+            }
+            if (serape)
+            {
+                c = OnWall(x, z, yaw, 0.36f, 0.075f, y - 0.34f);
+                Part(g, name + "_Serape", PrimitiveType.Cube, c.x, c.y, c.z, 0.30f, 0.66f, 0.035f, "Furniture_Red", false, false, 0f, yaw, 0f);
+                for (int i = 0; i < 2; i++)
+                {
+                    c = OnWall(x, z, yaw, 0.36f, 0.095f, y - 0.20f - i * 0.16f);
+                    Part(g, name + "_SerapeStripe" + i, PrimitiveType.Cube, c.x, c.y, c.z, 0.30f, 0.055f, 0.012f, i == 0 ? "Furniture_SunGold" : "Furniture_Agave", false, false, 0f, yaw, 0f);
+                }
+            }
+        }
+
+        // Floor saddle stand (cross feet + post + cross bar, saddle, 2 skirts/straps/stirrups, bedroll). Colliders on the feet + post.
+        private static void CantinaSaddleStand(Transform parent, string name, float x, float z, float yaw)
+        {
+            Transform g = Group(parent, name, new Vector3(x, F, z));
+            Vector3 c;
+            c = OnWall(x, z, yaw, 0f, 0f, F + 0.05f);
+            Part(g, name + "_FootA", PrimitiveType.Cube, c.x, c.y, c.z, 0.70f, 0.07f, 0.10f, "Kit_Wood_Dark", true, false, 0f, yaw, 0f);
+            Part(g, name + "_FootB", PrimitiveType.Cube, c.x, c.y, c.z, 0.10f, 0.07f, 0.52f, "Kit_Wood_Dark", true, false, 0f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0f, F + 0.50f);
+            Part(g, name + "_Post", PrimitiveType.Cube, c.x, c.y, c.z, 0.11f, 0.92f, 0.11f, "Kit_Wood_Dark", true, false, 0f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0f, F + 0.98f);
+            Part(g, name + "_CrossBar", PrimitiveType.Cube, c.x, c.y, c.z, 0.62f, 0.08f, 0.16f, "Kit_Wood_Dark", false, false, 0f, yaw, 0f);
+            c = OnWall(x, z, yaw, 0f, 0f, F + 1.06f);
+            Part(g, name + "_Seat", PrimitiveType.Cube, c.x, c.y, c.z, 0.56f, 0.09f, 0.30f, "Furniture_Leather", false, false, 0f, yaw, 0f);
+            c = OnWall(x, z, yaw, -0.27f, 0f, F + 1.15f);
+            Part(g, name + "_Cantle", PrimitiveType.Cube, c.x, c.y, c.z, 0.07f, 0.28f, 0.32f, "Furniture_Leather", false, false, 0f, yaw, -12f);
+            c = OnWall(x, z, yaw, 0.26f, 0f, F + 1.15f);
+            Part(g, name + "_Pommel", PrimitiveType.Cube, c.x, c.y, c.z, 0.08f, 0.24f, 0.24f, "Furniture_Leather", false, false, 0f, yaw, 14f);
+            c = OnWall(x, z, yaw, 0.27f, 0f, F + 1.26f);
+            Part(g, name + "_Horn", PrimitiveType.Cylinder, c.x, c.y, c.z, 0.12f, 0.11f, 0.12f, "Furniture_Leather", false, true, 0f, yaw, 90f);
+            for (int s = 0; s < 2; s++)
+            {
+                float sd = s == 0 ? -1f : 1f;
+                c = OnWall(x, z, yaw, 0f, sd * 0.17f, F + 0.82f);
+                Part(g, name + "_Skirt" + s, PrimitiveType.Cube, c.x, c.y, c.z, 0.22f, 0.46f, 0.035f, "Furniture_Leather", false, false, sd * 5f, yaw, 0f);
+                c = OnWall(x, z, yaw, 0.04f, sd * 0.215f, F + 0.60f);
+                Part(g, name + "_Strap" + s, PrimitiveType.Cube, c.x, c.y, c.z, 0.035f, 0.30f, 0.02f, "Furniture_Leather", false, false, 0f, yaw, 0f);
+                c = OnWall(x, z, yaw, 0.04f, sd * 0.225f, F + 0.43f);
+                Part(g, name + "_Stirrup" + s, PrimitiveType.Cube, c.x, c.y, c.z, 0.13f, 0.13f, 0.035f, "Kit_Metal_Rust", false, false, 0f, yaw, 0f);
+            }
+            c = OnWall(x, z, yaw, -0.34f, 0f, F + 1.00f);
+            Part(g, name + "_Bedroll", PrimitiveType.Cylinder, c.x, c.y, c.z, 0.16f, 0.28f, 0.16f, "Furniture_Red", false, true, 0f, yaw, 90f);
+        }
+
+        // Bottle row standing on the backbar cabinet top (y 1.0, in front of shelf 1 at 1.5): 10 bottles + caps.
+        private static void CantinaCabinetBottles(Transform parent, string name, float x0, float x1, float y, float z, int count, int seed)
+        {
+            Transform g = Group(parent, name, new Vector3((x0 + x1) * 0.5f, F, z));
+            var rnd = new System.Random(seed * 733 + 17);
+            string[] mats = { "Kit_Glass_Dark", "Furniture_Green", "M_Bottle_Amber", "Kit_Glass_Dark", "Furniture_Terracotta" };
+            for (int i = 0; i < count; i++)
+            {
+                float bx = x0 + 0.18f + i * (x1 - x0 - 0.36f) / Mathf.Max(1, count - 1) + ((float)rnd.NextDouble() - 0.5f) * 0.05f;
+                float bz = z + ((float)rnd.NextDouble() - 0.5f) * 0.03f;
+                float bh = 0.22f + (float)rnd.NextDouble() * 0.08f;
+                string bm = mats[rnd.Next(mats.Length)];
+                Cyl(g, name + "_Bottle" + i, bx, y, bz, 0.068f, bh, bm);
+                Cyl(g, name + "_Cap" + i, bx, y + bh, bz, 0.03f, 0.025f, i % 3 == 0 ? "Furniture_Brass" : "Kit_Trim_Dark");
+            }
+        }
+
+        // Little terracotta table candle holder + candle + glowing flame (Kit_Glow_Warm).
+        private static void CantinaTableCandle(Transform parent, string name, float x, float z, float yTop)
+        {
+            Transform g = Group(parent, name, new Vector3(x, F, z));
+            Cyl(g, name + "_Base", x, yTop, z, 0.13f, 0.025f, "Furniture_Terracotta");
+            Cyl(g, name + "_Candle", x, yTop + 0.025f, z, 0.055f, 0.10f, "Furniture_Chalk");
+            Part(g, name + "_Flame", PrimitiveType.Sphere, x, yTop + 0.155f, z, 0.04f, 0.06f, 0.04f, "Kit_Glow_Warm", false);
+        }
+
+        // ---- Red Mesa cantina clutter block for the Blue Lantern (called at the end of CityBBar's clutter phase) ----
+        private static void BlueLanternCantina(Transform g)
+        {
+            // back partition wall, bar side (z 11.10, faces +Z): arch sun plate over the back-room door, dart plate,
+            // upper band above the bottle shelves (y >= 3.3, clears the 3.3 m bottle tops), wagon wheel + ristras east
+            CantinaPlate(g, "Bar_Plate_Arch", 67.75f, 3.06f, 11.10f, 0f, 0.62f, "Furniture_Terracotta", "Furniture_SunGold");
+            CantinaRistra(g, "Bar_Ristra_ArchW", 67.10f, 3.28f, 11.10f, 0f, 0.44f, "Furniture_Chili", "Furniture_Agave");
+            CantinaRistra(g, "Bar_Ristra_ArchE", 68.40f, 3.28f, 11.10f, 0f, 0.44f, "Furniture_Chili", "Furniture_Agave");
+            CantinaPlate(g, "Bar_Plate_Dart", 69.40f, 3.12f, 11.10f, 0f, 0.38f, "Furniture_Agave", "Furniture_SunGold");
+            CantinaRistra(g, "Bar_Ristra_WestEnd", 66.62f, 2.90f, 11.10f, 0f, 0.48f, "Furniture_Chili", "Furniture_Agave");
+            CantinaPlate(g, "Bar_Plate_UpperA", 71.70f, 3.70f, 11.10f, 0f, 0.48f, "Furniture_Terracotta", "Furniture_SunGold");
+            CantinaSombrero(g, "Bar_Sombrero_UpperA", 73.20f, 3.72f, 11.10f, 0f, 0.76f, "Furniture_Straw", "Furniture_Chili");
+            CantinaPlate(g, "Bar_Plate_UpperB", 76.00f, 3.70f, 11.10f, 0f, 0.50f, "Furniture_Agave", "Furniture_SunGold");
+            CantinaSombrero(g, "Bar_Sombrero_UpperB", 78.40f, 3.72f, 11.10f, 0f, 0.76f, "Furniture_Straw", "Furniture_Terracotta");
+            CantinaPlate(g, "Bar_Plate_UpperC", 81.00f, 3.70f, 11.10f, 0f, 0.50f, "Furniture_Terracotta", "Furniture_SunGold");
+            CantinaSombrero(g, "Bar_Sombrero_UpperC", 83.40f, 3.72f, 11.10f, 0f, 0.76f, "Furniture_Straw", "Furniture_Chili");
+            CantinaWheel(g, "Bar_Wheel_Back", 88.15f, 2.58f, 11.10f, 0f, 0.52f, "Furniture_Wood", "Kit_Metal_Rust");
+            CantinaRistra(g, "Bar_Ristra_BackW", 87.02f, 3.02f, 11.10f, 0f, 0.50f, "Furniture_Chili", "Furniture_Agave");
+            CantinaRistra(g, "Bar_Ristra_BackE", 89.30f, 3.02f, 11.10f, 0f, 0.50f, "Furniture_Chili", "Furniture_Agave");
+            // front wall interior (z 21.75, faces -Z): lanterns flanking the room, sombreros + ristras + sun plate between windows
+            CantinaLantern(g, "Bar_Lantern_FrontE", 68.80f, 2.56f, 21.75f, 180f, "Furniture_Wrought");
+            CantinaRistra(g, "Bar_Ristra_FrontA", 70.05f, 2.95f, 21.75f, 180f, 0.50f, "Furniture_Chili", "Furniture_Agave");
+            CantinaSombrero(g, "Bar_Sombrero_FrontA", 71.35f, 2.50f, 21.75f, 180f, 0.72f, "Furniture_Straw", "Furniture_Chili");
+            CantinaRistra(g, "Bar_Ristra_FrontB", 78.30f, 2.95f, 21.75f, 180f, 0.50f, "Furniture_Chili", "Furniture_Agave");
+            CantinaPlate(g, "Bar_Plate_Front", 80.20f, 2.42f, 21.75f, 180f, 0.64f, "Furniture_Terracotta", "Furniture_SunGold");
+            CantinaRistra(g, "Bar_Ristra_FrontC", 82.05f, 2.95f, 21.75f, 180f, 0.50f, "Furniture_Chili", "Furniture_Agave");
+            CantinaSombrero(g, "Bar_Sombrero_FrontB", 83.05f, 2.48f, 21.75f, 180f, 0.70f, "Furniture_Straw", "Furniture_Agave");
+            CantinaLantern(g, "Bar_Lantern_FrontW", 86.90f, 2.56f, 21.75f, 180f, "Furniture_Wrought");
+            CantinaRistra(g, "Bar_Ristra_FrontD", 88.30f, 2.95f, 21.75f, 180f, 0.46f, "Furniture_Chili", "Furniture_Agave");
+            // west wall (x 66.25, faces +X): sun plate above the crate, sombrero, ristra, boot rack, saddle, hat rack + serape
+            CantinaPlate(g, "Bar_Plate_WestA", 66.25f, 2.50f, 12.30f, 90f, 0.58f, "Furniture_Agave", "Furniture_SunGold");
+            CantinaSombrero(g, "Bar_Sombrero_WestA", 66.25f, 2.55f, 13.45f, 90f, 0.80f, "Furniture_Straw", "Furniture_Chili");
+            CantinaRistra(g, "Bar_Ristra_WestA", 66.25f, 2.80f, 17.08f, 90f, 0.44f, "Furniture_Chili", "Furniture_Agave");
+            CantinaBootRack(g, "Bar_BootRack", 66.25f, 1.42f, 17.95f, 90f);
+            CantinaSaddleWall(g, "Bar_SaddleWall", 66.25f, 1.92f, 19.55f, 90f);
+            CantinaHatRack(g, "Bar_HatRack", 66.25f, 1.86f, 20.95f, 90f, true);
+            // east wall (x 89.75, faces -X): plate above the booth, sombrero + ristra past the poster
+            CantinaPlate(g, "Bar_Plate_EastA", 89.75f, 2.75f, 13.50f, 270f, 0.58f, "Furniture_Terracotta", "Furniture_SunGold");
+            CantinaSombrero(g, "Bar_Sombrero_EastA", 89.75f, 2.62f, 20.78f, 270f, 0.74f, "Furniture_Straw", "Furniture_Chili");
+            CantinaRistra(g, "Bar_Ristra_EastA", 89.75f, 2.98f, 21.32f, 270f, 0.48f, "Furniture_Chili", "Furniture_Agave");
+            // back room back wall (z 2.25, faces +Z): wagon wheel + 2 ristras (between picture A, the shelf and the kegs)
+            CantinaWheel(g, "Bar_BackRoomWheel", 82.55f, 2.02f, 2.25f, 0f, 0.42f, "Furniture_Wood", "Kit_Metal_Rust");
+            CantinaRistra(g, "Bar_BackRoomRistraA", 78.35f, 2.90f, 2.25f, 0f, 0.52f, "Furniture_Chili", "Furniture_Agave");
+            CantinaRistra(g, "Bar_BackRoomRistraB", 83.50f, 2.90f, 2.25f, 0f, 0.52f, "Furniture_Chili", "Furniture_Agave");
+            // bottle row on the backbar cabinet top (y 1.0, z 11.56), candles on the two front tables
+            CantinaCabinetBottles(g, "Bar_CabinetBottles", 71.0f, 85.8f, 1.0f, 11.56f, 10, 31);
+            CantinaTableCandle(g, "Bar_TableCandle_A", 70.22f, 19.72f, 0.87f);
+            CantinaTableCandle(g, "Bar_TableCandle_B", 87.22f, 19.72f, 0.87f);
+            // floor pieces (colliders): saddle stand on the west side, corner keg + crates beside the door (x <= 66.97,
+            // clear of the 67.0..68.1 door lane), back-room keg + crate stack (clear of the back-room aisle z 6.6..7.9)
+            CantinaSaddleStand(g, "Bar_SaddleStand", 66.92f, 17.55f, 90f);
+            Barrel(g, "Bar_CornerKeg_A", 66.70f, 20.82f, 0.27f, 0.76f, "Kit_Wood_Dark");
+            Crate(g, "Bar_CornerCrate_A", 66.68f, 20.24f, 0.52f, 0.46f, 0.50f, 0f, "Furniture_Wood");
+            Crate(g, "Bar_CornerCrate_B", 66.68f, 20.25f, 0.44f, 0.40f, 0.38f, 0.50f, "Furniture_Terracotta");
+            Barrel(g, "Bar_BackCantinaKeg_A", 70.55f, 4.50f, 0.27f, 0.76f, "Kit_Wood_Dark");
+            Barrel(g, "Bar_BackCantinaKeg_B", 70.55f, 4.50f, 0.27f, 0.76f, "Furniture_Terracotta", 0.76f);
+            Crate(g, "Bar_BackCantinaCrate_A", 71.38f, 4.62f, 0.72f, 0.68f, 0.62f, 0f, "Furniture_Wood");
+            Crate(g, "Bar_BackCantinaCrate_B", 71.40f, 4.64f, 0.52f, 0.50f, 0.42f, 0.62f, "Furniture_Terracotta");
+        }
+
+        // =====================================================================================================
         //  Primitives + materials
         // =====================================================================================================
 
@@ -1271,6 +1643,14 @@ namespace Underlord.EditorTools
                 case "Furniture_Hose": return new Color(0.247f, 0.420f, 0.290f, 1f);      // #3F6B4A coiled garden hose
                 case "Furniture_Wood": return new Color(0.541f, 0.408f, 0.251f, 1f);      // #8A6840 pegboard / crate doors
                 case "Furniture_Glass": return new Color(0.62f, 0.72f, 0.74f, 1f);        // pale glass tint (glass racks)
+                // wave 3: Red Mesa cantina colours (also referenced by CityDressingBuilder's City_B street props)
+                case "Furniture_Terracotta": return new Color(0.659f, 0.353f, 0.204f, 1f); // #A85A34 clay pots / crate paint
+                case "Furniture_Chili": return new Color(0.702f, 0.157f, 0.102f, 1f);      // #B3281A dried chilli ristras / tassels
+                case "Furniture_Agave": return new Color(0.369f, 0.502f, 0.392f, 1f);      // #5E8064 agave / cactus pads
+                case "Furniture_Leather": return new Color(0.478f, 0.294f, 0.165f, 1f);    // #7A4B2A saddle / boots / hats
+                case "Furniture_SunGold": return new Color(0.851f, 0.643f, 0.255f, 1f);    // #D9A441 desert-sun rays / studs
+                case "Furniture_Straw": return new Color(0.780f, 0.647f, 0.400f, 1f);      // #C7A566 sombrero / cords
+                case "Furniture_Wrought": return new Color(0.165f, 0.149f, 0.137f, 1f);    // #2A2623 wrought-iron lantern frames
                 default: return new Color(0.6f, 0.55f, 0.48f, 1f);
             }
         }
