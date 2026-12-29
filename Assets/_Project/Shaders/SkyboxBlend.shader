@@ -56,11 +56,11 @@ Shader "Underlord/SkyboxBlend"
                 float _Exposure;
             CBUFFER_END
 
-            TEXTURE_CUBE(_DayTex);
+            TEXTURECUBE(_DayTex);
             SAMPLER(sampler_DayTex);
-            TEXTURE_CUBE(_DuskTex);
+            TEXTURECUBE(_DuskTex);
             SAMPLER(sampler_DuskTex);
-            TEXTURE_CUBE(_NightTex);
+            TEXTURECUBE(_NightTex);
             SAMPLER(sampler_NightTex);
 
             struct Attributes

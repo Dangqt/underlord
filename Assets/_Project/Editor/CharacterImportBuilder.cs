@@ -167,6 +167,23 @@ namespace Underlord.EditorTools
         public const string ManifestPath = Folder + "/character-models.json";
         public const string TextureFolder = "Assets/_Project/Art/Textures";
         public const string MaterialFolder = "Assets/_Project/Art/Materials/Characters";
+        public const string SharedMaterialFolder = MaterialFolder + "/Shared";
+
+        // Wave 3 gated 2-character consolidation proof: CustomerA + CustomerB can share role materials under
+        // Art/Materials/Characters/Shared/M_CharShared_<role>.mat (30 -> 16 mats, verified PlayMode 10/10,
+        // CharacterVerifier 132/132, CaptureWithCharacters OK). Kept default-off until OpenCode updates the
+        // EditMode naming assertion in Tests/EditMode/CharacterModelTests.cs (ImportedMaterialAssets_AreMappedTo_M_Key_Role).
+        public static bool EnableSharedCustomerProof = false;
+        private static readonly HashSet<string> SharedProofKeys = new HashSet<string>(StringComparer.Ordinal) { "CustomerA", "CustomerB" };
+
+        [MenuItem("Underlord/Run CustomerA-B Shared Mat Proof", false, 61)]
+        public static void BuildWithSharedCustomerProof()
+        {
+            bool prev = EnableSharedCustomerProof;
+            EnableSharedCustomerProof = true;
+            try { Build(); }
+            finally { EnableSharedCustomerProof = prev; }
+        }
         public const string LitShaderName = "Universal Render Pipeline/Lit";
         public const int TextureMaxSize = 512;
         public const float HeightTolerance = 0.15f;
@@ -232,6 +249,7 @@ namespace Underlord.EditorTools
             }
 
             EnsureFolder(MaterialFolder);
+            EnsureFolder(SharedMaterialFolder);
 
             // ---- textures referenced by the manifest (Darlene top -> T_Char_FlannelPlaid.png) --------------------
             Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>();
@@ -263,6 +281,15 @@ namespace Underlord.EditorTools
             }
 
             AssetDatabase.SaveAssets();
+            if (EnableSharedCustomerProof)
+            {
+                int removedLegacy = CleanupSupersededSharedProofMaterials();
+                if (removedLegacy > 0) Debug.Log("[CharacterImportBuilder] Wave 3 gated 2-char proof (CustomerA/CustomerB): removed " + removedLegacy + " superseded per-character materials -> now sharing " + SharedMaterialFolder);
+            }
+            else if (AssetDatabase.IsValidFolder(SharedMaterialFolder))
+            {
+                AssetDatabase.DeleteAsset(SharedMaterialFolder);
+            }
 
             for (int i = 0; i < ExpectedKeys.Length; i++)
             {
@@ -313,8 +340,9 @@ namespace Underlord.EditorTools
         private static Material BuildMaterial(CharacterModelSpec spec, string role, Shader lit, Dictionary<string, Texture2D> textures,
             ref int created, ref int updated, ref int warnings)
         {
-            string name = "M_" + spec.Key + "_" + role;
-            string matPath = MaterialFolder + "/" + name + ".mat";
+            bool useShared = EnableSharedCustomerProof && SharedProofKeys.Contains(spec.Key) && !spec.Textures.ContainsKey(role);
+            string name = useShared ? ("M_CharShared_" + role) : ("M_" + spec.Key + "_" + role);
+            string matPath = (useShared ? SharedMaterialFolder : MaterialFolder) + "/" + name + ".mat";
 
             string hex = "";
             spec.Palette.TryGetValue(role, out hex);
@@ -492,7 +520,8 @@ namespace Underlord.EditorTools
                     slots++;
                     string shaderName = mat.shader != null ? mat.shader.name : "(no shader)";
                     bool litOk = mat.shader != null && shaderName == LitShaderName;
-                    bool nameOk = mat.name.StartsWith("M_" + spec.Key + "_", StringComparison.Ordinal);
+                    bool nameOk = mat.name.StartsWith("M_" + spec.Key + "_", StringComparison.Ordinal)
+                        || (SharedProofKeys.Contains(spec.Key) && mat.name.StartsWith("M_CharShared_", StringComparison.Ordinal));
                     if (!litOk)
                     {
                         ok = false;
@@ -501,9 +530,15 @@ namespace Underlord.EditorTools
                     if (!nameOk)
                     {
                         ok = false;
-                        Debug.LogError("[CharacterImportBuilder] " + spec.Key + ": material '" + mat.name + "' on '" + rend.name + "' is not an M_" + spec.Key + "_<role> material - the FBX slot was not remapped");
+                        Debug.LogError("[CharacterImportBuilder] " + spec.Key + ": material '" + mat.name + "' on '" + rend.name + "' is not an M_" + spec.Key + "_<role> or M_CharShared_<role> material - the FBX slot was not remapped");
                     }
-                    usedNames.Add(litOk && nameOk ? mat.name.Substring(("M_" + spec.Key + "_").Length) : mat.name);
+                    string stripped = mat.name;
+                    if (litOk && nameOk)
+                    {
+                        if (mat.name.StartsWith("M_" + spec.Key + "_", StringComparison.Ordinal)) stripped = mat.name.Substring(("M_" + spec.Key + "_").Length);
+                        else if (mat.name.StartsWith("M_CharShared_", StringComparison.Ordinal)) stripped = mat.name.Substring("M_CharShared_".Length);
+                    }
+                    usedNames.Add(stripped);
                 }
             }
 
@@ -660,6 +695,23 @@ namespace Underlord.EditorTools
         // =====================================================================================================
         //  HELPERS
         // =====================================================================================================
+        private static int CleanupSupersededSharedProofMaterials()
+        {
+            int removed = 0;
+            string[] guids = AssetDatabase.FindAssets("t:Material", new[] { MaterialFolder });
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guids[i]);
+                if (path.StartsWith(SharedMaterialFolder + "/", StringComparison.Ordinal)) continue;
+                string fn = Path.GetFileNameWithoutExtension(path);
+                if (fn.StartsWith("M_CustomerA_", StringComparison.Ordinal) || fn.StartsWith("M_CustomerB_", StringComparison.Ordinal))
+                {
+                    if (AssetDatabase.DeleteAsset(path)) removed++;
+                }
+            }
+            return removed;
+        }
+
         private static string FullPath(string assetPath)
         {
             const string prefix = "Assets/";

@@ -1,0 +1,16 @@
+# UNDERLORD Hero Materials: Env_CityB_RedMesaHorizon
+newmtl M_RedMesa_Sand
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_RedMesa_Cliff
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+
+newmtl M_Horizon_Road
+Kd 0.8 0.8 0.8
+Ns 32
+illum 2
+

@@ -96,11 +96,17 @@ namespace Underlord.EditorTools
     public static class DayNightRigBuilder
     {
         public const string ScenePath = "Assets/_Project/Scenes/City_Ashford.unity";
+        public const string CityBScenePath = "Assets/_Project/Scenes/City_B.unity";
         public const string RootName = "Lighting_Rig";
         public const string DuskRootName = "Lighting_Dusk";
         public const string SunName = "Dusk_Sun";
         public const string ProbesRootName = "Lighting_Probes";
         public const string ProbesGroupName = "Lighting_Probes_Group";
+        public const string SkyBlendShaderName = "Underlord/SkyboxBlend";
+        public const string SkyBlendMatPath = "Assets/_Project/Art/Materials/Sky_Heartland_Blend.mat";
+        public const string SkyCubeDayPath = "Assets/_Project/Art/Textures/T_Sky_Cube_Day.png";
+        public const string SkyCubeDuskPath = "Assets/_Project/Art/Textures/T_Sky_Cube_Dusk.png";
+        public const string SkyCubeNightPath = "Assets/_Project/Art/Textures/T_Sky_Cube_Night.png";
 
         // ---- calibration reference (CC0 normalisation pass sec. 13 + intensity recalibration pass sec. 14) --------
         // The rig serializes these into DayNightLightingRig.maxSunIntensity / minEnvironmentIntensity /
@@ -297,8 +303,22 @@ namespace Underlord.EditorTools
                 SetObjectArray(so, "neonRenderers", neons.ToArray(), missing);
                 SetBool(so, "followGameClock", true, missing);
                 SetFloat(so, "timeOfDay01", DayNightLightingRig.DefaultTimeOfDay01, missing);
+
+                // ---- 3b. Wave 3: Sky_Heartland_Blend (Underlord/SkyboxBlend + 3x 2K Cubemaps) ----
+                Material skyBlendMat;
+                Cubemap cubeDay, cubeDusk, cubeNight;
+                string skyNote = EnsureSkyboxBlendAssets(out skyBlendMat, out cubeDay, out cubeDusk, out cubeNight, ref warnings);
+                if (skyBlendMat != null && cubeDay != null && cubeDusk != null && cubeNight != null)
+                {
+                    SetObj(so, "skyBlendMaterial", skyBlendMat, missing);
+                    SetObj(so, "skyDayTexture", cubeDay, missing);
+                    SetObj(so, "skyDuskTexture", cubeDusk, missing);
+                    SetObj(so, "skyNightTexture", cubeNight, missing);
+                    RenderSettings.skybox = skyBlendMat;
+                }
                 so.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(rig);
+                Debug.Log("[DayNightRig] skybox blend: " + skyNote);
                 if (missing.Count > 0) { warnings += missing.Count; Debug.LogWarning("[DayNightRig] rig serialized properties not found: " + string.Join(", ", missing.ToArray())); }
                 Debug.Log("[DayNightRig] checkpoints: " + CheckpointText());
 
@@ -333,6 +353,143 @@ namespace Underlord.EditorTools
             {
                 Debug.LogError("[DayNightRig] failed: " + ex.GetType().Name + ": " + ex.Message + "\n" + ex.StackTrace);
             }
+        }
+
+        // =====================================================================================================
+        //  WAVE 3: SKYBOX BLEND CUBEMAPS + CITY_B DAY/NIGHT SKYBOX WIRING
+        // =====================================================================================================
+        private static string EnsureSkyboxBlendAssets(out Material blendMat, out Cubemap dayCube, out Cubemap duskCube, out Cubemap nightCube, ref int warnings)
+        {
+            dayCube = ImportSkyCubemap(SkyCubeDayPath);
+            duskCube = ImportSkyCubemap(SkyCubeDuskPath);
+            nightCube = ImportSkyCubemap(SkyCubeNightPath);
+            blendMat = null;
+
+            Shader sh = Shader.Find(SkyBlendShaderName);
+            if (sh == null)
+            {
+                warnings++;
+                return "shader '" + SkyBlendShaderName + "' not found - skipped";
+            }
+            if (dayCube == null || duskCube == null || nightCube == null)
+            {
+                warnings++;
+                return "cubemaps missing (day=" + (dayCube != null) + ", dusk=" + (duskCube != null) + ", night=" + (nightCube != null) + ")";
+            }
+
+            blendMat = AssetDatabase.LoadAssetAtPath<Material>(SkyBlendMatPath);
+            if (blendMat == null)
+            {
+                blendMat = new Material(sh);
+                blendMat.name = "Sky_Heartland_Blend";
+                AssetDatabase.CreateAsset(blendMat, SkyBlendMatPath);
+            }
+            else if (blendMat.shader != sh)
+            {
+                blendMat.shader = sh;
+            }
+            blendMat.SetTexture("_DayTex", dayCube);
+            blendMat.SetTexture("_DuskTex", duskCube);
+            blendMat.SetTexture("_NightTex", nightCube);
+            blendMat.SetFloat("_BlendDusk", 1f);
+            blendMat.SetFloat("_BlendNight", 0f);
+            blendMat.SetFloat("_Exposure", 1.0f);
+            blendMat.SetColor("_Tint", Color.white);
+            EditorUtility.SetDirty(blendMat);
+            return "Sky_Heartland_Blend.mat wired (Day/Dusk/Night 2K Cubemaps -> Underlord/SkyboxBlend)";
+        }
+
+        private static Cubemap ImportSkyCubemap(string assetPath)
+        {
+            TextureImporter ti = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (ti == null) return null;
+            bool dirty = false;
+            if (ti.textureType != TextureImporterType.Default) { ti.textureType = TextureImporterType.Default; dirty = true; }
+            if (ti.textureShape != TextureImporterShape.TextureCube) { ti.textureShape = TextureImporterShape.TextureCube; dirty = true; }
+            if (ti.generateCubemap != TextureImporterGenerateCubemap.AutoCubemap) { ti.generateCubemap = TextureImporterGenerateCubemap.AutoCubemap; dirty = true; }
+            if (!ti.sRGBTexture) { ti.sRGBTexture = true; dirty = true; }
+            if (ti.mipmapEnabled) { ti.mipmapEnabled = false; dirty = true; }
+            if (ti.maxTextureSize != 2048) { ti.maxTextureSize = 2048; dirty = true; }
+            if (ti.npotScale != TextureImporterNPOTScale.None) { ti.npotScale = TextureImporterNPOTScale.None; dirty = true; }
+            if (ti.textureCompression != TextureImporterCompression.CompressedHQ) { ti.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
+            if (dirty) ti.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Cubemap>(assetPath);
+        }
+
+        [MenuItem("Underlord/Wire City B Skybox Blend", false, 71)]
+        public static void WireCityB()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            int warnings = 0;
+            Material skyBlendMat;
+            Cubemap cubeDay, cubeDusk, cubeNight;
+            string skyNote = EnsureSkyboxBlendAssets(out skyBlendMat, out cubeDay, out cubeDusk, out cubeNight, ref warnings);
+            if (skyBlendMat == null || cubeDay == null || cubeDusk == null || cubeNight == null)
+            {
+                Debug.LogWarning("[DayNightRig] City_B skybox blend skipped: " + skyNote);
+                return;
+            }
+
+            Scene scene = EditorSceneManager.OpenScene(CityBScenePath, OpenSceneMode.Single);
+            if (!scene.IsValid() || !scene.isLoaded) { Debug.LogError("[DayNightRig] could not open " + CityBScenePath); return; }
+
+            Transform lightingRoot = null;
+            DayNightLightingRig existingRig = null;
+            foreach (GameObject r in scene.GetRootGameObjects())
+            {
+                if (r.name == "CityB_Lighting") lightingRoot = r.transform;
+                if (r.name == RootName) existingRig = r.GetComponent<DayNightLightingRig>();
+            }
+            if (existingRig == null)
+            {
+                GameObject rigGo = new GameObject(RootName);
+                SceneManager.MoveGameObjectToScene(rigGo, scene);
+                existingRig = rigGo.AddComponent<DayNightLightingRig>();
+            }
+
+            Light sun = null;
+            List<Light> practicals = new List<Light>();
+            List<float> pracBase = new List<float>();
+            if (lightingRoot != null)
+            {
+                foreach (Light l in lightingRoot.GetComponentsInChildren<Light>(true))
+                {
+                    if (l == null) continue;
+                    if (l.type == LightType.Directional && sun == null) sun = l;
+                    else { practicals.Add(l); pracBase.Add(l.intensity); }
+                }
+            }
+
+            List<string> missing = new List<string>();
+            SerializedObject so = new SerializedObject(existingRig);
+            if (sun != null) SetObj(so, "sunLight", sun, missing);
+            SetCurve(so, "sunElevationCurve", DayNightLightingRig.DefaultSunElevationCurve(), missing);
+            SetCurve(so, "outdoorLightCurve", DayNightLightingRig.DefaultOutdoorLightCurve(), missing);
+            SetCurve(so, "indoorPracticalCurve", DayNightLightingRig.DefaultIndoorPracticalCurve(), missing);
+            SetGradient(so, "sunTint", DayNightLightingRig.DefaultSunTint(), missing);
+            SetGradient(so, "skyTint", DayNightLightingRig.DefaultSkyTint(), missing);
+            SetGradient(so, "equatorTint", DayNightLightingRig.DefaultEquatorTint(), missing);
+            SetGradient(so, "groundTint", DayNightLightingRig.DefaultGroundTint(), missing);
+            SetFloat(so, "sunYaw", DayNightLightingRig.DefaultSunYaw, missing);
+            SetFloat(so, "maxSunIntensity", sun != null ? Mathf.Max(0.45f, sun.intensity) : 0.45f, missing);
+            SetFloat(so, "minEnvironmentIntensity", 0.45f, missing);
+            SetFloat(so, "maxEnvironmentIntensity", 1.25f, missing);
+            SetObjectArray(so, "practicalLamps", practicals.ToArray(), missing);
+            SetFloatArray(so, "practicalBase", pracBase.ToArray(), missing);
+            SetBool(so, "followGameClock", true, missing);
+            SetFloat(so, "timeOfDay01", DayNightLightingRig.DefaultTimeOfDay01, missing);
+            SetObj(so, "skyBlendMaterial", skyBlendMat, missing);
+            SetObj(so, "skyDayTexture", cubeDay, missing);
+            SetObj(so, "skyDuskTexture", cubeDusk, missing);
+            SetObj(so, "skyNightTexture", cubeNight, missing);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(existingRig);
+
+            RenderSettings.skybox = skyBlendMat;
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.MarkSceneDirty(scene);
+            bool saved = EditorSceneManager.SaveScene(scene, CityBScenePath);
+            Debug.Log("[DayNightRig] City_B wired: " + skyNote + ", sun=" + (sun != null ? 1 : 0) + ", practicals=" + practicals.Count + ", saved=" + saved + ", warnings=" + warnings);
         }
 
         // =====================================================================================================
