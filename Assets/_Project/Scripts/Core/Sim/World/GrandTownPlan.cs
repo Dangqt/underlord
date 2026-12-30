@@ -94,6 +94,15 @@ namespace Underlord.Core
         public int houseKey;           // 0 = none; 1..64 = real-house model index when kind == House
         public int rowIndex;           // index within its frontage / back-fill row (parity/variety)
         public string themeId;         // district themeId copied for convenience
+        public bool isInfill;          // true for narrow infill lots placed by the gap-filling pass
+    }
+
+    /// <summary>Small unbuilt infill pocket ("parking" asphalt court or "park" green pocket) used to
+    /// close residual gaps in the plan. Pure data; the runtime builder may render them.</summary>
+    public sealed class TownPocketSpec
+    {
+        public string kind;            // "parking" | "park"
+        public TownRect rect;
     }
 
     /// <summary>Footprint reserved for a relocated authored base-town landmark (BaseTownRework moves the
@@ -136,6 +145,7 @@ namespace Underlord.Core
         public readonly List<TownReworkSite> reworkSites = new List<TownReworkSite>();
         public readonly List<TownPlaceSpec> places = new List<TownPlaceSpec>();
         public readonly List<TownLandmark> landmarks = new List<TownLandmark>();
+        public readonly List<TownPocketSpec> pocketLots = new List<TownPocketSpec>();
 
         // Returns district index containing the point, or -1 outside every district.
         public int DistrictAtPoint(float x, float z)
@@ -242,7 +252,11 @@ namespace Underlord.Core
             BuildPlaces(L);
             BuildSchemeLots(L);
             BuildReworkSites(L);
-            BuildFillers(L, mix);
+            LotGrid grid = new LotGrid(L.worldBounds);
+            int houseCounter = 0;
+            BuildFillers(L, grid, mix, ref houseCounter);
+            BuildInfill(L, grid, mix, ref houseCounter);
+            BuildPocketLots(L, grid, mix);
             BuildLandmarks(L);
             return L;
         }
@@ -629,6 +643,15 @@ namespace Underlord.Core
             int rowIndex, int di, string theme, int stories, float neonHash, float colorHash, int mix)
         {
             TownRect r = LotRect(s, sideHigh, along0, along1, near, depth);
+            float yaw;
+            if (s.eastWest) yaw = sideHigh ? 180f : 0f;
+            else yaw = sideHigh ? 270f : 90f;
+            return PlaceLotAt(L, grid, ref houseCounter, r, yaw, kind, rowIndex, di, theme, stories, neonHash, colorHash, mix, false);
+        }
+
+        private static TownBuildingLot PlaceLotAt(GrandTownLayout L, LotGrid grid, ref int houseCounter, TownRect r, float yaw,
+            TownLotKind kind, int rowIndex, int di, string theme, int stories, float neonHash, float colorHash, int mix, bool isInfill)
+        {
             TownBuildingLot b = new TownBuildingLot();
             b.rect = r;
             b.kind = kind;
@@ -637,6 +660,7 @@ namespace Underlord.Core
             b.themeId = theme;
             b.stories = stories;
             b.rowIndex = rowIndex;
+            b.isInfill = isInfill;
             b.houseKey = 0;
             if (kind == TownLotKind.House)
             {
@@ -652,19 +676,16 @@ namespace Underlord.Core
             bool commercial = kind == TownLotKind.RowShop || kind == TownLotKind.Apartment || kind == TownLotKind.Tower;
             b.hasNeon = commercial && neonHash < NeonChance;
             b.colorVariant = (int)(colorHash * 6f) % 6;
-            if (s.eastWest) b.yaw = sideHigh ? 180f : 0f;
-            else b.yaw = sideHigh ? 270f : 90f;
+            b.yaw = yaw;
             b.f1Value = F1CityGenerator.SampleF1(r.CenterX, r.CenterZ, 30f, mix);
             L.buildings.Add(b);
             grid.Add(r);
             return b;
         }
 
-        private static void BuildFillers(GrandTownLayout L, int mix)
+        private static void BuildFillers(GrandTownLayout L, LotGrid grid, int mix, ref int houseCounter)
         {
-            LotGrid grid = new LotGrid(L.worldBounds);
             int[] order = StreetOrder(L);
-            int houseCounter = 0;
             // Frontage lots per street side (index streetIndex * 2 + side), kept as back-fill parents.
             List<TownBuildingLot>[] row1 = new List<TownBuildingLot>[L.streets.Count * 2];
             for (int i = 0; i < row1.Length; i++) row1[i] = new List<TownBuildingLot>();
@@ -766,6 +787,348 @@ namespace Underlord.Core
                         }
                         parents = next;
                         row++;
+                    }
+                }
+            }
+        }
+
+        // ---- Infill pass (narrow realistic gap-filler lots + pocket lots) ------------------------
+        // After frontage + back-fill rows, a deterministic 4 m raster scans every free anchor point
+        // in the world. Each anchor tries up to two candidate lots (frontage along X or along Z) of
+        // the district's infill archetype: narrow RowShop/Townhouse (6..9 x 10..14 m), small
+        // Warehouse/garage workshops (8..14 x 8..12 m) in industrial/waterfront, House infill
+        // (9..11 m wide) in the motel/suburb districts, small Apartment/Tower fill in commercial /
+        // financial cores. A lot's yaw always faces the nearest street (verified with the same
+        // centre-ray rule the tests use) and every lot passes the regular Fits() invariants.
+        // Residual gaps that fit nothing get a TownPocketSpec ("parking" court or "park").
+        private const float InfillStep = 2f;
+        private const float InfillMaxGap = 120f;      // infill lots still face a street within this gap
+        private const float InfillStreetClearance = 3.1f;
+        private const int PocketLotCap = 25;
+        private const float PocketStep = 1.5f;
+        private const float PocketSeparation = 24f;
+
+        private static void InfillKind(string theme, float r, float wR, float dR,
+            out TownLotKind kind, out float width, out float depth)
+        {
+            switch (theme)
+            {
+                case "oldtown":
+                    kind = r < 0.62f ? TownLotKind.RowShop : TownLotKind.Townhouse;
+                    width = 6f + wR * 3f; depth = 10f + dR * 4f; return;
+                case "downtown":
+                    if (r < 0.70f) { kind = TownLotKind.RowShop; width = 6f + wR * 3f; depth = 10f + dR * 4f; }
+                    else { kind = TownLotKind.Apartment; width = 12f + wR * 3f; depth = 14f + dR * 4f; }
+                    return;
+                case "motel":
+                    if (r < 0.78f) { kind = TownLotKind.House; width = 9f + wR * 2f; depth = 9f + dR * 3f; }
+                    else { kind = TownLotKind.RowShop; width = 6f + wR * 3f; depth = 10f + dR * 4f; }
+                    return;
+                case "waterfront":
+                    if (r < 0.70f) { kind = TownLotKind.Warehouse; width = 8f + wR * 6f; depth = 8f + dR * 4f; }
+                    else { kind = TownLotKind.RowShop; width = 6f + wR * 3f; depth = 10f + dR * 4f; }
+                    return;
+                case "industrial":
+                    kind = TownLotKind.Warehouse; width = 8f + wR * 6f; depth = 8f + dR * 4f; return;
+                case "suburb":
+                    if (r < 0.80f) { kind = TownLotKind.House; width = 9f + wR * 2f; depth = 9f + dR * 3f; }
+                    else { kind = TownLotKind.Townhouse; width = 6f + wR * 3f; depth = 10f + dR * 4f; }
+                    return;
+                case "financial":
+                    if (r < 0.58f) { kind = TownLotKind.Apartment; width = 12f + wR * 4f; depth = 14f + dR * 4f; }
+                    else { kind = TownLotKind.Tower; width = 18f + wR * 4f; depth = 18f + dR * 4f; }
+                    return;
+                default:
+                    kind = TownLotKind.RowShop; width = 6f + wR * 3f; depth = 10f + dR * 4f; return;
+            }
+        }
+
+        private static string PocketKind(string theme, float r)
+        {
+            float parkChance;
+            switch (theme)
+            {
+                case "oldtown": parkChance = 0.32f; break;
+                case "downtown": parkChance = 0.20f; break;
+                case "motel": parkChance = 0.66f; break;
+                case "waterfront": parkChance = 0.30f; break;
+                case "industrial": parkChance = 0.18f; break;
+                case "suburb": parkChance = 0.82f; break;
+                case "financial": parkChance = 0.55f; break;
+                default: parkChance = 0.40f; break;
+            }
+            return r < parkChance ? "park" : "parking";
+        }
+
+        // Ray from (cx, cz) in direction (dx, dz) to the first street asphalt rect hit; -1 if none.
+        private static float RayFirstStreetDist(GrandTownLayout L, float cx, float cz, float dx, float dz, out StreetSpec hit)
+        {
+            float best = float.MaxValue;
+            hit = null;
+            for (int i = 0; i < L.streets.Count; i++)
+            {
+                TownRect r = L.streets[i].rect;
+                float tmin = float.NegativeInfinity, tmax = float.PositiveInfinity;
+                bool miss = false;
+                if (dx == 0f) { if (cx < r.minX || cx > r.maxX) miss = true; }
+                else
+                {
+                    float t1 = (r.minX - cx) / dx, t2 = (r.maxX - cx) / dx;
+                    if (t1 > t2) { float tt = t1; t1 = t2; t2 = tt; }
+                    if (t1 > tmin) tmin = t1;
+                    if (t2 < tmax) tmax = t2;
+                }
+                if (!miss)
+                {
+                    if (dz == 0f) { if (cz < r.minZ || cz > r.maxZ) miss = true; }
+                    else
+                    {
+                        float t1 = (r.minZ - cz) / dz, t2 = (r.maxZ - cz) / dz;
+                        if (t1 > t2) { float tt = t1; t1 = t2; t2 = tt; }
+                        if (t1 > tmin) tmin = t1;
+                        if (t2 < tmax) tmax = t2;
+                    }
+                }
+                if (miss || tmax < 0f || tmin > tmax) continue;
+                float t = tmin < 0f ? 0f : tmin;
+                if (t < best) { best = t; hit = L.streets[i]; }
+            }
+            return hit == null ? -1f : best;
+        }
+
+        // Picks the facing quadrant with the smallest gap to the first street hit whose axis runs
+        // across the facing direction (yaw 0/180 -> east-west street, yaw 90/270 -> north-south).
+        private static bool FaceNearestStreet(GrandTownLayout L, TownRect r, bool frontAlongX, out float yaw, out float gap)
+        {
+            float cx = r.CenterX, cz = r.CenterZ;
+            yaw = 0f; gap = float.MaxValue;
+            for (int k = 0; k < 4; k++)
+            {
+                float dx = k == 1 ? 1f : (k == 3 ? -1f : 0f);
+                float dz = k == 0 ? 1f : (k == 2 ? -1f : 0f);
+                bool facesZ = dz != 0f;
+                if (facesZ != frontAlongX) continue; // frontage along X faces +/-Z, frontage along Z faces +/-X
+                StreetSpec hit;
+                float dist = RayFirstStreetDist(L, cx, cz, dx, dz, out hit);
+                if (hit == null) continue;
+                if (hit.eastWest != facesZ) continue; // ray blocked by a crossing street: not a valid frontage
+                float half = facesZ ? r.Depth * 0.5f : r.Width * 0.5f;
+                float g = dist - half;
+                if (g < InfillStreetClearance - 0.5f) continue;
+                if (g < gap) { gap = g; yaw = k * 90f; }
+            }
+            return gap < float.MaxValue;
+        }
+
+        // Nearest street to a point: true when it runs east-west (frontage along X).
+        private static bool NearestStreetIsEastWest(GrandTownLayout L, float x, float z)
+        {
+            float best = float.MaxValue;
+            bool ew = true;
+            for (int i = 0; i < L.streets.Count; i++)
+            {
+                TownRect r = L.streets[i].rect;
+                float dx = x < r.minX ? r.minX - x : (x > r.maxX ? x - r.maxX : 0f);
+                float dz = z < r.minZ ? r.minZ - z : (z > r.maxZ ? z - r.maxZ : 0f);
+                float d = dx * dx + dz * dz;
+                if (d < best) { best = d; ew = L.streets[i].eastWest; }
+            }
+            return ew;
+        }
+
+        private static void BuildInfill(GrandTownLayout L, LotGrid grid, int mix, ref int houseCounter)
+        {
+            int rowCounter = 0;
+            float maxZ = L.worldBounds.maxZ - 6f, maxX = L.worldBounds.maxX - 6f;
+            for (float z = L.worldBounds.minZ; z <= maxZ; z += InfillStep)
+            {
+                for (float x = L.worldBounds.minX; x <= maxX; x += InfillStep)
+                {
+                    TownRect probe = new TownRect(x + 0.4f, z + 0.4f, x + 0.5f, z + 0.5f);
+                    if (grid.Overlaps(probe, 0f)) continue;
+                    int di = L.DistrictAtPoint(x + 0.5f, z + 0.5f);
+                    if (di < 0) continue;
+                    string theme = L.districts[di].themeId;
+                    int ax = (int)Math.Round(x * 10f), az = (int)Math.Round(z * 10f);
+                    bool nearestEW = NearestStreetIsEastWest(L, x + 0.5f, z + 0.5f);
+                    bool placed = false;
+                    for (int attempt = 0; attempt < 6 && !placed; attempt++)
+                    {
+                        int salt = mix + 1709 + attempt * 131;
+                        int variant = attempt >> 1;
+                        float shrink = variant == 0 ? 1f : (variant == 1 ? 0.7f : 0.45f);
+                        TownLotKind kind;
+                        float w, d;
+                        InfillKind(theme, Hash01(ax, az, salt + 1),
+                            Hash01(ax, az, salt + 2) * shrink, Hash01(ax, az, salt + 3) * shrink,
+                            out kind, out w, out d);
+                        bool frontAlongX = (attempt & 1) == 0 ? nearestEW : !nearestEW;
+                        TownRect r = frontAlongX
+                            ? new TownRect(x, z, x + w, z + d)
+                            : new TownRect(x, z, x + d, z + w);
+                        int rdi;
+                        if (!Fits(L, grid, r, out rdi) || rdi != di) continue;
+                        float yaw, gap;
+                        if (!FaceNearestStreet(L, r, frontAlongX, out yaw, out gap) || gap > InfillMaxGap) continue;
+                        int stories = StoriesForKind(kind, theme, Hash01(ax, az, salt + 4));
+                        PlaceLotAt(L, grid, ref houseCounter, r, yaw, kind, rowCounter, di, theme, stories,
+                            Hash01(ax, az, salt + 5), Hash01(ax, az, salt + 6), mix, true);
+                        rowCounter++;
+                        placed = true;
+                    }
+                }
+            }
+        }
+
+        private static bool FitsPocket(GrandTownLayout L, LotGrid grid, TownRect r, int districtIndex)
+        {
+            if (r.minX < L.worldBounds.minX || r.maxX > L.worldBounds.maxX
+                || r.minZ < L.worldBounds.minZ || r.maxZ > L.worldBounds.maxZ) return false;
+            if (OverlapsAnyStreet(L, r, 2.5f)) return false;
+            if (OverlapsAnyPlace(L, r, 1f)) return false;
+            if (OverlapsAnyReworkSite(L, r, ReworkMargin)) return false;
+            for (int i = 0; i < L.schemeLots.Count; i++)
+            {
+                if (r.Overlaps(L.schemeLots[i].rect, 1.5f)) return false;
+            }
+            if (grid.Overlaps(r, 0.25f)) return false;
+            if (L.DistrictAtPoint(r.CenterX, r.CenterZ) != districtIndex) return false;
+            if (L.DistrictAtPoint(r.minX, r.minZ) != districtIndex || L.DistrictAtPoint(r.maxX, r.maxZ) != districtIndex
+                || L.DistrictAtPoint(r.minX, r.maxZ) != districtIndex || L.DistrictAtPoint(r.maxX, r.minZ) != districtIndex) return false;
+            return true;
+        }
+
+        private static void BuildPocketLots(GrandTownLayout L, LotGrid grid, int mix)
+        {
+            // Spread pocket lots over the districts (caps tuned so the 25 total covers every core
+            // block: downtown's thin mid-block strips get parking courts, residential gaps get parks).
+            int[] caps = { 2, 4, 2, 3, 2, 2, 2 };
+            int total = 0;
+            for (int di = 0; di < L.districts.Count && total < PocketLotCap; di++)
+            {
+                DistrictSpec d = L.districts[di];
+                TownRect b = d.bounds;
+                string theme = d.themeId;
+                int cap = di < caps.Length ? caps[di] : 2;
+                int placedHere = 0;
+                float zMax = b.maxZ - 5f, xMax = b.maxX - 5f;
+                for (float z = b.minZ + 0.5f; z <= zMax && placedHere < cap && total < PocketLotCap; z += PocketStep)
+                {
+                    for (float x = b.minX + 0.5f; x <= xMax && placedHere < cap && total < PocketLotCap; x += PocketStep)
+                    {
+                        TownRect probe = new TownRect(x + 0.25f, z + 0.25f, x + 0.35f, z + 0.35f);
+                        if (grid.Overlaps(probe, 0f)) continue;
+                        if (L.DistrictAtPoint(x + 0.5f, z + 0.5f) != di) continue;
+                        int ax = (int)Math.Round(x * 10f), az = (int)Math.Round(z * 10f);
+                        int salt = mix + 7307 + di * 37;
+                        string kind = PocketKind(theme, Hash01(ax, az, salt + 1));
+                        float w = 5f + Hash01(ax, az, salt + 2) * 5f;
+                        float dp = 4.8f + Hash01(ax, az, salt + 3) * 3.2f;
+                        for (int variant = 0; variant < 3 && placedHere < cap && total < PocketLotCap; variant++)
+                        {
+                            float vw = variant == 2 ? 5.2f : w;
+                            float vd = variant == 0 ? dp : 5.0f;
+                            TownRect r = new TownRect(x, z, x + vw, z + vd);
+                            bool tooClose = false;
+                            for (int k = 0; k < L.pocketLots.Count; k++)
+                            {
+                                float dcx = L.pocketLots[k].rect.CenterX - r.CenterX;
+                                float dcz = L.pocketLots[k].rect.CenterZ - r.CenterZ;
+                                if (dcx * dcx + dcz * dcz < PocketSeparation * PocketSeparation) { tooClose = true; break; }
+                            }
+                            if (tooClose) continue;
+                            if (!FitsPocket(L, grid, r, di)) continue;
+                            TownPocketSpec p = new TownPocketSpec();
+                            p.kind = kind;
+                            p.rect = r;
+                            L.pocketLots.Add(p);
+                            grid.Add(r);
+                            placedHere++;
+                            total++;
+                            break;
+                        }
+                    }
+                }
+            }
+            FillCoreBlockGaps(L, grid, mix, ref total);
+        }
+
+        // Core street-grid blocks (districts 0..2: old town, downtown, motel row). Each x strip
+        // between consecutive north-south street centre lines is sliced by the east-west streets
+        // that actually span it. Any block with no building and no pocket lot gets a minimal pocket
+        // lot when a gap fits (guarantees no empty block in the core).
+        private static void FillCoreBlockGaps(GrandTownLayout L, LotGrid grid, int mix, ref int total)
+        {
+            for (int di = 0; di <= 2 && total < PocketLotCap; di++)
+            {
+                DistrictSpec d = L.districts[di];
+                List<float> xs = new List<float>();
+                xs.Add(d.bounds.minX); xs.Add(d.bounds.maxX);
+                for (int i = 0; i < L.streets.Count; i++)
+                {
+                    StreetSpec s = L.streets[i];
+                    if (s.eastWest) continue;
+                    if (s.centerCoord <= d.bounds.minX || s.centerCoord >= d.bounds.maxX) continue;
+                    if (s.rect.maxZ <= d.bounds.minZ || s.rect.minZ >= d.bounds.maxZ) continue;
+                    if (!xs.Contains(s.centerCoord)) xs.Add(s.centerCoord);
+                }
+                xs.Sort();
+                for (int xi = 0; xi < xs.Count - 1 && total < PocketLotCap; xi++)
+                {
+                    float x0 = xs[xi], x1 = xs[xi + 1];
+                    float midX = (x0 + x1) * 0.5f;
+                    List<float> zs = new List<float>();
+                    zs.Add(d.bounds.minZ); zs.Add(d.bounds.maxZ);
+                    for (int i = 0; i < L.streets.Count; i++)
+                    {
+                        StreetSpec s = L.streets[i];
+                        if (!s.eastWest) continue;
+                        if (s.centerCoord <= d.bounds.minZ || s.centerCoord >= d.bounds.maxZ) continue;
+                        if (midX < s.from || midX > s.to) continue;
+                        if (!zs.Contains(s.centerCoord)) zs.Add(s.centerCoord);
+                    }
+                    zs.Sort();
+                    for (int zi = 0; zi < zs.Count - 1 && total < PocketLotCap; zi++)
+                    {
+                        float z0 = zs[zi], z1 = zs[zi + 1];
+                        bool covered = false;
+                        for (int i = 0; i < L.buildings.Count && !covered; i++)
+                        {
+                            float cx = L.buildings[i].rect.CenterX, cz = L.buildings[i].rect.CenterZ;
+                            if (cx >= x0 && cx < x1 && cz >= z0 && cz < z1) covered = true;
+                        }
+                        for (int i = 0; i < L.pocketLots.Count && !covered; i++)
+                        {
+                            float cx = L.pocketLots[i].rect.CenterX, cz = L.pocketLots[i].rect.CenterZ;
+                            if (cx >= x0 && cx < x1 && cz >= z0 && cz < z1) covered = true;
+                        }
+                        if (covered) continue;
+                        string theme = d.themeId;
+                        bool placed = false;
+                        for (float z = z0 + 0.5f; z < z1 && !placed; z += 1f)
+                        {
+                            for (float x = x0 + 0.5f; x < x1 && !placed; x += 1f)
+                            {
+                                int ax = (int)Math.Round(x * 10f), az = (int)Math.Round(z * 10f);
+                                int salt = mix + 7919 + di * 53 + xi * 11 + zi * 7;
+                                string kind = PocketKind(theme, Hash01(ax, az, salt + 1));
+                                float[] dimsW = { 5.2f, 6.0f, 5.0f, 7.0f };
+                                float[] dimsD = { 5.0f, 4.8f, 6.0f, 5.0f };
+                                for (int v = 0; v < dimsW.Length && !placed; v++)
+                                {
+                                    TownRect r = new TownRect(x, z, x + dimsW[v], z + dimsD[v]);
+                                    if (r.CenterX < x0 || r.CenterX >= x1 || r.CenterZ < z0 || r.CenterZ >= z1) continue;
+                                    if (!FitsPocket(L, grid, r, di)) continue;
+                                    TownPocketSpec p = new TownPocketSpec();
+                                    p.kind = kind;
+                                    p.rect = r;
+                                    L.pocketLots.Add(p);
+                                    grid.Add(r);
+                                    total++;
+                                    placed = true;
+                                }
+                            }
+                        }
                     }
                 }
             }

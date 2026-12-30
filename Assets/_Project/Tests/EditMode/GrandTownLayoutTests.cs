@@ -1179,6 +1179,111 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(1234, L.seed);
         }
 
+        // ------------------------------------------------------------------ realism pass: surfaces + pockets (seat II)
+
+        [Test]
+        public void TownBuildingKit_Source_UsesTownTextureLibrary_WithSurfaceAwareCache()
+        {
+            string k = ReadSource(KitPath);
+            string lib = ReadSource("Assets/_Project/Scripts/Gameplay/Presentation/TownTextureLibrary.cs");
+            Assert.IsTrue(Has(lib, "public enum TownSurface"), "shared TownSurface enum exists");
+            Assert.IsTrue(Has(lib, "public static void Apply(Material material, TownSurface surface, float tiling = 1f)"), "shared Apply(material, surface, tiling)");
+            // textures are applied inside the Lit factory only, after the material is created: the cache stays single-source
+            Assert.IsTrue(Has(k, "TownTextureLibrary.Apply(mat, surface.Value, tiling);"), "Lit factory applies the shared texture");
+            Assert.AreEqual(1, CountOf(k, "TownTextureLibrary.Apply("), "exactly one texture apply site (Lit factory)");
+            Assert.AreEqual(2, CountOf(k, "owned.Add(mat);"), "owned.Add stays in the Lit + Glow factories only");
+            Assert.IsTrue(Has(k, "public static TownSurface SurfaceForTheme(string themeId)"), "pure theme -> surface helper");
+            Assert.IsTrue(Has(k, "public static float TilingForSurface(TownSurface surface)"), "pure surface -> tiling helper");
+            string[] surfaces = { "TownSurface.Brick", "TownSurface.Stone", "TownSurface.Stucco", "TownSurface.Siding", "TownSurface.Shingle", "TownSurface.Corrugated", "TownSurface.Concrete", "TownSurface.Wood" };
+            for (int i = 0; i < surfaces.Length; i++) Assert.IsTrue(Has(k, surfaces[i]), "kit uses " + surfaces[i]);
+            // surface per theme
+            Assert.IsTrue(Has(k, "case \"downtown\": return TownSurface.Stone;"), "downtown -> stone");
+            Assert.IsTrue(Has(k, "case \"motel\": return TownSurface.Stucco;"), "motel -> stucco");
+            Assert.IsTrue(Has(k, "case \"waterfront\": return TownSurface.Corrugated;"), "waterfront -> corrugated");
+            Assert.IsTrue(Has(k, "case \"suburb\": return TownSurface.Siding;"), "suburb -> siding");
+            Assert.IsTrue(Has(k, "case \"financial\": return TownSurface.Concrete;"), "financial -> concrete");
+            Assert.IsTrue(Has(k, "default: return TownSurface.Brick;"), "oldtown / industrial -> brick default");
+            // cache key includes surface + tiling so tint variants share one texture but keep separate _BaseColor
+            Assert.IsTrue(Has(k, "if (surface.HasValue) key += \"_T\" + (int)surface.Value + \"_\" + tq;"), "cache key carries surface + tiling");
+            // tower glass stays smooth; roofs / plinth / timber / corrugated surfaces are wired
+            Assert.IsTrue(Has(k, "p.Glass = Lit(cGlass, glassMetal, glassSmooth, owned);"), "tower glass stays smooth (no texture)");
+            Assert.IsTrue(Has(k, "p.Roof = Lit(cRoof, 0.05f, 0.25f, owned, TownSurface.Shingle"), "roofs = shingle");
+            Assert.IsTrue(Has(k, "p.Plinth = Lit(cPl, 0.02f, 0.20f, owned, TownSurface.Concrete"), "plinth = concrete");
+            Assert.IsTrue(Has(k, "p.Wood = Lit(cWood, 0.02f, 0.22f, owned, TownSurface.Wood"), "timber = wood");
+            Assert.IsTrue(Has(k, "p.Corr = Lit(cMetalL, 0.45f, 0.36f, owned, TownSurface.Corrugated, 3.5f);"), "corrugated shed material");
+            Assert.IsTrue(Has(k, "p.RoofMetal = Lit(new Color(0.44f, 0.43f, 0.40f), 0.40f, 0.34f, owned, TownSurface.Corrugated, 3f);"), "corrugated sawtooth roof material");
+            // facade grammar upgrades per archetype
+            string[] tokens =
+            {
+                "FasciaFrame", "SignPanel", "WinFrame_", "WinSash_", "HangSign", "RoofHatch",
+                "StoopNewel", "DoorTransom", "HouseNumber", "GroundFrame_", "Planter_", "PlanterGreen_", "ChimneyB",
+                "PlinthCap", "AddressLintel", "AddressPlate", "BeltTop", "ParapetCapBack",
+                "LobbySignGlow", "PodiumBayFrame_", "PodiumBayAwning_", "TierLedge_", "MechPenthouse", "MechLouver",
+                "Material wall = brick ? p.Walls[0] : p.Corr;", "BrickBase", "RollDoorJambL_", "RollDoorJambR_", "DockStep", "ClerestoryBand", "Downpipe"
+            };
+            for (int i = 0; i < tokens.Length; i++) Assert.IsTrue(Has(k, tokens[i]), "facade grammar token " + tokens[i]);
+            Assert.IsTrue(Has(k, "p.RoofMetal, false, Quaternion.Euler(-angSaw, 0f, 0f));"), "sawtooth roof uses the corrugated roof material");
+            // collider contract unchanged: still only the solid bodies
+            Assert.AreEqual(5, CountOf(k, ", wall, true);"), "still 5 solid wall-box colliders");
+            Assert.IsFalse(Has(k, "AddComponent<"), "still no components / lights in the kit");
+        }
+
+        [Test]
+        public void BuilderSource_UsesTownTextureLibrary_AndRendersPocketLots()
+        {
+            string b = ReadSource(BuilderPath);
+            Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(_ground, TownSurface.Dirt, 12f);"), "ground = packed dirt");
+            Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(_asphalt, TownSurface.Asphalt, 8f);"), "roads = asphalt");
+            Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(_sidewalk, TownSurface.Sidewalk, 6f);"), "sidewalks = sidewalk slabs");
+            Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(_plaza, TownSurface.Concrete, 4f);"), "plazas = concrete");
+            Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(_plank, TownSurface.Wood, 2f);"), "pier / timber = wood");
+            Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(_green, TownSurface.Grass, 8f);"), "park grass = grass");
+            Assert.IsFalse(Has(b, "TownTextureLibrary.Apply(_water"), "water stays smooth reflective");
+            Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(mats[i], surface, tiling);"), "house placeholder facades share the kit surface per theme");
+            // every material is still created once via Lit/Glow and tracked in _owned
+            Assert.IsTrue(Has(b, "_owned.Add(m);"), "material tracking unchanged");
+            Assert.AreEqual(2, CountOf(b, "_owned.Add(m);"), "Lit + Glow are the only material registration sites");
+            // pocket lots: plan field GrandTownLayout.pocketLots (List<TownPocketSpec>), rendered under Grand_Pockets
+            Assert.IsTrue(Has(b, "BuildPlaces();\n            BuildPockets();\n            BuildBuildings();"), "pockets are built with the town");
+            Assert.IsTrue(Has(b, "private void BuildPockets()"), "pocket builder method");
+            Assert.IsTrue(Has(b, "_pocketRoot = Group(\"Grand_Pockets\");"), "pocket root group");
+            Assert.IsTrue(Has(b, "List<TownPocketSpec> pockets = _layout.pocketLots;"), "reads the plan pocketLots list");
+            Assert.IsFalse(Has(b, "GetField("), "no reflection needed for pockets");
+            Assert.IsTrue(Has(b, "if (kind.IndexOf(\"parking\", StringComparison.OrdinalIgnoreCase) >= 0)"), "parking kind test (before park)");
+            Assert.IsTrue(Has(b, "else if (kind.IndexOf(\"park\", StringComparison.OrdinalIgnoreCase) >= 0)"), "park kind test");
+            // parking = asphalt slab (top RoadTopY) + white stall lines + low timber fence
+            Assert.IsTrue(Has(b, "Slab(_pocketRoot, \"PocketParking_\" + id, r.CenterX, r.CenterZ, r.Width, r.Depth, RoadTopY, _asphalt, true);"), "parking slab = textured asphalt at RoadTopY");
+            Assert.IsTrue(Has(b, "\"StallLine_\" + id"), "white stall lines");
+            Assert.IsTrue(Has(b, "_lineWhite, false);"), "stall lines use the white line material");
+            Assert.IsTrue(Has(b, "\"PocketPost_\" + id"), "low fence posts");
+            Assert.IsTrue(Has(b, "\"PocketRail_\" + id"), "fence rails");
+            // park = grass slab (top 0.05) + concrete cross path + 3-6 trees + 1-2 benches
+            Assert.IsTrue(Has(b, "const float top = 0.05f;"), "pocket park top 0.05");
+            Assert.IsTrue(Has(b, "Slab(_pocketRoot, \"PocketPark_\" + id, r.CenterX, r.CenterZ, r.Width, r.Depth, top, LitGreen(), true);"), "park slab = textured grass");
+            Assert.IsTrue(Has(b, "\"PocketPathEW_\" + id") && Has(b, "\"PocketPathNS_\" + id"), "concrete cross path");
+            Assert.IsTrue(Has(b, "int trees = 3 + (idx % 4);"), "3-6 trees");
+            Assert.IsTrue(Has(b, "int benches = 1 + (idx & 1);"), "1-2 benches");
+            // still exactly one Grand_ground slab and no realtime lights added
+            Assert.AreEqual(1, CountOf(b, "Box(_root, \"Grand_ground\","), "still one full-world Grand_ground slab");
+            Assert.IsFalse(Has(b, "AddComponent<Light>"), "no realtime Light in the builder");
+            // the plan exposes pocketLots with string kind "parking"/"park" + rect: the builder's kind tests match it
+            string plan = ReadSource("Assets/_Project/Scripts/Core/Sim/World/GrandTownPlan.cs");
+            Assert.IsTrue(Has(plan, "public readonly List<TownPocketSpec> pocketLots"), "plan exposes pocketLots");
+            Assert.IsTrue(Has(b, "kind.IndexOf(\"parking\", StringComparison.OrdinalIgnoreCase) >= 0"), "parking kind matches the plan's \"parking\"");
+            Assert.IsTrue(Has(b, "kind.IndexOf(\"park\", StringComparison.OrdinalIgnoreCase) >= 0"), "park kind matches the plan's \"park\"");
+            GrandTownLayout L = Make();
+            int parking = 0, parks = 0;
+            for (int i = 0; i < L.pocketLots.Count; i++)
+            {
+                TownRect r = L.pocketLots[i].rect;
+                Assert.IsTrue(r.Width >= 4f && r.Depth >= 4f, "pocket " + i + " big enough for the builder's 4 m minimum (" + r.Width + " x " + r.Depth + ")");
+                if (L.pocketLots[i].kind == "parking") parking++;
+                else if (L.pocketLots[i].kind == "park") parks++;
+                else Assert.Fail("pocket " + i + " unknown kind '" + L.pocketLots[i].kind + "'");
+            }
+            Assert.Greater(L.pocketLots.Count, 0, "plan places pocket lots");
+        }
+
         [Test]
         public void SchemeBuildingsGrandA_FrontFacesStreet_ForRealLots()
         {

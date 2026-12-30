@@ -10,28 +10,40 @@ namespace Underlord.Gameplay
     /// Ashford rework town-life traffic (visual only, runtime-built, no assets on disk).
     ///   * Self-bootstraps on Ashford scenes (active scene name contains "Ashford", case-insensitive):
     ///     root GameObject "TownTraffic", component on the same GameObject.
-    ///   * Two closed right-hand-traffic loops around the Old Town core blocks, lane offset 2.4 m to
-    ///     the RIGHT of the driving direction (street widths read from GrandTownPlan.Build("ashford", 1234)):
-    ///       Loop A (Old Town core block, clockwise seen from above):
-    ///         Main St eastbound         (0, 30) -> (120, 30)   lane z = 27.6
-    ///         East Street northbound    (120, 30) -> (120, 65) lane x = 122.4
-    ///         Old Town North westbound  (120, 65) -> (0, 65)   lane z = 67.4
-    ///         Old Town West southbound  (0, 65) -> (0, 30)     lane x = -2.4
-    ///       Loop B (Downtown block, clockwise seen from above):
-    ///         Main St West eastbound    (-50, 30) -> (0, 30)    lane z = 27.6
-    ///         Old Town West southbound  (0, 30) -> (0, -14)     lane x = -2.4
-    ///         Old Town South westbound  (0, -14) -> (-50, -14)  lane z = -11.6
-    ///         Founders Spur Ave northbound (-50, -14) -> (-50, 30) lane x = -47.6
-    ///   * 3 primitive-built classic cars per loop (6 total), spaced evenly by arc length along the
-    ///     loop perimeter, constant deterministic speed per car (Loop A 6.0 / 7.0 / 6.4 m/s,
-    ///     Loop B 6.2 / 7.4 / 5.8 m/s), starting phase offset per loop.
-    ///   * Six paint variants (maroon, teal, cream, olive, navy, copper); lit materials cached once
-    ///     and destroyed in OnDestroy; emissive headlights (warm) + taillights (red) via
-    ///     Underlord/EmissiveGlow (fallback lit).
+    ///   * FOUR closed right-hand-traffic loops, lane offset 2.4 m to the RIGHT of the driving direction
+    ///     (street widths read from GrandTownPlan.Build("ashford", 1234); lane corner i = centre[i] +
+    ///     right(incoming leg) * off + right(outgoing leg) * off, right(forward) = (forward.z, -forward.x)):
+    ///       Loop A  (north core, 0): Main St east (0,30)->(120,30) | East Street north (120,30)->(120,65)
+    ///                                | Old Town North west (120,65)->(0,65) | Old Town West south (0,65)->(0,30)
+    ///       Loop A2 (south core, 1): Main St west (120,30)->(0,30) | Old Town West south (0,30)->(0,-14)
+    ///                                | Old Town South east (0,-14)->(120,-14) | East Street north (120,-14)->(120,30)
+    ///       Loop B  (downtown, 2):   Main St West east (-50,30)->(0,30) | Old Town West south (0,30)->(0,-14)
+    ///                                | Old Town South west (0,-14)->(-50,-14) | Founders Spur Ave north (-50,-14)->(-50,30)
+    ///       Loop C  (west downtown, 3): Main St West east (-100,30)->(-50,30) | Founders Spur Ave south (-50,30)->(-50,-14)
+    ///                                | Old Town South west (-50,-14)->(-100,-14) | Downtown Avenue north (-100,-14)->(-100,30)
+    ///     All legs stay inside the street asphalt, 3.6 m+ clear of the 5 reworkSites (closest: Loop A's
+    ///     Old Town North lane vs shroom at 3.60 m), and clear of every locked-district gate barrier:
+    ///     motel_row gate (140,30) is 17.8 m from the nearest lane corner (122.4, 27.6); cannery gate
+    ///     (-100,-62) is 50.4 m south of Loop C's lowest lane z = -11.6; foundry gate (252,30) is 129.6 m
+    ///     east; skyline gate (170,120) is 70.9 m north-east of Loop A's corner (122.4, 67.4); hillside
+    ///     gate (-102,30) sits on Hillside Road at x = -102, 5.0 m from Loop C's corner (-97.6, 27.6).
+    ///     Main St East (unlockLevel 2) carries no car. Perimeters: A 329.2 m, A2 347.2 m, B 168.8 m,
+    ///     C 168.8 m.
+    ///   * 3 primitive-built classic cars per loop (12 total), spaced evenly by arc length along the loop
+    ///     perimeter, constant deterministic speed per car, starting phase offset per loop.
+    ///   * Car model: 18 primitives per car - lower body, hood, trunk, inset dark greenhouse glass, roof
+    ///     (two-tone roof paint on car 7), 4 wheels, chrome front/rear bumpers, grille bar, 2 round-ish
+    ///     emissive headlights, 2 red taillights, side mirrors (cars with a roof rack - car 2 - carry a
+    ///     trim roof rack + tan luggage instead of the two mirrors, still 18 parts).
+    ///   * Six paint variants (maroon, teal, cream, olive, navy, copper) + 1 two-tone (navy body, cream
+    ///     roof); lit materials cached once and destroyed in OnDestroy; emissive headlights (warm) +
+    ///     taillights (red) via Underlord/EmissiveGlow (fallback lit).
     ///   * Collider: one BoxCollider on the car root (body volume only, non-trigger) + kinematic
     ///     Rigidbody, so the player bumps into them; child primitives carry no colliders.
-    ///   * Per-frame work is transform math for 6 cars only: no allocations, no LINQ/strings, no
+    ///   * Per-frame work is transform math for 12 cars only: no allocations, no LINQ/strings, no
     ///     Light components, no WorldState reads/writes, no Time.timeScale, no input.
+    ///   * READ-OUTS: Instance, CarCount (12), CarPosition(i), CarYaw(i), CarSpeed(i), CarLoop(i),
+    ///     IsBuilt, LoopPerimeter(loop).
     /// </summary>
     [DefaultExecutionOrder(-500)]
     public sealed class TownTraffic : MonoBehaviour
@@ -42,10 +54,14 @@ namespace Underlord.Gameplay
         public const string CityId = "ashford";
         public const int PlanSeed = 1234;
 
-        public const int LoopCount = 2;
+        public const int LoopCount = 4;
         public const int CarsPerLoop = 3;
         public const int TotalCars = LoopCount * CarsPerLoop;
         public const int CornersPerLoop = 4;
+        public const int LoopA = 0;
+        public const int LoopA2 = 1;
+        public const int LoopB = 2;
+        public const int LoopC = 3;
 
         /// <summary>Lane centre offset from the street centreline, metres to the RIGHT of travel.</summary>
         public const float LaneOffset = 2.4f;
@@ -57,9 +73,30 @@ namespace Underlord.Gameplay
         public const float MaxDeltaTime = 0.25f;
 
         // Car geometry (metres, vehicle local space: forward = +Z, root at road top).
-        public const float BodyLength = 4.30f, BodyHeight = 0.62f, BodyWidth = 1.78f, BodyCentreY = 0.62f;
-        public const float CabinLength = 2.00f, CabinHeight = 0.50f, CabinWidth = 1.55f, CabinCentreY = 1.15f, CabinCentreZ = -0.25f;
+        // Collider body volume on the root:
+        public const float BodyLength = 4.30f, BodyHeight = 0.56f, BodyWidth = 1.78f, BodyCentreY = 0.62f;
+        // Visible shell (slightly narrower than the collider so the wheels read from the side):
+        public const float ShellWidth = 1.64f;
+        public const float HoodWidth = 1.50f, HoodLength = 1.36f, HoodHeight = 0.12f, HoodY = 0.93f, HoodZ = 1.24f;
+        public const float TrunkWidth = 1.50f, TrunkLength = 0.96f, TrunkHeight = 0.12f, TrunkY = 0.93f, TrunkZ = -1.58f;
+        public const float GlassWidth = 1.40f, GlassLength = 1.70f, GlassHeight = 0.44f, GlassCentreY = 1.20f, GlassCentreZ = -0.24f;
+        public const float RoofWidth = 1.52f, RoofLength = 1.84f, RoofHeight = 0.08f, RoofCentreY = 1.455f, RoofCentreZ = -0.25f;
         public const float WheelRadius = 0.32f, WheelWidth = 0.22f, WheelX = 0.80f, WheelZ = 1.35f;
+        public const float BumperY = 0.46f, BumperHeight = 0.13f, BumperDepth = 0.14f;
+        public const float GrilleY = 0.68f, GrilleWidth = 0.62f, GrilleHeight = 0.16f;
+        public const float HeadlightX = 0.60f, HeadlightY = 0.70f;
+        public const float TaillightX = 0.62f, TaillightY = 0.72f;
+        public const float MirrorX = 0.87f, MirrorY = 1.02f, MirrorZ = 0.50f;
+        public const float RackWidth = 1.20f, RackHeight = 0.04f, RackLength = 1.50f, RackY = 1.515f, RackCentreZ = -0.30f;
+        public const float LuggageWidth = 0.80f, LuggageHeight = 0.22f, LuggageLength = 1.00f, LuggageY = 1.645f, LuggageCentreZ = -0.35f;
+
+        /// <summary>Car that gets the two-tone paint (navy body, cream roof) instead of the plain per-index paint.</summary>
+        public const int TwoToneCarIndex = 7;
+        public const int TwoToneBodyPaint = 4;  // navy
+        public const int TwoToneRoofPaint = 2;  // cream
+        /// <summary>Car that carries the roof rack + luggage (uses its 2 mirror slots, still 18 primitives).</summary>
+        public const int RackCarIndex = 2;
+        public const int LuggagePaint = 5;      // copper (tan leather)
 
         public const string LitShaderName = "Universal Render Pipeline/Lit";
         public const string LitFallbackShaderName = "Standard";
@@ -81,10 +118,15 @@ namespace Underlord.Gameplay
             new Color(0.74f, 0.40f, 0.18f, 1f)  // copper
         };
 
-        private static readonly float[] LoopASpeeds = { 6.0f, 7.0f, 6.4f };
-        private static readonly float[] LoopBSpeeds = { 6.2f, 7.4f, 5.8f };
-        private const float LoopAStartArc = 18f;
-        private const float LoopBStartArc = 70f;
+        // Per-loop speeds (3 cars each, m/s) and arc-length start offsets.
+        private static readonly float[][] LoopSpeeds =
+        {
+            new[] { 6.0f, 7.0f, 6.4f }, // Loop A  (north core)
+            new[] { 6.6f, 7.0f, 6.3f }, // Loop A2 (south core)
+            new[] { 6.2f, 7.4f, 5.8f }, // Loop B  (downtown)
+            new[] { 5.8f, 6.5f, 6.1f }  // Loop C  (west downtown)
+        };
+        private static readonly float[] LoopStartArc = { 18f, 60f, 70f, 26f };
 
         private static readonly Color ChromeColor = new Color(0.84f, 0.87f, 0.90f, 1f);
         private static readonly Color GlassColor = new Color(0.07f, 0.10f, 0.13f, 1f);
@@ -147,14 +189,14 @@ namespace Underlord.Gameplay
             return _carSpeed[i];
         }
 
-        /// <summary>Which loop car i drives on (0 = Loop A, 1 = Loop B; -1 for an invalid index).</summary>
+        /// <summary>Which loop car i drives on (0 = Loop A north core, 1 = Loop A2 south core, 2 = Loop B downtown, 3 = Loop C west downtown; -1 for an invalid index).</summary>
         public int CarLoop(int i)
         {
             if (i < 0 || i >= _carCount) return -1;
             return _carLoop[i];
         }
 
-        /// <summary>Arc-length perimeter in metres of loop 0 / 1 (0 for an invalid index).</summary>
+        /// <summary>Arc-length perimeter in metres of loop 0..3 (0 for an invalid index).</summary>
         public float LoopPerimeter(int loopIndex)
         {
             if (!_built || _loops == null || loopIndex < 0 || loopIndex >= _loops.Length || _loops[loopIndex] == null) return 0f;
@@ -162,6 +204,13 @@ namespace Underlord.Gameplay
         }
 
         // ------------------------------------------------------------------ bootstrap
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Instance = null;
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoBootstrap()
@@ -203,7 +252,7 @@ namespace Underlord.Gameplay
         }
 
         /// <summary>
-        /// Builds loops, materials and the 6 cars once (idempotent). Also safe to call directly.
+        /// Builds loops, materials and the 12 cars once (idempotent). Also safe to call directly.
         /// </summary>
         public void BuildOnce()
         {
@@ -243,22 +292,32 @@ namespace Underlord.Gameplay
             catch (Exception) { plan = null; }
 
             _loops = new Loop[LoopCount];
-            // Loop A (Old Town core block, clockwise from above): Main St E -> East St N -> Old Town North W -> Old Town West S.
-            _loops[0] = BuildLoop(
+            // Loop A  (north core): Main St E -> East Street N -> Old Town North W -> Old Town West S.
+            _loops[LoopA] = BuildLoop(
                 new[] { new Vector2(0f, 30f), new Vector2(120f, 30f), new Vector2(120f, 65f), new Vector2(0f, 65f) },
                 new[] { "Main St", "East Street", "Old Town North", "Old Town West" },
                 plan);
-            // Loop B (Downtown block, clockwise from above): Main St West E -> Old Town West S -> Old Town South W -> Founders Spur Ave N.
-            _loops[1] = BuildLoop(
+            // Loop A2 (south core): Main St W -> Old Town West S -> Old Town South E -> East Street N.
+            _loops[LoopA2] = BuildLoop(
+                new[] { new Vector2(120f, 30f), new Vector2(0f, 30f), new Vector2(0f, -14f), new Vector2(120f, -14f) },
+                new[] { "Main St", "Old Town West", "Old Town South", "East Street" },
+                plan);
+            // Loop B  (downtown block): Main St West E -> Old Town West S -> Old Town South W -> Founders Spur Ave N.
+            _loops[LoopB] = BuildLoop(
                 new[] { new Vector2(-50f, 30f), new Vector2(0f, 30f), new Vector2(0f, -14f), new Vector2(-50f, -14f) },
                 new[] { "Main St West", "Old Town West", "Old Town South", "Founders Spur Ave" },
+                plan);
+            // Loop C  (west downtown block): Main St West E -> Founders Spur Ave S -> Old Town South W -> Downtown Avenue N.
+            _loops[LoopC] = BuildLoop(
+                new[] { new Vector2(-100f, 30f), new Vector2(-50f, 30f), new Vector2(-50f, -14f), new Vector2(-100f, -14f) },
+                new[] { "Main St West", "Founders Spur Ave", "Old Town South", "Downtown Avenue" },
                 plan);
 
             for (int loop = 0; loop < LoopCount; loop++)
             {
                 Loop L = _loops[loop];
-                float[] speeds = loop == 0 ? LoopASpeeds : LoopBSpeeds;
-                float startArc = loop == 0 ? LoopAStartArc : LoopBStartArc;
+                float[] speeds = LoopSpeeds[loop];
+                float startArc = LoopStartArc[loop];
                 for (int k = 0; k < CarsPerLoop; k++)
                 {
                     int idx = loop * CarsPerLoop + k;
@@ -267,7 +326,14 @@ namespace Underlord.Gameplay
                     _carSpeed[idx] = speeds[k];
                     float arc = startArc + k * (L.perimeter / CarsPerLoop);
                     _carArc[idx] = Mathf.Repeat(arc, L.perimeter);
-                    Transform root = BuildCar(idx, _paint[idx % _paint.Length]);
+                    Material body = _paint[idx % _paint.Length];
+                    Material roof = body;
+                    if (idx == TwoToneCarIndex)
+                    {
+                        body = _paint[TwoToneBodyPaint];
+                        roof = _paint[TwoToneRoofPaint];
+                    }
+                    Transform root = BuildCar(idx, body, roof, idx == RackCarIndex);
                     if (root == null) continue;
                     _carRoots[idx] = root;
                     _carCount = idx + 1;
@@ -401,7 +467,12 @@ namespace Underlord.Gameplay
 
         // ------------------------------------------------------------------ car visual
 
-        private Transform BuildCar(int index, Material paint)
+        /// <summary>
+        /// Builds one classic car: exactly 18 primitives (body, hood, trunk, greenhouse glass, roof,
+        /// 4 wheels, 2 bumpers, grille, 2 headlights, 2 taillights and either 2 side mirrors or -
+        /// when <paramref name="roofRack"/> - a roof rack + luggage).
+        /// </summary>
+        private Transform BuildCar(int index, Material bodyPaint, Material roofPaint, bool roofRack)
         {
             GameObject go = new GameObject(CarNamePrefix + index);
             Transform root = go.transform;
@@ -421,42 +492,52 @@ namespace Underlord.Gameplay
 
             Quaternion none = Quaternion.identity;
             Quaternion axle = Quaternion.Euler(0f, 0f, 90f);
-            if (paint == null) paint = _trim;
+            if (bodyPaint == null) bodyPaint = _trim;
+            if (roofPaint == null) roofPaint = bodyPaint;
 
-            // Body + cabin.
-            AddPart(root, "Body", PrimitiveType.Cube, new Vector3(0f, BodyCentreY, 0f), new Vector3(BodyWidth, BodyHeight, BodyLength), none, paint);
-            AddPart(root, "Cabin", PrimitiveType.Cube, new Vector3(0f, CabinCentreY, CabinCentreZ), new Vector3(CabinWidth, CabinHeight, CabinLength), none, paint);
+            // 1-3: lower body shell + hood + trunk (nicer three-box silhouette).
+            AddPart(root, "Body", PrimitiveType.Cube, new Vector3(0f, BodyCentreY, 0f), new Vector3(ShellWidth, BodyHeight, BodyLength), none, bodyPaint);
+            AddPart(root, "Hood", PrimitiveType.Cube, new Vector3(0f, HoodY, HoodZ), new Vector3(HoodWidth, HoodHeight, HoodLength), none, bodyPaint);
+            AddPart(root, "Trunk", PrimitiveType.Cube, new Vector3(0f, TrunkY, TrunkZ), new Vector3(TrunkWidth, TrunkHeight, TrunkLength), none, bodyPaint);
 
-            // Windshield / rear glass (dark, slanted) + dark side glass strips.
-            AddPart(root, "Windshield", PrimitiveType.Cube, new Vector3(0f, CabinCentreY + 0.02f, CabinCentreZ + CabinLength * 0.5f + 0.005f),
-                new Vector3(CabinWidth - 0.12f, CabinHeight - 0.06f, 0.05f), Quaternion.Euler(-24f, 0f, 0f), _glass);
-            AddPart(root, "RearGlass", PrimitiveType.Cube, new Vector3(0f, CabinCentreY + 0.02f, CabinCentreZ - CabinLength * 0.5f - 0.005f),
-                new Vector3(CabinWidth - 0.12f, CabinHeight - 0.06f, 0.05f), Quaternion.Euler(24f, 0f, 0f), _glass);
-            AddPart(root, "SideGlass_L", PrimitiveType.Cube, new Vector3(-CabinWidth * 0.5f - 0.005f, CabinCentreY + 0.02f, CabinCentreZ),
-                new Vector3(0.04f, CabinHeight - 0.14f, CabinLength - 0.36f), none, _glass);
-            AddPart(root, "SideGlass_R", PrimitiveType.Cube, new Vector3(CabinWidth * 0.5f + 0.005f, CabinCentreY + 0.02f, CabinCentreZ),
-                new Vector3(0.04f, CabinHeight - 0.14f, CabinLength - 0.36f), none, _glass);
+            // 4-5: inset dark greenhouse glass + roof panel (overhangs the glass so the windows read).
+            AddPart(root, "Greenhouse", PrimitiveType.Cube, new Vector3(0f, GlassCentreY, GlassCentreZ), new Vector3(GlassWidth, GlassHeight, GlassLength), none, _glass);
+            AddPart(root, "Roof", PrimitiveType.Cube, new Vector3(0f, RoofCentreY, RoofCentreZ), new Vector3(RoofWidth, RoofHeight, RoofLength), none, roofPaint);
 
-            // 4 wheels (cylinders, axis along X).
+            // 6-9: 4 wheels (cylinders, axis along X).
             Vector3 wheelScale = new Vector3(WheelRadius * 2f, WheelWidth * 0.5f, WheelRadius * 2f);
             AddPart(root, "Wheel_FL", PrimitiveType.Cylinder, new Vector3(-WheelX, WheelRadius, WheelZ), wheelScale, axle, _tire);
             AddPart(root, "Wheel_FR", PrimitiveType.Cylinder, new Vector3(WheelX, WheelRadius, WheelZ), wheelScale, axle, _tire);
             AddPart(root, "Wheel_RL", PrimitiveType.Cylinder, new Vector3(-WheelX, WheelRadius, -WheelZ), wheelScale, axle, _tire);
             AddPart(root, "Wheel_RR", PrimitiveType.Cylinder, new Vector3(WheelX, WheelRadius, -WheelZ), wheelScale, axle, _tire);
 
-            // Chrome bumpers front + rear.
-            float bumperZ = BodyLength * 0.5f + 0.02f;
-            AddPart(root, "Bumper_F", PrimitiveType.Cube, new Vector3(0f, 0.42f, bumperZ), new Vector3(BodyWidth + 0.06f, 0.14f, 0.14f), none, _chrome);
-            AddPart(root, "Bumper_R", PrimitiveType.Cube, new Vector3(0f, 0.42f, -bumperZ), new Vector3(BodyWidth + 0.06f, 0.14f, 0.14f), none, _chrome);
+            // 10-11: chrome bumpers front + rear.
+            float bumperZ = BodyLength * 0.5f + 0.05f;
+            AddPart(root, "Bumper_F", PrimitiveType.Cube, new Vector3(0f, BumperY, bumperZ), new Vector3(BodyWidth + 0.08f, BumperHeight, BumperDepth), none, _chrome);
+            AddPart(root, "Bumper_R", PrimitiveType.Cube, new Vector3(0f, BumperY, -bumperZ), new Vector3(BodyWidth + 0.08f, BumperHeight, BumperDepth), none, _chrome);
 
-            // Grille (dark) + headlights (warm emissive) at the front, taillights (red emissive) at the rear.
+            // 12: dark grille bar between the headlights.
             float faceZ = BodyLength * 0.5f;
-            AddPart(root, "Grille", PrimitiveType.Cube, new Vector3(0f, 0.68f, faceZ + 0.005f), new Vector3(0.74f, 0.20f, 0.04f), none, _trim);
-            float lampX = 0.58f;
-            AddPart(root, "Headlight_L", PrimitiveType.Sphere, new Vector3(-lampX, 0.68f, faceZ - 0.01f), new Vector3(0.24f, 0.24f, 0.12f), none, _headlight);
-            AddPart(root, "Headlight_R", PrimitiveType.Sphere, new Vector3(lampX, 0.68f, faceZ - 0.01f), new Vector3(0.24f, 0.24f, 0.12f), none, _headlight);
-            AddPart(root, "Taillight_L", PrimitiveType.Cube, new Vector3(-lampX, 0.68f, -faceZ - 0.005f), new Vector3(0.28f, 0.14f, 0.05f), none, _taillight);
-            AddPart(root, "Taillight_R", PrimitiveType.Cube, new Vector3(lampX, 0.68f, -faceZ - 0.005f), new Vector3(0.28f, 0.14f, 0.05f), none, _taillight);
+            AddPart(root, "Grille", PrimitiveType.Cube, new Vector3(0f, GrilleY, faceZ + 0.005f), new Vector3(GrilleWidth, GrilleHeight, 0.05f), none, _trim);
+
+            // 13-16: 2 round-ish warm emissive headlights + 2 red taillights.
+            AddPart(root, "Headlight_L", PrimitiveType.Sphere, new Vector3(-HeadlightX, HeadlightY, faceZ - 0.02f), new Vector3(0.22f, 0.22f, 0.12f), none, _headlight);
+            AddPart(root, "Headlight_R", PrimitiveType.Sphere, new Vector3(HeadlightX, HeadlightY, faceZ - 0.02f), new Vector3(0.22f, 0.22f, 0.12f), none, _headlight);
+            AddPart(root, "Taillight_L", PrimitiveType.Cube, new Vector3(-TaillightX, TaillightY, -faceZ - 0.005f), new Vector3(0.24f, 0.12f, 0.05f), none, _taillight);
+            AddPart(root, "Taillight_R", PrimitiveType.Cube, new Vector3(TaillightX, TaillightY, -faceZ - 0.005f), new Vector3(0.24f, 0.12f, 0.05f), none, _taillight);
+
+            // 17-18: side mirrors, or (one variant) roof rack + tan luggage.
+            if (roofRack)
+            {
+                AddPart(root, "RoofRack", PrimitiveType.Cube, new Vector3(0f, RackY, RackCentreZ), new Vector3(RackWidth, RackHeight, RackLength), none, _trim);
+                Material luggage = _paint[LuggagePaint] != null ? _paint[LuggagePaint] : _trim;
+                AddPart(root, "Luggage", PrimitiveType.Cube, new Vector3(0f, LuggageY, LuggageCentreZ), new Vector3(LuggageWidth, LuggageHeight, LuggageLength), none, luggage);
+            }
+            else
+            {
+                AddPart(root, "Mirror_L", PrimitiveType.Cube, new Vector3(-MirrorX, MirrorY, MirrorZ), new Vector3(0.10f, 0.07f, 0.05f), none, _trim);
+                AddPart(root, "Mirror_R", PrimitiveType.Cube, new Vector3(MirrorX, MirrorY, MirrorZ), new Vector3(0.10f, 0.07f, 0.05f), none, _trim);
+            }
 
             return root;
         }

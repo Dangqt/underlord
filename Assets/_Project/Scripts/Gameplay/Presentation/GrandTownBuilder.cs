@@ -27,7 +27,12 @@ namespace Underlord.Gameplay
     ///     _owned); House lots are delegated to TownHouseKit.Build (real Resources/Buildings/Houses FBX + yard,
     ///     placeholder box fallback); TownStreetFurniture adds trees, signals, crosswalks, benches, parked cars;
     ///   - the seven TownPlaces (Founders Square, Neon Plaza, Cannery Boardwalk, Skyline Plaza, Hillside
-    ///     Park, Cannery Bay water, Main Pier);
+    ///     Park, Cannery Bay water, Main Pier) plus the plan's pocket lots (GrandTownLayout.pocketLots, kind
+    ///     "parking"/"park"): "parking" -> asphalt court with white stall lines + low timber fence posts,
+    ///     "park" -> grass patch with a concrete cross path, 3-6 trees and 1-2 benches under Grand_Pockets;
+    ///     every surface material carries the shared TownTextureLibrary textures (ground = Dirt, roads = Asphalt,
+    ///     sidewalks = Sidewalk, plazas = Concrete, park/pocket-park grass = Grass, pier/fences = Wood, water
+    ///     stays smooth);
     ///   - five level-gated district checkpoint arches (every district with unlockLevel > 1) whose barrier
     ///     collider spans the full road + sidewalk corridor and opens at player.level >= unlockLevel;
     ///   - street lamps along every street (skipping crossing corners) and TextMesh street-name signs on posts.
@@ -59,6 +64,7 @@ namespace Underlord.Gameplay
         public int StreetCount { get { return _layout != null ? _layout.streets.Count : 0; } }
         public int BuildingCount { get { return _layout != null ? _layout.buildings.Count : 0; } }
         public int GateCount { get { return _gateTotal; } }
+        public int PocketCount { get { return _pocketCount; } }
         public bool IsBuilt { get { return _root != null; } }
 
         private sealed class GateWatch : MonoBehaviour
@@ -140,10 +146,11 @@ namespace Underlord.Gameplay
         private Transform _root;
         private Font _font;
         private int _gateTotal;
+        private int _pocketCount;
         private readonly List<Material> _owned = new List<Material>();
         private readonly List<GateWatch> _gates = new List<GateWatch>();
 
-        private Material _asphalt, _sidewalk, _ground, _water, _plaza, _plank, _trim, _iron, _lampPost, _lampGlow, _neonCool, _gateLocked, _signMat;
+        private Material _asphalt, _sidewalk, _ground, _water, _plaza, _plank, _trim, _iron, _lampPost, _lampGlow, _neonCool, _gateLocked, _signMat, _lineWhite;
         // Facade palettes per district theme: only used as the House placeholder box colour now (non-house lots
         // take their theme palette from TownBuildingKit).
         private readonly Dictionary<string, Material[]> _facades = new Dictionary<string, Material[]>();
@@ -162,14 +169,15 @@ namespace Underlord.Gameplay
             BuildGround();
             BuildStreets();
             BuildPlaces();
+            BuildPockets();
             BuildBuildings();
             BuildGates();
             // Street life dressing: trees, traffic signals + crosswalks, benches, hydrants, trash cans, mailboxes,
             // street-name poles, parked cars, fence runs (all on sidewalks / kerb lanes, clear of buildings/gates).
             TownStreetFurniture.Build(_root, _layout, _owned, TownSeed);
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                "[GrandTownBuilder] built seed {0}: {1} streets, {2} buildings, {3} places, {4} gates ({5} locked at player level {6})",
-                TownSeed, StreetCount, BuildingCount, _layout.places.Count, GateCount, _gates.Count, PlayerLevel()));
+                "[GrandTownBuilder] built seed {0}: {1} streets, {2} buildings, {3} places, {4} pockets, {5} gates ({6} locked at player level {7})",
+                TownSeed, StreetCount, BuildingCount, _layout.places.Count, _pocketCount, GateCount, _gates.Count, PlayerLevel()));
         }
 
         private void BuildMaterials()
@@ -180,12 +188,20 @@ namespace Underlord.Gameplay
             if (glow == null) glow = lit;
             _cachedLit = lit;
 
+            // Shared procedural surface textures (lead-owned TownTextureLibrary): _BaseColor stays the tint.
+            // Primitive boxes map 0..1 UV per face, so the per-material tiling is a compromise between the
+            // short street slabs and the long ones: ground Dirt 12 over the full-world slab, Asphalt 8, Sidewalk 6.
             _ground = Lit(lit, new Color(0.40f, 0.35f, 0.27f), 0.02f, 0.12f);
+            TownTextureLibrary.Apply(_ground, TownSurface.Dirt, 12f);
             _asphalt = Lit(lit, new Color(0.16f, 0.16f, 0.17f), 0.03f, 0.28f);
+            TownTextureLibrary.Apply(_asphalt, TownSurface.Asphalt, 8f);
             _sidewalk = Lit(lit, new Color(0.46f, 0.44f, 0.40f), 0.03f, 0.22f);
+            TownTextureLibrary.Apply(_sidewalk, TownSurface.Sidewalk, 6f);
             _water = Lit(lit, new Color(0.06f, 0.22f, 0.36f), 0.30f, 0.92f);
             _plaza = Lit(lit, new Color(0.54f, 0.50f, 0.44f), 0.05f, 0.30f);
+            TownTextureLibrary.Apply(_plaza, TownSurface.Concrete, 4f);
             _plank = Lit(lit, new Color(0.38f, 0.26f, 0.16f), 0.02f, 0.20f);
+            TownTextureLibrary.Apply(_plank, TownSurface.Wood, 2f);
             _trim = Lit(lit, new Color(0.74f, 0.68f, 0.56f), 0.14f, 0.32f);
             _iron = Lit(lit, new Color(0.11f, 0.12f, 0.13f), 0.70f, 0.46f);
             _lampPost = Lit(lit, new Color(0.10f, 0.11f, 0.12f), 0.65f, 0.44f);
@@ -193,6 +209,7 @@ namespace Underlord.Gameplay
             _neonCool = Glow(glow, new Color(0.25f, 0.9f, 1f), new Color(0.4f, 2.1f, 2.4f));
             _gateLocked = Glow(glow, new Color(1f, 0.20f, 0.14f), new Color(2.8f, 0.30f, 0.18f));
             _signMat = Lit(lit, new Color(0.13f, 0.12f, 0.11f), 0.2f, 0.3f);
+            _lineWhite = Lit(lit, new Color(0.86f, 0.85f, 0.80f), 0.0f, 0.20f);
 
             AddFacade("oldtown", new Color(0.50f, 0.24f, 0.18f), new Color(0.58f, 0.42f, 0.28f), new Color(0.64f, 0.56f, 0.44f),
                 new Color(0.42f, 0.28f, 0.22f), new Color(0.72f, 0.62f, 0.48f), new Color(0.46f, 0.34f, 0.24f));
@@ -214,7 +231,13 @@ namespace Underlord.Gameplay
         {
             Material[] mats = new Material[colors.Length];
             bool glass = theme == "financial";
-            for (int i = 0; i < colors.Length; i++) mats[i] = Lit(ShaderOf(), colors[i], glass ? 0.55f : 0.06f, glass ? 0.86f : 0.30f);
+            TownSurface surface = TownBuildingKit.SurfaceForTheme(theme);
+            float tiling = TownBuildingKit.TilingForSurface(surface);
+            for (int i = 0; i < colors.Length; i++)
+            {
+                mats[i] = Lit(ShaderOf(), colors[i], glass ? 0.55f : 0.06f, glass ? 0.86f : 0.30f);
+                if (!glass) TownTextureLibrary.Apply(mats[i], surface, tiling);
+            }
             _facades[theme] = mats;
         }
 
@@ -539,18 +562,126 @@ namespace Underlord.Gameplay
         private Material _green;
         private Material LitGreen()
         {
-            if (_green == null) _green = Lit(ShaderOf(), new Color(0.20f, 0.40f, 0.20f), 0.02f, 0.18f);
+            if (_green == null)
+            {
+                _green = Lit(ShaderOf(), new Color(0.20f, 0.40f, 0.20f), 0.02f, 0.18f);
+                TownTextureLibrary.Apply(_green, TownSurface.Grass, 8f);
+            }
             return _green;
         }
 
         private Material _barkMat, _foliageMat;
-        private void Tree(Vector3 pos, int idx)
+        private void Tree(Vector3 pos, int idx, Transform parent = null)
         {
-            if (_barkMat == null) _barkMat = Lit(ShaderOf(), new Color(0.30f, 0.20f, 0.13f), 0.02f, 0.18f);
+            if (_barkMat == null)
+            {
+                _barkMat = Lit(ShaderOf(), new Color(0.30f, 0.20f, 0.13f), 0.02f, 0.18f);
+                TownTextureLibrary.Apply(_barkMat, TownSurface.Wood, 2f);
+            }
             if (_foliageMat == null) _foliageMat = Lit(ShaderOf(), new Color(0.18f, 0.42f, 0.20f), 0.02f, 0.22f);
+            Transform par = parent != null ? parent : _propsRoot;
             float h = 2.4f + (idx % 3) * 0.5f;
-            Cyl(_propsRoot, "TreeTrunk_" + idx + "_" + pos.x.ToString("0", CultureInfo.InvariantCulture), pos + new Vector3(0f, h * 0.5f, 0f), new Vector3(0.24f, h * 0.5f, 0.24f), _barkMat);
-            Sph(_propsRoot, "TreeCrown_" + idx + "_" + pos.x.ToString("0", CultureInfo.InvariantCulture), pos + new Vector3(0f, h + 0.9f, 0f), new Vector3(2.6f, 2.2f, 2.6f), _foliageMat);
+            string tag = idx + "_" + pos.x.ToString("0", CultureInfo.InvariantCulture) + "_" + pos.z.ToString("0", CultureInfo.InvariantCulture);
+            Cyl(par, "TreeTrunk_" + tag, pos + new Vector3(0f, h * 0.5f, 0f), new Vector3(0.24f, h * 0.5f, 0.24f), _barkMat);
+            Sph(par, "TreeCrown_" + tag, pos + new Vector3(0f, h + 0.9f, 0f), new Vector3(2.6f, 2.2f, 2.6f), _foliageMat);
+        }
+
+        // ------------------------------------------------------------------ pocket lots (optional plan field)
+
+        private Transform _pocketRoot;
+
+        private void BuildPockets()
+        {
+            _pocketRoot = Group("Grand_Pockets");
+            _pocketCount = 0;
+            List<TownPocketSpec> pockets = _layout.pocketLots;
+            if (pockets == null) return;
+            for (int i = 0; i < pockets.Count; i++)
+            {
+                TownPocketSpec pk = pockets[i];
+                if (pk == null) continue;
+                TownRect r = pk.rect;
+                if (r.Width < 4f || r.Depth < 4f) continue;
+                string kind = pk.kind ?? "";
+                // "parking" is tested first: it contains "park".
+                if (kind.IndexOf("parking", StringComparison.OrdinalIgnoreCase) >= 0) { BuildParkingPocket(i, r); _pocketCount++; }
+                else if (kind.IndexOf("park", StringComparison.OrdinalIgnoreCase) >= 0) { BuildParkPocket(i, r); _pocketCount++; }
+            }
+        }
+
+        /// <summary>Parking court: asphalt slab (top exactly RoadTopY) + white stall lines along both long sides + low timber fence posts.</summary>
+        private void BuildParkingPocket(int idx, TownRect r)
+        {
+            string id = idx.ToString(CultureInfo.InvariantCulture);
+            Slab(_pocketRoot, "PocketParking_" + id, r.CenterX, r.CenterZ, r.Width, r.Depth, RoadTopY, _asphalt, true);
+            bool ew = r.Width >= r.Depth;
+            float longLen = ew ? r.Width : r.Depth;
+            float shortLen = ew ? r.Depth : r.Width;
+            const float stall = 2.8f, maxStallDepth = 2.3f;
+            // stalls on both long sides with a centre aisle: on narrow courts the stalls shorten so the aisle stays usable
+            float aisle = Mathf.Min(5.5f, Mathf.Max(2.6f, shortLen - 2f * maxStallDepth));
+            float stallDepth = Mathf.Min(maxStallDepth, Mathf.Max(1.5f, (shortLen - aisle) * 0.5f));
+            int count = Mathf.Clamp(Mathf.FloorToInt((longLen - 1.0f) / stall), 1, 7);
+            float first = -count * stall * 0.5f;
+            float y = RoadTopY + 0.004f; // 8 mm proud of the asphalt (same as the centre dashes)
+            float off = shortLen * 0.5f - stallDepth * 0.5f - 0.25f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int k = 0; k <= count; k++)
+                {
+                    float a = first + k * stall;
+                    Vector3 pos = ew ? new Vector3(r.CenterX + a, y, r.CenterZ + side * off) : new Vector3(r.CenterX + side * off, y, r.CenterZ + a);
+                    Vector3 size = ew ? new Vector3(0.12f, 0.02f, stallDepth) : new Vector3(stallDepth, 0.02f, 0.12f);
+                    Box(_pocketRoot, "StallLine_" + id + "_" + side + "_" + k, pos, size, _lineWhite, false);
+                }
+            }
+            // low timber fence: posts along both long edges + one rail per side
+            int posts = Mathf.Clamp(Mathf.RoundToInt(longLen / 4.5f), 2, 7);
+            float edge = shortLen * 0.5f - 0.14f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int k = 0; k < posts; k++)
+                {
+                    float a = -longLen * 0.5f + 0.25f + (longLen - 0.5f) * k / Mathf.Max(1, posts - 1);
+                    Vector3 pos = ew ? new Vector3(r.CenterX + a, RoadTopY + 0.475f, r.CenterZ + side * edge) : new Vector3(r.CenterX + side * edge, RoadTopY + 0.475f, r.CenterZ + a);
+                    Box(_pocketRoot, "PocketPost_" + id + "_" + side + "_" + k, pos, new Vector3(0.11f, 0.95f, 0.11f), _plank, false);
+                }
+                Vector3 railPos = ew ? new Vector3(r.CenterX, RoadTopY + 0.58f, r.CenterZ + side * edge) : new Vector3(r.CenterX + side * edge, RoadTopY + 0.58f, r.CenterZ);
+                Vector3 railSize = ew ? new Vector3(longLen - 0.5f, 0.08f, 0.07f) : new Vector3(0.07f, 0.08f, longLen - 0.5f);
+                Box(_pocketRoot, "PocketRail_" + id + "_" + side, railPos, railSize, _plank, false);
+            }
+        }
+
+        /// <summary>Pocket park: grass slab (top 0.05) + concrete cross path + 3-6 trees + 1-2 benches.</summary>
+        private void BuildParkPocket(int idx, TownRect r)
+        {
+            string id = idx.ToString(CultureInfo.InvariantCulture);
+            const float top = 0.05f;
+            Slab(_pocketRoot, "PocketPark_" + id, r.CenterX, r.CenterZ, r.Width, r.Depth, top, LitGreen(), true);
+            // cross path: two concrete strips meeting at the centre, 1.5 cm proud of the grass
+            Box(_pocketRoot, "PocketPathEW_" + id, new Vector3(r.CenterX, top + 0.005f, r.CenterZ), new Vector3(r.Width - 0.6f, 0.03f, 1.5f), _sidewalk, false);
+            Box(_pocketRoot, "PocketPathNS_" + id, new Vector3(r.CenterX, top + 0.005f, r.CenterZ), new Vector3(1.5f, 0.03f, r.Depth - 0.6f), _sidewalk, false);
+            int trees = 3 + (idx % 4);
+            for (int t = 0; t < trees; t++)
+            {
+                int qx = (t & 1) == 0 ? -1 : 1;
+                int qz = (t & 2) == 0 ? -1 : 1;
+                float fx = 0.24f + 0.12f * ((t / 2) % 2);
+                float fz = 0.24f + 0.12f * ((t / 4) % 2);
+                float tx = r.CenterX + qx * r.Width * fx;
+                float tz = r.CenterZ + qz * r.Depth * fz;
+                Tree(new Vector3(tx, top, tz), 100 + idx * 8 + t, _pocketRoot);
+            }
+            int benches = 1 + (idx & 1);
+            for (int b = 0; b < benches; b++)
+            {
+                float bx = b == 0 ? r.CenterX - r.Width * 0.24f : r.CenterX + r.Width * 0.24f;
+                float bz = r.CenterZ + (b == 0 ? 1.35f : -1.35f);
+                Box(_pocketRoot, "PocketBenchSeat_" + id + "_" + b, new Vector3(bx, top + 0.44f, bz), new Vector3(1.8f, 0.10f, 0.52f), _plank, false);
+                Box(_pocketRoot, "PocketBenchBack_" + id + "_" + b, new Vector3(bx, top + 0.78f, bz + 0.24f), new Vector3(1.8f, 0.50f, 0.08f), _plank, false);
+                for (int l = -1; l <= 1; l += 2)
+                    Box(_pocketRoot, "PocketBenchLeg_" + id + "_" + b + "_" + l, new Vector3(bx + l * 0.74f, top + 0.22f, bz), new Vector3(0.10f, 0.44f, 0.46f), _iron, false);
+            }
         }
 
         // ------------------------------------------------------------------ buildings (dense plan: kit archetypes)

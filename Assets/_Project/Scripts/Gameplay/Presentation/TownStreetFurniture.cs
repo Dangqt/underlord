@@ -10,19 +10,26 @@ namespace Underlord.Gameplay
     /// Street-level dressing for the dense Ashford Grand Town plan (GrandTownLayout):
     ///   - street trees on both sides of every non-alley street (alternating sides, 16..21 m apart, 3 size variants);
     ///   - bushes, planters and hedge strips along the back edge of the sidewalks;
-    ///   - traffic signals (corner pole + 3-colour emissive head) and zebra crosswalks at every intersection of two
-    ///     streets with width >= 10 m (one unique intersection per crossing, legs clipped to road width - 2 m);
-    ///   - benches, fire hydrants, trash cans, US-style mailboxes and street-name poles on the sidewalks;
+    ///   - mast-arm traffic signals (corner mast pole, horizontal arm over the road, 3-light emissive head, pedestrian
+    ///     signal box, 2 masts per major intersection) and zebra crosswalks at every intersection of two streets with
+    ///     width >= 10 m, with white stop bars across the approach lanes, lane arrows on avenues / boulevards /
+    ///     highways, parking lane lines, kerb paint marks and manhole covers (all on the road top, clipped to asphalt);
+    ///   - readable street-name signs (post + crossbar + green blades with TextMesh, plus the crossing street's name);
+    ///   - benches, fire hydrants, trash cans, US-style mailboxes, parking meters, bollards, bus shelters, phone booths,
+    ///     newspaper-box clusters, stop signs on the minor approach of unequal crossings and wooden utility poles with
+    ///     sagging wire runs along the back edge of residential / industrial streets;
     ///   - primitive parked classic cars along the curb lane (body, cabin, glass band, 4 wheels, head/tail lights);
     ///   - a bounded number of low picket / iron fence runs at block corners.
     ///
     /// Everything is placed at world coordinates under the parent, deterministic from the layout and seed (local
-    /// Hash01, never UnityEngine.Random), built from primitives with materials cached by colour / emissive and
-    /// registered once in owned. Sidewalk props sit on the raised sidewalk top (y = 0.10) on sidewalk strips that
-    /// actually exist (the same cut rule GrandTownBuilder uses for its slabs); stripes / cars sit on the road top
-    /// (0.03 .. 0.045). Nothing is placed in places (plazas / park / water / pier), inside layout.buildings, inside
-    /// scheme lots, within 3 m of rework sites (authored shop fronts stay free) or on district gate pillars / arches.
-    /// Colliders only on solid props: car bodies, hydrants, bench seats, traffic-signal poles. No Light components,
+    /// Hash01, never UnityEngine.Random), built from primitives with materials cached by colour / surface / emissive
+    /// and registered once in owned (props carry procedural TownTextureLibrary surfaces: wood benches / fences /
+    /// poles, grass foliage, dirt bark, concrete planters / housings). Sidewalk props sit on the raised sidewalk top
+    /// (y = 0.10) on sidewalk strips that actually exist (the same cut rule GrandTownBuilder uses for its slabs);
+    /// stripes / markings / cars sit on the road top (0.03 .. 0.045). Nothing is placed in places (plazas / park /
+    /// water / pier), inside layout.buildings, inside scheme lots, within 3 m of rework sites (authored shop fronts
+    /// stay free) or on district gate pillars / arches. Colliders only on solid props: car bodies, hydrants, bench
+    /// seats, signal poles, street-name posts, bus-shelter posts, phone-booth base, utility poles. No Light components,
     /// no Update loops, no per-frame allocations.
     /// </summary>
     public static class TownStreetFurniture
@@ -33,6 +40,28 @@ namespace Underlord.Gameplay
         private const float StripeTopY = 0.045f;
         private const float ReworkClearance = 3.0f;
         private const int MaxFenceRuns = 30;
+
+        // Text: legacy TextMesh at fontSize 48 -> world cap height ~= characterSize * 4.8, average advance ~= 0.67 * height.
+        private const int TextFontSize = 48;
+        private const float TextLineFactor = 4.8f;
+        private const float TextAvgAdvance = 0.67f;
+        private const float NameTextCharSize = 0.06f;
+        private const float SmallTextCharSize = 0.05f;
+        private const float BusTextCharSize = 0.075f;
+        private const float PhoneTextCharSize = 0.045f;
+
+        // Bounded counts for the realistic-streetscape pass.
+        private const int MaxStopSigns = 26;
+        private const int MaxArrows = 64;
+        private const int MaxParkingMeters = 20;
+        private const int MaxUtilityPoles = 26;
+        private const int MaxBusStops = 4;
+        private const int MaxPhoneBooths = 3;
+        private const int MaxNewsClusters = 5;
+        private const int MaxBollards = 24;
+        private const int MaxParkingLineSides = 8;
+        private const int MaxManholes = 16;
+        private const int MaxNewsPerCluster = 4;
 
         private struct GateInfo
         {
@@ -46,8 +75,9 @@ namespace Underlord.Gameplay
             public List<Material> owned;
             public Shader lit, glow;
             public int seed;
+            public Font font;
 
-            public readonly Dictionary<int, Material> litCache = new Dictionary<int, Material>();
+            public readonly Dictionary<long, Material> litCache = new Dictionary<long, Material>();
             public readonly Dictionary<int, Material> glowCache = new Dictionary<int, Material>();
             public readonly List<GateInfo> gates = new List<GateInfo>();
 
@@ -56,14 +86,18 @@ namespace Underlord.Gameplay
             public List<Vector2>[] occ;
 
             public Material bark, leafA, leafB, leafC, bush, hedge, planterStone, wood, iron, picket;
-            public Material hydrantRed, trashDark, mailBlue, white, signGreen, housing, glass, tire;
+            public Material hydrantRed, trashDark, mailBlue, white, signGreen, housing, glass, tire, paintYellow;
+            public Color whiteText;
             public Material[] carBody;
             public Material sigRedOn, sigRedOff, sigAmberOff, sigGreenOn, sigGreenOff, headlight, taillight;
 
             public int interCount;
             public float[] interX, interZ, interHalfEW, interHalfNS;
+            public int[] interEwIdx, interNsIdx;
 
             public int trees, greenery, signals, crosswalkLegs, stripes, benches, hydrants, trashCans, mailboxes, namePoles, cars, fences, prims;
+            public int stopSigns, busStops, phoneBooths, newsBoxes, newsClusters, utilityPoles, wires, parkingMeters, bollards;
+            public int stopBars, arrows, parkingLines, curbMarks, manholes, textLabels;
         }
 
         // ------------------------------------------------------------------ entry point
@@ -87,6 +121,7 @@ namespace Underlord.Gameplay
             c.lit = lit;
             c.glow = glow;
             c.seed = seed;
+            c.font = LoadFont();
             int n = layout.streets.Count;
 
             GameObject rootGo = new GameObject("Grand_StreetFurniture");
@@ -104,9 +139,11 @@ namespace Underlord.Gameplay
 
             Transform signalsRoot = Group(c.root, "Signals", Vector3.zero, 0f);
             Transform crossRoot = Group(c.root, "Crosswalks", Vector3.zero, 0f);
+            Transform roadRoot = Group(c.root, "RoadMarkings", Vector3.zero, 0f);
             Transform treesRoot = Group(c.root, "Trees", Vector3.zero, 0f);
             Transform furnRoot = Group(c.root, "Furniture", Vector3.zero, 0f);
             Transform greenRoot = Group(c.root, "Greenery", Vector3.zero, 0f);
+            Transform propsRoot = Group(c.root, "StreetProps", Vector3.zero, 0f);
             Transform carsRoot = Group(c.root, "ParkedCars", Vector3.zero, 0f);
             Transform fenceRoot = Group(c.root, "Fences", Vector3.zero, 0f);
 
@@ -129,7 +166,15 @@ namespace Underlord.Gameplay
                 BuildGreenery(c, greenRoot, i);
             }
 
-            BuildCrosswalks(c, crossRoot);
+            BuildCrosswalks(c, crossRoot, roadRoot);
+            BuildRoadMarkings(c, roadRoot);
+            BuildUtilityPoles(c, propsRoot);
+            BuildParkingMeters(c, propsRoot);
+            BuildBusStops(c, propsRoot);
+            BuildPhoneBooths(c, propsRoot);
+            BuildNewsBoxes(c, propsRoot);
+            BuildStopSigns(c, propsRoot);
+            BuildBollards(c, propsRoot);
 
             for (int i = 0; i < n; i++)
             {
@@ -141,9 +186,24 @@ namespace Underlord.Gameplay
             BuildFences(c, fenceRoot);
 
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                "[TownStreetFurniture] built: {0} trees, {1} greenery, {2} signals, {3} crosswalk legs ({4} stripes), {5} benches, {6} hydrants, {7} trash cans, {8} mailboxes, {9} street-name poles, {10} parked cars, {11} fence runs, {12} primitives",
+                "[TownStreetFurniture] built: {0} trees, {1} greenery, {2} signals, {3} crosswalk legs ({4} stripes), {5} benches, {6} hydrants, {7} trash cans, {8} mailboxes, {9} street-name poles, {10} parked cars, {11} fence runs, {12} stop signs, {13} bus shelters, {14} phone booths, {15} news boxes ({16} clusters), {17} utility poles ({18} wires), {19} parking meters, {20} bollards, {21} stop bars, {22} arrows, {23} parking lines, {24} kerb marks, {25} manholes, {26} text labels, {27} primitives",
                 c.trees, c.greenery, c.signals, c.crosswalkLegs, c.stripes, c.benches, c.hydrants, c.trashCans,
-                c.mailboxes, c.namePoles, c.cars, c.fences, c.prims));
+                c.mailboxes, c.namePoles, c.cars, c.fences, c.stopSigns, c.busStops, c.phoneBooths, c.newsBoxes,
+                c.newsClusters, c.utilityPoles, c.wires, c.parkingMeters, c.bollards, c.stopBars, c.arrows,
+                c.parkingLines, c.curbMarks, c.manholes, c.textLabels, c.prims));
+        }
+
+        private static Font LoadFont()
+        {
+            Font f = null;
+            try { f = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); }
+            catch (Exception) { f = null; }
+            if (f == null)
+            {
+                try { f = Resources.GetBuiltinResource<Font>("Arial.ttf"); }
+                catch (Exception) { f = null; }
+            }
+            return f;
         }
 
         // ------------------------------------------------------------------ deterministic hash
@@ -170,10 +230,21 @@ namespace Underlord.Gameplay
 
         private static Material LitMat(Ctx c, Color col, float metal, float smooth)
         {
-            int key;
+            return LitMat(c, col, metal, smooth, TownSurface.Concrete, 0f);
+        }
+
+        /// <summary>Cached Lit material keyed by colour + smoothness + optional TownTextureLibrary surface (+ tiling).
+        /// tiling 0 = untextured (smooth paint / metal). Each material is created once and added to owned once.</summary>
+        private static Material LitMat(Ctx c, Color col, float metal, float smooth, TownSurface surface, float tiling)
+        {
+            int quantT = (tiling > 0f && !float.IsNaN(tiling)) ? Mathf.Clamp(Mathf.RoundToInt(tiling * 4f), 1, 15) : 0;
+            long key;
             unchecked
             {
-                key = (PackColor(col) << 8) | Mathf.Clamp(Mathf.RoundToInt(smooth * 9f), 0, 9);
+                key = ((long)PackColor(col) << 20)
+                    | ((long)Mathf.Clamp(Mathf.RoundToInt(smooth * 9f), 0, 9) << 16)
+                    | ((long)((int)surface & 0xF) << 12)
+                    | ((long)quantT << 8);
             }
             if (c.litCache.TryGetValue(key, out Material cached)) return cached;
             if (c.lit == null) return null;
@@ -183,6 +254,7 @@ namespace Underlord.Gameplay
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             else if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smooth);
+            if (quantT > 0) TownTextureLibrary.Apply(m, surface, tiling);
             if (c.owned != null) c.owned.Add(m);
             c.litCache[key] = m;
             return m;
@@ -208,24 +280,28 @@ namespace Underlord.Gameplay
 
         private static void InitMaterials(Ctx c)
         {
-            c.bark = LitMat(c, new Color(0.30f, 0.21f, 0.14f), 0.02f, 0.16f);
-            c.leafA = LitMat(c, new Color(0.16f, 0.38f, 0.17f), 0.02f, 0.20f);
-            c.leafB = LitMat(c, new Color(0.22f, 0.44f, 0.18f), 0.02f, 0.22f);
-            c.leafC = LitMat(c, new Color(0.32f, 0.46f, 0.16f), 0.02f, 0.22f);
-            c.bush = LitMat(c, new Color(0.18f, 0.36f, 0.18f), 0.02f, 0.20f);
-            c.hedge = LitMat(c, new Color(0.13f, 0.30f, 0.15f), 0.02f, 0.18f);
-            c.planterStone = LitMat(c, new Color(0.52f, 0.50f, 0.45f), 0.05f, 0.25f);
-            c.wood = LitMat(c, new Color(0.42f, 0.27f, 0.15f), 0.04f, 0.38f);
+            // Textured props (TownTextureLibrary): bark = tinted dirt, foliage = grass, stone / housings = concrete,
+            // benches / fences / utility poles / mailbox posts / pickets = wood. Iron frames and car paint stay smooth.
+            c.bark = LitMat(c, new Color(0.30f, 0.21f, 0.14f), 0.02f, 0.16f, TownSurface.Dirt, 1.5f);
+            c.leafA = LitMat(c, new Color(0.16f, 0.38f, 0.17f), 0.02f, 0.20f, TownSurface.Grass, 2f);
+            c.leafB = LitMat(c, new Color(0.22f, 0.44f, 0.18f), 0.02f, 0.22f, TownSurface.Grass, 2f);
+            c.leafC = LitMat(c, new Color(0.32f, 0.46f, 0.16f), 0.02f, 0.22f, TownSurface.Grass, 2f);
+            c.bush = LitMat(c, new Color(0.18f, 0.36f, 0.18f), 0.02f, 0.20f, TownSurface.Grass, 2f);
+            c.hedge = LitMat(c, new Color(0.13f, 0.30f, 0.15f), 0.02f, 0.18f, TownSurface.Grass, 2f);
+            c.planterStone = LitMat(c, new Color(0.52f, 0.50f, 0.45f), 0.05f, 0.25f, TownSurface.Concrete, 1f);
+            c.wood = LitMat(c, new Color(0.42f, 0.27f, 0.15f), 0.04f, 0.38f, TownSurface.Wood, 2f);
             c.iron = LitMat(c, new Color(0.10f, 0.11f, 0.12f), 0.65f, 0.42f);
-            c.picket = LitMat(c, new Color(0.86f, 0.84f, 0.78f), 0.02f, 0.25f);
+            c.picket = LitMat(c, new Color(0.86f, 0.84f, 0.78f), 0.02f, 0.25f, TownSurface.Wood, 2f);
             c.hydrantRed = LitMat(c, new Color(0.74f, 0.12f, 0.10f), 0.20f, 0.45f);
             c.trashDark = LitMat(c, new Color(0.13f, 0.15f, 0.14f), 0.35f, 0.40f);
             c.mailBlue = LitMat(c, new Color(0.10f, 0.25f, 0.58f), 0.25f, 0.48f);
             c.white = LitMat(c, new Color(0.90f, 0.90f, 0.88f), 0.00f, 0.20f);
+            c.paintYellow = LitMat(c, new Color(0.92f, 0.74f, 0.16f), 0.00f, 0.25f);
             c.signGreen = LitMat(c, new Color(0.08f, 0.33f, 0.20f), 0.05f, 0.30f);
-            c.housing = LitMat(c, new Color(0.10f, 0.11f, 0.10f), 0.30f, 0.35f);
+            c.housing = LitMat(c, new Color(0.10f, 0.11f, 0.10f), 0.30f, 0.35f, TownSurface.Concrete, 1f);
             c.glass = LitMat(c, new Color(0.10f, 0.16f, 0.20f), 0.30f, 0.90f);
             c.tire = LitMat(c, new Color(0.06f, 0.06f, 0.07f), 0.00f, 0.15f);
+            c.whiteText = new Color(0.96f, 0.94f, 0.86f, 1f);
 
             c.carBody = new Material[6];
             c.carBody[0] = LitMat(c, new Color(0.45f, 0.12f, 0.13f), 0.35f, 0.72f); // maroon
@@ -274,6 +350,8 @@ namespace Underlord.Gameplay
             c.interZ = new float[cap];
             c.interHalfEW = new float[cap];
             c.interHalfNS = new float[cap];
+            c.interEwIdx = new int[cap];
+            c.interNsIdx = new int[cap];
             for (int i = 0; i < st.Count; i++)
             {
                 StreetSpec e = st[i];
@@ -290,8 +368,8 @@ namespace Underlord.Gameplay
                     {
                         if (Mathf.Abs(c.interX[k] - ix) < 3f && Mathf.Abs(c.interZ[k] - iz) < 3f)
                         {
-                            if (e.width * 0.5f > c.interHalfEW[k]) c.interHalfEW[k] = e.width * 0.5f;
-                            if (n.width * 0.5f > c.interHalfNS[k]) c.interHalfNS[k] = n.width * 0.5f;
+                            if (e.width * 0.5f > c.interHalfEW[k]) { c.interHalfEW[k] = e.width * 0.5f; c.interEwIdx[k] = i; }
+                            if (n.width * 0.5f > c.interHalfNS[k]) { c.interHalfNS[k] = n.width * 0.5f; c.interNsIdx[k] = j; }
                             dup = true;
                             break;
                         }
@@ -311,6 +389,8 @@ namespace Underlord.Gameplay
                     c.interZ[c.interCount] = iz;
                     c.interHalfEW[c.interCount] = e.width * 0.5f;
                     c.interHalfNS[c.interCount] = n.width * 0.5f;
+                    c.interEwIdx[c.interCount] = i;
+                    c.interNsIdx[c.interCount] = j;
                     c.interCount++;
                 }
             }
@@ -486,6 +566,33 @@ namespace Underlord.Gameplay
             else { x = s.centerCoord + across; z = along; }
         }
 
+        /// <summary>Candidate spot on the raised sidewalk band of street si at (along, bandPos from the kerb):
+        /// inside the street span, outside every crossing cut by cutPad, allowed for a prop of the given radius and
+        /// free in the along-track occupancy table for a footprint of half-width halfOcc (gap to neighbours).</summary>
+        private static bool SidewalkSpot(Ctx c, int si, int side, float along, float bandPos, float cutPad,
+            float radius, float halfOcc, float gap, out float x, out float z)
+        {
+            x = 0f; z = 0f;
+            if (si < 0 || si >= c.L.streets.Count) return false;
+            StreetSpec s = c.L.streets[si];
+            if (s.kind == StreetKind.Alley) return false;
+            float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
+            float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
+            if (along < a0 + 0.7f || along > a1 - 0.7f) return false;
+            if (bandPos < 0.25f || bandPos > SidewalkWidth - 0.18f) return false;
+            StreetPoint(s, along, side, s.width * 0.5f + bandPos, out x, out z);
+            if (InCrossingCut(s, along, cutPad, c.L.streets)) { x = 0f; z = 0f; return false; }
+            if (!SpotAllowed(c, x, z, radius)) { x = 0f; z = 0f; return false; }
+            if (!OccFree(c, si, side, along, halfOcc, gap)) { x = 0f; z = 0f; return false; }
+            return true;
+        }
+
+        /// <summary>Group yaw that makes local +Z point from the sidewalk toward the road.</summary>
+        private static float FacingYaw(float alongYaw, int side)
+        {
+            return alongYaw + (side > 0 ? 180f : 0f);
+        }
+
         /// <summary>Mirrors GrandTownBuilder.BuildLamps / BuildStreetSign so trees and street furniture do not
         /// grow into the builder's lamp posts and street-name signs.</summary>
         private static void SeedBuilderOccupancy(Ctx c, StreetSpec s, int si)
@@ -514,14 +621,112 @@ namespace Underlord.Gameplay
             }
         }
 
-        // ------------------------------------------------------------------ traffic signals
+        // ------------------------------------------------------------------ text (legacy TextMesh)
+
+        private static float EstimateTextWidth(string text, float charSize)
+        {
+            int n = string.IsNullOrEmpty(text) ? 0 : text.Length;
+            return n * charSize * TextLineFactor * TextAvgAdvance;
+        }
+
+        private static float FitScaleX(string text, float innerWidth, float charSize)
+        {
+            float est = EstimateTextWidth(text, charSize);
+            if (est <= innerWidth || est <= 0.0001f) return 1f;
+            return innerWidth / est;
+        }
+
+        private static float PlateWidthFor(string text)
+        {
+            int n = string.IsNullOrEmpty(text) ? 0 : text.Length;
+            return Mathf.Clamp(0.42f + 0.185f * n, 0.9f, 2.2f);
+        }
+
+        /// <summary>World-space legacy TextMesh label (built-in LegacyRuntime font). Reads from its local -Z side.
+        /// fitX condenses long names horizontally so they stay inside their plate. Null font -> no label built.</summary>
+        private static readonly Color TextCream = new Color(0.96f, 0.94f, 0.86f, 1f);
+
+        private static TextMesh Label(Ctx c, Transform parent, string name, string text, float x, float y, float z,
+            float yaw, float charSize, float fitX)
+        {
+            if (c.font == null || string.IsNullOrEmpty(text)) return null;
+            GameObject go = new GameObject(name);
+            Transform t = go.transform;
+            t.SetParent(parent, false);
+            t.localPosition = new Vector3(x, y, z);
+            t.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            t.localScale = new Vector3(fitX, 1f, 1f);
+            TextMesh tm = go.AddComponent<TextMesh>();
+            tm.font = c.font;
+            tm.text = text;
+            tm.fontSize = TextFontSize;
+            tm.characterSize = charSize;
+            tm.anchor = TextAnchor.MiddleCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.richText = false;
+            tm.color = c.whiteText;
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            if (mr != null) mr.sharedMaterial = c.font.material;
+            c.textLabels++;
+            return tm;
+        }
+
+        /// <summary>Two-sided green street-name blade (border + face + condensed TextMesh on both sides) centred
+        /// on local (0, y, 0). axis = 0: plate spans local X, faces +-Z (toward the road / lots); axis = 1: spans
+        /// local Z, faces +-X (readable walking along the street).</summary>
+        private static void NameBlade(Ctx c, Transform parent, string text, float y, int axis, float plateW)
+        {
+            float border = plateW + 0.08f;
+            float inner = plateW - 0.10f;
+            float fit = FitScaleX(text, inner, NameTextCharSize);
+            if (axis == 0)
+            {
+                Box(c, parent, "PlateBorder", 0f, y, 0f, border, 0.30f, 0.05f, c.white);
+                Box(c, parent, "PlateFace", 0f, y, 0f, plateW, 0.22f, 0.06f, c.signGreen);
+                Label(c, parent, "NameText", text, 0f, y, 0.035f, 0f, NameTextCharSize, fit);
+                Label(c, parent, "NameTextBack", text, 0f, y, -0.035f, 180f, NameTextCharSize, fit);
+            }
+            else
+            {
+                Box(c, parent, "PlateBorderX", 0f, y, 0f, 0.05f, 0.30f, border, c.white);
+                Box(c, parent, "PlateFaceX", 0f, y, 0f, 0.06f, 0.22f, plateW, c.signGreen);
+                Label(c, parent, "NameTextX", text, 0.035f, y, 0f, -90f, NameTextCharSize, fit);
+                Label(c, parent, "NameTextXBack", text, -0.035f, y, 0f, 90f, NameTextCharSize, fit);
+            }
+        }
+
+        private static string UpperName(StreetSpec s)
+        {
+            if (s == null) return null;
+            if (!string.IsNullOrEmpty(s.name)) return s.name.ToUpperInvariant();
+            return s.kind.ToString().ToUpperInvariant();
+        }
+
+        /// <summary>Nearest perpendicular non-alley street crossing street s within maxAlong metres of the pole.</summary>
+        private static StreetSpec NearestCrossStreet(Ctx c, StreetSpec s, float along, float maxAlong)
+        {
+            StreetSpec best = null;
+            float bestD = maxAlong;
+            for (int i = 0; i < c.L.streets.Count; i++)
+            {
+                StreetSpec o = c.L.streets[i];
+                if (ReferenceEquals(o, s) || o.eastWest == s.eastWest || o.kind == StreetKind.Alley) continue;
+                if (string.IsNullOrEmpty(o.name)) continue;
+                if (!s.rect.Overlaps(o.rect, 0.01f)) continue;
+                float d = Mathf.Abs(o.centerCoord - along);
+                if (d <= bestD) { bestD = d; best = o; }
+            }
+            return best;
+        }
+
+        // ------------------------------------------------------------------ traffic signals (mast arms)
 
         private static bool SignalSpotFree(Ctx c, float x, float z, out int si, out int side, out float along)
         {
             if (!OnSidewalk(x, z, 0.35f, c.L.streets, out si, out side, out along, out float bandPos)) return false;
             if (bandPos < 0.5f || bandPos > 1.5f) return false;
             if (!SpotAllowed(c, x, z, 0.35f)) return false;
-            if (!OccFree(c, si, side, along, 0.42f, 0.2f)) return false;
+            if (!OccFree(c, si, side, along, 0.45f, 0.2f)) return false;
             return true;
         }
 
@@ -531,42 +736,78 @@ namespace Underlord.Gameplay
             {
                 float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
                 bool nsGreen = (k & 1) == 0;
-                for (int ci = 0; ci < 4; ci++)
+                int sx0 = (k & 1) == 0 ? 1 : -1;
+                int sz0 = (k & 2) == 0 ? 1 : -1;
+                // Two masts per intersection on opposite corners: mast 1 prefers the EW street's sidewalk at
+                // (sx0, sz0) with its arm over the EW road, mast 2 the opposite corner on the NS street's sidewalk
+                // with its arm over the NS road; the remaining corners are fallbacks when a corner is blocked.
+                for (int m = 0; m < 2; m++)
                 {
-                    int sx = (ci & 1) == 0 ? 1 : -1;
-                    int sz = (ci & 2) == 0 ? 1 : -1;
-                    float px = 0f, pz = 0f;
-                    bool ok = false;
-                    int osi = -1, oside = 0;
-                    float oalong = 0f;
-                    // Candidate A: corner on the east-west street's sidewalk just past the crossing zone.
-                    float ax = ix + sx * (hN + SidewalkWidth + 0.8f);
-                    float az = iz + sz * (hE + 1.0f);
-                    if (SignalSpotFree(c, ax, az, out osi, out oside, out oalong)) { px = ax; pz = az; ok = true; }
-                    else
+                    int sxA = m == 0 ? sx0 : -sx0;
+                    int szA = m == 0 ? sz0 : -sz0;
+                    bool built = false;
+                    for (int cand = 0; cand < 8 && !built; cand++)
                     {
-                        // Candidate B: corner on the north-south street's sidewalk just past the crossing zone.
-                        float bx = ix + sx * (hN + 1.0f);
-                        float bz = iz + sz * (hE + SidewalkWidth + 0.8f);
-                        if (SignalSpotFree(c, bx, bz, out osi, out oside, out oalong)) { px = bx; pz = bz; ok = true; }
+                        int corner = cand >> 1;                       // 0: preferred, 1: opposite, 2/3: remaining two
+                        bool ewStreet = ((cand & 1) == (m == 0 ? 0 : 1));
+                        int sx = (corner & 1) == 0 ? sxA : -sxA;
+                        int sz = (corner & 2) == 0 ? szA : -szA;
+                        if (TryBuildMast(c, root, ix, iz, hE, hN, sx, sz, ewStreet, nsGreen)) built = true;
                     }
-                    if (!ok) continue;
-
-                    bool showGreen = (sx > 0) == nsGreen;
-                    float yaw = Mathf.Atan2(ix - px, iz - pz) * Mathf.Rad2Deg;
-                    Transform g = Group(root, "Signal_" + c.signals, new Vector3(px, SidewalkTopY, pz), yaw);
-                    Cyl(c, g, "Pole", 0f, 0f, 0f, 0.16f, 4.10f, c.iron, true);
-                    Box(c, g, "Head", 0f, 3.74f, 0.10f, 0.40f, 1.10f, 0.30f, c.housing);
-                    Sph(c, g, "LensRed", 0f, 4.06f, 0.265f, 0.24f, 0.24f, 0.10f, showGreen ? c.sigRedOff : c.sigRedOn);
-                    Sph(c, g, "LensAmber", 0f, 3.74f, 0.265f, 0.24f, 0.24f, 0.10f, c.sigAmberOff);
-                    Sph(c, g, "LensGreen", 0f, 3.42f, 0.265f, 0.24f, 0.24f, 0.10f, showGreen ? c.sigGreenOn : c.sigGreenOff);
-                    AddOcc(c, osi, oside, oalong, 0.42f);
-                    c.signals++;
                 }
             }
         }
 
-        // ------------------------------------------------------------------ crosswalks
+        /// <summary>One mast-arm signal: corner pole, horizontal arm reaching over the road the pole's sidewalk
+        /// belongs to, a 3-lens head hanging over the inner lane of the pole's side facing that traffic, and a
+        /// pedestrian signal box facing across the road. World-aligned group (yaw 0).</summary>
+        private static bool TryBuildMast(Ctx c, Transform root, float ix, float iz, float hE, float hN,
+            int sx, int sz, bool ewStreet, bool nsGreen)
+        {
+            float px, pz;
+            if (ewStreet) { px = ix + sx * (hN + SidewalkWidth + 0.8f); pz = iz + sz * (hE + 1.0f); }
+            else { px = ix + sx * (hN + 1.0f); pz = iz + sz * (hE + SidewalkWidth + 0.8f); }
+            if (!SignalSpotFree(c, px, pz, out int si, out int side, out float along)) return false;
+
+            bool showGreen = (sx > 0) == nsGreen;
+            Transform g = Group(root, "Signal_" + c.signals, new Vector3(px, SidewalkTopY, pz), 0f);
+            Cyl(c, g, "Pole", 0f, 0f, 0f, 0.24f, 5.75f, c.iron, true);
+            Cyl(c, g, "PoleBase", 0f, 0f, 0f, 0.42f, 0.30f, c.housing);
+            float half = ewStreet ? hE : hN;              // half width of the road the arm reaches over
+            float reach = 1.0f + half * 0.78f;            // pole -> head: lands over the inner lane of the pole's side
+            float ax = ewStreet ? 0f : -sx;               // direction toward the road centre (X for NS streets)
+            float az = ewStreet ? -sz : 0f;               // direction toward the road centre (Z for EW streets)
+            float hx = ax * (reach - 0.15f), hz = az * (reach - 0.15f);
+            if (ewStreet)
+            {
+                Box(c, g, "MastArm", ax * reach * 0.5f, 5.50f, az * reach * 0.5f, 0.15f, 0.15f, reach, c.iron);
+                Box(c, g, "Bracket", hx, 5.44f, hz, 0.09f, 0.14f, 0.09f, c.iron);
+                Box(c, g, "Head", hx, 4.84f, hz, 0.30f, 1.08f, 0.42f, c.housing);
+                float lx = hx + sz * 0.18f;
+                Sph(c, g, "LensRed", lx, 5.16f, hz, 0.10f, 0.24f, 0.24f, showGreen ? c.sigRedOff : c.sigRedOn);
+                Sph(c, g, "LensAmber", lx, 4.84f, hz, 0.10f, 0.24f, 0.24f, c.sigAmberOff);
+                Sph(c, g, "LensGreen", lx, 4.52f, hz, 0.10f, 0.24f, 0.24f, showGreen ? c.sigGreenOn : c.sigGreenOff);
+                Box(c, g, "PedBox", 0f, 2.75f, -sz * 0.20f, 0.36f, 0.38f, 0.20f, c.housing);
+                Box(c, g, "PedLens", 0f, 2.75f, -sz * 0.31f, 0.24f, 0.24f, 0.03f, showGreen ? c.sigRedOn : c.sigGreenOn);
+            }
+            else
+            {
+                Box(c, g, "MastArm", ax * reach * 0.5f, 5.50f, az * reach * 0.5f, reach, 0.15f, 0.15f, c.iron);
+                Box(c, g, "Bracket", hx, 5.44f, hz, 0.09f, 0.14f, 0.09f, c.iron);
+                Box(c, g, "Head", hx, 4.84f, hz, 0.42f, 1.08f, 0.30f, c.housing);
+                float lz = hz - sx * 0.18f;   // high-x side traffic travels +Z (approaches from -Z): face normal -sx
+                Sph(c, g, "LensRed", hx, 5.16f, lz, 0.24f, 0.24f, 0.10f, showGreen ? c.sigRedOff : c.sigRedOn);
+                Sph(c, g, "LensAmber", hx, 4.84f, lz, 0.24f, 0.24f, 0.10f, c.sigAmberOff);
+                Sph(c, g, "LensGreen", hx, 4.52f, lz, 0.24f, 0.24f, 0.10f, showGreen ? c.sigGreenOn : c.sigGreenOff);
+                Box(c, g, "PedBox", -sx * 0.20f, 2.75f, 0f, 0.20f, 0.38f, 0.36f, c.housing);
+                Box(c, g, "PedLens", -sx * 0.31f, 2.75f, 0f, 0.03f, 0.24f, 0.24f, showGreen ? c.sigRedOn : c.sigGreenOn);
+            }
+            AddOcc(c, si, side, along, 0.45f);
+            c.signals++;
+            return true;
+        }
+
+        // ------------------------------------------------------------------ crosswalks + stop bars
 
         private static bool StripeBlocked(Ctx c, float minX, float minZ, float maxX, float maxZ)
         {
@@ -590,7 +831,39 @@ namespace Underlord.Gameplay
             return false;
         }
 
-        private static void CrosswalkAcrossNS(Ctx c, Transform root, float ix, float cz)
+        /// <summary>White stop bar across the approach lane of a crosswalk that crosses the NS street at cz
+        /// (zSide = +1: crosswalk on the +Z side of the intersection; traffic comes from +Z travelling -Z and keeps
+        /// right, i.e. the -X half; zSide = -1: traffic from -Z travels +Z on the +X half).</summary>
+        private static void StopBarNS(Ctx c, Transform roadRoot, StreetSpec hit, float ix, float cz, int zSide)
+        {
+            float hb = hit.width * 0.5f;
+            if (hb < 2.5f) return;
+            float zBar = cz + zSide * 1.25f;
+            float w = hb - 0.6f;
+            float xc = ix - zSide * hb * 0.5f;
+            if (xc - w * 0.5f < hit.rect.minX + 0.15f || xc + w * 0.5f > hit.rect.maxX - 0.15f) return;
+            if (zBar - 0.225f < hit.rect.minZ + 0.15f || zBar + 0.225f > hit.rect.maxZ - 0.15f) return;
+            if (StripeBlocked(c, xc - w * 0.5f, zBar - 0.225f, xc + w * 0.5f, zBar + 0.225f)) return;
+            Box(c, roadRoot, "StopBar", xc, RoadTopY, zBar, w, 0.03f, 0.45f, c.white);
+            c.stopBars++;
+        }
+
+        /// <summary>White stop bar across the approach lane of a crosswalk that crosses the EW street at cx.</summary>
+        private static void StopBarEW(Ctx c, Transform roadRoot, StreetSpec hit, float iz, float cx, int xSide)
+        {
+            float hb = hit.width * 0.5f;
+            if (hb < 2.5f) return;
+            float xBar = cx + xSide * 1.25f;
+            float w = hb - 0.6f;
+            float zc = iz + xSide * hb * 0.5f;
+            if (zc - w * 0.5f < hit.rect.minZ + 0.15f || zc + w * 0.5f > hit.rect.maxZ - 0.15f) return;
+            if (xBar - 0.225f < hit.rect.minX + 0.15f || xBar + 0.225f > hit.rect.maxX - 0.15f) return;
+            if (StripeBlocked(c, xBar - 0.225f, zc - w * 0.5f, xBar + 0.225f, zc + w * 0.5f)) return;
+            Box(c, roadRoot, "StopBar", xBar, RoadTopY, zc, 0.45f, 0.03f, w, c.white);
+            c.stopBars++;
+        }
+
+        private static void CrosswalkAcrossNS(Ctx c, Transform root, Transform roadRoot, float ix, float iz, float cz)
         {
             List<StreetSpec> streets = c.L.streets;
             StreetSpec hit = null;
@@ -617,10 +890,14 @@ namespace Underlord.Gameplay
                 c.stripes++;
                 any = true;
             }
-            if (any) c.crosswalkLegs++;
+            if (any)
+            {
+                c.crosswalkLegs++;
+                StopBarNS(c, roadRoot, hit, ix, cz, cz >= iz ? 1 : -1);
+            }
         }
 
-        private static void CrosswalkAcrossEW(Ctx c, Transform root, float cx, float iz)
+        private static void CrosswalkAcrossEW(Ctx c, Transform root, Transform roadRoot, float ix, float iz, float cx)
         {
             List<StreetSpec> streets = c.L.streets;
             StreetSpec hit = null;
@@ -647,19 +924,161 @@ namespace Underlord.Gameplay
                 c.stripes++;
                 any = true;
             }
-            if (any) c.crosswalkLegs++;
+            if (any)
+            {
+                c.crosswalkLegs++;
+                StopBarEW(c, roadRoot, hit, iz, cx, cx >= ix ? 1 : -1);
+            }
         }
 
-        private static void BuildCrosswalks(Ctx c, Transform root)
+        private static void BuildCrosswalks(Ctx c, Transform root, Transform roadRoot)
         {
             for (int k = 0; k < c.interCount; k++)
             {
                 float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
                 for (int sgn = -1; sgn <= 1; sgn += 2)
                 {
-                    CrosswalkAcrossNS(c, root, ix, iz + sgn * (hE + 1.3f));
-                    CrosswalkAcrossEW(c, root, ix + sgn * (hN + 1.3f), iz);
+                    CrosswalkAcrossNS(c, root, roadRoot, ix, iz, iz + sgn * (hE + 1.3f));
+                    CrosswalkAcrossEW(c, root, roadRoot, ix, iz, ix + sgn * (hN + 1.3f));
                 }
+            }
+        }
+
+        // ------------------------------------------------------------------ lane arrows, parking lines, manholes
+
+        private static void ArrowPoint(float baseYaw, float lx, float lz, out float rotX, out float rotZ)
+        {
+            float rad = baseYaw * Mathf.Deg2Rad;
+            float cs = Mathf.Cos(rad), sn = Mathf.Sin(rad);
+            rotX = lx * cs + lz * sn;
+            rotZ = -lx * sn + lz * cs;
+        }
+
+        /// <summary>Small white lane arrow (shaft + two chevron head boxes) on the road top, pointing along
+        /// dirSign * street axis, clipped to the street's asphalt rect.</summary>
+        private static bool TryArrow(Ctx c, Transform root, StreetSpec s, float along, float acrossAbs, float dirSign)
+        {
+            if (c.arrows >= MaxArrows) return false;
+            float x0 = s.eastWest ? along : acrossAbs;
+            float z0 = s.eastWest ? acrossAbs : along;
+            float dx = s.eastWest ? dirSign : 0f, dz = s.eastWest ? 0f : dirSign;
+            float baseYaw = Mathf.Atan2(dx, dz) * Mathf.Rad2Deg;
+            // AABB half extents: 1.10 along the travel axis, 0.55 across.
+            float ehx = s.eastWest ? 1.10f : 0.55f;
+            float ehz = s.eastWest ? 0.55f : 1.10f;
+            if (x0 - ehx < s.rect.minX + 0.15f || x0 + ehx > s.rect.maxX - 0.15f) return false;
+            if (z0 - ehz < s.rect.minZ + 0.15f || z0 + ehz > s.rect.maxZ - 0.15f) return false;
+            if (StripeBlocked(c, x0 - ehx, z0 - ehz, x0 + ehx, z0 + ehz)) return false;
+            float y = RoadTopY;
+            ArrowPoint(baseYaw, 0f, -0.30f, out float rx, out float rz);
+            Prim(c, PrimitiveType.Cube, root, "ArrowShaft", new Vector3(x0 + rx, y, z0 + rz), new Vector3(0.18f, 0.03f, 1.90f), c.white, false, new Vector3(0f, baseYaw, 0f));
+            ArrowPoint(baseYaw, 0.225f, 0.685f, out rx, out rz);
+            Prim(c, PrimitiveType.Cube, root, "ArrowHeadR", new Vector3(x0 + rx, y, z0 + rz), new Vector3(0.15f, 0.03f, 0.80f), c.white, false, new Vector3(0f, baseYaw - 40f, 0f));
+            ArrowPoint(baseYaw, -0.225f, 0.685f, out rx, out rz);
+            Prim(c, PrimitiveType.Cube, root, "ArrowHeadL", new Vector3(x0 + rx, y, z0 + rz), new Vector3(0.15f, 0.03f, 0.80f), c.white, false, new Vector3(0f, baseYaw + 40f, 0f));
+            c.arrows++;
+            return true;
+        }
+
+        private static bool LaneArrowStreet(StreetSpec s)
+        {
+            if (s.width < 12f) return false;
+            return s.kind == StreetKind.Avenue || s.kind == StreetKind.Boulevard || s.kind == StreetKind.Highway;
+        }
+
+        private static void BuildRoadMarkings(Ctx c, Transform root)
+        {
+            List<StreetSpec> streets = c.L.streets;
+
+            // Lane direction arrows on avenues / boulevards / highways near intersections (one per approach lane).
+            for (int k = 0; k < c.interCount && c.arrows < MaxArrows; k++)
+            {
+                float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
+                int ewIdx = c.interEwIdx[k], nsIdx = c.interNsIdx[k];
+                if (ewIdx >= 0 && ewIdx < streets.Count)
+                {
+                    StreetSpec s = streets[ewIdx];
+                    if (LaneArrowStreet(s) && c.arrows < MaxArrows)
+                    {
+                        float half = s.width * 0.5f;
+                        float d = hN + 1.3f + 1.25f + 4.0f;           // crosswalk + stop bar + arrow run-in
+                        TryArrow(c, root, s, ix - d, iz - half * 0.5f, 1f);   // +X-bound lane (low side)
+                        TryArrow(c, root, s, ix + d, iz + half * 0.5f, -1f);  // -X-bound lane (high side)
+                    }
+                }
+                if (nsIdx >= 0 && nsIdx < streets.Count)
+                {
+                    StreetSpec s = streets[nsIdx];
+                    if (LaneArrowStreet(s) && c.arrows < MaxArrows)
+                    {
+                        float half = s.width * 0.5f;
+                        float d = hE + 1.3f + 1.25f + 4.0f;
+                        TryArrow(c, root, s, iz - d, ix + half * 0.5f, 1f);   // +Z-bound lane (high x side, approaches from -Z)
+                        TryArrow(c, root, s, iz + d, ix - half * 0.5f, -1f);  // -Z-bound lane (low x side, approaches from +Z)
+                    }
+                }
+            }
+
+            // Parking lane lines + a kerb paint mark on a few avenue / street blocks.
+            int sides = 0;
+            for (int i = 0; i < streets.Count && sides < MaxParkingLineSides; i++)
+            {
+                StreetSpec s = streets[i];
+                if (s.kind == StreetKind.Alley || s.width < 12f) continue;
+                if (s.kind != StreetKind.Avenue && s.kind != StreetKind.Street && s.kind != StreetKind.Boulevard) continue;
+                float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
+                float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
+                if (a1 - a0 < 60f) continue;
+                int side = ((i & 1) == 0) ? 1 : -1;
+                int salt = 12000 + i * 167;
+                float start = a0 + 16f + Hash01(salt, 1, c.seed) * 14f;
+                float half = s.width * 0.5f;
+                float acrossLine = side * (half - 2.15f);
+                float acrossKerb = side * (half - 0.20f);
+                int laid = 0;
+                for (int seg = 0; seg < 4; seg++)
+                {
+                    float along = start + seg * 6.6f;
+                    if (along - 2.75f < a0 + 0.3f || along + 2.75f > a1 - 0.3f) continue;
+                    if (InCrossingCut(s, along, 6.5f, streets)) continue;
+                    float x, z;
+                    if (s.eastWest) { x = along; z = s.centerCoord + acrossLine; }
+                    else { x = s.centerCoord + acrossLine; z = along; }
+                    float hx = s.eastWest ? 2.75f : 0.05f, hz = s.eastWest ? 0.05f : 2.75f;
+                    if (StripeBlocked(c, x - hx, z - hz, x + hx, z + hz)) continue;
+                    if (s.eastWest) Box(c, root, "ParkingLine", x, RoadTopY, z, 5.5f, 0.03f, 0.10f, c.white);
+                    else Box(c, root, "ParkingLine", x, RoadTopY, z, 0.10f, 0.03f, 5.5f, c.white);
+                    c.parkingLines++;
+                    laid++;
+                }
+                if (laid == 0) continue;
+                sides++;
+                // Kerb paint (no-parking yellow) just ahead of the block start.
+                float kAlong = start - 4.2f;
+                if (kAlong - 1.1f >= a0 + 0.3f && kAlong + 1.1f <= a1 - 0.3f && !InCrossingCut(s, kAlong, 3.2f, streets))
+                {
+                    float x, z;
+                    if (s.eastWest) { x = kAlong; z = s.centerCoord + acrossKerb; }
+                    else { x = s.centerCoord + acrossKerb; z = kAlong; }
+                    float hx = s.eastWest ? 1.1f : 0.11f, hz = s.eastWest ? 0.11f : 1.1f;
+                    if (!StripeBlocked(c, x - hx, z - hz, x + hx, z + hz))
+                    {
+                        if (s.eastWest) Box(c, root, "KerbPaint", x, RoadTopY, z, 2.2f, 0.03f, 0.22f, c.paintYellow);
+                        else Box(c, root, "KerbPaint", x, RoadTopY, z, 0.22f, 0.03f, 2.2f, c.paintYellow);
+                        c.curbMarks++;
+                    }
+                }
+            }
+
+            // Manhole covers in intersection boxes (flat cast-iron discs, on the road top).
+            for (int k = 0; k < c.interCount && c.manholes < MaxManholes; k += 2)
+            {
+                float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
+                float x = ix + 1.2f, z = iz - 1.0f;
+                if (Mathf.Abs(x - ix) > hN - 0.6f || Mathf.Abs(z - iz) > hE - 0.6f) continue;
+                if (StripeBlocked(c, x - 0.45f, z - 0.45f, x + 0.45f, z + 0.45f)) continue;
+                Prim(c, PrimitiveType.Cylinder, root, "Manhole", new Vector3(x, RoadTopY + 0.01f, z), new Vector3(0.80f, 0.01f, 0.80f), c.iron, false, Vector3.zero);
+                c.manholes++;
             }
         }
 
@@ -751,7 +1170,7 @@ namespace Underlord.Gameplay
                 int type = r < 0.24f ? 0 : (r < 0.42f ? 1 : (r < 0.66f ? 2 : (r < 0.80f ? 3 : 4)));
                 float half, rad;
                 if (type == 0) { half = 1.05f; rad = 0.65f; }        // bench
-                else if (type == 4) { half = 0.70f; rad = 0.50f; }   // street-name pole
+                else if (type == 4) { half = 0.80f; rad = 0.60f; }   // street-name sign pole
                 else { half = 0.38f; rad = 0.35f; }                  // hydrant / trash can / mailbox
                 if (!SpotAllowed(c, x, z, rad)) continue;
                 if (!OccFree(c, si, side, p, half, 0.45f)) continue;
@@ -785,7 +1204,7 @@ namespace Underlord.Gameplay
                 else if (type == 3)
                 {
                     Transform g = Group(root, "Mailbox_" + c.mailboxes, new Vector3(x, SidewalkTopY, z), alongYaw + propYaw);
-                    Box(c, g, "Post", 0f, 0.55f, 0f, 0.14f, 1.10f, 0.14f, c.iron);
+                    Box(c, g, "Post", 0f, 0.55f, 0f, 0.14f, 1.10f, 0.14f, c.wood);
                     Box(c, g, "Box", 0f, 1.27f, 0f, 0.46f, 0.34f, 0.36f, c.mailBlue);
                     Box(c, g, "Lid", 0f, 1.46f, 0f, 0.50f, 0.07f, 0.40f, c.mailBlue);
                     Box(c, g, "Label", 0f, 1.29f, 0.185f, 0.26f, 0.11f, 0.02f, c.white);
@@ -793,13 +1212,29 @@ namespace Underlord.Gameplay
                 }
                 else
                 {
-                    Transform g = Group(root, "StreetNamePole_" + c.namePoles, new Vector3(x, SidewalkTopY, z), alongYaw);
-                    Cyl(c, g, "Post", 0f, 0f, 0f, 0.08f, 3.10f, c.iron);
-                    Box(c, g, "PlateBorder", 0f, 2.86f, 0f, 1.06f, 0.27f, 0.04f, c.white);
-                    Box(c, g, "PlateFace", 0f, 2.86f, 0.025f, 0.96f, 0.19f, 0.04f, c.signGreen);
+                    BuildStreetNameSign(c, root, s, x, z, alongYaw, p);
                     c.namePoles++;
                 }
                 AddOcc(c, si, side, p, half);
+            }
+        }
+
+        /// <summary>Readable street-name sign at the street's alongYaw (local X along the street, local Z across it):
+        /// metal post, crossbar bracket, a green blade spanning the street axis with the street's own name (TextMesh on
+        /// both faces, readable from the road / both sidewalks) and, when a perpendicular named street crosses within
+        /// 30 m, a second blade at right angles spanning the kerb line that carries the crossing street's name.</summary>
+        private static void BuildStreetNameSign(Ctx c, Transform root, StreetSpec s, float x, float z, float alongYaw, float poleAlong)
+        {
+            Transform g = Group(root, "StreetNamePole_" + c.namePoles, new Vector3(x, SidewalkTopY, z), alongYaw);
+            Cyl(c, g, "Post", 0f, 0f, 0f, 0.09f, 3.05f, c.iron, true);
+            Box(c, g, "Crossbar", 0f, 2.86f, 0f, 0.18f, 0.06f, 0.18f, c.iron);
+            string own = UpperName(s);
+            if (!string.IsNullOrEmpty(own)) NameBlade(c, g, own, 2.86f, 0, PlateWidthFor(own));
+            StreetSpec cross = NearestCrossStreet(c, s, poleAlong, 30f);
+            if (cross != null)
+            {
+                string other = UpperName(cross);
+                if (!string.IsNullOrEmpty(other)) NameBlade(c, g, other, 2.50f, 1, PlateWidthFor(other));
             }
         }
 
@@ -845,6 +1280,352 @@ namespace Underlord.Gameplay
                 }
                 AddOcc(c, si, side, p, half);
                 c.greenery++;
+            }
+        }
+
+        // ------------------------------------------------------------------ utility poles + sagging wires
+
+        /// <summary>Thin box beam from local point a to local point b in the parent's frame.</summary>
+        private static void Beam(Ctx c, Transform parent, string name, Vector3 a, Vector3 b, float thick, Material mat)
+        {
+            float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+            float len = Mathf.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (len < 0.05f) return;
+            float yaw = Mathf.Atan2(dx, dz) * Mathf.Rad2Deg;
+            float pitch = -Mathf.Asin(Mathf.Clamp(dy / len, -1f, 1f)) * Mathf.Rad2Deg;
+            Prim(c, PrimitiveType.Cube, parent, name, new Vector3((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f),
+                new Vector3(thick, thick, len), mat, false, new Vector3(pitch, yaw, 0f));
+        }
+
+        /// <summary>Two sagging wires (2 straight segments each) from the previous pole to this pole's group
+        /// (group at the new pole, local +Z along the street). No colliders on wires.</summary>
+        private static void WireSpan(Ctx c, Transform group, float yaw, float prevWorldDx, float prevWorldDz, float attachY)
+        {
+            float rad = yaw * Mathf.Deg2Rad;
+            float cs = Mathf.Cos(rad), sn = Mathf.Sin(rad);
+            float lx = prevWorldDx * cs - prevWorldDz * sn;
+            float lz = prevWorldDx * sn + prevWorldDz * cs;
+            const float sag = 0.62f;
+            for (int w = 0; w < 2; w++)
+            {
+                float off = w == 0 ? -0.55f : 0.55f;
+                Vector3 a = new Vector3(lx + off, attachY, lz);
+                Vector3 b = new Vector3(off, attachY, 0f);
+                Vector3 mid = new Vector3((a.x + b.x) * 0.5f, attachY - sag, (a.z + b.z) * 0.5f);
+                Beam(c, group, "WireA", a, mid, 0.035f, c.iron);
+                Beam(c, group, "WireB", mid, b, 0.035f, c.iron);
+            }
+            c.wires += 2;
+        }
+
+        private static void BuildUtilityPoles(Ctx c, Transform root)
+        {
+            for (int si = 0; si < c.L.streets.Count && c.utilityPoles < MaxUtilityPoles; si++)
+            {
+                StreetSpec s = c.L.streets[si];
+                if (s.kind != StreetKind.Street && s.kind != StreetKind.Highway) continue; // residential / industrial streets
+                float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
+                float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
+                if (a1 - a0 < 90f) continue;
+                int salt = 13000 + si * 173;
+                float step = 30f + Hash01(salt, 1, c.seed) * 6f;   // 30..36 m between poles
+                float start = a0 + 14f + Hash01(salt, 2, c.seed) * (step - 8f);
+                int side = ((si & 1) == 0) ? -1 : 1;               // one side per street, at the back edge of the sidewalk
+                float alongYaw = s.eastWest ? 0f : 90f;
+                int onStreet = 0;
+                bool hasPrev = false;
+                float prevX = 0f, prevZ = 0f, prevAlong = 0f;
+                for (float p = start; p <= a1 - 9f && onStreet < 6 && c.utilityPoles < MaxUtilityPoles; )
+                {
+                    if (!SidewalkSpot(c, si, side, p, 1.62f, 0.95f, 0.30f, 0.42f, 0.5f, out float x, out float z))
+                    {
+                        p += 2.0f;      // nudge along until a free spot is found (keeps the wire chain alive)
+                        continue;
+                    }
+                    Transform g = Group(root, "UtilityPole_" + c.utilityPoles, new Vector3(x, SidewalkTopY, z), alongYaw);
+                    Cyl(c, g, "Pole", 0f, 0f, 0f, 0.26f, 6.80f, c.wood, true);
+                    Box(c, g, "Crossarm", 0f, 6.45f, 0f, 1.70f, 0.10f, 0.10f, c.wood);
+                    Cyl(c, g, "InsulatorL", -0.55f, 6.50f, 0f, 0.09f, 0.14f, c.glass);
+                    Cyl(c, g, "InsulatorR", 0.55f, 6.50f, 0f, 0.09f, 0.14f, c.glass);
+                    if (hasPrev && p - prevAlong <= step * 1.6f + 4f)
+                        WireSpan(c, g, alongYaw, prevX - x, prevZ - z, 6.30f);
+                    AddOcc(c, si, side, p, 0.42f);
+                    prevX = x; prevZ = z; prevAlong = p; hasPrev = true;
+                    c.utilityPoles++;
+                    onStreet++;
+                    p += step;
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ parking meters
+
+        private static void BuildParkingMeters(Ctx c, Transform root)
+        {
+            int streetsPicked = 0;
+            for (int si = 0; si < c.L.streets.Count && c.parkingMeters < MaxParkingMeters && streetsPicked < 5; si++)
+            {
+                StreetSpec s = c.L.streets[si];
+                if (s.kind != StreetKind.Avenue && s.kind != StreetKind.Street) continue;
+                if (s.width < 12f) continue;
+                float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
+                float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
+                if (a1 - a0 < 70f) continue;
+                int salt = 14000 + si * 179;
+                int side = ((si & 1) == 0) ? 1 : -1;
+                float alongYaw = s.eastWest ? 0f : 90f;
+                float start = a0 + 16f + Hash01(salt, 1, c.seed) * 18f;
+                int placed = 0;
+                for (int mIdx = 0; mIdx < 6 && c.parkingMeters < MaxParkingMeters; mIdx++)
+                {
+                    float along = start + mIdx * 8.0f;
+                    if (!SidewalkSpot(c, si, side, along, 0.48f, 0.55f, 0.25f, 0.22f, 0.35f, out float x, out float z)) continue;
+                    Transform g = Group(root, "ParkingMeter_" + c.parkingMeters, new Vector3(x, SidewalkTopY, z), FacingYaw(alongYaw, side));
+                    Cyl(c, g, "Post", 0f, 0f, 0f, 0.07f, 1.05f, c.iron);
+                    Box(c, g, "Head", 0f, 1.19f, 0.02f, 0.20f, 0.28f, 0.12f, c.housing);
+                    Box(c, g, "Display", 0f, 1.23f, 0.085f, 0.12f, 0.08f, 0.02f, c.glass);
+                    Sph(c, g, "Cap", 0f, 1.35f, 0.02f, 0.18f, 0.10f, 0.14f, c.iron);
+                    AddOcc(c, si, side, along, 0.22f);
+                    c.parkingMeters++;
+                    placed++;
+                }
+                if (placed > 0) streetsPicked++;
+            }
+        }
+
+        // ------------------------------------------------------------------ bus shelters
+
+        private static void BuildBusStops(Ctx c, Transform root)
+        {
+            int built = 0;
+            for (int si = 0; si < c.L.streets.Count && built < MaxBusStops; si++)
+            {
+                StreetSpec s = c.L.streets[si];
+                if (s.kind == StreetKind.Alley || s.kind == StreetKind.Highway || s.width < 14f) continue;
+                float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
+                float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
+                float len = a1 - a0;
+                if (len < 80f) continue;
+                int salt = 15000 + si * 181;
+                int side = ((si + built) & 1) == 0 ? 1 : -1;
+                float alongYaw = s.eastWest ? 0f : 90f;
+                for (int t = 0; t < 4; t++)
+                {
+                    float along = a0 + 26f + Hash01(salt + t, 1, c.seed) * (len - 52f);
+                    if (!SidewalkSpot(c, si, side, along, 1.28f, 2.9f, 0.70f, 2.45f, 0.6f, out float x, out float z)) continue;
+                    Transform g = Group(root, "BusShelter_" + c.busStops, new Vector3(x, SidewalkTopY, z), FacingYaw(alongYaw, side));
+                    BuildBusShelter(c, g);
+                    AddOcc(c, si, side, along, 2.45f);
+                    c.busStops++;
+                    built++;
+                    break;
+                }
+            }
+        }
+
+        /// <summary>Bus shelter in a road-facing local frame (local +Z toward the road, local X along the street).</summary>
+        private static void BuildBusShelter(Ctx c, Transform g)
+        {
+            Box(c, g, "Roof", 0f, 2.32f, -0.06f, 3.30f, 0.10f, 1.42f, c.housing);
+            Box(c, g, "BackGlass", 0f, 1.20f, -0.62f, 2.92f, 1.90f, 0.05f, c.glass);
+            Box(c, g, "SideGlassL", -1.44f, 1.20f, -0.20f, 0.05f, 1.90f, 0.80f, c.glass);
+            Box(c, g, "SideGlassR", 1.44f, 1.20f, -0.20f, 0.05f, 1.90f, 0.80f, c.glass);
+            Box(c, g, "PostL", -1.44f, 1.12f, 0.48f, 0.10f, 2.24f, 0.10f, c.iron, true);
+            Box(c, g, "PostR", 1.44f, 1.12f, 0.48f, 0.10f, 2.24f, 0.10f, c.iron, true);
+            Box(c, g, "BackPostL", -1.44f, 1.12f, -0.62f, 0.09f, 2.24f, 0.09f, c.iron);
+            Box(c, g, "BackPostR", 1.44f, 1.12f, -0.62f, 0.09f, 2.24f, 0.09f, c.iron);
+            Box(c, g, "Seat", 0f, 0.52f, -0.28f, 2.10f, 0.08f, 0.42f, c.wood);
+            Box(c, g, "LegL", -0.85f, 0.26f, -0.28f, 0.08f, 0.52f, 0.34f, c.iron);
+            Box(c, g, "LegR", 0.85f, 0.26f, -0.28f, 0.08f, 0.52f, 0.34f, c.iron);
+            // Route sign at the up-street end: plate faces along the walk (readable approaching from both sides).
+            Cyl(c, g, "RoutePole", 2.05f, 0f, -0.50f, 0.07f, 2.42f, c.iron);
+            Box(c, g, "RoutePlate", 2.05f, 2.16f, -0.50f, 0.06f, 0.62f, 0.72f, c.white);
+            Box(c, g, "RouteFace", 2.05f, 2.16f, -0.50f, 0.07f, 0.52f, 0.62f, c.mailBlue);
+            string bus = "BUS";
+            float fit = FitScaleX(bus, 0.48f, BusTextCharSize);
+            Label(c, g, "BusText", bus, 2.05f + 0.038f, 2.16f, -0.50f, -90f, BusTextCharSize, fit);
+            Label(c, g, "BusTextBack", bus, 2.05f - 0.038f, 2.16f, -0.50f, 90f, BusTextCharSize, fit);
+        }
+
+        // ------------------------------------------------------------------ phone booths
+
+        private static void BuildPhoneBooths(Ctx c, Transform root)
+        {
+            int built = 0;
+            for (int si = 0; si < c.L.streets.Count && built < MaxPhoneBooths; si++)
+            {
+                StreetSpec s = c.L.streets[si];
+                if (s.kind == StreetKind.Alley || s.kind == StreetKind.Highway || s.kind == StreetKind.Waterfront || s.width < 12f) continue;
+                float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
+                float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
+                float len = a1 - a0;
+                if (len < 60f) continue;
+                int salt = 16000 + si * 191;
+                int side = ((si + built) & 1) == 0 ? -1 : 1;
+                float alongYaw = s.eastWest ? 0f : 90f;
+                for (int t = 0; t < 4; t++)
+                {
+                    float along = a0 + 22f + Hash01(salt + t, 1, c.seed) * (len - 44f);
+                    if (!SidewalkSpot(c, si, side, along, 1.12f, 1.0f, 0.55f, 0.75f, 0.6f, out float x, out float z)) continue;
+                    Transform g = Group(root, "PhoneBooth_" + c.phoneBooths, new Vector3(x, SidewalkTopY, z), FacingYaw(alongYaw, side));
+                    BuildPhoneBooth(c, g);
+                    AddOcc(c, si, side, along, 0.75f);
+                    c.phoneBooths++;
+                    built++;
+                    break;
+                }
+            }
+        }
+
+        /// <summary>Phone booth, road-facing local frame (local +Z toward the road).</summary>
+        private static void BuildPhoneBooth(Ctx c, Transform g)
+        {
+            Box(c, g, "Base", 0f, 0.07f, 0f, 0.94f, 0.14f, 0.94f, c.iron, true);
+            for (int ix = -1; ix <= 1; ix += 2)
+                for (int iz = -1; iz <= 1; iz += 2)
+                    Box(c, g, "Post", ix * 0.43f, 1.18f, iz * 0.43f, 0.08f, 2.10f, 0.08f, c.iron);
+            Box(c, g, "BackGlass", 0f, 1.03f, -0.43f, 0.80f, 1.76f, 0.04f, c.glass);
+            Box(c, g, "SideGlassL", -0.43f, 1.03f, 0f, 0.04f, 1.76f, 0.80f, c.glass);
+            Box(c, g, "SideGlassR", 0.43f, 1.03f, 0f, 0.04f, 1.76f, 0.80f, c.glass);
+            Box(c, g, "FrontGlass", 0f, 1.03f, 0.43f, 0.80f, 1.76f, 0.04f, c.glass);
+            Box(c, g, "SignBand", 0f, 2.04f, 0.43f, 0.90f, 0.26f, 0.10f, c.mailBlue);
+            Box(c, g, "SignBandBack", 0f, 2.04f, -0.43f, 0.90f, 0.26f, 0.10f, c.mailBlue);
+            Box(c, g, "Roof", 0f, 2.29f, 0f, 1.06f, 0.10f, 1.06f, c.housing);
+            Box(c, g, "Light", 0f, 1.88f, 0f, 0.50f, 0.05f, 0.50f, c.headlight);
+            string phone = "PHONE";
+            float fit = FitScaleX(phone, 0.72f, PhoneTextCharSize);
+            Label(c, g, "PhoneText", phone, 0f, 2.04f, 0.49f, 0f, PhoneTextCharSize, fit);
+            Label(c, g, "PhoneTextBack", phone, 0f, 2.04f, -0.49f, 180f, PhoneTextCharSize, fit);
+        }
+
+        // ------------------------------------------------------------------ newspaper boxes
+
+        private static void BuildNewsBoxes(Ctx c, Transform root)
+        {
+            int clusters = 0;
+            for (int k = 0; k < c.interCount && clusters < MaxNewsClusters; k++)
+            {
+                float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
+                bool placedAtIntersection = false;
+                for (int ci = 0; ci < 4 && clusters < MaxNewsClusters && !placedAtIntersection; ci++)
+                {
+                    int sx = (ci & 1) == 0 ? 1 : -1;
+                    int sz = (ci & 2) == 0 ? 1 : -1;
+                    // Try the east-west street's sidewalk near the corner, then the north-south street's.
+                    for (int opt = 0; opt < 2 && !placedAtIntersection; opt++)
+                    {
+                        int si = opt == 0 ? c.interEwIdx[k] : c.interNsIdx[k];
+                        if (si < 0 || si >= c.L.streets.Count) continue;
+                        StreetSpec s = c.L.streets[si];
+                        if (s.kind == StreetKind.Alley) continue;
+                        int side = opt == 0 ? sz : sx;
+                        float halfCross = opt == 0 ? hN : hE;
+                        float sign = opt == 0 ? sx : sz;
+                        float along = (opt == 0 ? ix : iz) + sign * (halfCross + SidewalkWidth + 0.45f + 1.05f);
+                        int count = 3 + ((k + ci) & 1);
+                        if (count > MaxNewsPerCluster) count = MaxNewsPerCluster;
+                        if (!SidewalkSpot(c, si, side, along, 1.42f, 0.35f, 0.55f, 1.05f, 0.45f, out float x, out float z)) continue;
+                        float alongYaw = s.eastWest ? 0f : 90f;
+                        Transform g = Group(root, "NewsBox_" + clusters, new Vector3(x, SidewalkTopY, z), FacingYaw(alongYaw, side));
+                        Material[] palette = { c.hydrantRed, c.mailBlue, c.paintYellow, c.signGreen };
+                        float pitch = 0.46f;
+                        float x0 = -pitch * (count - 1) * 0.5f;
+                        for (int b = 0; b < count; b++)
+                        {
+                            Material body = palette[(k + ci + b) & 3];
+                            float bx = x0 + b * pitch;
+                            Box(c, g, "Leg", bx, 0.13f, 0f, 0.38f, 0.26f, 0.34f, c.iron);
+                            Box(c, g, "Body", bx, 0.65f, 0f, 0.42f, 0.78f, 0.40f, body);
+                            Box(c, g, "Window", bx, 0.86f, 0.205f, 0.30f, 0.22f, 0.03f, c.white);
+                            c.newsBoxes++;
+                        }
+                        AddOcc(c, si, side, along, 1.05f);
+                        clusters++;
+                        placedAtIntersection = true;
+                    }
+                }
+            }
+            c.newsClusters = clusters;
+        }
+
+        // ------------------------------------------------------------------ stop signs
+
+        private static void BuildStopSigns(Ctx c, Transform root)
+        {
+            for (int k = 0; k < c.interCount && c.stopSigns < MaxStopSigns; k++)
+            {
+                float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
+                // Two-way stop for the narrower road of an unequal crossing (the wider road keeps priority; equal
+                // widths are the signalised 4-way crossings). No candidate when both halves are within 0.5 m.
+                bool ewMinor;
+                if (hE < hN - 0.5f) ewMinor = true;
+                else if (hN < hE - 0.5f) ewMinor = false;
+                else continue;
+                int si = ewMinor ? c.interEwIdx[k] : c.interNsIdx[k];
+                if (si < 0 || si >= c.L.streets.Count) continue;
+                StreetSpec s = c.L.streets[si];
+                if (s.kind == StreetKind.Alley) continue;
+                float halfCross = ewMinor ? hN : hE;
+                float cross = ewMinor ? ix : iz;
+                // Yaw at which local +Z points along the street's +along direction (TextMesh reads from local -Z).
+                float dirYaw = s.eastWest ? 90f : 0f;
+                // Right-hand traffic: +along travel keeps right on the low side of an EW street, the high side of a NS street.
+                int plusSide = s.eastWest ? -1 : 1;
+                for (int a = 0; a < 2 && c.stopSigns < MaxStopSigns; a++)
+                {
+                    int side = a == 0 ? plusSide : -plusSide;   // right-hand kerb of the approach coming from -along / +along
+                    float along = a == 0 ? cross - halfCross - 3.5f : cross + halfCross + 3.5f;
+                    if (!SidewalkSpot(c, si, side, along, 1.05f, 0.25f, 0.30f, 0.35f, 0.4f, out float x, out float z)) continue;
+                    float signYaw = a == 0 ? dirYaw : dirYaw + 180f;   // readable face looks at the oncoming lane
+                    Transform g = Group(root, "StopSign_" + c.stopSigns, new Vector3(x, SidewalkTopY, z), signYaw);
+                    BuildStopSign(c, g);
+                    AddOcc(c, si, side, along, 0.35f);
+                    c.stopSigns++;
+                }
+            }
+        }
+
+        /// <summary>Stop sign in a traffic-facing local frame (local +Z = the direction the approached traffic travels,
+        /// so the TextMesh readable face (local -Z) looks at the oncoming lane; local X spans the kerb).</summary>
+        private static void BuildStopSign(Ctx c, Transform g)
+        {
+            Cyl(c, g, "Post", 0f, 0f, 0f, 0.075f, 2.45f, c.iron);
+            // Octagon-ish red plate: axis-aligned square + the same square rotated 45 deg (eight points) + proud face.
+            Box(c, g, "PlateA", 0f, 2.18f, 0f, 0.62f, 0.62f, 0.03f, c.hydrantRed);
+            Prim(c, PrimitiveType.Cube, g, "PlateB", new Vector3(0f, 2.18f, 0f), new Vector3(0.62f, 0.62f, 0.03f), c.hydrantRed, false, new Vector3(0f, 0f, 45f));
+            Box(c, g, "PlateFace", 0f, 2.18f, 0f, 0.56f, 0.56f, 0.05f, c.hydrantRed);
+            string stop = "STOP";
+            float fit = FitScaleX(stop, 0.50f, SmallTextCharSize);
+            Label(c, g, "StopText", stop, 0f, 2.18f, 0.03f, 0f, SmallTextCharSize, fit);
+        }
+
+        // ------------------------------------------------------------------ bollards
+
+        private static void BuildBollards(Ctx c, Transform root)
+        {
+            for (int k = 0; k < c.interCount && c.bollards < MaxBollards; k++)
+            {
+                float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
+                int ci = k & 3;
+                int sx = (ci & 1) == 0 ? 1 : -1;
+                int sz = (ci & 2) == 0 ? 1 : -1;
+                for (int b = 0; b < 2 && c.bollards < MaxBollards; b++)
+                {
+                    float along = ix + sx * (hN + SidewalkWidth + 0.6f + b * 1.5f);
+                    bool ok = SidewalkSpot(c, c.interEwIdx[k], sz, along, 0.42f, 0.15f, 0.22f, 0.20f, 0.3f, out float x, out float z);
+                    if (!ok)
+                    {
+                        float along2 = iz + sz * (hE + SidewalkWidth + 0.6f + b * 1.5f);
+                        ok = SidewalkSpot(c, c.interNsIdx[k], sx, along2, 0.42f, 0.15f, 0.22f, 0.20f, 0.3f, out x, out z);
+                    }
+                    if (!ok) continue;
+                    Transform g = Group(root, "Bollard_" + c.bollards, new Vector3(x, SidewalkTopY, z), 0f);
+                    Cyl(c, g, "Post", 0f, 0f, 0f, 0.17f, 0.86f, c.iron);
+                    Sph(c, g, "Cap", 0f, 0.88f, 0f, 0.19f, 0.12f, 0.19f, c.iron);
+                    if (OnSidewalk(x, z, 0.15f, c.L.streets, out int osi, out int oside, out float oalong, out float obp))
+                        AddOcc(c, osi, oside, oalong, 0.20f);
+                    c.bollards++;
+                }
             }
         }
 

@@ -15,7 +15,7 @@ namespace Underlord.Core.Tests
             GrandTownLayout a = Make();
             GrandTownLayout b = Make();
             Assert.AreEqual(a.buildings.Count, b.buildings.Count);
-            Assert.GreaterOrEqual(a.buildings.Count, 320);
+            Assert.GreaterOrEqual(a.buildings.Count, 520);
             for (int i = 0; i < a.buildings.Count; i++)
             {
                 TownBuildingLot x = a.buildings[i], y = b.buildings[i];
@@ -35,6 +35,19 @@ namespace Underlord.Core.Tests
                 Assert.AreEqual(x.yaw, y.yaw);
                 Assert.AreEqual(x.hasNeon, y.hasNeon);
                 Assert.AreEqual(x.f1Value, y.f1Value);
+                Assert.AreEqual(x.isInfill, y.isInfill, "isInfill deterministic");
+            }
+            // pocket lots are deterministic too
+            Assert.AreEqual(a.pocketLots.Count, b.pocketLots.Count);
+            Assert.Greater(a.pocketLots.Count, 0, "pocket lots populated");
+            for (int i = 0; i < a.pocketLots.Count; i++)
+            {
+                TownPocketSpec x = a.pocketLots[i], y = b.pocketLots[i];
+                Assert.AreEqual(x.kind, y.kind);
+                Assert.AreEqual(x.rect.minX, y.rect.minX);
+                Assert.AreEqual(x.rect.minZ, y.rect.minZ);
+                Assert.AreEqual(x.rect.maxX, y.rect.maxX);
+                Assert.AreEqual(x.rect.maxZ, y.rect.maxZ);
             }
         }
 
@@ -142,7 +155,7 @@ namespace Underlord.Core.Tests
             Assert.IsNotNull(L.StreetByName("East Street"));
             Assert.AreEqual(34, L.streets.Count);
             // dense plan: relational count instead of the old hardcoded 126 filler lots
-            Assert.GreaterOrEqual(L.buildings.Count, 320);
+            Assert.GreaterOrEqual(L.buildings.Count, 520);
             Assert.AreEqual(19, L.landmarks.Count);
             // motel_row gate moved out of the East Street crossroads
             DistrictSpec motel = L.districts[2];
@@ -255,22 +268,38 @@ namespace Underlord.Core.Tests
                 float depth = facesZ ? b.rect.Depth : b.rect.Width;
                 float width = facesZ ? b.rect.Width : b.rect.Depth;
                 float minW, maxW, minD, maxD;
-                switch (b.kind)
+                if (b.isInfill)
                 {
-                    case TownLotKind.RowShop: minW = 7f; maxW = 13f; minD = 14f; maxD = 20f; break;
-                    case TownLotKind.Townhouse: minW = 7f; maxW = 10f; minD = 12f; maxD = 16f; break;
-                    case TownLotKind.Apartment: minW = 12f; maxW = 20f; minD = 16f; maxD = 24f; break;
-                    case TownLotKind.Tower: minW = 18f; maxW = 26f; minD = 18f; maxD = 26f; break;
-                    case TownLotKind.Warehouse: minW = 18f; maxW = 30f; minD = 16f; maxD = 24f; break;
-                    default: minW = 11f; maxW = 13f; minD = 11f; maxD = 14f; break;
+                    // Narrow infill footprints (small row/garage/workshop/house infill).
+                    switch (b.kind)
+                    {
+                        case TownLotKind.RowShop: minW = 6f; maxW = 9f; minD = 10f; maxD = 14f; break;
+                        case TownLotKind.Townhouse: minW = 6f; maxW = 9f; minD = 10f; maxD = 14f; break;
+                        case TownLotKind.Apartment: minW = 12f; maxW = 16f; minD = 14f; maxD = 18f; break;
+                        case TownLotKind.Tower: minW = 18f; maxW = 22f; minD = 18f; maxD = 22f; break;
+                        case TownLotKind.Warehouse: minW = 8f; maxW = 14f; minD = 8f; maxD = 12f; break;
+                        default: minW = 9f; maxW = 11f; minD = 9f; maxD = 12f; break;
+                    }
+                }
+                else
+                {
+                    switch (b.kind)
+                    {
+                        case TownLotKind.RowShop: minW = 7f; maxW = 13f; minD = 14f; maxD = 20f; break;
+                        case TownLotKind.Townhouse: minW = 7f; maxW = 10f; minD = 12f; maxD = 16f; break;
+                        case TownLotKind.Apartment: minW = 12f; maxW = 20f; minD = 16f; maxD = 24f; break;
+                        case TownLotKind.Tower: minW = 18f; maxW = 26f; minD = 18f; maxD = 26f; break;
+                        case TownLotKind.Warehouse: minW = 18f; maxW = 30f; minD = 16f; maxD = 24f; break;
+                        default: minW = 11f; maxW = 13f; minD = 11f; maxD = 14f; break;
+                    }
                 }
                 Assert.IsTrue(width >= minW - 1e-3f && width <= maxW + 1e-3f, b.kind + " width " + width + " outside " + minW + ".." + maxW);
                 Assert.IsTrue(depth >= minD - 1e-3f && depth <= maxD + 1e-3f, b.kind + " depth " + depth + " outside " + minD + ".." + maxD);
             }
 
-            Assert.GreaterOrEqual(L.buildings.Count, 320, "dense plan total (was 126)");
+            Assert.GreaterOrEqual(L.buildings.Count, 520, "infilled dense plan total (was 406 before infill, 126 originally)");
             Assert.Less(L.buildings.Count, 2000, "plan stays bounded / O(n^2)-light");
-            Assert.GreaterOrEqual(houses, 120, "real-house lots (houseKey 1..64)");
+            Assert.GreaterOrEqual(houses, 150, "real-house lots (houseKey 1..64)");
             for (int i = 0; i < L.districts.Count; i++)
                 Assert.Greater(perDistrict[i], 0, "district " + L.districts[i].id + " has buildings");
             for (int k = 1; k <= 64; k++)
@@ -359,6 +388,248 @@ namespace Underlord.Core.Tests
             // The plan is frontage-first: most lots are frontage rows (the rest are back-fill rows).
             Assert.Greater(nearFront, L.buildings.Count / 2, "frontage lots dominate the plan");
             Assert.IsTrue(maxDist < 200f, "max first-street distance " + maxDist);
+        }
+
+        // ---- Infill pass + pocket lots contract ------------------------------------------------
+
+        [Test]
+        public void InfillLots_AreNarrowRealisticGapFillers()
+        {
+            GrandTownLayout L = Make();
+            int infill = 0, infillHouses = 0, infillWarehouses = 0, infillRow = 0;
+            int[] infillPerDistrict = new int[L.districts.Count];
+            for (int i = 0; i < L.buildings.Count; i++)
+            {
+                TownBuildingLot b = L.buildings[i];
+                if (!b.isInfill) continue;
+                infill++;
+                infillPerDistrict[b.districtIndex]++;
+                bool facesZ = b.yaw == 0f || b.yaw == 180f;
+                float width = facesZ ? b.rect.Width : b.rect.Depth;
+                float depth = facesZ ? b.rect.Depth : b.rect.Width;
+                // Width is the street frontage: narrow row/townhouse, small house, garage/workshop.
+                Assert.IsTrue(width >= 6f - 1e-3f, "infill width >= 6 m");
+                Assert.IsTrue(width <= 22f + 1e-3f, "infill width <= 22 m");
+                Assert.IsTrue(depth >= 4.8f - 1e-3f, "infill depth >= 4.8 m");
+                if (b.kind == TownLotKind.House) { infillHouses++; Assert.IsTrue(width >= 9f - 1e-3f && width <= 11f + 1e-3f, "house infill width 9..11"); Assert.IsTrue(depth >= 9f - 1e-3f && depth <= 12f + 1e-3f, "house infill depth 9..12"); Assert.IsTrue(b.themeId == "motel" || b.themeId == "suburb", "house infill only in motel/suburb"); }
+                if (b.kind == TownLotKind.Warehouse) { infillWarehouses++; Assert.IsTrue(width >= 8f - 1e-3f && width <= 14f + 1e-3f, "workshop infill width 8..14"); Assert.IsTrue(depth >= 8f - 1e-3f && depth <= 12f + 1e-3f, "workshop infill depth 8..12"); Assert.IsTrue(b.themeId == "industrial" || b.themeId == "waterfront", "workshop infill only in industrial/waterfront"); }
+                if (b.kind == TownLotKind.RowShop || b.kind == TownLotKind.Townhouse) { infillRow++; }
+            }
+            Assert.GreaterOrEqual(infill, 100, "infill pass adds a substantial number of lots");
+            Assert.Greater(infillHouses, 0, "house infill present in motel/suburb");
+            Assert.Greater(infillWarehouses, 0, "small workshop infill present in industrial/waterfront");
+            Assert.Greater(infillRow, 0, "narrow row shop / townhouse infill present");
+            for (int d = 0; d < L.districts.Count; d++)
+                Assert.Greater(infillPerDistrict[d], 0, "infill in every district: " + L.districts[d].id);
+        }
+
+        [Test]
+        public void PocketLots_Valid_NonOverlapping_AndBounded()
+        {
+            GrandTownLayout L = Make();
+            Assert.Greater(L.pocketLots.Count, 0, "pocket lots populated");
+            Assert.LessOrEqual(L.pocketLots.Count, 25, "at most 25 pocket lots");
+            int parks = 0, parking = 0;
+            for (int i = 0; i < L.pocketLots.Count; i++)
+            {
+                TownPocketSpec p = L.pocketLots[i];
+                Assert.IsTrue(p.kind == "park" || p.kind == "parking", "pocket kind " + p.kind);
+                if (p.kind == "park") parks++; else parking++;
+                TownRect r = p.rect;
+                Assert.IsTrue(r.Width >= 4.8f - 1e-3f && r.Depth >= 4.8f - 1e-3f, "pocket lot is at least ~5 m each way");
+                Assert.IsTrue(r.Width <= 10.5f + 1e-3f && r.Depth <= 9f + 1e-3f, "pocket lot stays small");
+                Assert.IsTrue(r.minX >= L.worldBounds.minX && r.maxX <= L.worldBounds.maxX && r.minZ >= L.worldBounds.minZ && r.maxZ <= L.worldBounds.maxZ,
+                    "pocket " + i + " inside world bounds");
+                int di = L.DistrictAtPoint(r.CenterX, r.CenterZ);
+                Assert.IsTrue(di >= 0, "pocket " + i + " in a district");
+                Assert.AreEqual(di, L.DistrictAtPoint(r.minX, r.minZ), "pocket " + i + " corner district");
+                Assert.AreEqual(di, L.DistrictAtPoint(r.maxX, r.maxZ), "pocket " + i + " corner district");
+                for (int s = 0; s < L.streets.Count; s++) Assert.IsFalse(r.Overlaps(L.streets[s].rect, 2.5f), "pocket " + i + " on street " + L.streets[s].name);
+                for (int q = 0; q < L.places.Count; q++) Assert.IsFalse(r.Overlaps(L.places[q].rect, 1f), "pocket " + i + " on place " + L.places[q].id);
+                for (int q = 0; q < L.schemeLots.Count; q++) Assert.IsFalse(r.Overlaps(L.schemeLots[q].rect, 1.5f), "pocket " + i + " on scheme lot " + L.schemeLots[q].id);
+                for (int w = 0; w < L.reworkSites.Count; w++) Assert.IsFalse(r.Overlaps(L.reworkSites[w].rect, 1f), "pocket " + i + " in rework site " + L.reworkSites[w].id);
+                for (int b = 0; b < L.buildings.Count; b++) Assert.IsFalse(r.Overlaps(L.buildings[b].rect, 0.25f), "pocket " + i + " overlaps building " + b);
+                for (int j = i + 1; j < L.pocketLots.Count; j++) Assert.IsFalse(r.Overlaps(L.pocketLots[j].rect, 0.25f), "pockets " + i + " and " + j + " overlap");
+            }
+            Assert.Greater(parks, 0, "pocket parks present");
+            Assert.Greater(parking, 0, "parking courts present");
+        }
+
+        [Test]
+        public void InfillLots_KeepClearOfNeighbours()
+        {
+            GrandTownLayout L = Make();
+            for (int i = 0; i < L.buildings.Count; i++)
+            {
+                TownBuildingLot b = L.buildings[i];
+                if (!b.isInfill) continue;
+                for (int j = 0; j < L.buildings.Count; j++)
+                {
+                    if (j == i) continue;
+                    Assert.IsFalse(b.rect.Overlaps(L.buildings[j].rect, 0.25f), "infill lot " + i + " closer than 0.25 m to building " + j);
+                }
+                for (int p = 0; p < L.pocketLots.Count; p++)
+                    Assert.IsFalse(b.rect.Overlaps(L.pocketLots[p].rect, 0.25f), "infill lot " + i + " closer than 0.25 m to pocket " + p);
+            }
+        }
+
+        // Core street-grid blocks: districts 0..2, x strips between north-south street centre lines,
+        // sliced by the east-west streets that span the strip. Every real core block holds at least
+        // one building or one pocket lot (only 1 m street-reserve slivers with < 50 m2 free are exempt).
+        [Test]
+        public void CoreBlocks_HaveBuildingOrPocketLot()
+        {
+            GrandTownLayout L = Make();
+            int blocks = 0;
+            for (int di = 0; di <= 2; di++)
+            {
+                DistrictSpec d = L.districts[di];
+                List<float> xs = new List<float> { d.bounds.minX, d.bounds.maxX };
+                for (int i = 0; i < L.streets.Count; i++)
+                {
+                    StreetSpec s = L.streets[i];
+                    if (s.eastWest) continue;
+                    if (s.centerCoord <= d.bounds.minX || s.centerCoord >= d.bounds.maxX) continue;
+                    if (s.rect.maxZ <= d.bounds.minZ || s.rect.minZ >= d.bounds.maxZ) continue;
+                    if (!xs.Contains(s.centerCoord)) xs.Add(s.centerCoord);
+                }
+                xs.Sort();
+                for (int xi = 0; xi < xs.Count - 1; xi++)
+                {
+                    float x0 = xs[xi], x1 = xs[xi + 1];
+                    float midX = (x0 + x1) * 0.5f;
+                    List<float> zs = new List<float> { d.bounds.minZ, d.bounds.maxZ };
+                    for (int i = 0; i < L.streets.Count; i++)
+                    {
+                        StreetSpec s = L.streets[i];
+                        if (!s.eastWest) continue;
+                        if (s.centerCoord <= d.bounds.minZ || s.centerCoord >= d.bounds.maxZ) continue;
+                        if (midX < s.from || midX > s.to) continue;
+                        if (!zs.Contains(s.centerCoord)) zs.Add(s.centerCoord);
+                    }
+                    zs.Sort();
+                    for (int zi = 0; zi < zs.Count - 1; zi++)
+                    {
+                        float z0 = zs[zi], z1 = zs[zi + 1];
+                        blocks++;
+                        bool covered = false;
+                        for (int i = 0; i < L.buildings.Count && !covered; i++)
+                        {
+                            float cx = L.buildings[i].rect.CenterX, cz = L.buildings[i].rect.CenterZ;
+                            if (cx >= x0 && cx < x1 && cz >= z0 && cz < z1) covered = true;
+                        }
+                        for (int i = 0; i < L.pocketLots.Count && !covered; i++)
+                        {
+                            float cx = L.pocketLots[i].rect.CenterX, cz = L.pocketLots[i].rect.CenterZ;
+                            if (cx >= x0 && cx < x1 && cz >= z0 && cz < z1) covered = true;
+                        }
+                        if (covered) continue;
+                        int freeArea = 0;
+                        for (int iz = 0; iz < (int)(z1 - z0); iz++)
+                        {
+                            for (int ix = 0; ix < (int)(x1 - x0); ix++)
+                            {
+                                float px = x0 + ix + 0.5f, pz = z0 + iz + 0.5f;
+                                bool blocked = false;
+                                for (int s = 0; s < L.streets.Count && !blocked; s++)
+                                    if (px >= L.streets[s].rect.minX - 3f && px <= L.streets[s].rect.maxX + 3f
+                                        && pz >= L.streets[s].rect.minZ - 3f && pz <= L.streets[s].rect.maxZ + 3f) blocked = true;
+                                for (int q = 0; q < L.places.Count && !blocked; q++)
+                                    if (px >= L.places[q].rect.minX && px <= L.places[q].rect.maxX && pz >= L.places[q].rect.minZ && pz <= L.places[q].rect.maxZ) blocked = true;
+                                for (int q = 0; q < L.schemeLots.Count && !blocked; q++)
+                                    if (px >= L.schemeLots[q].rect.minX && px <= L.schemeLots[q].rect.maxX && pz >= L.schemeLots[q].rect.minZ && pz <= L.schemeLots[q].rect.maxZ) blocked = true;
+                                for (int q = 0; q < L.reworkSites.Count && !blocked; q++)
+                                    if (px >= L.reworkSites[q].rect.minX - 1f && px <= L.reworkSites[q].rect.maxX + 1f
+                                        && pz >= L.reworkSites[q].rect.minZ - 1f && pz <= L.reworkSites[q].rect.maxZ + 1f) blocked = true;
+                                if (!blocked) freeArea++;
+                            }
+                        }
+                        Assert.Less(freeArea, 50, "core block D" + di + " x[" + x0 + "," + x1 + "] z[" + z0 + "," + z1 + "] is empty (" + freeArea + " m2 free)");
+                    }
+                }
+            }
+            Assert.GreaterOrEqual(blocks, 15, "core blocks enumerated");
+        }
+
+        // ---- F1 procedural towns: realistic denser districts -----------------------------------
+
+        [Test]
+        public void F1CityGenerator_DenserTowns_AllCities_Deterministic_AndMonotonicWithTier()
+        {
+            string[] ids = { "red_mesa", "millport", "st_jude", "timberline", "cedar_crest", "caldera", "new_york" };
+            int[] tiers = { 2, 3, 4, 5, 6, 7, 8 };
+            int[] minBuildings = { 34, 100, 100, 145, 145, 185, 280 };
+            int prev = 0;
+            for (int c = 0; c < ids.Length; c++)
+            {
+                GeneratedCityLayout g = F1CityGenerator.Generate(ids[c], tiers[c]);
+                GeneratedCityLayout r = F1CityGenerator.Generate(ids[c], tiers[c]);
+                Assert.AreEqual(g.buildings.Count, r.buildings.Count, ids[c] + " deterministic count");
+                Assert.AreEqual(g.roads.Count, r.roads.Count, ids[c] + " deterministic roads");
+                Assert.AreEqual(5, g.districts.Count, ids[c] + " keeps 5 districts");
+                Assert.GreaterOrEqual(g.buildings.Count, minBuildings[c], ids[c] + " building density at tier " + tiers[c]);
+                Assert.Greater(g.buildings.Count, prev, ids[c] + " count grows with tier (" + g.buildings.Count + " vs " + prev + ")");
+                prev = g.buildings.Count;
+
+                float halfW = g.totalWidth * 0.5f + 0.01f, halfD = g.totalDepth * 0.5f + 0.01f;
+                int[] levelCounts = new int[6];
+                int[] kindCounts = new int[6];
+                for (int i = 0; i < g.buildings.Count; i++)
+                {
+                    CityBuildingSpec b = g.buildings[i];
+                    Assert.IsTrue(b.width >= 3.3f && b.depth >= 3.3f, ids[c] + " building footprint sane");
+                    Assert.IsTrue(b.stories >= 1 && b.height > 0f, ids[c] + " building height sane");
+                    Assert.IsTrue(b.worldX - b.width * 0.5f >= -halfW && b.worldX + b.width * 0.5f <= halfW
+                        && b.worldZ - b.depth * 0.5f >= -halfD && b.worldZ + b.depth * 0.5f <= halfD, ids[c] + " building " + i + " inside world bounds");
+                    Assert.IsTrue(b.districtUnlockLevel >= 1 && b.districtUnlockLevel <= 5, ids[c] + " building district level");
+                    Assert.AreEqual(g.districts[b.districtUnlockLevel - 1].name, b.districtName, ids[c] + " district name matches level");
+                    Assert.IsTrue(System.Math.Max(System.Math.Abs(b.worldX), System.Math.Abs(b.worldZ)) > g.sizeSpec.lotSize * 1.1f, ids[c] + " plaza stays open");
+                    levelCounts[b.districtUnlockLevel]++;
+                    kindCounts[(int)b.district]++;
+                    // determinism field by field
+                    if (i < r.buildings.Count)
+                    {
+                        Assert.AreEqual(b.worldX, r.buildings[i].worldX, 1e-4f, ids[c] + " deterministic X");
+                        Assert.AreEqual(b.worldZ, r.buildings[i].worldZ, 1e-4f, ids[c] + " deterministic Z");
+                        Assert.AreEqual(b.stories, r.buildings[i].stories, ids[c] + " deterministic stories");
+                        Assert.AreEqual(b.height, r.buildings[i].height, 1e-4f, ids[c] + " deterministic height");
+                    }
+                }
+                for (int lv = 1; lv <= 5; lv++)
+                {
+                    Assert.Greater(levelCounts[lv], 0, ids[c] + " district level " + lv + " populated");
+                    Assert.AreEqual(levelCounts[lv], g.districts[lv - 1].buildingCount, ids[c] + " district buildingCount matches layout");
+                }
+                // no two buildings overlap inside a cell row (same-cell neighbours keep a gap or touch cleanly)
+                for (int i = 0; i < g.buildings.Count; i++)
+                {
+                    CityBuildingSpec a = g.buildings[i];
+                    for (int j = i + 1; j < g.buildings.Count; j++)
+                    {
+                        CityBuildingSpec b = g.buildings[j];
+                        bool overlapX = System.Math.Abs(a.worldX - b.worldX) < (a.width + b.width) * 0.5f - 0.001f;
+                        bool overlapZ = System.Math.Abs(a.worldZ - b.worldZ) < (a.depth + b.depth) * 0.5f - 0.001f;
+                        Assert.IsFalse(overlapX && overlapZ, ids[c] + " buildings " + i + " and " + j + " overlap");
+                    }
+                    for (int ri = 0; ri < g.roads.Count; ri++)
+                    {
+                        RoadArterySpec rd = g.roads[ri];
+                        float rx0 = rd.isEastWest ? -rd.length * 0.5f : rd.centerCoord - rd.width * 0.5f;
+                        float rx1 = rd.isEastWest ? rd.length * 0.5f : rd.centerCoord + rd.width * 0.5f;
+                        float rz0 = rd.isEastWest ? rd.centerCoord - rd.width * 0.5f : -rd.length * 0.5f;
+                        float rz1 = rd.isEastWest ? rd.centerCoord + rd.width * 0.5f : rd.length * 0.5f;
+                        Assert.IsFalse(a.worldX - a.width * 0.5f < rx1 && a.worldX + a.width * 0.5f > rx0
+                            && a.worldZ - a.depth * 0.5f < rz1 && a.worldZ + a.depth * 0.5f > rz0,
+                            ids[c] + " building " + i + " overlaps road " + rd.roadName);
+                    }
+                }
+                // skyline read: tall towers exist, residential/industrial kinds present where expected
+                int towers = kindCounts[(int)CityDistrictKind.DowntownTower];
+                Assert.Greater(towers, 0, ids[c] + " has towers");
+                Assert.Greater(kindCounts[(int)CityDistrictKind.Residential], 0, ids[c] + " has residential buildings");
+                Assert.Greater(kindCounts[(int)CityDistrictKind.Industrial], 0, ids[c] + " has industrial buildings");
+            }
+            Assert.Greater(F1CityGenerator.Generate("new_york", 8).buildings.Count, 280, "New York is a dense metropolis");
         }
     }
 }

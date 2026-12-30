@@ -303,34 +303,56 @@ namespace Underlord.Gameplay
 
             TownBiomeProfile p = ProfileForCity(layout.cityId);
 
-            // Core architectural materials
+            // Core architectural materials (procedural surface textures via the shared TownTextureLibrary;
+            // the textures are static library assets, NOT owned, so they are never added to _ownedMaterials)
+            TownSurface facadeSurf = FacadeSurfaceFor(p.biome);
+            float facadeTiling = facadeSurf == TownSurface.Stucco ? 1.5f : (facadeSurf == TownSurface.Stone ? 2.0f : 2.4f);
             Material[] facadeMats = new Material[p.facadeColors.Length];
             for (int i = 0; i < p.facadeColors.Length; i++)
+            {
                 facadeMats[i] = MakeLit(lit, p.facadeColors[i], 0.08f, 0.34f);
+                TownTextureLibrary.Apply(facadeMats[i], facadeSurf, facadeTiling);
+            }
 
             // District-tailored architectural materials
             Material motelStuccoMat = MakeLit(lit, new Color(0.82f, 0.68f, 0.50f, 1f), 0.04f, 0.24f);
+            TownTextureLibrary.Apply(motelStuccoMat, TownSurface.Stucco, 1.5f);
             Material downtownBrickMat = MakeLit(lit, new Color(0.56f, 0.26f, 0.20f, 1f), 0.06f, 0.28f);
+            TownTextureLibrary.Apply(downtownBrickMat, TownSurface.Brick, 2.5f);
             Material warehouseSteelMat = MakeLit(lit, new Color(0.32f, 0.38f, 0.42f, 1f), 0.56f, 0.42f);
+            TownTextureLibrary.Apply(warehouseSteelMat, TownSurface.Corrugated, 3.0f);
             Material warehouseBrickMat = MakeLit(lit, new Color(0.42f, 0.25f, 0.21f, 1f), 0.14f, 0.28f);
+            TownTextureLibrary.Apply(warehouseBrickMat, TownSurface.Brick, 2.5f);
             Material suburbiaSidingA = MakeLit(lit, new Color(0.76f, 0.78f, 0.72f, 1f), 0.04f, 0.26f);
+            TownTextureLibrary.Apply(suburbiaSidingA, TownSurface.Siding, 2.5f);
             Material suburbiaSidingB = MakeLit(lit, new Color(0.68f, 0.58f, 0.48f, 1f), 0.04f, 0.26f);
+            TownTextureLibrary.Apply(suburbiaSidingB, TownSurface.Siding, 2.5f);
             Material roofShingleMat = MakeLit(lit, new Color(0.24f, 0.18f, 0.16f, 1f), 0.06f, 0.24f);
+            TownTextureLibrary.Apply(roofShingleMat, TownSurface.Shingle, 2.5f);
             Material lawnGreenMat = MakeLit(lit, new Color(0.20f, 0.42f, 0.20f, 1f), 0.02f, 0.18f);
+            TownTextureLibrary.Apply(lawnGreenMat, TownSurface.Grass, 2.5f);
             Material skyscraperGlassMat = MakeLit(lit, new Color(0.14f, 0.24f, 0.36f, 1f), 0.72f, 0.90f);
+            TownTextureLibrary.Apply(skyscraperGlassMat, TownSurface.Concrete, 2.0f);
             Material foundryDarkMat = MakeLit(lit, new Color(0.22f, 0.19f, 0.18f, 1f), 0.58f, 0.38f);
+            TownTextureLibrary.Apply(foundryDarkMat, TownSurface.Corrugated, 2.5f);
 
+            // Ground, paving and harbor surfaces (tiling scales with city size so patterns stay readable)
             Material fringeMat = MakeLit(lit, p.fringeColor, 0.04f, 0.18f);
+            TownTextureLibrary.Apply(fringeMat, FringeSurfaceFor(p.biome), Mathf.Clamp((layout.totalWidth + 120f) / 11f, 8f, 48f));
             Material asphaltMat = MakeLit(lit, p.asphaltColor, 0.02f, 0.24f);
+            TownTextureLibrary.Apply(asphaltMat, TownSurface.Asphalt, Mathf.Clamp((layout.totalWidth + 16f) / 9f, 6f, 40f));
             Material sidewalkMat = MakeLit(lit, p.sidewalkColor, 0.02f, 0.22f);
+            TownTextureLibrary.Apply(sidewalkMat, TownSurface.Sidewalk, Mathf.Clamp(layout.sizeSpec.lotSize / 2.75f, 2f, 5f));
             Material curbMat = MakeLit(lit, p.curbColor, 0.04f, 0.26f);
             Material plazaStoneMat = MakeLit(lit, new Color(0.56f, 0.54f, 0.50f, 1f), 0.06f, 0.34f);
+            TownTextureLibrary.Apply(plazaStoneMat, TownSurface.Concrete, Mathf.Clamp(layout.plazaHalfSize * 1.95f / 4.5f, 2f, 10f));
             Material trimMat = MakeLit(lit, p.trimColor, 0.18f, 0.38f);
             Material corniceMat = MakeLit(lit, p.corniceColor, 0.12f, 0.32f);
             Material awningMatA = MakeLit(lit, p.awningA, 0.02f, 0.22f);
             Material awningMatB = MakeLit(lit, p.awningB, 0.02f, 0.22f);
             Material darkFrameMat = MakeLit(lit, new Color(0.09f, 0.09f, 0.10f, 1f), 0.25f, 0.36f);
             Material doorWoodMat = MakeLit(lit, new Color(0.28f, 0.18f, 0.11f, 1f), 0.08f, 0.32f);
+            TownTextureLibrary.Apply(doorWoodMat, TownSurface.Wood, 1.0f);
             Material ironMat = MakeLit(lit, new Color(0.11f, 0.12f, 0.13f, 1f), 0.72f, 0.48f);
             Material chromeMat = MakeLit(lit, new Color(0.76f, 0.80f, 0.84f, 1f), 0.84f, 0.86f);
             Material laneYellowMat = MakeLit(lit, new Color(0.92f, 0.72f, 0.16f, 1f), 0.0f, 0.25f);
@@ -341,11 +363,16 @@ namespace Underlord.Gameplay
             Material waterMat = MakeLit(lit, new Color(0.05f, 0.20f, 0.36f, 1f), 0.25f, 0.92f);
             Material fountainWaterMat = MakeLit(lit, new Color(0.16f, 0.56f, 0.78f, 1f), 0.15f, 0.90f);
             Material dockTimberMat = MakeLit(lit, new Color(0.36f, 0.25f, 0.16f, 1f), 0.02f, 0.20f);
+            TownTextureLibrary.Apply(dockTimberMat, TownSurface.Wood, 2.0f);
             Material craneOrangeMat = MakeLit(lit, new Color(0.80f, 0.32f, 0.12f, 1f), 0.45f, 0.44f);
             Material containerRedMat = MakeLit(lit, new Color(0.68f, 0.18f, 0.16f, 1f), 0.38f, 0.42f);
+            TownTextureLibrary.Apply(containerRedMat, TownSurface.Corrugated, 2.0f);
             Material containerBlueMat = MakeLit(lit, new Color(0.16f, 0.36f, 0.58f, 1f), 0.38f, 0.42f);
+            TownTextureLibrary.Apply(containerBlueMat, TownSurface.Corrugated, 2.0f);
             Material containerTealMat = MakeLit(lit, new Color(0.14f, 0.46f, 0.44f, 1f), 0.38f, 0.42f);
+            TownTextureLibrary.Apply(containerTealMat, TownSurface.Corrugated, 2.0f);
             Material containerAmberMat = MakeLit(lit, new Color(0.78f, 0.54f, 0.16f, 1f), 0.38f, 0.42f);
+            TownTextureLibrary.Apply(containerAmberMat, TownSurface.Corrugated, 2.0f);
 
             // Prop & nature materials
             Material dumpsterMat = MakeLit(lit, new Color(0.18f, 0.32f, 0.22f, 1f), 0.24f, 0.32f);
@@ -356,7 +383,9 @@ namespace Underlord.Gameplay
             Material barkMat = MakeLit(lit, new Color(0.30f, 0.20f, 0.13f, 1f), 0.02f, 0.18f);
             Material foliageMat = MakeLit(lit, new Color(0.18f, 0.42f, 0.20f, 1f), 0.02f, 0.22f);
             Material sandstoneMat = MakeLit(lit, new Color(0.74f, 0.60f, 0.42f, 1f), 0.04f, 0.24f);
+            TownTextureLibrary.Apply(sandstoneMat, TownSurface.Stone, 1.5f);
             Material siloSteelMat = MakeLit(lit, new Color(0.38f, 0.34f, 0.32f, 1f), 0.68f, 0.46f);
+            TownTextureLibrary.Apply(siloSteelMat, TownSurface.Corrugated, 2.0f);
 
             Material[] carBodyMats = new Material[VintageCarColors.Length];
             for (int i = 0; i < VintageCarColors.Length; i++)
@@ -423,7 +452,10 @@ namespace Underlord.Gameplay
                 containerRedMat, containerBlueMat, containerTealMat, containerAmberMat, trafficRedMat);
 
             // 7. Distinct District Architecture for All F1-Generated Buildings
+            //    detailBudget bounds the optional realism details (window grids, roof props, blade signs) so the
+            //    total primitive count stays within ~2x of the pre-realism pass for every city size.
             int billboardCount = 0;
+            int detailBudget = 3200;
             for (int i = 0; i < layout.buildings.Count; i++)
             {
                 CityBuildingSpec b = layout.buildings[i];
@@ -432,7 +464,7 @@ namespace Underlord.Gameplay
                     suburbiaSidingA, suburbiaSidingB, roofShingleMat, lawnGreenMat, skyscraperGlassMat, foundryDarkMat,
                     trimMat, corniceMat, darkFrameMat, doorWoodMat, ironMat, siloSteelMat,
                     awningMatA, awningMatB, winWarm, winCool, shopGlow, neonPrimary, neonSecondary, forgeGlowMat,
-                    barkMat, foliageMat, ref billboardCount);
+                    barkMat, foliageMat, ref billboardCount, ref detailBudget);
             }
 
             // 8. Physical Level-Gated District Checkpoints (Districts 2..5)
@@ -442,6 +474,9 @@ namespace Underlord.Gameplay
             BuildMultiStreetParkedCars(root, layout, p, nsRoads, ewRoads, carBodyMats, taxiYellowMat, windshieldMat, tireMat, chromeMat, winWarm, tailLightMat, neonSecondary);
             BuildMultiStreetTreesAndClutter(root, layout, nsRoads, ewRoads, barkMat, foliageMat, sandstoneMat, dumpsterMat, darkFrameMat, trashCanMat, chromeMat);
             BuildMultiStreetLamps(root, layout, p, nsRoads, ewRoads, ironMat, chromeMat, lampBulbMat);
+
+            // 9b. Civic streetscape: hydrants, mailboxes, bins, bus stops, street-name signs (sidewalk / curb lane only)
+            BuildStreetFurniture(root, layout, nsRoads, ewRoads, ironMat, chromeMat, darkFrameMat, trimMat, hazardYellowMat, neonPrimary);
 
             // 10. Playable Hubs (Supply Store + Process Bench + Money Laundering Station) in Central Plaza & Every District
             BuildPlayableDistrictHubs(root, layout, p, trimMat, chromeMat, neonPrimary, winWarm, launderGlowMat);
@@ -697,6 +732,13 @@ namespace Underlord.Gameplay
                 }
             }
 
+            // 4 Ornamental perimeter lamps on the plaza apron (emissive bulbs only, no Light components)
+            float lampEdge = size * 0.5f - 1.4f;
+            BuildSingleLamp(root, 900, -lampEdge, 0.11f, 1f, 0f, ironMat, lampMat, p.lampLightColor, false);
+            BuildSingleLamp(root, 901, lampEdge, 0.11f, -1f, 0f, ironMat, lampMat, p.lampLightColor, false);
+            BuildSingleLamp(root, 902, 0f, 0.11f, 0f, 1f, ironMat, lampMat, p.lampLightColor, false);
+            BuildSingleLamp(root, 903, 0f, 0.11f, 0f, -1f, ironMat, lampMat, p.lampLightColor, false);
+
             // Grand Town Welcome Arch at the southern entrance of the plaza
             BuildWelcomeArch(root, p, -layout.plazaHalfSize - 1.2f, trimMat, corniceMat, chromeMat, neonA, neonB, lampMat);
         }
@@ -837,30 +879,50 @@ namespace Underlord.Gameplay
             Material trimMat, Material corniceMat, Material darkFrameMat, Material doorWoodMat,
             Material ironMat, Material siloSteelMat, Material awningA, Material awningB,
             Material winWarm, Material winCool, Material shopGlow, Material neonA, Material neonB,
-            Material forgeGlowMat, Material barkMat, Material foliageMat, ref int billboardCount)
+            Material forgeGlowMat, Material barkMat, Material foliageMat, ref int billboardCount, ref int detailBudget)
         {
             Material bodyMat = PickDistrictFacadeMaterial(b, facadeMats, motelStuccoMat, downtownBrickMat,
                 warehouseSteelMat, warehouseBrickMat, suburbiaSidingA, suburbiaSidingB, skyscraperGlassMat, foundryDarkMat);
 
-            // Main building mass
-            Box(root, "Bldg_" + idx + "_D" + b.districtUnlockLevel,
-                new Vector3(b.worldX, b.height * 0.5f, b.worldZ),
-                new Vector3(b.width, b.height, b.depth), bodyMat, true);
+            float w = b.width;
+            float d = b.depth;
+            float h = b.height;
+            int unlock = b.districtUnlockLevel;
+            bool industrial = b.district == CityDistrictKind.Industrial;
+            bool tower = b.district == CityDistrictKind.DowntownTower;
 
-            // Roof parapet cornice trim (skip on pitched-roof suburbia homes)
-            if (b.districtUnlockLevel != 4)
+            // Main building mass (the only collider of the building)
+            Box(root, "Bldg_" + idx + "_D" + unlock,
+                new Vector3(b.worldX, h * 0.5f, b.worldZ),
+                new Vector3(w, h, d), bodyMat, true);
+
+            // Roof cornice + stepped parapet (skip on pitched-roof suburbia homes)
+            if (unlock != 4)
             {
                 Box(root, "RoofCornice_" + idx,
-                    new Vector3(b.worldX, b.height + 0.16f, b.worldZ),
-                    new Vector3(b.width + 0.30f, 0.32f, b.depth + 0.30f), corniceMat, false);
+                    new Vector3(b.worldX, h + 0.16f, b.worldZ),
+                    new Vector3(w + 0.30f, 0.32f, d + 0.30f), corniceMat, false);
+                Box(root, "RoofParapet_" + idx,
+                    new Vector3(b.worldX, h + 0.50f, b.worldZ),
+                    new Vector3(w - 0.10f, 0.36f, d - 0.10f), corniceMat, false);
             }
 
-            // Mid-building cornice belt on multi-story buildings
-            if (b.stories >= 3 && b.districtUnlockLevel != 3)
+            // Brick/stone belt courses on multi-story buildings
+            if (b.stories >= 3 && unlock != 3)
             {
                 Box(root, "BeltCornice_" + idx,
                     new Vector3(b.worldX, 3.85f, b.worldZ),
-                    new Vector3(b.width + 0.20f, 0.20f, b.depth + 0.20f), corniceMat, false);
+                    new Vector3(w + 0.20f, 0.20f, d + 0.20f), corniceMat, false);
+                if (b.stories >= 5)
+                {
+                    float beltY = h * 0.62f;
+                    if (beltY > 5.4f && beltY < h - 1.6f)
+                    {
+                        Box(root, "BeltCourse_" + idx,
+                            new Vector3(b.worldX, beltY, b.worldZ),
+                            new Vector3(w + 0.16f, 0.14f, d + 0.16f), trimMat, false);
+                    }
+                }
             }
 
             // Determine nearest street direction so storefronts face the road
@@ -869,34 +931,37 @@ namespace Underlord.Gameplay
             bool isStreetFacing = FindNearestRoadFacing(b.worldX, b.worldZ, layout.sizeSpec.lotSize * 1.45f, nsRoads, ewRoads, out faceDirX, out faceDirZ, out facesAlongX);
 
             // Upper-story glowing window bands
-            int startBand = (isStreetFacing && (b.districtUnlockLevel == 1 || b.districtUnlockLevel == 2)) ? 1 : 0;
-            int bands = Mathf.Min(b.stories, b.districtUnlockLevel == 5 ? 9 : 5);
-            Material winMat = (b.districtUnlockLevel == 5 && b.district == CityDistrictKind.DowntownTower) ? winCool : winWarm;
-            if (b.districtUnlockLevel != 3) // warehouses have clerestory windows instead
+            int startBand = (isStreetFacing && (unlock == 1 || unlock == 2)) ? 1 : 0;
+            int bands = Mathf.Min(b.stories, unlock == 5 ? 9 : 5);
+            Material winMat = (unlock == 5 && tower) ? winCool : winWarm;
+            if (unlock != 3) // warehouses have clerestory windows instead
             {
                 for (int s = startBand; s < bands; s++)
                 {
-                    float wy = 2.2f + (s * (b.height - 2.8f) / Mathf.Max(1, bands));
-                    if (wy > b.height - 0.8f) continue;
+                    float wy = 2.2f + (s * (h - 2.8f) / Mathf.Max(1, bands));
+                    if (wy > h - 0.8f) continue;
                     Box(root, "WinBand_" + idx + "_" + s,
                         new Vector3(b.worldX, wy, b.worldZ),
-                        new Vector3(b.width + 0.06f, 0.68f, b.depth + 0.06f), winMat, false);
+                        new Vector3(w + 0.06f, 0.68f, d + 0.06f), winMat, false);
                 }
             }
 
+            bool hasStorefront = false;
+
             // District-specific architectural flair
-            switch (b.districtUnlockLevel)
+            switch (unlock)
             {
                 case 1: // Old Motel & Roadhouse Quarter
                     if (b.stories >= 2)
                     {
-                        // Motel exterior walkway overhang + iron railing
+                        // Motel exterior walkway overhang
                         Box(root, "MotelDeck_" + idx,
                             new Vector3(b.worldX, 3.55f, b.worldZ),
-                            new Vector3(b.width + 0.85f, 0.14f, b.depth + 0.85f), trimMat, false);
+                            new Vector3(w + 0.85f, 0.14f, d + 0.85f), trimMat, false);
                     }
                     if (isStreetFacing)
                     {
+                        hasStorefront = true;
                         BuildStorefront(root, idx, b, faceDirX, faceDirZ, facesAlongX,
                             darkFrameMat, doorWoodMat, shopGlow, awningA, awningB, corniceMat,
                             (idx % 2 == 0) ? neonA : neonB, false, ironMat);
@@ -906,6 +971,7 @@ namespace Underlord.Gameplay
                 case 2: // Downtown Commercial Strip
                     if (isStreetFacing)
                     {
+                        hasStorefront = true;
                         BuildStorefront(root, idx, b, faceDirX, faceDirZ, facesAlongX,
                             darkFrameMat, doorWoodMat, shopGlow, awningA, awningB, corniceMat,
                             (idx % 2 == 0) ? neonA : neonB, false, ironMat);
@@ -913,27 +979,41 @@ namespace Underlord.Gameplay
                     if (b.stories >= 4)
                     {
                         Box(root, "DowntownPenthouse_" + idx,
-                            new Vector3(b.worldX, b.height + 1.05f, b.worldZ),
-                            new Vector3(b.width * 0.48f, 1.8f, b.depth * 0.48f), trimMat, false);
+                            new Vector3(b.worldX, h + 1.05f, b.worldZ),
+                            new Vector3(w * 0.48f, 1.8f, d * 0.48f), trimMat, false);
                     }
                     break;
 
                 case 3: // Harbor Docks & Warehouse Row
                     // Sawtooth / monitor roof skylight ridge
                     Box(root, "WarehouseMonitor_" + idx,
-                        new Vector3(b.worldX, b.height + 0.72f, b.worldZ),
-                        new Vector3(b.width * 0.64f, 1.05f, b.depth * 0.86f), warehouseSteelMat, false);
+                        new Vector3(b.worldX, h + 0.72f, b.worldZ),
+                        new Vector3(w * 0.64f, 1.05f, d * 0.86f), warehouseSteelMat, false);
                     Box(root, "WarehouseClerestory_" + idx,
-                        new Vector3(b.worldX, b.height + 0.72f, b.worldZ),
-                        new Vector3(b.width * 0.66f, 0.42f, b.depth * 0.88f), winWarm, false);
-                    // Metallic roll-up loading bay door
+                        new Vector3(b.worldX, h + 0.72f, b.worldZ),
+                        new Vector3(w * 0.66f, 0.42f, d * 0.88f), winWarm, false);
+                    // Metallic roll-up loading bay door + slats + concrete loading dock apron
                     if (isStreetFacing)
                     {
-                        float lx = b.worldX + faceDirX * (b.width * 0.5f + 0.05f);
-                        float lz = b.worldZ + faceDirZ * (b.depth * 0.5f + 0.05f);
-                        Vector3 baySize = facesAlongX ? new Vector3(0.12f, 2.8f, Mathf.Min(3.4f, b.depth * 0.55f))
-                                                      : new Vector3(Mathf.Min(3.4f, b.width * 0.55f), 2.8f, 0.12f);
+                        float lx = b.worldX + faceDirX * (w * 0.5f + 0.05f);
+                        float lz = b.worldZ + faceDirZ * (d * 0.5f + 0.05f);
+                        float baySpan = facesAlongX ? Mathf.Min(3.4f, d * 0.55f) : Mathf.Min(3.4f, w * 0.55f);
+                        Vector3 baySize = facesAlongX ? new Vector3(0.12f, 2.8f, baySpan)
+                                                      : new Vector3(baySpan, 2.8f, 0.12f);
                         Box(root, "LoadingBay_" + idx, new Vector3(lx, 1.45f, lz), baySize, darkFrameMat, false);
+                        float slatOff = 0.10f;
+                        if (facesAlongX)
+                        {
+                            Box(root, "LoadingBaySlatA_" + idx, new Vector3(lx + faceDirX * slatOff, 2.0f, lz), new Vector3(0.06f, 0.09f, baySpan * 0.92f), siloSteelMat, false);
+                            Box(root, "LoadingBaySlatB_" + idx, new Vector3(lx + faceDirX * slatOff, 1.2f, lz), new Vector3(0.06f, 0.09f, baySpan * 0.92f), siloSteelMat, false);
+                            Box(root, "LoadingDock_" + idx, new Vector3(b.worldX + faceDirX * (w * 0.5f + 0.80f), 0.34f, b.worldZ), new Vector3(1.5f, 0.68f, baySpan + 1.2f), corniceMat, false);
+                        }
+                        else
+                        {
+                            Box(root, "LoadingBaySlatA_" + idx, new Vector3(lx, 2.0f, lz + faceDirZ * slatOff), new Vector3(baySpan * 0.92f, 0.09f, 0.06f), siloSteelMat, false);
+                            Box(root, "LoadingBaySlatB_" + idx, new Vector3(lx, 1.2f, lz + faceDirZ * slatOff), new Vector3(baySpan * 0.92f, 0.09f, 0.06f), siloSteelMat, false);
+                            Box(root, "LoadingDock_" + idx, new Vector3(b.worldX, 0.34f, b.worldZ + faceDirZ * (d * 0.5f + 0.80f)), new Vector3(baySpan + 1.2f, 0.68f, 1.5f), corniceMat, false);
+                        }
                     }
                     break;
 
@@ -941,20 +1021,21 @@ namespace Underlord.Gameplay
                     // Green front/side yard patch
                     Box(root, "SuburbYard_" + idx,
                         new Vector3(b.worldX, 0.13f, b.worldZ),
-                        new Vector3(b.width + 2.2f, 0.04f, b.depth + 2.2f), lawnGreenMat, false);
+                        new Vector3(w + 2.2f, 0.04f, d + 2.2f), lawnGreenMat, false);
                     // Multi-tier pitched gabled roof
                     Box(root, "SuburbRoof1_" + idx,
-                        new Vector3(b.worldX, b.height + 0.55f, b.worldZ),
-                        new Vector3(b.width + 0.55f, 0.62f, b.depth + 0.55f), roofShingleMat, false);
+                        new Vector3(b.worldX, h + 0.55f, b.worldZ),
+                        new Vector3(w + 0.55f, 0.62f, d + 0.55f), roofShingleMat, false);
                     Box(root, "SuburbRoof2_" + idx,
-                        new Vector3(b.worldX, b.height + 1.15f, b.worldZ),
-                        new Vector3(b.width * 0.68f, 0.60f, b.depth * 0.86f), roofShingleMat, false);
+                        new Vector3(b.worldX, h + 1.15f, b.worldZ),
+                        new Vector3(w * 0.68f, 0.60f, d * 0.86f), roofShingleMat, false);
                     Box(root, "SuburbRoof3_" + idx,
-                        new Vector3(b.worldX, b.height + 1.70f, b.worldZ),
-                        new Vector3(b.width * 0.34f, 0.52f, b.depth * 0.82f), roofShingleMat, false);
+                        new Vector3(b.worldX, h + 1.70f, b.worldZ),
+                        new Vector3(w * 0.34f, 0.52f, d * 0.82f), roofShingleMat, false);
                     // Wrought-iron lounge balcony on 2-story street-facing buildings
                     if (isStreetFacing && b.stories >= 2)
                     {
+                        hasStorefront = true;
                         BuildStorefront(root, idx, b, faceDirX, faceDirZ, facesAlongX,
                             darkFrameMat, doorWoodMat, shopGlow, awningA, awningB, corniceMat,
                             neonB, true, ironMat);
@@ -962,50 +1043,264 @@ namespace Underlord.Gameplay
                     // Yard tree on alternating suburban lots
                     if (idx % 2 == 0)
                     {
-                        BuildStreetTree(root, 2000 + idx, new Vector3(b.worldX + b.width * 0.5f + 0.9f, 0.14f, b.worldZ + b.depth * 0.35f), barkMat, foliageMat);
+                        BuildStreetTree(root, 2000 + idx, new Vector3(b.worldX + w * 0.5f + 0.9f, 0.14f, b.worldZ + d * 0.35f), barkMat, foliageMat);
                     }
                     break;
 
                 default: // 5: Financial Skyline & Industrial Foundry
-                    if (b.district == CityDistrictKind.Industrial)
+                    if (industrial)
                     {
                         // Industrial foundry smokestacks & glowing orange vents
-                        float sx = b.worldX + b.width * 0.22f;
-                        float sz = b.worldZ - b.depth * 0.20f;
-                        Cyl(root, "FoundryStack_" + idx, new Vector3(sx, b.height + 3.2f, sz), new Vector3(0.55f, 3.2f, 0.55f), siloSteelMat);
+                        float sx = b.worldX + w * 0.22f;
+                        float sz = b.worldZ - d * 0.20f;
+                        Cyl(root, "FoundryStack_" + idx, new Vector3(sx, h + 3.2f, sz), new Vector3(0.55f, 3.2f, 0.55f), siloSteelMat);
                         Box(root, "FoundryGlow_" + idx,
-                            new Vector3(b.worldX, b.height - 1.2f, b.worldZ),
-                            new Vector3(b.width + 0.14f, 0.38f, b.depth + 0.14f), forgeGlowMat, false);
+                            new Vector3(b.worldX, h - 1.2f, b.worldZ),
+                            new Vector3(w + 0.14f, 0.38f, d + 0.14f), forgeGlowMat, false);
                     }
                     else
                     {
                         // Towering glass skyscraper crown, spire & rooftop billboards
                         Box(root, "SkyCrown_" + idx,
-                            new Vector3(b.worldX, b.height + 1.6f, b.worldZ),
-                            new Vector3(b.width * 0.60f, 3.0f, b.depth * 0.60f), trimMat, false);
+                            new Vector3(b.worldX, h + 1.6f, b.worldZ),
+                            new Vector3(w * 0.60f, 3.0f, d * 0.60f), trimMat, false);
                         Cyl(root, "SkySpire_" + idx,
-                            new Vector3(b.worldX, b.height + 5.8f, b.worldZ),
+                            new Vector3(b.worldX, h + 5.8f, b.worldZ),
                             new Vector3(0.16f, 3.6f, 0.16f), ironMat);
                         Sph(root, "SkyBeacon_" + idx,
-                            new Vector3(b.worldX, b.height + 9.4f, b.worldZ),
+                            new Vector3(b.worldX, h + 9.4f, b.worldZ),
                             new Vector3(0.42f, 0.42f, 0.42f), neonB);
 
                         if (billboardCount < 16)
                         {
                             Material bbMat = (billboardCount % 2 == 0) ? neonA : neonB;
                             // Glowing rooftop billboard facing south toward the city center
-                            float by = b.height + 2.4f;
-                            float bz = b.worldZ - b.depth * 0.5f - 0.12f;
+                            float by = h + 2.4f;
+                            float bz = b.worldZ - d * 0.5f - 0.12f;
                             Box(root, "RoofBillboardFrame_" + idx,
                                 new Vector3(b.worldX, by, bz),
-                                new Vector3(b.width * 0.84f, 3.2f, 0.22f), ironMat, false);
+                                new Vector3(w * 0.84f, 3.2f, 0.22f), ironMat, false);
                             Box(root, "RoofBillboardGlow_" + idx,
                                 new Vector3(b.worldX, by, bz - 0.14f),
-                                new Vector3(b.width * 0.74f, 2.6f, 0.08f), bbMat, false);
+                                new Vector3(w * 0.74f, 2.6f, 0.08f), bbMat, false);
                             billboardCount++;
                         }
                     }
                     break;
+            }
+
+            // ---- Realism pass (bounded by detailBudget): framed window grids, bay windows, roof props,
+            //      stepped tower setbacks and projecting neon blade signs. No new colliders/components. ----
+            bool facing = isStreetFacing;
+            float frontDirX = faceDirX;
+            float frontDirZ = faceDirZ;
+            bool frontAlongX = facesAlongX;
+            if (!facing)
+            {
+                // default: dress the south wall when no street is in reach
+                frontDirX = 0f;
+                frontDirZ = -1f;
+                frontAlongX = false;
+                facing = true;
+            }
+
+            if (facing && !industrial)
+            {
+                float frontSpan = frontAlongX ? d : w;
+                int cols = Mathf.Clamp(Mathf.RoundToInt(frontSpan / 3.2f), 2, 4);
+                int firstFloor = hasStorefront ? 1 : 0;
+                int rows = Mathf.Min(3, b.stories - firstFloor);
+                float floorH = h / Mathf.Max(1, b.stories);
+                if (rows >= 1)
+                {
+                    int cost = rows * (1 + 2 * cols);
+                    if (detailBudget >= cost + 70)
+                    {
+                        BuildFacadeWindowGrid(root, idx, 0, b, frontDirX, frontDirZ, frontAlongX, rows, cols, firstFloor, floorH,
+                            darkFrameMat, skyscraperGlassMat, corniceMat, winMat, winCool);
+                        detailBudget -= cost;
+
+                        // Perpendicular side wall gets a smaller 2-bay grid
+                        int sideRows = Mathf.Min(2, rows);
+                        int sideCost = sideRows * 5;
+                        if (detailBudget >= sideCost + 30)
+                        {
+                            float sdx = 0f, sdz = 0f;
+                            if (frontAlongX) sdz = ((idx & 1) == 0) ? 1f : -1f;
+                            else sdx = ((idx & 1) == 0) ? 1f : -1f;
+                            BuildFacadeWindowGrid(root, idx, 1, b, sdx, sdz, !frontAlongX, sideRows, 2, firstFloor, floorH,
+                                darkFrameMat, skyscraperGlassMat, corniceMat, winMat, winCool);
+                            detailBudget -= sideCost;
+                        }
+                    }
+                }
+            }
+
+            if (unlock == 4 && isStreetFacing && detailBudget >= 2)
+            {
+                // Residential bay window projecting from the street facade
+                GameObject bay = new GameObject("BayWindow_" + idx);
+                bay.transform.SetParent(root, false);
+                float faceDist = facesAlongX ? w * 0.5f : d * 0.5f;
+                float span = facesAlongX ? d : w;
+                bay.transform.localPosition = new Vector3(b.worldX + faceDirX * faceDist, 0f, b.worldZ + faceDirZ * faceDist);
+                float yaw = facesAlongX ? (faceDirX > 0f ? 0f : 180f) : (faceDirZ > 0f ? -90f : 90f);
+                bay.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                float bayW = Mathf.Min(2.4f, span * 0.42f);
+                Box(bay.transform, "BayBody", new Vector3(0.30f, 1.75f, 0f), new Vector3(0.62f, 1.5f, bayW), bodyMat, false);
+                Box(bay.transform, "BayGlass", new Vector3(0.64f, 1.78f, 0f), new Vector3(0.06f, 1.02f, bayW * 0.78f), winWarm, false);
+                detailBudget -= 2;
+            }
+
+            // Rooftop mechanicals per district (AC units, vents, water tanks, chimneys) + tower setbacks
+            switch (unlock)
+            {
+                case 1:
+                    Box(root, "RoofAC_" + idx,
+                        new Vector3(b.worldX + w * 0.18f, h + 0.68f, b.worldZ - d * 0.12f),
+                        new Vector3(1.5f, 0.55f, 1.1f), trimMat, false);
+                    if ((idx & 1) == 0)
+                        Box(root, "RoofAC2_" + idx,
+                            new Vector3(b.worldX - w * 0.16f, h + 0.62f, b.worldZ + d * 0.14f),
+                            new Vector3(1.0f, 0.46f, 0.9f), siloSteelMat, false);
+                    break;
+                case 2:
+                    Box(root, "RoofAC_" + idx,
+                        new Vector3(b.worldX + w * 0.20f, h + 0.68f, b.worldZ + d * 0.16f),
+                        new Vector3(1.6f, 0.55f, 1.2f), siloSteelMat, false);
+                    if (idx % 4 == 1)
+                    {
+                        BuildRoofWaterTank(root, idx, new Vector3(b.worldX - w * 0.16f, h + 0.68f, b.worldZ - d * 0.10f),
+                            1.5f, trimMat, siloSteelMat, ironMat);
+                    }
+                    break;
+                case 3:
+                    Cyl(root, "RoofVentA_" + idx,
+                        new Vector3(b.worldX - w * 0.22f, h + 1.78f, b.worldZ + d * 0.20f),
+                        new Vector3(0.55f, 0.48f, 0.55f), siloSteelMat);
+                    Cyl(root, "RoofVentB_" + idx,
+                        new Vector3(b.worldX + w * 0.24f, h + 1.68f, b.worldZ - d * 0.22f),
+                        new Vector3(0.45f, 0.38f, 0.45f), siloSteelMat);
+                    break;
+                case 4:
+                    if (idx % 3 != 0)
+                        Box(root, "Chimney_" + idx,
+                            new Vector3(b.worldX + w * 0.22f, h + 1.55f, b.worldZ + d * 0.16f),
+                            new Vector3(0.62f, 2.2f, 0.62f), downtownBrickMat, false);
+                    break;
+                default:
+                    if (industrial)
+                    {
+                        Cyl(root, "RoofVentA_" + idx,
+                            new Vector3(b.worldX - w * 0.24f, h + 1.72f, b.worldZ + d * 0.18f),
+                            new Vector3(0.58f, 0.42f, 0.58f), siloSteelMat);
+                        Cyl(root, "RoofVentB_" + idx,
+                            new Vector3(b.worldX + w * 0.18f, h + 1.62f, b.worldZ - d * 0.20f),
+                            new Vector3(0.48f, 0.34f, 0.48f), siloSteelMat);
+                    }
+                    else if (h > 26f)
+                    {
+                        // Stepped art-deco tower setbacks below the crown
+                        Box(root, "SkySetback1_" + idx,
+                            new Vector3(b.worldX, h * 0.90f, b.worldZ),
+                            new Vector3(w * 0.86f, h * 0.20f, d * 0.86f), bodyMat, false);
+                        if (h > 36f)
+                            Box(root, "SkySetback2_" + idx,
+                                new Vector3(b.worldX, h * 0.96f, b.worldZ),
+                                new Vector3(w * 0.74f, h * 0.14f, d * 0.74f), bodyMat, false);
+                    }
+                    else
+                    {
+                        Box(root, "RoofAC_" + idx,
+                            new Vector3(b.worldX + w * 0.18f, h + 0.68f, b.worldZ - d * 0.14f),
+                            new Vector3(1.4f, 0.55f, 1.1f), siloSteelMat, false);
+                    }
+                    break;
+            }
+
+            // Projecting neon blade sign for neon-flagged buildings (bracket + backing + glowing blade)
+            if (b.hasNeon && detailBudget >= 3)
+            {
+                float faceDist = frontAlongX ? w * 0.5f : d * 0.5f;
+                float span = frontAlongX ? d : w;
+                float yaw = frontAlongX ? (frontDirX > 0f ? 0f : 180f) : (frontDirZ > 0f ? -90f : 90f);
+                GameObject blade = new GameObject("BladeSign_" + idx);
+                blade.transform.SetParent(root, false);
+                blade.transform.localPosition = new Vector3(b.worldX + frontDirX * faceDist, 0f, b.worldZ + frontDirZ * faceDist);
+                blade.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                float edgeZ = (span * 0.5f - 0.45f) * (((idx & 2) == 0) ? -1f : 1f);
+                float topY = Mathf.Min(h - 0.55f, 6.4f);
+                float signH = Mathf.Min(2.4f, Mathf.Max(1.2f, topY - 3.7f));
+                if (signH > topY - 0.7f) signH = Mathf.Max(0.8f, topY - 0.7f);
+                float signCy = topY - signH * 0.5f;
+                Material nb = ((idx & 1) == 0) ? neonA : neonB;
+                Box(blade.transform, "BladeArm", new Vector3(0.34f, topY, edgeZ), new Vector3(0.74f, 0.10f, 0.10f), ironMat, false);
+                Box(blade.transform, "BladeBack", new Vector3(0.72f, signCy, edgeZ), new Vector3(0.14f, signH, 0.62f), darkFrameMat, false);
+                Box(blade.transform, "BladeNeon", new Vector3(0.80f, signCy, edgeZ), new Vector3(0.06f, signH * 0.86f, 0.40f), nb, false);
+                detailBudget -= 3;
+            }
+        }
+
+        /// <summary>Framed, sill-led window grid (lit + dark glass mix) hugging one facade plane. Boxes only.</summary>
+        private static void BuildFacadeWindowGrid(Transform root, int idx, int slot, CityBuildingSpec b,
+            float dirX, float dirZ, bool facesAlongX, int rows, int cols, int firstFloor, float floorH,
+            Material frameMat, Material darkGlass, Material sillMat, Material litMat, Material litAlt)
+        {
+            GameObject grid = new GameObject("WindowGrid_" + idx + "_" + slot);
+            grid.transform.SetParent(root, false);
+            float faceDist = facesAlongX ? b.width * 0.5f : b.depth * 0.5f;
+            float span = facesAlongX ? b.depth : b.width;
+            grid.transform.localPosition = new Vector3(b.worldX + dirX * faceDist, 0f, b.worldZ + dirZ * faceDist);
+            float yaw = facesAlongX ? (dirX > 0f ? 0f : 180f) : (dirZ > 0f ? -90f : 90f);
+            grid.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+
+            float usable = Mathf.Max(1.6f, span - 1.2f);
+            float colW = usable / cols;
+            float winW = Mathf.Clamp(colW * 0.56f, 0.6f, 1.5f);
+            float winH = Mathf.Clamp(floorH * 0.48f, 0.85f, 1.9f);
+            float clampTop = b.height - 0.55f;
+
+            for (int r = 0; r < rows; r++)
+            {
+                int floorIndex = firstFloor + r;
+                float cy = (floorIndex + 0.5f) * floorH;
+                if (cy + winH * 0.5f > clampTop) cy = clampTop - winH * 0.5f;
+                if (cy - winH * 0.5f < 0.5f) continue;
+                // Continuous stone sill / string course under this row
+                Box(grid.transform, "Sill_" + r, new Vector3(0.07f, cy - winH * 0.5f - 0.09f, 0f),
+                    new Vector3(0.16f, 0.11f, usable + 0.2f), sillMat, false);
+                for (int c = 0; c < cols; c++)
+                {
+                    float cz = -usable * 0.5f + colW * (c + 0.5f);
+                    bool lit = Hash01(idx * 131 + slot * 977 + r * 17 + c, 7) > 0.42f;
+                    Material glass = lit ? ((((idx + r + c) % 5) == 0) ? litAlt : litMat) : darkGlass;
+                    Box(grid.transform, "WFrame_" + r + "_" + c, new Vector3(0.05f, cy, cz),
+                        new Vector3(0.12f, winH + 0.22f, winW + 0.20f), frameMat, false);
+                    Box(grid.transform, "WGlass_" + r + "_" + c, new Vector3(0.09f, cy, cz),
+                        new Vector3(0.08f, winH, winW), glass, false);
+                }
+            }
+        }
+
+        /// <summary>Rooftop wooden/steel water tank on cross-braced legs (4 prims).</summary>
+        private static void BuildRoofWaterTank(Transform root, int idx, Vector3 basePos, float radius,
+            Material legMat, Material tankMat, Material capMat)
+        {
+            float legH = 1.6f;
+            Box(root, "TankLegA_" + idx, basePos + new Vector3(0f, legH * 0.5f, 0f), new Vector3(radius * 1.4f, legH, 0.14f), legMat, false);
+            Box(root, "TankLegB_" + idx, basePos + new Vector3(0f, legH * 0.5f, 0f), new Vector3(0.14f, legH, radius * 1.4f), legMat, false);
+            Cyl(root, "Tank_" + idx, basePos + new Vector3(0f, legH + radius * 0.9f, 0f), new Vector3(radius * 1.9f, radius * 0.9f, radius * 1.9f), tankMat);
+            Cyl(root, "TankCap_" + idx, basePos + new Vector3(0f, legH + radius * 1.92f, 0f), new Vector3(radius * 2.04f, radius * 0.14f, radius * 2.04f), capMat);
+        }
+
+        private static float Hash01(int a, int b)
+        {
+            unchecked
+            {
+                uint h = (uint)(a * 374761393) ^ (uint)(b * 668265263);
+                h = (h ^ (h >> 13)) * 1274126177u;
+                h ^= h >> 16;
+                return (h & 0xFFFFFF) / (float)0x1000000;
             }
         }
 
@@ -1082,6 +1377,9 @@ namespace Underlord.Gameplay
 
             // Storefront cornice overhang
             Box(sf.transform, "Cornice", new Vector3(0.18f, 3.80f, 0f), new Vector3(0.36f, 0.22f, span + 0.18f), corniceMat, false);
+
+            // Fascia sign band between the awning and the cornice
+            Box(sf.transform, "Fascia", new Vector3(0.14f, 3.15f, 0f), new Vector3(0.14f, 0.26f, Mathf.Min(span * 0.9f, 7.2f)), corniceMat, false);
 
             // Recessed center doorway + warm transom light
             Box(sf.transform, "DoorFrame", new Vector3(0.04f, 1.32f, 0f), new Vector3(0.14f, 2.50f, 1.46f), darkFrame, false);
@@ -1340,7 +1638,7 @@ namespace Underlord.Gameplay
             float halfD = layout.totalDepth * 0.5f;
             float plazaClear = layout.plazaHalfSize + 3.0f;
             int carIdx = 0;
-            int maxCars = Mathf.Clamp(layout.sizeSpec.gridHalfExtent * 3, 14, 28);
+            int maxCars = Mathf.Clamp(layout.sizeSpec.gridHalfExtent * 3 + 2, 16, 32);
 
             // Cars along North-South streets
             for (int r = 0; r < nsRoads.Count && carIdx < maxCars; r++)
@@ -1424,7 +1722,7 @@ namespace Underlord.Gameplay
             {
                 RoadArterySpec road = nsRoads[r];
                 float curbX = road.width * 0.5f + 0.75f;
-                for (float z = -halfD + 10f; z <= halfD - 10f && idx < 36; z += 16f)
+                for (float z = -halfD + 10f; z <= halfD - 10f && idx < 44; z += 14f)
                 {
                     if (Mathf.Abs(road.centerCoord) < plazaClear && Mathf.Abs(z) < plazaClear) continue;
                     if (IsNearAnyRoad(z, ewRoads, 8.5f)) continue;
@@ -1469,7 +1767,7 @@ namespace Underlord.Gameplay
                     if (nsRoads[n].gridIndex == 0 && ewRoads[e].gridIndex == 0) continue;
                     float lx = nsRoads[n].centerCoord - (nsRoads[n].width * 0.5f + 0.55f);
                     float lz = ewRoads[e].centerCoord + (ewRoads[e].width * 0.5f + 0.55f);
-                    BuildSingleLamp(root, lampIdx, lx, lz, 1f, postMat, lampBulbMat, p.lampLightColor, lampIdx < lightBudget);
+                    BuildSingleLamp(root, lampIdx, lx, lz, 1f, 0f, postMat, lampBulbMat, p.lampLightColor, lampIdx < lightBudget);
                     lampIdx++;
                 }
             }
@@ -1480,23 +1778,44 @@ namespace Underlord.Gameplay
             {
                 if (IsNearAnyRoad(z, ewRoads, 8.0f)) continue;
                 float side = (lampIdx % 2 == 0) ? -1f : 1f;
-                BuildSingleLamp(root, lampIdx, side * 4.55f, z, -side, postMat, lampBulbMat, p.lampLightColor, lampIdx < lightBudget);
+                BuildSingleLamp(root, lampIdx, side * 4.55f, z, -side, 0f, postMat, lampBulbMat, p.lampLightColor, lampIdx < lightBudget);
                 lampIdx++;
+            }
+
+            // Plus emissive-only lamps along the primary East-West avenue (no extra Light components)
+            float halfW = layout.totalWidth * 0.5f;
+            for (int r = 0; r < ewRoads.Count; r++)
+            {
+                RoadArterySpec road = ewRoads[r];
+                if (!road.isPrimary) continue;
+                int placedHere = 0;
+                for (float x = -halfW + 10f; x <= halfW - 10f && placedHere < 8; x += 22f)
+                {
+                    if (IsNearAnyRoad(x, nsRoads, 8.0f)) continue;
+                    if (Mathf.Abs(x) < layout.plazaHalfSize + 4f && Mathf.Abs(road.centerCoord) < layout.plazaHalfSize + 4f) continue;
+                    float side = (placedHere % 2 == 0) ? 1f : -1f;
+                    BuildSingleLamp(root, lampIdx, x, road.centerCoord + side * (road.width * 0.5f + 0.55f), 0f, -side,
+                        postMat, lampBulbMat, p.lampLightColor, false);
+                    lampIdx++;
+                    placedHere++;
+                }
             }
         }
 
-        private static void BuildSingleLamp(Transform root, int idx, float x, float z, float armDirX,
+        private static void BuildSingleLamp(Transform root, int idx, float x, float z, float armDirX, float armDirZ,
             Material postMat, Material bulbMat, Color lightColor, bool addPointLight)
         {
             Cyl(root, "LampPost_" + idx, new Vector3(x, 2.65f, z), new Vector3(0.11f, 2.65f, 0.11f), postMat);
-            Box(root, "LampArm_" + idx, new Vector3(x + armDirX * 0.45f, 5.20f, z), new Vector3(0.95f, 0.09f, 0.09f), postMat, false);
-            Sph(root, "LampBulb_" + idx, new Vector3(x + armDirX * 0.85f, 5.06f, z), new Vector3(0.34f, 0.26f, 0.34f), bulbMat);
+            Box(root, "LampArm_" + idx,
+                new Vector3(x + armDirX * 0.45f, 5.20f, z + armDirZ * 0.45f),
+                new Vector3(armDirZ != 0f ? 0.09f : 0.95f, 0.09f, armDirZ != 0f ? 0.95f : 0.09f), postMat, false);
+            Sph(root, "LampBulb_" + idx, new Vector3(x + armDirX * 0.85f, 5.06f, z + armDirZ * 0.85f), new Vector3(0.34f, 0.26f, 0.34f), bulbMat);
 
             if (addPointLight)
             {
                 GameObject lgo = new GameObject("CityLampLight_" + idx);
                 lgo.transform.SetParent(root, false);
-                lgo.transform.localPosition = new Vector3(x + armDirX * 0.85f, 4.80f, z);
+                lgo.transform.localPosition = new Vector3(x + armDirX * 0.85f, 4.80f, z + armDirZ * 0.85f);
                 Light l = lgo.AddComponent<Light>();
                 l.type = LightType.Point;
                 l.color = lightColor;
@@ -1513,6 +1832,161 @@ namespace Underlord.Gameplay
             go.transform.localPosition = pos;
             Cyl(go.transform, "Trunk", new Vector3(0f, 1.30f, 0f), new Vector3(0.24f, 1.30f, 0.24f), barkMat);
             Sph(go.transform, "Crown", new Vector3(0f, 3.00f, 0f), new Vector3(2.1f, 1.95f, 2.1f), foliageMat);
+        }
+
+        // ------------------------------------------------------------------ Civic Streetscape (sidewalk / curb lane props)
+
+        private static void BuildStreetFurniture(Transform root, GeneratedCityLayout layout,
+            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads,
+            Material ironMat, Material chromeMat, Material darkFrameMat, Material trimMat,
+            Material hydrantMat, Material accentMat)
+        {
+            float halfW = layout.totalWidth * 0.5f;
+            float halfD = layout.totalDepth * 0.5f;
+            float plazaClear = layout.plazaHalfSize + 3.0f;
+            float propY = 0.10f;
+
+            // Curb-lane props (hydrants, mailboxes, litter bins) along the primary N-S boulevard
+            int idx = 0;
+            for (int r = 0; r < nsRoads.Count; r++)
+            {
+                RoadArterySpec road = nsRoads[r];
+                if (!road.isPrimary) continue;
+                float curbX = road.width * 0.5f + 0.62f;
+                for (float z = -halfD + 17f; z <= halfD - 17f && idx < 10; z += 28f)
+                {
+                    if (Mathf.Abs(road.centerCoord) < plazaClear && Mathf.Abs(z) < plazaClear) continue;
+                    if (IsNearAnyRoad(z, ewRoads, 9.0f)) continue;
+                    float side = (idx % 2 == 0) ? 1f : -1f;
+                    Vector3 pos = new Vector3(road.centerCoord + side * curbX, propY, z);
+                    if ((idx % 3) == 0) BuildHydrant(root, idx, pos, hydrantMat, chromeMat);
+                    else if ((idx % 3) == 1) BuildMailbox(root, idx, pos, ironMat, accentMat);
+                    else BuildLitterBin(root, idx, pos, darkFrameMat, chromeMat);
+                    idx++;
+                }
+            }
+
+            // Curb-lane props along the primary E-W avenue
+            for (int r = 0; r < ewRoads.Count; r++)
+            {
+                RoadArterySpec road = ewRoads[r];
+                if (!road.isPrimary) continue;
+                float curbZ = road.width * 0.5f + 0.62f;
+                for (float x = -halfW + 17f; x <= halfW - 17f && idx < 20; x += 28f)
+                {
+                    if (Mathf.Abs(x) < plazaClear && Mathf.Abs(road.centerCoord) < plazaClear) continue;
+                    if (IsNearAnyRoad(x, nsRoads, 9.0f)) continue;
+                    float side = (idx % 2 == 0) ? 1f : -1f;
+                    Vector3 pos = new Vector3(x, propY, road.centerCoord + side * curbZ);
+                    if ((idx % 3) == 0) BuildHydrant(root, idx, pos, hydrantMat, chromeMat);
+                    else if ((idx % 3) == 1) BuildMailbox(root, idx, pos, ironMat, accentMat);
+                    else BuildLitterBin(root, idx, pos, darkFrameMat, chromeMat);
+                    idx++;
+                }
+            }
+
+            // Bus-stop shelters on the sidewalk just outside the plaza rim (2 per primary avenue)
+            float stopOut = layout.plazaHalfSize + 12f;
+            for (int r = 0; r < nsRoads.Count; r++)
+            {
+                RoadArterySpec road = nsRoads[r];
+                if (!road.isPrimary) continue;
+                float off = road.width * 0.5f + 1.35f;
+                BuildBusStop(root, 0, road.centerCoord + off, stopOut, 0f, ironMat, trimMat, darkFrameMat, accentMat);
+                BuildBusStop(root, 1, road.centerCoord - off, -stopOut, 180f, ironMat, trimMat, darkFrameMat, accentMat);
+            }
+            for (int r = 0; r < ewRoads.Count; r++)
+            {
+                RoadArterySpec road = ewRoads[r];
+                if (!road.isPrimary) continue;
+                float off = road.width * 0.5f + 1.35f;
+                BuildBusStop(root, 2, stopOut, road.centerCoord + off, -90f, ironMat, trimMat, darkFrameMat, accentMat);
+                BuildBusStop(root, 3, -stopOut, road.centerCoord - off, 90f, ironMat, trimMat, darkFrameMat, accentMat);
+            }
+
+            // Street-name signs (TextMesh) on the free corner of primary intersections
+            int signIdx = 0;
+            for (int n = 0; n < nsRoads.Count && signIdx < 12; n++)
+            {
+                for (int e = 0; e < ewRoads.Count && signIdx < 12; e++)
+                {
+                    if (!nsRoads[n].isPrimary && !ewRoads[e].isPrimary) continue;
+                    if (nsRoads[n].gridIndex == 0 && ewRoads[e].gridIndex == 0) continue;
+                    float sx = nsRoads[n].centerCoord + nsRoads[n].width * 0.5f + 0.75f;
+                    float sz = ewRoads[e].centerCoord - (ewRoads[e].width * 0.5f + 0.75f);
+                    if (Mathf.Abs(sx) < layout.plazaHalfSize + 1.5f && Mathf.Abs(sz) < layout.plazaHalfSize + 1.5f) continue;
+                    BuildStreetSign(root, signIdx, sx, sz, nsRoads[n].roadName, ewRoads[e].roadName, ironMat, trimMat);
+                    signIdx++;
+                }
+            }
+        }
+
+        private static void BuildHydrant(Transform root, int idx, Vector3 pos, Material bodyMat, Material capMat)
+        {
+            Cyl(root, "Hydrant_" + idx, new Vector3(pos.x, pos.y + 0.24f, pos.z), new Vector3(0.30f, 0.24f, 0.30f), bodyMat);
+            Cyl(root, "HydrantCap_" + idx, new Vector3(pos.x, pos.y + 0.51f, pos.z), new Vector3(0.22f, 0.07f, 0.22f), capMat);
+            Box(root, "HydrantArms_" + idx, new Vector3(pos.x, pos.y + 0.36f, pos.z), new Vector3(0.52f, 0.10f, 0.14f), bodyMat, false);
+        }
+
+        private static void BuildMailbox(Transform root, int idx, Vector3 pos, Material postMat, Material boxMat)
+        {
+            Box(root, "MailboxPost_" + idx, new Vector3(pos.x, pos.y + 0.45f, pos.z), new Vector3(0.10f, 0.90f, 0.10f), postMat, false);
+            Box(root, "MailboxBody_" + idx, new Vector3(pos.x, pos.y + 1.06f, pos.z), new Vector3(0.50f, 0.34f, 0.40f), boxMat, false);
+            Box(root, "MailboxTop_" + idx, new Vector3(pos.x, pos.y + 1.27f, pos.z), new Vector3(0.54f, 0.09f, 0.44f), postMat, false);
+        }
+
+        private static void BuildLitterBin(Transform root, int idx, Vector3 pos, Material bodyMat, Material rimMat)
+        {
+            Cyl(root, "LitterBin_" + idx, new Vector3(pos.x, pos.y + 0.42f, pos.z), new Vector3(0.46f, 0.42f, 0.46f), bodyMat);
+            Cyl(root, "LitterBinRim_" + idx, new Vector3(pos.x, pos.y + 0.86f, pos.z), new Vector3(0.50f, 0.04f, 0.50f), rimMat);
+        }
+
+        private static void BuildBusStop(Transform root, int idx, float x, float z, float yawDeg,
+            Material postMat, Material roofMat, Material frameMat, Material signMat)
+        {
+            GameObject go = new GameObject("BusStop_" + idx);
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = new Vector3(x, 0.10f, z);
+            go.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+            // local +X is the shelter back (away from the road); the open front faces the curb
+            Box(go.transform, "StopPole", new Vector3(0f, 1.45f, 1.55f), new Vector3(0.09f, 2.9f, 0.09f), postMat, false);
+            Box(go.transform, "StopSign", new Vector3(0f, 2.80f, 1.55f), new Vector3(0.06f, 0.44f, 0.62f), signMat, false);
+            Box(go.transform, "ShelterRoof", new Vector3(0.10f, 2.42f, 0f), new Vector3(1.50f, 0.10f, 2.8f), roofMat, false);
+            Box(go.transform, "ShelterBack", new Vector3(0.70f, 1.30f, 0f), new Vector3(0.08f, 2.05f, 2.6f), frameMat, false);
+            Box(go.transform, "ShelterPostA", new Vector3(0.70f, 1.22f, -1.26f), new Vector3(0.10f, 2.44f, 0.10f), postMat, false);
+            Box(go.transform, "ShelterPostB", new Vector3(0.70f, 1.22f, 1.26f), new Vector3(0.10f, 2.44f, 0.10f), postMat, false);
+            Box(go.transform, "ShelterBench", new Vector3(0.38f, 0.52f, 0f), new Vector3(0.44f, 0.10f, 2.0f), roofMat, false);
+        }
+
+        private static void BuildStreetSign(Transform root, int idx, float x, float z, string nsName, string ewName,
+            Material postMat, Material plateMat)
+        {
+            GameObject go = new GameObject("StreetSign_" + idx);
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = new Vector3(x, 0.10f, z);
+            Cyl(go.transform, "Post", new Vector3(0f, 1.55f, 0f), new Vector3(0.09f, 1.55f, 0.09f), postMat);
+            BuildSignBlade(go.transform, "BladeEW", new Vector3(0.34f, 3.02f, 0f), 0f, 1.5f, ewName, plateMat);
+            BuildSignBlade(go.transform, "BladeNS", new Vector3(0f, 2.72f, 0.34f), 90f, 1.5f, nsName, plateMat);
+        }
+
+        private static void BuildSignBlade(Transform parent, string name, Vector3 lp, float yaw, float len, string text, Material plateMat)
+        {
+            GameObject blade = new GameObject(name);
+            blade.transform.SetParent(parent, false);
+            blade.transform.localPosition = lp;
+            blade.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            Box(blade.transform, "Plate", Vector3.zero, new Vector3(len, 0.26f, 0.05f), plateMat, false);
+            if (string.IsNullOrEmpty(text)) return;
+            GameObject t = new GameObject(name + "_Text");
+            t.transform.SetParent(blade.transform, false);
+            t.transform.localPosition = new Vector3(0f, 0f, -0.04f);
+            TextMesh tm = t.AddComponent<TextMesh>();
+            tm.text = text;
+            tm.alignment = TextAlignment.Center;
+            tm.anchor = TextAnchor.MiddleCenter;
+            tm.characterSize = 0.04f;
+            tm.fontSize = 40;
+            tm.color = new Color(0.12f, 0.14f, 0.18f, 1f);
         }
 
         // ------------------------------------------------------------------ Playable Hubs in Plaza & Every District
@@ -1606,6 +2080,25 @@ namespace Underlord.Gameplay
         }
 
         // ------------------------------------------------------------------ Town Biome Profiles
+
+        private static TownSurface FacadeSurfaceFor(TownBiome biome)
+        {
+            switch (biome)
+            {
+                case TownBiome.RedMesa: return TownSurface.Stucco;
+                case TownBiome.Millport: return TownSurface.Brick;
+                case TownBiome.StJude: return TownSurface.Siding;
+                case TownBiome.Timberline: return TownSurface.Wood;
+                case TownBiome.CedarCrest: return TownSurface.Stone;
+                case TownBiome.Caldera: return TownSurface.Brick;
+                default: return TownSurface.Brick;
+            }
+        }
+
+        private static TownSurface FringeSurfaceFor(TownBiome biome)
+        {
+            return (biome == TownBiome.RedMesa || biome == TownBiome.Caldera) ? TownSurface.Dirt : TownSurface.Grass;
+        }
 
         private static TownBiomeProfile ProfileForCity(string cityId)
         {

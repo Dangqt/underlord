@@ -8,39 +8,71 @@ using UnityEngine.SceneManagement;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Ambient town life on City_Ashford: 20 procedural pedestrians (CharacterAssembler.SpawnCustomer,
-    /// seeds 9000..9019) that walk the sidewalks of the level-1 GrandTownPlan streets.
+    /// Ambient town life on City_Ashford: 30 procedural pedestrians (CharacterAssembler.SpawnCustomer,
+    /// seeds 9000..9029) that walk the sidewalks of the level-1 GrandTownPlan streets.
     ///
     /// PLAN SOURCE: GrandTownPlan.Build("ashford", 1234) at Start. Level-1 streets (unlockLevel &lt;= 1,
     /// StreetKind.Alley skipped): Main St West, Main St, Old Town South, Old Town North, Commerce Row,
-    /// Downtown Avenue, Founders Spur Ave, Old Town West, East Street. Each street gives two sidewalk
-    /// lines: EW street -&gt; z = centerCoord +- (width/2 + 1.0) m, x in [from..to]; NS street -&gt;
-    /// x = centerCoord +- (width/2 + 1.0) m, z in [from..to] (the 2 m sidewalk band of the rework spec;
-    /// walkers are never on asphalt except when crossing a junction on their own line). Collinear
-    /// touching lines are merged (Main St West z=23/37 joins Main St z=23/37 at x=0 into one line).
+    /// Downtown Avenue, Founders Spur Ave, Old Town West, East Street (Main St East is unlockLevel 2 and
+    /// excluded; if a plan ever opens it, it is clipped 2 m before every locked-district gate arch).
+    /// Each street gives two sidewalk lines: EW street -&gt; z = centerCoord +- (width/2 + 1.0) m,
+    /// x in [from..to]; NS street -&gt; x = centerCoord +- (width/2 + 1.0) m, z in [from..to] (the 2 m
+    /// sidewalk band; walkers are never on asphalt except when crossing a junction on their own line).
+    /// Collinear touching lines are merged (Main St West z=23/37 joins Main St z=23/37 at x=0).
+    ///
+    /// SAFETY CLAMPS (build time, deterministic):
+    ///   * Rework sites: a line that runs through (or along the boundary of) a layout.reworkSites rect
+    ///     is nudged ReworkClearance (0.35 m) off the rect toward the street so no walker touches the
+    ///     reserved authored footprints (Main St south line z=23 -&gt; 23.35 beside carwash/kiosks,
+    ///     north line z=37 -&gt; 36.65 beside row_a; Old Town North z=59 -&gt; 59.85 beside row_a and
+    ///     z=71 -&gt; 70.65 beside shroom; all other lines already clear every rect).
+    ///   * Gate barriers: every district with unlockLevel &gt; 1 puts a gate arch on its border; lines
+    ///     that run through it are cut GateClearance (2 m) on both sides and the piece that has no
+    ///     crossing with the remaining sidewalk network is dropped (no routing past the gate).
+    ///   * World bounds: lines outside layout.worldBounds are dropped.
+    ///   * Line ends: an end that stops inside another street's asphalt is trimmed back to the
+    ///     sidewalk corner (kept crossing line, else the cross street's kerb-side sidewalk band), so
+    ///     nobody reverses in the middle of a junction (Main St 0..120 -&gt; -92..113, Old Town South
+    ///     -100..170 -&gt; -92..163, NS lines -60..110 -&gt; -52..102, ...). All 16 lines remain.
     ///
     /// ROUTING (deterministic, zero per-frame allocations): each line carries the sorted list of its
     /// event points = both line ends + every intersection with a perpendicular level-1 sidewalk line
-    /// (the sidewalk corner of a junction). A walker moves along its line at 1.15..1.75 m/s to the next
+    /// (the sidewalk corner of a junction). A walker moves along its line at 1.0..1.8 m/s to the next
     /// event; on arrival an integer hash decides: at a crossing 60% continue straight, else turn onto
     /// the crossing line (direction hashed, always to a side that has a next event); at a line end it
     /// turns onto the crossing line if there is one, otherwise reverses. Every turn happens exactly on
-    /// the shared line point, so there are NO teleports. Hash-based pause of 2..5 s at ~12% of arrivals.
-    /// Hash from walker index + decision counter only (no UnityEngine.Random), so the walk is the same
-    /// on every run.
+    /// the shared line point, so there are NO teleports.
+    ///
+    /// CROSSINGS: every perpendicular street of the plan (locked streets and alleys included) whose span
+    /// covers the line contributes a crossing zone = the interval its asphalt plus the 1 m sidewalk inset
+    /// covers along the line (zoneLo/zoneHi). Walkers never stop inside a crossing zone (no shop spot is
+    /// placed there and pauses only trigger at shop spots) and cross it CrossSpeedBoost (1.18x) faster.
+    /// Line ends that would stop inside another street's asphalt (Main St on East Street's centreline,
+    /// Old Town South on Motel Row Avenue, ...) are trimmed back to the sidewalk corner at build time.
+    ///
+    /// WINDOW-SHOPPING / RESTING (deterministic via Hash01, no UnityEngine.Random): each line gets
+    /// mid-block shop spots (ShopSpacing ~22 m, kept ShopEventClear 4.5 m away from every corner and
+    /// out of crossing zones). A walker reaching a spot hashes whether to linger: near a Plaza/Park
+    /// rect (layout.places, within RestPlazaRadius = 14 m) the ~40% of walkers with the "linger" trait
+    /// take a bench rest pause of 2..6 s; elsewhere a walker may window-shop for 1.4..3.0 s. While
+    /// paused the walker turns to face the building side of its sidewalk (line.buildingYaw) and
+    /// resumes its route afterwards. Walkers are distributed across all lines proportional to line
+    /// length (every line gets at least one, 30 walkers over 16 lines).
     ///
     /// MOTION: root y = 0.10 m (sidewalk top) + 0.02 * |sin(phase)| walk bob; yaw = atan2(dir.x, dir.z)
     /// in degrees, smoothed with Mathf.LerpAngle at ~10 rad/s. No Lights are added here (CharacterAssembler
-    /// attaches CharacterFillLight itself), no WorldState / CityState access, no timeScale / input.
+    /// attaches CharacterFillLight itself), no colliders are added here, no WorldState / CityState access,
+    /// no timeScale / input.
     ///
     /// SELF-BOOTSTRAP: RuntimeInitializeOnLoadMethod(AfterSceneLoad) subscribes SceneManager.sceneLoaded
     /// and EnsureInActiveScene() creates "TownPedestrians" when the active scene name contains "Ashford"
-    /// (case-insensitive) and Instance == null. Same pattern as StoryNpcWorldSpawner / CityIdentityAtmosphere.
+    /// (case-insensitive) and Instance == null.
     ///
-    /// READ-OUTS: Instance, WalkerCount, WalkerPosition(i), WalkerYaw(i), IsBuilt.
+    /// READ-OUTS: Instance, WalkerCount (30), WalkerPosition(i), WalkerYaw(i), IsBuilt, LineCount.
     /// UNITY-UNVERIFIED (no Editor on this machine): rendered look, nameplate clutter (CharacterAssembler
-    /// attaches a CharacterNameplate child to non-player characters; it shows within 6 m), and the
-    /// CharacterWalkAnimator gait reacting to the moved root.
+    /// attaches a CharacterNameplate child to non-player characters; it shows within 6 m), the
+    /// CharacterWalkAnimator gait while a walker is paused facing a shop front, and whether shop spots
+    /// visually line up with the benches/windows the other town kits place.
     /// </summary>
     [DefaultExecutionOrder(-500)]
     public sealed class TownPedestrians : MonoBehaviour
@@ -48,7 +80,7 @@ namespace Underlord.Gameplay
         public const string AshfordSceneToken = "Ashford";
         public const string PlanCityId = "ashford";
         public const int PlanSeed = 1234;
-        public const int WalkerTotal = 20;
+        public const int WalkerTotal = 30;
         public const int SeedBase = 9000;
         public const int MaxUnlockLevel = 1;
 
@@ -56,31 +88,58 @@ namespace Underlord.Gameplay
         public const float SidewalkY = 0.10f;
         /// <summary>Sidewalk line distance beyond the asphalt edge: line = width/2 + 1.0 from the centreline.</summary>
         public const float SidewalkInset = 1.0f;
-        public const float MinSpeed = 1.15f;
-        public const float MaxSpeed = 1.75f;
+        public const float MinSpeed = 1.0f;
+        public const float MaxSpeed = 1.8f;
         public const float TurnRate = 10f;
         public const float BobAmplitude = 0.02f;
         public const float BobRate = 9f;
         public const float ReferenceWalkSpeed = 1.45f;
+        /// <summary>Bench / plaza rest pause range (seconds).</summary>
         public const float MinPause = 2f;
-        public const float MaxPause = 5f;
-        public const float PauseChance = 0.12f;
+        public const float MaxPause = 6f;
+        /// <summary>Window-shop pause range (seconds).</summary>
+        public const float MinShopPause = 1.4f;
+        public const float MaxShopPause = 3.0f;
+        public const float LingerTraitChance = 0.40f;
+        public const float RestPauseChance = 0.80f;
+        public const float ShopPauseChance = 0.45f;
+        /// <summary>Small hurry factor while inside a road-mouth crossing zone.</summary>
+        public const float CrossSpeedBoost = 1.18f;
         public const float StraightChance = 0.60f;
         public const float StartMargin = 2f;
-        public const float Separation = 3f;
+        public const float Separation = 8f;
+        /// <summary>Gap kept between a sidewalk line and any reserved rework-site footprint.</summary>
+        public const float ReworkClearance = 0.35f;
+        /// <summary>Gap kept between a walker line end and a locked-district gate arch.</summary>
+        public const float GateClearance = 2.0f;
+        public const float ShopSpacing = 22f;
+        public const float ShopEndMargin = 5f;
+        public const float ShopEventClear = 4.5f;
+        public const float RestPlazaRadius = 14f;
         private const float Eps = 0.01f;
         private const float MaxStepDt = 0.05f;
+        private const float MinLineLength = 4f;
+
+        private static readonly float[] NoFloats = new float[0];
+        private static readonly bool[] NoBools = new bool[0];
 
         /// <summary>One sidewalk line of a level-1 street plus its precomputed events (sorted ascending).</summary>
         private struct SidewalkLine
         {
             public string streetName;
             public bool eastWest;
-            public float coord;       // z for east-west lines, x for north-south lines
-            public float min;         // along-axis extents (x for EW, z for NS)
+            public float coord;         // z for east-west lines, x for north-south lines
+            public float min;           // along-axis extents (x for EW, z for NS)
             public float max;
-            public float[] eventPos;  // sorted event coordinates along the running axis (ends + crossings)
-            public int[] eventCross;  // crossing line index at that event, or -1 for a plain line end
+            public float streetCenter;  // centre axis coordinate of the street
+            public float buildingYaw;   // yaw (deg) facing away from the asphalt, toward the buildings
+            public bool gatedPiece;     // true when the line was cut at a gate barrier
+            public float[] eventPos;    // sorted event coordinates along the running axis (ends + crossings)
+            public int[] eventCross;    // crossing line index at that event, or -1 for a plain line end
+            public float[] zoneLo;      // road-mouth crossing zone intervals along the running axis (sorted)
+            public float[] zoneHi;
+            public float[] shopPos;     // sorted mid-block window-shop / bench stop coordinates
+            public bool[] shopRest;     // true when the spot is near a Plaza/Park (bench rest 2..6 s)
         }
 
         private sealed class Walker
@@ -90,11 +149,15 @@ namespace Underlord.Gameplay
             public int Dir;           // +1 toward line.max, -1 toward line.min
             public float Pos;         // along-axis coordinate on Line
             public int NextEvent;     // index into Line.eventPos in the direction of travel
+            public int NextShop;      // index into Line.shopPos of the next stop ahead, or -1
             public float Speed;
             public float Yaw;         // smoothed yaw, degrees 0..360 (0 = +Z, 90 = +X)
             public float Phase;       // walk bob phase (radians)
             public float Pause;       // remaining pause seconds (0 = walking)
-            public int Decisions;     // hash counter for turn / pause decisions
+            public float ShopYaw;     // facing yaw during a window-shop / rest pause
+            public bool Linger;       // hashed trait: takes long bench/plaza rests (2..6 s)
+            public int Decisions;     // hash counter for turn decisions
+            public int Stops;         // hash counter for shop / rest decisions
             public float X, Z;        // current planar world position
         }
 
@@ -218,24 +281,57 @@ namespace Underlord.Gameplay
                     line.coord = s.centerCoord + side * offset;
                     line.min = a;
                     line.max = b;
+                    line.streetCenter = s.centerCoord;
+                    if (s.eastWest) line.buildingYaw = side > 0 ? 0f : 180f;
+                    else line.buildingYaw = side > 0 ? 90f : 270f;
                     AddOrMerge(raw, line);
                 }
             }
 
-            TownRect bounds = layout.worldBounds;
-            List<SidewalkLine> kept = new List<SidewalkLine>(raw.Count);
-            for (int i = 0; i < raw.Count; i++)
+            // Keep the walkers out of the reserved rework-site footprints (nudge off any overlap/boundary).
+            if (layout.reworkSites != null)
             {
-                SidewalkLine line = raw[i];
-                if (line.max - line.min < 1f) continue;
-                if (!InsideWorldBounds(bounds, line)) continue;
-                kept.Add(line);
+                for (int i = 0; i < raw.Count; i++)
+                {
+                    SidewalkLine line = raw[i];
+                    for (int r = 0; r < layout.reworkSites.Count; r++)
+                    {
+                        TownReworkSite site = layout.reworkSites[r];
+                        if (site == null) continue;
+                        NudgeAwayFromRework(ref line, site.rect);
+                    }
+                    raw[i] = line;
+                }
             }
 
-            SidewalkLine[] lines = kept.ToArray();
+            // Clip at locked-district gate barriers and drop pieces cut off from the network.
+            List<SidewalkLine> kept = ClipAtGates(raw, layout);
+
+            TownRect bounds = layout.worldBounds;
+            List<SidewalkLine> inBounds = new List<SidewalkLine>(kept.Count);
+            for (int i = 0; i < kept.Count; i++)
+            {
+                SidewalkLine line = kept[i];
+                if (line.max - line.min < MinLineLength) continue;
+                if (!InsideWorldBounds(bounds, line)) continue;
+                inBounds.Add(line);
+            }
+
+            // Trim line ends that stop inside another street's asphalt back to the sidewalk corner.
+            ClampLineEnds(inBounds, layout);
+
+            SidewalkLine[] lines = inBounds.ToArray();
             for (int i = 0; i < lines.Length; i++)
             {
                 BuildEvents(lines, i);
+            }
+            for (int i = 0; i < lines.Length; i++)
+            {
+                BuildZones(lines, i, layout);
+            }
+            for (int i = 0; i < lines.Length; i++)
+            {
+                BuildShopSpots(lines, i, layout);
             }
             _lines = lines;
         }
@@ -254,6 +350,92 @@ namespace Underlord.Gameplay
                 return;
             }
             list.Add(line);
+        }
+
+        /// <summary>Pushes a line off a rework-site rect (overlap or boundary touch) by ReworkClearance toward the buildings side of the site edge.</summary>
+        private static void NudgeAwayFromRework(ref SidewalkLine line, TownRect r)
+        {
+            if (line.eastWest)
+            {
+                if (line.max <= r.minX - 0.5f || line.min >= r.maxX + 0.5f) return;
+                if (line.coord < r.minZ - 0.05f || line.coord > r.maxZ + 0.05f) return;
+                line.coord = line.coord >= (r.minZ + r.maxZ) * 0.5f ? r.maxZ + ReworkClearance : r.minZ - ReworkClearance;
+            }
+            else
+            {
+                if (line.max <= r.minZ - 0.5f || line.min >= r.maxZ + 0.5f) return;
+                if (line.coord < r.minX - 0.05f || line.coord > r.maxX + 0.05f) return;
+                line.coord = line.coord >= (r.minX + r.maxX) * 0.5f ? r.maxX + ReworkClearance : r.minX - ReworkClearance;
+            }
+        }
+
+        /// <summary>
+        /// Cuts every line that runs through a gate arch (district unlockLevel &gt; 1) GateClearance before and
+        /// after the gate, then drops gate-cut pieces that have no crossing with the remaining sidewalk net.
+        /// </summary>
+        private static List<SidewalkLine> ClipAtGates(List<SidewalkLine> lines, GrandTownLayout layout)
+        {
+            List<SidewalkLine> current = new List<SidewalkLine>(lines);
+            if (layout.districts != null)
+            {
+                for (int d = 0; d < layout.districts.Count; d++)
+                {
+                    DistrictSpec g = layout.districts[d];
+                    if (g == null || g.unlockLevel <= MaxUnlockLevel || g.gateSpan <= 0f) continue;
+                    for (int i = current.Count - 1; i >= 0; i--)
+                    {
+                        SidewalkLine line = current[i];
+                        float perp, along;
+                        if (line.eastWest)
+                        {
+                            if (!g.gateOnEastWestRoad) continue;
+                            perp = Mathf.Abs(line.coord - g.gateZ);
+                            along = g.gateX;
+                        }
+                        else
+                        {
+                            if (g.gateOnEastWestRoad) continue;
+                            perp = Mathf.Abs(line.coord - g.gateX);
+                            along = g.gateZ;
+                        }
+                        if (perp > g.gateSpan * 0.5f + 1.5f) continue;
+                        if (along <= line.min + GateClearance + 1f || along >= line.max - GateClearance - 1f) continue;
+
+                        SidewalkLine left = line;
+                        left.max = along - GateClearance;
+                        left.gatedPiece = true;
+                        SidewalkLine right = line;
+                        right.min = along + GateClearance;
+                        right.gatedPiece = true;
+                        current.RemoveAt(i);
+                        if (left.max - left.min >= MinLineLength) current.Add(left);
+                        if (right.max - right.min >= MinLineLength) current.Add(right);
+                    }
+                }
+            }
+
+            List<SidewalkLine> kept = new List<SidewalkLine>(current.Count);
+            for (int i = 0; i < current.Count; i++)
+            {
+                SidewalkLine line = current[i];
+                if (!line.gatedPiece || HasCrossing(current, i)) kept.Add(line);
+            }
+            return kept;
+        }
+
+        private static bool HasCrossing(List<SidewalkLine> lines, int idx)
+        {
+            SidewalkLine a = lines[idx];
+            for (int j = 0; j < lines.Count; j++)
+            {
+                if (j == idx) continue;
+                SidewalkLine b = lines[j];
+                if (b.eastWest == a.eastWest) continue;
+                if (b.coord < a.min - Eps || b.coord > a.max + Eps) continue;
+                if (a.coord < b.min - Eps || a.coord > b.max + Eps) continue;
+                return true;
+            }
+            return false;
         }
 
         private static bool InsideWorldBounds(TownRect bounds, SidewalkLine line)
@@ -323,6 +505,182 @@ namespace Underlord.Gameplay
             lines[i] = a;
         }
 
+        // ------------------------------------------------------------------ clamps & crossing zones
+
+        /// <summary>
+        /// Trims any line end that stops inside another street's asphalt (e.g. Main St ending on East
+        /// Street's centreline) back to the sidewalk corner: the kept sidewalk line of the cross street
+        /// when it lies inside this line's span, otherwise the cross street's kerb-side sidewalk band
+        /// (SidewalkInset outside its asphalt). Removes the mid-junction reversals of the raw plan lines.
+        /// </summary>
+        private static void ClampLineEnds(List<SidewalkLine> lines, GrandTownLayout layout)
+        {
+            if (layout == null || layout.streets == null) return;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                SidewalkLine line = lines[i];
+                line.min = ClampOneEnd(lines, line, line.min, true, layout);
+                line.max = ClampOneEnd(lines, line, line.max, false, layout);
+                if (line.max - line.min < MinLineLength)
+                {
+                    lines.RemoveAt(i);
+                    i--;
+                    continue;
+                }
+                lines[i] = line;
+            }
+        }
+
+        private static float ClampOneEnd(List<SidewalkLine> lines, SidewalkLine line, float end, bool isMin, GrandTownLayout layout)
+        {
+            for (int s = 0; s < layout.streets.Count; s++)
+            {
+                StreetSpec st = layout.streets[s];
+                if (st == null || st.width <= 0f) continue;
+                if (st.eastWest == line.eastWest) continue;
+                float half = st.width * 0.5f;
+                float spanA = Mathf.Min(st.from, st.to);
+                float spanB = Mathf.Max(st.from, st.to);
+                if (line.coord < spanA - Eps || line.coord > spanB + Eps) continue;
+                float crossCoord = st.centerCoord;
+                if (Mathf.Abs(end - crossCoord) > half - Eps) continue; // end is not inside the cross street's asphalt
+
+                // 1) Prefer the kept crossing line of that street that lies inside this line's span.
+                float best = float.NaN;
+                float bestDist = float.MaxValue;
+                for (int j = 0; j < lines.Count; j++)
+                {
+                    SidewalkLine b = lines[j];
+                    if (b.eastWest == line.eastWest) continue;
+                    if (Mathf.Abs(b.coord - crossCoord) > half + 2f) continue;
+                    if (b.coord <= line.min + 1f || b.coord >= line.max - 1f) continue;
+                    float d = Mathf.Abs(b.coord - end);
+                    if (d < bestDist) { bestDist = d; best = b.coord; }
+                }
+                if (!float.IsNaN(best)) return best;
+
+                // 2) No kept sidewalk line of that street: stop at its kerb-side sidewalk band.
+                return isMin ? crossCoord + half + SidewalkInset : crossCoord - half - SidewalkInset;
+            }
+            return end;
+        }
+
+        /// <summary>
+        /// Road-mouth crossing zones of line i, straight from the plan: every perpendicular street whose
+        /// span covers this line's fixed coordinate contributes the interval its asphalt (plus the 1 m
+        /// sidewalk inset on both sides) covers along this line. Includes locked streets and alleys, so a
+        /// walker never stops inside any carriageway (even where the cross street has no kept walker line).
+        /// </summary>
+        private static void BuildZones(SidewalkLine[] lines, int i, GrandTownLayout layout)
+        {
+            SidewalkLine line = lines[i];
+            line.zoneLo = NoFloats;
+            line.zoneHi = NoFloats;
+            if (layout == null || layout.streets == null) { lines[i] = line; return; }
+            List<float> lo = new List<float>(8);
+            List<float> hi = new List<float>(8);
+            for (int s = 0; s < layout.streets.Count; s++)
+            {
+                StreetSpec st = layout.streets[s];
+                if (st == null || st.width <= 0f) continue;
+                if (st.eastWest == line.eastWest) continue;
+                float spanA = Mathf.Min(st.from, st.to);
+                float spanB = Mathf.Max(st.from, st.to);
+                if (line.coord < spanA - Eps || line.coord > spanB + Eps) continue;
+                float half = st.width * 0.5f + SidewalkInset;
+                float a = Mathf.Max(line.min, st.centerCoord - half);
+                float b = Mathf.Min(line.max, st.centerCoord + half);
+                if (b - a <= 0.5f) continue;
+                lo.Add(a);
+                hi.Add(b);
+            }
+            line.zoneLo = lo.Count > 0 ? lo.ToArray() : NoFloats;
+            line.zoneHi = hi.Count > 0 ? hi.ToArray() : NoFloats;
+            lines[i] = line;
+        }
+
+        private static bool InZone(SidewalkLine line, float pos)
+        {
+            float[] lo = line.zoneLo;
+            if (lo == null) return false;
+            float[] hi = line.zoneHi;
+            for (int k = 0; k < lo.Length; k++)
+            {
+                if (pos > lo[k] && pos < hi[k]) return true;
+            }
+            return false;
+        }
+
+        // ------------------------------------------------------------------ shop / rest spots
+
+        private static void BuildShopSpots(SidewalkLine[] lines, int i, GrandTownLayout layout)
+        {
+            SidewalkLine line = lines[i];
+            float a = line.min + ShopEndMargin;
+            float b = line.max - ShopEndMargin;
+            if (b - a < 8f)
+            {
+                line.shopPos = NoFloats;
+                line.shopRest = NoBools;
+                lines[i] = line;
+                return;
+            }
+            int n = Mathf.Clamp(Mathf.FloorToInt((b - a) / ShopSpacing), 1, 16);
+            float step = (b - a) / n;
+            List<float> pos = new List<float>(n);
+            List<bool> rest = new List<bool>(n);
+            for (int k = 0; k < n; k++)
+            {
+                float p = a + step * (k + 0.5f) + (Hash01(i, k, 71) - 0.5f) * step * 0.5f;
+                if (p < a) p = a;
+                if (p > b) p = b;
+                if (!IsShopSpotValid(line, p)) continue;
+                float x = line.eastWest ? p : line.coord;
+                float z = line.eastWest ? line.coord : p;
+                pos.Add(p);
+                rest.Add(NearPlazaOrPark(layout, x, z));
+            }
+            line.shopPos = pos.Count > 0 ? pos.ToArray() : NoFloats;
+            line.shopRest = rest.Count > 0 ? rest.ToArray() : NoBools;
+            lines[i] = line;
+        }
+
+        private static bool IsShopSpotValid(SidewalkLine line, float p)
+        {
+            float[] ev = line.eventPos;
+            if (ev == null || ev.Length == 0) return false;
+            for (int k = 0; k < ev.Length; k++)
+            {
+                if (Mathf.Abs(ev[k] - p) < ShopEventClear) return false;
+            }
+            if (line.zoneLo != null)
+            {
+                for (int k = 0; k < line.zoneLo.Length; k++)
+                {
+                    if (p > line.zoneLo[k] - Eps && p < line.zoneHi[k] + Eps) return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool NearPlazaOrPark(GrandTownLayout layout, float x, float z)
+        {
+            if (layout == null || layout.places == null) return false;
+            float r2 = RestPlazaRadius * RestPlazaRadius;
+            for (int i = 0; i < layout.places.Count; i++)
+            {
+                TownPlaceSpec p = layout.places[i];
+                if (p == null) continue;
+                if (p.kind != PlaceKind.Plaza && p.kind != PlaceKind.Park) continue;
+                float dx = 0f;
+                if (x < p.rect.minX) dx = p.rect.minX - x; else if (x > p.rect.maxX) dx = x - p.rect.maxX;
+                float dz = 0f;
+                if (z < p.rect.minZ) dz = p.rect.minZ - z; else if (z > p.rect.maxZ) dz = z - p.rect.maxZ;
+                if (dx * dx + dz * dz <= r2) return true;
+            }
+            return false;
+        }
+
         // ------------------------------------------------------------------ walkers
 
         private void BuildWalkers()
@@ -337,9 +695,11 @@ namespace Underlord.Gameplay
             _root.transform.localRotation = Quaternion.identity;
 
             int lineCount = _lines.Length;
+            int[] assign = AllocateLines(count, lineCount);
+
             for (int i = 0; i < count; i++)
             {
-                int lineIdx = i % lineCount;
+                int lineIdx = assign[i];
                 SidewalkLine line = _lines[lineIdx];
                 float span = line.max - line.min;
                 float margin = Mathf.Min(StartMargin, span * 0.1f);
@@ -366,6 +726,8 @@ namespace Underlord.Gameplay
                 float yaw = Mathf.Atan2(dirX, dirZ) * Mathf.Rad2Deg;
                 if (yaw < 0f) yaw += 360f;
 
+                // Staggered seeds 9000..9029: CharacterAssembler.SpawnCustomer draws build / head / hair /
+                // palette / outfit from the seed so every walker looks different.
                 GameObject go = CharacterAssembler.SpawnCustomer(SeedBase + i, _root.transform, new Vector3(x, SidewalkY, z), yaw);
 
                 Walker w = new Walker();
@@ -374,14 +736,65 @@ namespace Underlord.Gameplay
                 w.Dir = dir;
                 w.Pos = pos;
                 w.NextEvent = next;
+                w.NextShop = FindNextShopIndex(line, pos, dir);
                 w.Speed = speed;
                 w.Yaw = yaw;
                 w.Phase = Hash01(i, 4, 404) * (Mathf.PI * 2f);
+                w.Linger = Hash01(i, 8, 808) < LingerTraitChance;
+                w.ShopYaw = line.buildingYaw;
                 w.X = x;
                 w.Z = z;
                 _walkers[i] = w;
                 _walkerCount = i + 1;
             }
+        }
+
+        /// <summary>Gives every line one walker, then hands the rest to the longest per-walker lines (hashed ties).</summary>
+        private int[] AllocateLines(int walkers, int lineCount)
+        {
+            int[] perLine = new int[lineCount];
+            for (int l = 0; l < lineCount; l++) perLine[l] = 1;
+            int extra = walkers - lineCount;
+            for (int r = 0; r < extra; r++)
+            {
+                int pick = -1;
+                float bestScore = -1f;
+                float bestTie = 2f;
+                for (int l = 0; l < lineCount; l++)
+                {
+                    float len = _lines[l].max - _lines[l].min;
+                    float score = len / perLine[l];
+                    float tie = Hash01(l, r, 53);
+                    if (score > bestScore + 1e-3f || (Mathf.Abs(score - bestScore) <= 1e-3f && tie < bestTie))
+                    {
+                        bestScore = score;
+                        bestTie = tie;
+                        pick = l;
+                    }
+                }
+                if (pick < 0) break;
+                perLine[pick]++;
+            }
+
+            int[] assign = new int[walkers];
+            int n = 0;
+            for (int l = 0; l < lineCount && n < walkers; l++)
+            {
+                for (int k = 0; k < perLine[l] && n < walkers; k++) assign[n++] = l;
+            }
+            while (n < walkers) assign[n++] = 0;
+
+            // Deterministic Fisher-Yates so the seed (walker index) is spread over the lines.
+            for (int i = walkers - 1; i > 0; i--)
+            {
+                int j = (int)(Hash01(i, 7, 61) * (i + 1));
+                if (j > i) j = i;
+                if (j < 0) j = 0;
+                int t = assign[i];
+                assign[i] = assign[j];
+                assign[j] = t;
+            }
+            return assign;
         }
 
         /// <summary>Deterministic start spacing: keeps walkers sharing a line at least Separation metres apart.</summary>
@@ -426,6 +839,27 @@ namespace Underlord.Gameplay
             return -1;
         }
 
+        private static int FindNextShopIndex(SidewalkLine line, float fromPos, int dir)
+        {
+            float[] sp = line.shopPos;
+            if (sp == null || sp.Length == 0) return -1;
+            if (dir > 0)
+            {
+                for (int i = 0; i < sp.Length; i++)
+                {
+                    if (sp[i] > fromPos + Eps) return i;
+                }
+            }
+            else
+            {
+                for (int i = sp.Length - 1; i >= 0; i--)
+                {
+                    if (sp[i] < fromPos - Eps) return i;
+                }
+            }
+            return -1;
+        }
+
         // ------------------------------------------------------------------ per-frame update
 
         private void Update()
@@ -446,6 +880,10 @@ namespace Underlord.Gameplay
                     w.Pause -= dt;
                     if (w.Pause > 0f)
                     {
+                        // Standing at the shop front / bench: turn toward the building side, no bob.
+                        w.Yaw = Mathf.LerpAngle(w.Yaw, w.ShopYaw, turnLerp);
+                        if (w.Yaw < 0f) w.Yaw += 360f;
+                        else if (w.Yaw >= 360f) w.Yaw -= 360f;
                         w.T.SetPositionAndRotation(new Vector3(w.X, SidewalkY, w.Z), Quaternion.Euler(0f, w.Yaw, 0f));
                         continue;
                     }
@@ -453,15 +891,40 @@ namespace Underlord.Gameplay
                 }
 
                 SidewalkLine line = _lines[w.Line];
-                float target = line.eventPos[w.NextEvent];
-                float remaining = Mathf.Abs(target - w.Pos);
+                float eventTarget = line.eventPos[w.NextEvent];
+                float stopTarget = eventTarget;
+                bool stopIsShop = false;
+                int shopIdx = w.NextShop;
+                if (shopIdx >= 0 && line.shopPos != null && shopIdx < line.shopPos.Length)
+                {
+                    float sp = line.shopPos[shopIdx];
+                    float dShop = (sp - w.Pos) * w.Dir;
+                    float dEvent = (eventTarget - w.Pos) * w.Dir;
+                    if (dShop > Eps && dShop <= dEvent + Eps)
+                    {
+                        stopTarget = sp;
+                        stopIsShop = true;
+                    }
+                }
+
+                float remaining = Mathf.Abs(stopTarget - w.Pos);
                 float step = w.Speed * dt;
+                if (InZone(line, w.Pos)) step *= CrossSpeedBoost;
 
                 if (step >= remaining)
                 {
-                    w.Pos = target;
-                    ArriveAtEvent(w, i);
-                    line = _lines[w.Line];
+                    w.Pos = stopTarget;
+                    if (stopIsShop)
+                    {
+                        ArriveAtShop(w, i);
+                        w.NextShop = FindNextShopIndex(line, w.Pos, w.Dir);
+                    }
+                    else
+                    {
+                        ArriveAtEvent(w, i);
+                        line = _lines[w.Line];
+                        w.NextShop = FindNextShopIndex(line, w.Pos, w.Dir);
+                    }
                 }
                 else
                 {
@@ -471,9 +934,17 @@ namespace Underlord.Gameplay
                 if (line.eastWest) { w.X = w.Pos; w.Z = line.coord; }
                 else { w.X = line.coord; w.Z = w.Pos; }
 
-                float dirX = line.eastWest ? w.Dir : 0f;
-                float dirZ = line.eastWest ? 0f : w.Dir;
-                float targetYaw = Mathf.Atan2(dirX, dirZ) * Mathf.Rad2Deg;
+                float targetYaw;
+                if (w.Pause > 0f)
+                {
+                    targetYaw = w.ShopYaw;
+                }
+                else
+                {
+                    float dirX = line.eastWest ? w.Dir : 0f;
+                    float dirZ = line.eastWest ? 0f : w.Dir;
+                    targetYaw = Mathf.Atan2(dirX, dirZ) * Mathf.Rad2Deg;
+                }
                 w.Yaw = Mathf.LerpAngle(w.Yaw, targetYaw, turnLerp);
                 if (w.Yaw < 0f) w.Yaw += 360f;
                 else if (w.Yaw >= 360f) w.Yaw -= 360f;
@@ -494,7 +965,40 @@ namespace Underlord.Gameplay
             }
         }
 
-        /// <summary>Event arrival: straight / turn onto the crossing line / reverse, plus the occasional hash pause.</summary>
+        /// <summary>Shop-spot arrival: hashed window-shop (1.4..3.0 s) or bench/plaza rest (2..6 s), facing the building side.</summary>
+        private void ArriveAtShop(Walker w, int walkerIndex)
+        {
+            SidewalkLine line = _lines[w.Line];
+            int idx = w.NextShop;
+            if (line.shopPos == null || line.shopRest == null || idx < 0 || idx >= line.shopPos.Length || idx >= line.shopRest.Length) return;
+            bool rest = line.shopRest[idx];
+            int stop = w.Stops++;
+            float roll = Hash01(walkerIndex, stop, 83);
+            float roll2 = Hash01(walkerIndex, stop, 89);
+            if (rest)
+            {
+                if (w.Linger)
+                {
+                    if (roll < RestPauseChance)
+                    {
+                        w.Pause = MinPause + (MaxPause - MinPause) * roll2;
+                        w.ShopYaw = line.buildingYaw;
+                    }
+                }
+                else if (roll < ShopPauseChance)
+                {
+                    w.Pause = MinShopPause + (MaxShopPause - MinShopPause) * roll2;
+                    w.ShopYaw = line.buildingYaw;
+                }
+            }
+            else if (roll < (w.Linger ? ShopPauseChance * 0.8f : ShopPauseChance))
+            {
+                w.Pause = MinShopPause + (MaxShopPause - MinShopPause) * roll2;
+                w.ShopYaw = line.buildingYaw;
+            }
+        }
+
+        /// <summary>Event arrival: straight / turn onto the crossing line / reverse (never pauses inside a crossing).</summary>
         private void ArriveAtEvent(Walker w, int walkerIndex)
         {
             SidewalkLine line = _lines[w.Line];
@@ -502,11 +1006,6 @@ namespace Underlord.Gameplay
             int decisions = w.Decisions++;
             int cross = line.eventCross[e];
             bool canContinue = e + w.Dir >= 0 && e + w.Dir < line.eventPos.Length;
-
-            if (Hash01(walkerIndex, decisions, 29) < PauseChance)
-            {
-                w.Pause = MinPause + (MaxPause - MinPause) * Hash01(walkerIndex, decisions, 31);
-            }
 
             if (canContinue)
             {

@@ -105,6 +105,10 @@ namespace Underlord.Core
         public const string District4Name = "Neon Bayou & Suburbia Heights";
         public const string District5Name = "Financial Skyline & Industrial Foundry";
 
+        // Secondary-lot probability boost per unlock tier (index 0 = tier 1): denser towns as
+        // tiers unlock, tuned so every city id's building count grows monotonically with tier.
+        private static readonly float[] TierSplitBoost = { 0f, 0f, 0.16f, 0.27f, 0.13f, 0.28f, 0.30f, 0.22f };
+
         private static readonly string[] NorthSouthNames =
         {
             "Harbor Front Rd", "Foundry Ave", "Main Boulevard", "Bayou Way", "Skyline Pkwy", "Dockside St", "Crest Ave"
@@ -404,7 +408,6 @@ namespace Underlord.Core
                     // Assign district (1..5) using spatial zones + gentle Worley F1 variation
                     int dLevel = ClassifyDistrict(gx, gz, halfExtent, northCut, westCut, eastCut, radial, f1);
                     DistrictZoneSpec zone = zones[dLevel - 1];
-                    zone.buildingCount++;
 
                     float centerBoost = Math.Max(0f, 1f - radial * 0.85f);
                     float density01 = Clamp01((1f - f1 * 1.15f) * 0.72f + centerBoost * 0.45f - f1Detail * 0.12f);
@@ -466,22 +469,157 @@ namespace Underlord.Core
                     float w = Math.Max(4.2f, lot - padBase);
                     float d = Math.Max(4.2f, lot - padBase);
                     float h = stories * storyH + Hash01(gx, gz, seed ^ 0x7f4a7c15) * 1.3f;
+                    int colorVariant = (int)(Hash01(gx, gz, seed ^ 0x3c6ef372) * 4f) % 4;
 
-                    layout.buildings.Add(new CityBuildingSpec
+                    // ---- realistic lot rhythm: split the grid cell along one axis into two frontage lots ----
+                    // The primary lot keeps the cell's archetype and skyline height; the secondary lot is a
+                    // smaller, lower neighbour of the same street wall, so rows of buildings flank the
+                    // streets instead of one isolated block per cell. Higher tiers split more often.
+                    int tierIdx = unlockLevel < 1 ? 1 : (unlockLevel > 8 ? 8 : unlockLevel);
+                    float splitChance = 0.30f + TierSplitBoost[tierIdx - 1] + density01 * 0.18f;
+                    bool split = halfExtent >= 4 && Hash01(gx, gz, seed ^ 0x51ed270b) < splitChance;
+                    float margin = 1.0f + Hash01(gx, gz, seed ^ 0x7a9d1b3f) * 0.35f;
+                    float usable = lot - 2f * margin;
+                    float gap = 0.7f + Hash01(gx, gz, seed ^ 0x02f6e2b1) * 0.4f;
+                    float span = usable - gap;
+                    float w1 = 0f, w2 = 0f;
+                    bool splitX = Hash01(gx, gz, seed ^ 0x2545f491) < 0.5f;
+                    if (split)
                     {
-                        worldX = wx,
-                        worldZ = wz,
-                        width = w,
-                        depth = d,
-                        height = h,
-                        stories = stories,
-                        district = kind,
-                        districtUnlockLevel = dLevel,
-                        districtName = zone.name,
-                        f1Value = f1,
-                        hasNeon = hasNeon,
-                        colorVariant = (int)(Hash01(gx, gz, seed ^ 0x3c6ef372) * 4f) % 4
-                    });
+                        float frac = 0.5f + (Hash01(gx, gz, seed ^ 0x6a09e667) - 0.5f) * 0.12f;
+                        w1 = span * frac;
+                        w2 = span - w1;
+                        if (span < 7f || w1 < 3.4f || w2 < 3.4f) split = false;
+                    }
+
+                    if (!split)
+                    {
+                        zone.buildingCount++;
+                        layout.buildings.Add(new CityBuildingSpec
+                        {
+                            worldX = wx,
+                            worldZ = wz,
+                            width = w,
+                            depth = d,
+                            height = h,
+                            stories = stories,
+                            district = kind,
+                            districtUnlockLevel = dLevel,
+                            districtName = zone.name,
+                            f1Value = f1,
+                            hasNeon = hasNeon,
+                            colorVariant = colorVariant
+                        });
+                    }
+                    else
+                    {
+                        float off1 = -(usable * 0.5f - w1 * 0.5f);
+                        float off2 = usable * 0.5f - w2 * 0.5f;
+                        float depthMargin1 = 1.2f + Hash01(gx, gz, seed ^ 0x1b873593) * 1.0f;
+                        float depthMargin2 = 1.2f + Hash01(gx, gz, seed ^ 0x31b7c2aa) * 1.0f;
+                        float deep1 = Math.Max(4.2f, lot - 2f * depthMargin1);
+                        float deep2 = Math.Max(4.2f, lot - 2f * depthMargin2);
+
+                        // Primary lot
+                        zone.buildingCount++;
+                        layout.buildings.Add(new CityBuildingSpec
+                        {
+                            worldX = splitX ? wx + off1 : wx,
+                            worldZ = splitX ? wz : wz + off1,
+                            width = splitX ? w1 : deep1,
+                            depth = splitX ? deep1 : w1,
+                            height = h,
+                            stories = stories,
+                            district = kind,
+                            districtUnlockLevel = dLevel,
+                            districtName = zone.name,
+                            f1Value = f1,
+                            hasNeon = hasNeon,
+                            colorVariant = colorVariant
+                        });
+
+                        // Secondary lot: smaller, lower neighbour with the same district tag.
+                        CityDistrictKind secKind = kind;
+                        int secStories;
+                        float secStoryH = storyH;
+                        bool secNeon = hasNeon;
+                        float sr = Hash01(gx, gz, seed ^ 0x68e31da4);
+                        switch (dLevel)
+                        {
+                            case 1:
+                                if (kind == CityDistrictKind.Commercial)
+                                {
+                                    secKind = sr < 0.55f ? CityDistrictKind.Commercial : CityDistrictKind.Residential;
+                                    secStories = Math.Max(1, Math.Min(stories, 1 + (int)Math.Round(density01 * 1.4f, MidpointRounding.AwayFromZero)));
+                                }
+                                else
+                                {
+                                    secKind = CityDistrictKind.Residential;
+                                    secStories = 1 + (sr > 0.5f ? 1 : 0);
+                                }
+                                secNeon = kind == CityDistrictKind.Commercial || sr > 0.72f;
+                                break;
+                            case 2:
+                                if (kind == CityDistrictKind.DowntownTower && sr < 0.45f)
+                                {
+                                    secKind = CityDistrictKind.DowntownTower;
+                                    secStories = Math.Max(4, (int)Math.Round(stories * (0.55f + sr * 0.25f), MidpointRounding.AwayFromZero));
+                                }
+                                else
+                                {
+                                    secKind = CityDistrictKind.Commercial;
+                                    secStories = Math.Max(2, stories - 1 - (int)(sr * 2f));
+                                }
+                                secNeon = true;
+                                break;
+                            case 3:
+                                secKind = CityDistrictKind.Industrial;
+                                secStories = 1 + (int)(sr * 2f);
+                                if (secStories > 2) secStories = 2;
+                                secStoryH = 3.8f;
+                                secNeon = sr > 0.82f;
+                                break;
+                            case 4:
+                                secKind = CityDistrictKind.Residential;
+                                secStories = sr > 0.55f ? 2 : 1;
+                                secStoryH = 3.1f;
+                                secNeon = false;
+                                break;
+                            default:
+                                if (kind == CityDistrictKind.Industrial)
+                                {
+                                    secKind = CityDistrictKind.Industrial;
+                                    secStories = 2 + (int)(sr * 3f);
+                                    secStoryH = 3.7f;
+                                }
+                                else
+                                {
+                                    secKind = sr < 0.5f ? CityDistrictKind.DowntownTower : CityDistrictKind.Commercial;
+                                    secStories = Math.Max(3, (int)Math.Round(stories * (0.5f + sr * 0.25f), MidpointRounding.AwayFromZero));
+                                    secStoryH = 3.65f;
+                                }
+                                secNeon = true;
+                                break;
+                        }
+                        if (secStories < 1) secStories = 1;
+                        float secH = secStories * secStoryH + Hash01(gx, gz, seed ^ 0x5bd1e995) * 1.1f;
+                        zone.buildingCount++;
+                        layout.buildings.Add(new CityBuildingSpec
+                        {
+                            worldX = splitX ? wx + off2 : wx,
+                            worldZ = splitX ? wz : wz + off2,
+                            width = splitX ? w2 : deep2,
+                            depth = splitX ? deep2 : w2,
+                            height = secH,
+                            stories = secStories,
+                            district = secKind,
+                            districtUnlockLevel = dLevel,
+                            districtName = zone.name,
+                            f1Value = f1Detail,
+                            hasNeon = secNeon,
+                            colorVariant = (colorVariant + 1 + (int)(sr * 3f)) % 4
+                        });
+                    }
                 }
             }
 
