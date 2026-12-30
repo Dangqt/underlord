@@ -189,6 +189,102 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("", TitleFormat.RowNodeName(99));
             Assert.AreEqual("", TitleFormat.RowLabelNodeName(-1));
         }
+
+        // ------------------------------------------------------------------ main-menu overhaul copy (additive)
+
+        [Test]
+        public void ResumeCard_Constants()
+        {
+            Assert.AreEqual("LAST PLAYED", TitleFormat.ResumeKicker);
+            Assert.AreEqual("▶ CONTINUE — Enter", TitleFormat.ResumeContinueLabel);
+            Assert.AreEqual(" · ", TitleFormat.ResumeDot);
+            Assert.AreEqual(" clean", TitleFormat.ResumeCleanSuffix);
+            Assert.AreEqual("No journey in progress yet.", TitleFormat.ResumeNoSave);
+            Assert.IsFalse(string.IsNullOrEmpty(TitleFormat.ResumeNoSave), "no-save copy present");
+        }
+
+        [Test]
+        public void ResumeLine_DayAndLevel()
+        {
+            Assert.AreEqual("DAY 12 · LEVEL 4", TitleFormat.ResumeLine(12, 4));
+            Assert.AreEqual("DAY 1 · LEVEL 1", TitleFormat.ResumeLine(1, 1));
+            Assert.AreEqual("DAY 0 · LEVEL 0", TitleFormat.ResumeLine(-3, -1), "negative inputs clamp to 0");
+            Assert.AreEqual("DAY 365 · LEVEL 10", TitleFormat.ResumeLine(365, 10));
+        }
+
+        [Test]
+        public void ResumeCharacterLine_SkipsEmptyParts()
+        {
+            Assert.AreEqual("Darlene · O'Kane", TitleFormat.ResumeCharacterLine("Darlene", "O'Kane"));
+            Assert.AreEqual("Darlene · O'Kane", TitleFormat.ResumeCharacterLine("  Darlene ", " O'Kane  "), "parts are trimmed");
+            Assert.AreEqual("Darlene", TitleFormat.ResumeCharacterLine("Darlene", ""));
+            Assert.AreEqual("Darlene", TitleFormat.ResumeCharacterLine("Darlene", null));
+            Assert.AreEqual("O'Kane", TitleFormat.ResumeCharacterLine("", "O'Kane"));
+            Assert.AreEqual("", TitleFormat.ResumeCharacterLine(null, null));
+            Assert.AreEqual("", TitleFormat.ResumeCharacterLine("  ", "  "));
+        }
+
+        [Test]
+        public void ResumeWallet_ThousandsAndSign()
+        {
+            Assert.AreEqual("$4,280 clean", TitleFormat.ResumeWallet(4280));
+            Assert.AreEqual("$0 clean", TitleFormat.ResumeWallet(0));
+            Assert.AreEqual("$999 clean", TitleFormat.ResumeWallet(999));
+            Assert.AreEqual("$1,000,000 clean", TitleFormat.ResumeWallet(1000000));
+            Assert.AreEqual("-$12 clean", TitleFormat.ResumeWallet(-12));
+            Assert.AreEqual("-$1,200 clean", TitleFormat.ResumeWallet(-1200));
+        }
+
+        [Test]
+        public void ResumeCityCashLine_CityThenWallet()
+        {
+            Assert.AreEqual("Ashford · $4,280 clean", TitleFormat.ResumeCityCashLine("Ashford", 4280));
+            Assert.AreEqual("Ashford · $4,280 clean", TitleFormat.ResumeCityCashLine(" Ashford ", 4280), "city is trimmed");
+            Assert.AreEqual("$4,280 clean", TitleFormat.ResumeCityCashLine("", 4280), "empty city -> wallet only");
+            Assert.AreEqual("$4,280 clean", TitleFormat.ResumeCityCashLine(null, 4280), "null city -> wallet only");
+            Assert.AreEqual("Red Mesa · $0 clean", TitleFormat.ResumeCityCashLine("Red Mesa", 0));
+        }
+
+        [Test]
+        public void MenuDisabledReason_Rules()
+        {
+            int cont = TitleFormat.ContinueIndex, ng = TitleFormat.NewGameIndex, load = TitleFormat.LoadIndex, set = TitleFormat.SettingsIndex, quit = TitleFormat.QuitIndex;
+            // Continue: only the save exists check.
+            Assert.AreEqual("No saves yet.", TitleFormat.MenuDisabledReason(cont, false, true, true));
+            Assert.AreEqual("", TitleFormat.MenuDisabledReason(cont, true, false, false), "Continue with a save has no reason");
+            // Load: no save -> "No saves yet."; save but no hook -> "Load unavailable."; save + hook -> "".
+            Assert.AreEqual("No saves yet.", TitleFormat.MenuDisabledReason(load, false, true, true));
+            Assert.AreEqual("No saves yet.", TitleFormat.MenuDisabledReason(load, false, false, false), "no save wins over no hook");
+            Assert.AreEqual("Load unavailable.", TitleFormat.MenuDisabledReason(load, true, false, true));
+            Assert.AreEqual("", TitleFormat.MenuDisabledReason(load, true, true, false));
+            // Settings: only the handler check.
+            Assert.AreEqual("Settings unavailable.", TitleFormat.MenuDisabledReason(set, false, false, false));
+            Assert.AreEqual("", TitleFormat.MenuDisabledReason(set, false, false, true));
+            // New Game / Quit / out of range: never disabled.
+            Assert.AreEqual("", TitleFormat.MenuDisabledReason(ng, false, false, false));
+            Assert.AreEqual("", TitleFormat.MenuDisabledReason(quit, false, false, false));
+            Assert.AreEqual("", TitleFormat.MenuDisabledReason(-1, false, false, false));
+            Assert.AreEqual("", TitleFormat.MenuDisabledReason(99, false, false, false));
+        }
+
+        [Test]
+        public void RowDisabled_MatchesMenuDisabledReason()
+        {
+            for (int i = -1; i <= TitleFormat.RowCount; i++)
+            {
+                bool[] flags = { false, true };
+                foreach (bool hasSave in flags)
+                foreach (bool load in flags)
+                foreach (bool settings in flags)
+                {
+                    bool expected = TitleFormat.MenuDisabledReason(i, hasSave, load, settings).Length > 0;
+                    Assert.AreEqual(expected, TitleFormat.RowDisabled(i, hasSave, load, settings), "RowDisabled(" + i + ")");
+                }
+            }
+            Assert.IsTrue(TitleFormat.RowDisabled(TitleFormat.ContinueIndex, false, true, true), "Continue disabled without a save");
+            Assert.IsFalse(TitleFormat.RowDisabled(TitleFormat.NewGameIndex, false, false, false), "New Game never disabled");
+            Assert.IsFalse(TitleFormat.RowDisabled(TitleFormat.QuitIndex, false, false, false), "Quit never disabled");
+        }
     }
 }
 #endif

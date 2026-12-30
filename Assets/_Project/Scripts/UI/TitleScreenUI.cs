@@ -8,29 +8,45 @@ using UnityEngine.UI;
 namespace Underlord.UI
 {
     /// <summary>
-    /// Title screen main menu (T-063 → UI upgrade → Phase 1): full-screen overlay on top of the
-    /// HUD — key art, wordmark, kicker, THE RETURN hook, and a FIVE-row menu:
-    ///   0 CONTINUE  (disabled + muted "No saves yet." when no save exists)
-    ///   1 NEW GAME  (existing character-select path: characterSelect.Open(), or Dismiss when unwired)
-    ///   2 LOAD      (LoadHandler or muted "No saves yet." / "Load unavailable.")
-    ///   3 SETTINGS  (SettingsHandler or muted "Settings unavailable.")
-    ///   4 QUIT      (QuitGame: QuitHandler seam / Editor / Application.Quit())
+    /// Title screen main menu (T-063 -> UI upgrade -> main-menu visual overhaul, 2026-12-30):
+    /// full-screen overlay whose runtime stage ("TITLE_Stage", built in code under TITLE_Panel) is
+    /// the "long way home" front door of docs/design/title-character-select-overhaul.md section 4:
+    ///   - TITLE_BackdropRig live 3D camera over the City_Ashford dusk street + TITLE_BackdropFx
+    ///     (letterbox, left readability gradient, vignette, dust motes); when the rig is
+    ///     unavailable (not an Ashford scene) the existing TITLE_Background sprite stays behind,
+    ///     or a dark #0A0B10 fill when it has no sprite;
+    ///   - wordmark block top-left: TITLE_Wordmark_Title "UNDERLORD" (104 Bold cream),
+    ///     TITLE_Wordmark_Rule (280 x 4 amber), TITLE_Wordmark_Kicker, TITLE_Wordmark_Sub
+    ///     "THE RETURN", TITLE_Wordmark_Tagline (20 muted, wrapped, max 420 wide);
+    ///   - resume card top-right (TITLE_Resume_Card, UiKit.PanelOpaque + Outline16 + amber left
+    ///     strip): shown ONLY when a readable save exists (GameManager.Instance.Slots.LatestSlot /
+    ///     InspectSlot) — LAST PLAYED / DAY N · LEVEL M / Character · Family / City · $ clean /
+    ///     "▶ CONTINUE — Enter"; clicking the card runs the same Continue action as the row;
+    ///   - five-row TEXT menu left (TITLE_Menu -> TITLE_Row_1..5, 52 px pitch, no pills):
+    ///       0 CONTINUE  (disabled muted + "No saves yet." when no save exists)
+    ///       1 NEW GAME  (existing character-select path: characterSelect.Open(), or Dismiss when unwired)
+    ///       2 LOAD      (LoadHandler or muted "No saves yet." / "Load unavailable.")
+    ///       3 SETTINGS  (SettingsHandler or muted "Settings unavailable.")
+    ///       4 QUIT      (QuitGame: QuitHandler seam / Editor / Application.Quit())
+    ///     idle 28 Bold cream/muted; selected = 46 px amber fill strip fading right + 6 px amber
+    ///     bar + 3 px amber tick + 8 px slide + 32 Bold cream label + right chevron "›"; disabled
+    ///     rows are muted 0.45 with a 15 px reason on the right. Every row is still a Button with
+    ///     TitleRowHover (hover selects, click selects + confirms).
+    ///   - footer above the bottom letterbox: TITLE_Footer_Rule hairline, TITLE_Hint (left),
+    ///     TITLE_Credit (right); TITLE_Feedback sits under the menu (red / muted).
+    ///   - transitions: TITLE_Stage CanvasGroup fades 0 -> 1 over 0.35 s unscaled with a 6 px
+    ///     slide-in of the wordmark + menu (skipped under reduced motion, AccessibilityState.CameraBob).
     /// Legacy uGUI Text/Image/Button only, no TextMeshPro. Copy comes from TitleFormat.
     ///
     /// Show/hide: OnEnable hides the panel; Start shows it when showOnStart is true and panelRoot
     /// is assigned. Missing panelRoot: one warning at Start, panel hidden, nothing throws. The
-    /// title no longer dismisses on any key or a background click: it is a menu. Legacy keys while
-    /// shown (inside `#if ENABLE_LEGACY_INPUT_MANAGER`): W/S or Up/Down move (wrap), Enter /
-    /// KeypadEnter / Space / E confirm, Esc quits. Mouse: hover selects a row (TitleRowHover),
-    /// click selects + confirms (Button.onClick).
-    ///
-    /// Prefab path / runtime rows: when the prefab wires a legacy 2-row menu (TITLE_Start +
-    /// TITLE_Quit) or fewer than 5 row nodes, a 5-row menu is built at runtime under the serialized
-    /// menuRoot (TITLE_Menu) or panelRoot: TITLE_Row_1..5 pills (UiKit ui_pill, 5 rows) with
-    /// TITLE_Row_n_Label, plus TITLE_Feedback — the legacy buttons are deactivated. Row tones:
-    /// Primary (Continue / New Game) amber fill + ink text, Normal panel-2 + cream, Selected
-    /// cream fill + ink text (plus the "> " text marker), Disabled panel-2 + muted text. A 5-row
-    /// prefab can be bound with WireMenu(menuRoot, buttons, images, labels, feedback).
+    /// title never dismisses on any key or a background click: it is a menu. Legacy keys while
+    /// shown (inside `#if ENABLE_LEGACY_INPUT_MANAGER`): W/S or Up/Down move (wrap), C opens
+    /// credits, Enter / KeypadEnter / Space / E confirm, Esc quits. The prefab's legacy nodes
+    /// (TITLE_Background / TITLE_Title / TITLE_Kicker / TITLE_Bar / TITLE_Caption / TITLE_Menu /
+    /// TITLE_Start / TITLE_Quit / TITLE_Shade / TITLE_ShadeBottom + the serialized refs) are
+    /// deactivated when the runtime stage is built; a 5-row prefab wired through WireMenu(menu)
+    /// keeps its own rows (no stage rebuild).
     ///
     /// Hooks (static, same style as PauseMenuUI; UiHooksBinder wires them at runtime):
     ///   ContinueHandler : () => bool — loads the latest save (+ dismisses the title). Tried first;
@@ -39,7 +55,7 @@ namespace Underlord.UI
     ///   SettingsHandler : () => SettingsUI.Open() (resolved via Instance or FindFirstObjectByType)
     ///   CreditsHandler  : () => CreditsUI.OpenIfAvailable() != null ([C] while the title is top-most;
     ///                     fallback CreditsUI.OpenIfAvailable() when unwired)
-    /// Direct Continue (no hook): GameManager.Instance.Slots.LatestSlot() → gm.LoadGame(slot) →
+    /// Direct Continue (no hook): GameManager.Instance.Slots.LatestSlot() -> gm.LoadGame(slot) ->
     /// Dismiss(); failure shows "Load failed — &lt;error&gt;" in red and stays on the title.
     ///
     /// The world keeps running behind the title (no pause / timeScale change). The screen is
@@ -47,6 +63,58 @@ namespace Underlord.UI
     /// </summary>
     public sealed class TitleScreenUI : MonoBehaviour, IPointerClickHandler
     {
+        // ------------------------------------------------------------------ runtime node names / layout
+
+        public const string RuntimeStageName = "TITLE_Stage";
+        public const string StageDimName = "TITLE_Stage_Dim";
+        public const string WordmarkRootName = "TITLE_Wordmark";
+        public const string WordmarkTitleName = "TITLE_Wordmark_Title";
+        public const string WordmarkRuleName = "TITLE_Wordmark_Rule";
+        public const string WordmarkKickerName = "TITLE_Wordmark_Kicker";
+        public const string WordmarkSubName = "TITLE_Wordmark_Sub";
+        public const string WordmarkTaglineName = "TITLE_Wordmark_Tagline";
+        public const string ResumeCardName = "TITLE_Resume_Card";
+        public const string ResumeOutlineName = "TITLE_Resume_Outline";
+        public const string ResumeAccentName = "TITLE_Resume_Accent";
+        public const string ResumeKickerName = "TITLE_Resume_Kicker";
+        public const string ResumeDayLevelName = "TITLE_Resume_DayLevel";
+        public const string ResumeCharacterName = "TITLE_Resume_Character";
+        public const string ResumeWalletName = "TITLE_Resume_Wallet";
+        public const string ResumeCtaName = "TITLE_Resume_Cta";
+        public const string MenuNodeName = "TITLE_Menu";
+        public const string FooterRuleName = "TITLE_Footer_Rule";
+        public const string HintNodeName = "TITLE_Hint";
+        public const string CreditNodeName = "TITLE_Credit";
+        public const string BackgroundChildName = "TITLE_Background";
+        public const string SelectedChevron = "›";
+
+        public const float StageFadeSeconds = 0.35f;
+        public const float StageSlidePixels = 6f;
+
+        public const float WordmarkX = 96f;
+        public const float WordmarkY = 84f;
+        public const float WordmarkWidth = 960f;
+        public const float WordmarkHeight = 296f;
+
+        public const float ResumeRight = 96f;
+        public const float ResumeTop = 112f;
+        public const float ResumeWidth = 568f;
+        public const float ResumeHeight = 188f;
+
+        public const float RowX = 96f;
+        public const float RowTop = 530f;
+        public const float RowWidth = 504f;
+        public const float RowHeight = 46f;
+        public const float RowPitch = 52f;
+        public const float RowIdleFontSize = 28f;
+        public const float RowSelectedFontSize = 32f;
+        public const float RowTextIdleX = 24f;
+        public const float RowTextSelectedX = 32f;
+        public const float RowBarWidth = 6f;
+        public const float SelectedStripAlpha = 0.16f;
+        public const float DisabledAlpha = 0.45f;
+        public const float ShadeHPeakAlpha = 200f / 255f;
+
         [Header("Panel")]
         [Tooltip("TITLE_Panel (last child of HUD_Canvas). Hidden in OnEnable; shown in Start when showOnStart is true.")]
         [SerializeField] private GameObject panelRoot;
@@ -54,27 +122,27 @@ namespace Underlord.UI
         [Header("Art and copy (optional; strings come from TitleFormat)")]
         [Tooltip("TITLE_Background. Key art sprite; with no sprite it is painted blankBackdropColor.")]
         [SerializeField] private Image background;
-        [Tooltip("TITLE_Title (\"UNDERLORD\"). Leave unassigned when the background art carries a painted wordmark.")]
+        [Tooltip("TITLE_Title (\"UNDERLORD\"). Legacy prefab node; deactivated when the runtime stage is built.")]
         [SerializeField] private Text titleText;
         [SerializeField] private Text kickerText;      // TITLE_Kicker
         [SerializeField] private Text taglineText;     // TITLE_Tagline
-        [SerializeField] private Text hintText;        // TITLE_Hint
-        [SerializeField] private Text creditText;      // TITLE_Credit
+        [SerializeField] private Text hintText;        // TITLE_Hint (legacy prefab node)
+        [SerializeField] private Text creditText;      // TITLE_Credit (legacy prefab node)
 
         [Header("Menu (optional 5-row wiring; runtime rows are built when fewer than 5 are bound)")]
-        [Tooltip("TITLE_Menu root the runtime 5-row menu is parented under (falls back to panelRoot).")]
+        [Tooltip("TITLE_Menu root the runtime rows are parented under (points at the runtime TITLE_Menu after BuildRuntimeMenu).")]
         [SerializeField] private RectTransform menuRoot;
-        [Tooltip("Optional 5-row prefab bindings (TITLE_Row_1..5) — buttons, pill images, labels, feedback.")]
+        [Tooltip("Optional 5-row prefab bindings (TITLE_Row_1..5) — buttons, row hit images, labels, feedback.")]
         [SerializeField] private Button[] rowButtons = new Button[0];
         [SerializeField] private Image[] rowImages = new Image[0];
         [SerializeField] private Text[] rowLabels = new Text[0];
         [SerializeField] private Text feedbackText;    // TITLE_Feedback (optional)
 
         [Header("Legacy 2-row prefab (TITLE_Start / TITLE_Quit) — kept for the existing prefab")]
-        [Tooltip("TITLE_Start (legacy New Game button). Deactivated when the runtime 5-row menu replaces the 2-row menu.")]
+        [Tooltip("TITLE_Start (legacy New Game button). Deactivated when the runtime menu replaces the 2-row menu.")]
         [SerializeField] private Button startButton;
         [SerializeField] private Text startLabel;      // TITLE_Start_Label
-        [Tooltip("TITLE_Quit (legacy Quit button). Deactivated when the runtime 5-row menu replaces the 2-row menu.")]
+        [Tooltip("TITLE_Quit (legacy Quit button). Deactivated when the runtime menu replaces the 2-row menu.")]
         [SerializeField] private Button quitButton;
         [SerializeField] private Text quitLabel;       // TITLE_Quit_Label
 
@@ -112,6 +180,7 @@ namespace Underlord.UI
 
         private UnityAction _startAction;
         private UnityAction _quitAction;
+        private UnityAction _resumeAction;
         private UnityAction[] _rowActions;
         private bool _buttonsBound;
         private bool _warnedMissingRefs;
@@ -122,6 +191,48 @@ namespace Underlord.UI
         private string _feedback = "";
         private bool _feedbackOk = true;
         private bool _feedbackMuted = false;
+
+        // runtime stage (built lazily under panelRoot)
+        private bool _stageBuilt;
+        private RectTransform _stage;
+        private CanvasGroup _stageGroup;
+        private Image _stageDim;
+        private RectTransform _wordmarkRoot;
+        private Vector2 _wordmarkBase;
+        private RectTransform _menuRect;
+        private Vector2 _menuBase;
+        private Text _rtTitle;
+        private Text _rtKicker;
+        private Text _rtSub;
+        private Text _rtTagline;
+        private Text _rtHint;
+        private Text _rtCredit;
+
+        // resume card
+        private RectTransform _resumeCard;
+        private Button _resumeButton;
+        private Text _resumeKicker;
+        private Text _resumeDayLevel;
+        private Text _resumeCharacter;
+        private Text _resumeWallet;
+        private Text _resumeCta;
+
+        // row visuals (parallel to rowButtons / rowLabels)
+        private Image[] _rowStrips;
+        private Image[] _rowBars;
+        private Image[] _rowTicks;
+        private Text[] _rowChevrons;
+        private Text[] _rowReasons;
+        private RectTransform[] _rowLabelRects;
+
+        // live backdrop (TITLE_BackdropRig)
+        private TitleBackdropRig _rig;
+        private GameObject _rigGo;
+        private bool _rigLive;
+
+        // fade / slide-in
+        private bool _fadeActive;
+        private float _fadeElapsed;
 
         /// <summary>True while the title panel is visible.</summary>
         public bool IsShown { get; private set; }
@@ -150,6 +261,9 @@ namespace Underlord.UI
         /// <summary>True when the 5-row menu was built at runtime (no 5-row prefab wiring).</summary>
         public bool UsesRuntimeMenu { get { return _runtimeMenu; } }
 
+        /// <summary>True while the live 3D title backdrop (TitleBackdropRig) is driving the background.</summary>
+        public bool UsesLiveBackdrop { get { return _rigLive; } }
+
         /// <summary>Row count of the title menu (5).</summary>
         public static int RowCount { get { return TitleFormat.RowCount; } }
 
@@ -160,6 +274,7 @@ namespace Underlord.UI
             BindButtons();
             ApplyStaticText();
             IsShown = false;
+            _fadeActive = false;
             UiTransition.Deactivate(panelRoot);
         }
 
@@ -182,12 +297,24 @@ namespace Underlord.UI
         {
             UnbindButtons();
             IsShown = false;
+            _fadeActive = false;
+            HideLiveBackdrop();
             UiTransition.Deactivate(panelRoot);
+        }
+
+        private void OnDestroy()
+        {
+            HideLiveBackdrop();
         }
 
         private void Update()
         {
-            if (!IsShown) return;
+            if (!IsShown)
+            {
+                _fadeActive = false;
+                return;
+            }
+            if (_fadeActive) TickFade();
 #if ENABLE_LEGACY_INPUT_MANAGER
             // The title is a Layer-2 (Meta) menu: it owns the keys while it is the top screen; a System/Meta screen opened
             // above it (Credits, Settings, Confirm, Pause, Character Select ...) or a screen that closed this frame takes them.
@@ -235,7 +362,7 @@ namespace Underlord.UI
 
         // ------------------------------------------------------------------ public API
 
-        /// <summary>Shows the title menu: builds the 5-row menu if needed, refreshes Continue availability and fills texts. No-op, staying hidden, when panelRoot is missing.</summary>
+        /// <summary>Shows the title menu: builds the runtime stage/menu if needed, refreshes Continue availability + the resume card and fills texts. No-op, staying hidden, when panelRoot is missing.</summary>
         public void Show()
         {
             if (!HasRequiredRefs())
@@ -246,35 +373,35 @@ namespace Underlord.UI
             }
             EnsureMenu();
             BindButtons();
-            // Backdrop: main-menu fix — the key art T_TitleBg_AshfordDusk (the Rusty Spur street at dusk) had been left at
-            // alpha 0 by the UI restyle, so the bright live world (lit motel room walls, HUD, auto-opened panels) showed
-            // straight through the title and made it look washed out. Show the key art again at full opacity and drop the
-            // left/bottom dark shades that only existed to keep the text legible over the live scene.
-            if (background != null) background.color = background.sprite != null ? Color.white : blankBackdropColor;
-            if (panelRoot != null)
-            {
-                Transform shadeL = panelRoot.transform.Find("TITLE_Shade");
-                if (shadeL != null) shadeL.gameObject.SetActive(false);
-                Transform shadeB = panelRoot.transform.Find("TITLE_ShadeBottom");
-                if (shadeB != null) shadeB.gameObject.SetActive(false);
-            }
             _selected = TitleFormat.ContinueIndex;
             _feedback = "";
             _feedbackMuted = false;
             _feedbackOk = true;
             Refresh();
+            if (_stageBuilt)
+            {
+                EnsureLiveBackdrop();
+            }
+            else
+            {
+                ApplyLegacyBackdrop();
+            }
             IsShown = true;
             UiTransition.Activate(panelRoot);
+            BeginFadeIn();
         }
 
         /// <summary>
-        /// Hides the title overlay and raises Dismissed once. Idempotent: calling it while hidden
-        /// does nothing and raises no event. No state, pause, timeScale or scene change.
+        /// Hides the title overlay, stops + disposes the live backdrop and raises Dismissed once.
+        /// Idempotent: calling it while hidden does nothing and raises no event. No state, pause,
+        /// timeScale or scene change.
         /// </summary>
         public void Dismiss()
         {
             bool wasShown = IsShown;
             IsShown = false;
+            _fadeActive = false;
+            HideLiveBackdrop();
             UiTransition.Deactivate(panelRoot);
             if (!wasShown) return;
             Action handler = Dismissed;
@@ -300,24 +427,61 @@ namespace Underlord.UI
 #endif
         }
 
-        /// <summary>Re-reads Continue availability and repaints every row / the feedback line from the current state.</summary>
+        /// <summary>Re-reads Continue availability and repaints every row, the resume card and the feedback line from the current state.</summary>
         public void Refresh()
         {
             EnsureMenu();
             _hasSave = ResolveHasSave();
             ApplyStaticText();
+            ApplyResumeCard();
+            bool loadAvailable = LoadHandler != null;
+            bool settingsAvailable = SettingsHandler != null;
             for (int i = 0; i < TitleFormat.RowCount; i++)
             {
                 bool selected = i == _selected;
-                TitleRowTone tone = TitleFormat.ToneOf(i, selected, _hasSave);
+                string reason = TitleFormat.MenuDisabledReason(i, _hasSave, loadAvailable, settingsAvailable);
+                bool disabled = reason.Length > 0;
+
                 Text label = RowLabelNode(i);
                 if (label != null)
                 {
-                    SetText(label, TitleFormat.RowLine(i, selected));
-                    label.color = TextColor(tone);
+                    SetText(label, TitleFormat.RowLabel(i));
+                    int size = selected ? (int)RowSelectedFontSize : (int)RowIdleFontSize;
+                    if (label.fontSize != size) label.fontSize = size;
+                    Color tc = RowTextColor(i, selected, disabled);
+                    if (label.color != tc) label.color = tc;
+                    RectTransform lrt = RowLabelRectNode(i);
+                    if (lrt != null)
+                    {
+                        float x = selected ? RowTextSelectedX : RowTextIdleX;
+                        if (!Mathf.Approximately(lrt.anchoredPosition.x, x)) lrt.anchoredPosition = new Vector2(x, 0f);
+                    }
                 }
-                Image img = RowImageNode(i);
-                if (img != null) UiKit.Style(img, UiKit.Pill(), FillColor(tone), true);
+
+                Image strip = RowImageIn(_rowStrips, i);
+                if (strip != null)
+                {
+                    SetActiveSafe(strip.gameObject, selected);
+                    Color sc = StripColor(disabled);
+                    if (strip.color != sc) strip.color = sc;
+                }
+                Image bar = RowImageIn(_rowBars, i);
+                if (bar != null)
+                {
+                    SetActiveSafe(bar.gameObject, selected);
+                    Color bc = disabled ? RowDisabledColor : UiKit.Amber;
+                    if (bar.color != bc) bar.color = bc;
+                }
+                Image tick = RowImageIn(_rowTicks, i);
+                if (tick != null) SetActiveSafe(tick.gameObject, selected && !disabled);
+                Text chevron = RowTextIn(_rowChevrons, i);
+                if (chevron != null) SetActiveSafe(chevron.gameObject, selected && !disabled);
+                Text reasonText = RowTextIn(_rowReasons, i);
+                if (reasonText != null)
+                {
+                    SetText(reasonText, reason);
+                    SetActiveSafe(reasonText.gameObject, reason.Length > 0);
+                }
             }
             if (feedbackText != null)
             {
@@ -425,6 +589,8 @@ namespace Underlord.UI
                 // Dismissed (the run has not started yet); CharacterSelectUI.ConfirmSelected
                 // calls GameManager.NewGame(characterId).
                 IsShown = false;
+                _fadeActive = false;
+                HideLiveBackdrop();
                 UiTransition.Deactivate(panelRoot);
                 characterSelect.Open();
                 return true;
@@ -508,105 +674,364 @@ namespace Underlord.UI
         }
 
         /// <summary>
-        /// Builds the 5-row title menu in code: deactivates the legacy 2-row buttons (TITLE_Start /
-        /// TITLE_Quit) and creates TITLE_Row_1..5 (Button + ui_pill Image + TITLE_Row_n_Label) +
-        /// TITLE_Feedback. Rows copy the legacy start button's RectTransform layout (anchors,
-        /// pivot, size, x; stacked downward with a 10 px gap) when one is wired; otherwise a
-        /// centred 420x52 stack is created under the parent.
+        /// Builds the restyled runtime title (TITLE_Stage under panelRoot: wordmark, resume card,
+        /// 5-row text menu with TITLE_Row_1..5, TITLE_Feedback, footer) and deactivates the legacy
+        /// prefab visuals. Rows keep the TitleFormat names/labels: TITLE_Row_n (Button + hit image
+        /// + TitleRowHover) with _Strip, _Bar, _Tick, _Label, _Chevron and _Reason children.
         /// </summary>
         public void BuildRuntimeMenu()
         {
             if (HasWiredRows()) return;
-            // The prefab layout keeps the menu card in TITLE_Menu (bottom-right). Without menuRoot the runtime rows
-            // used to be parented to the full-screen TITLE_Panel while copying TITLE_Start's TopLeft coordinates,
-            // which dropped the whole 5-row menu into the top-left corner on top of the wordmark. Resolve the
-            // TITLE_Menu child automatically when the field is not wired.
-            if (menuRoot == null && panelRoot != null)
-            {
-                Transform found = panelRoot.transform.Find("TITLE_Menu");
-                if (found is RectTransform) menuRoot = (RectTransform)found;
-            }
-            Transform parent = menuRoot != null ? (Transform)menuRoot : (panelRoot != null ? panelRoot.transform : transform);
-            if (parent == null) parent = transform;
-
-            // Legacy 2-row prefab buttons are replaced by the 5-row menu.
+            // The legacy 2-row prefab buttons are replaced by the 5-row menu.
             if (startButton != null && startButton.gameObject != null) SetActiveSafe(startButton.gameObject, false);
             if (quitButton != null && quitButton.gameObject != null) SetActiveSafe(quitButton.gameObject, false);
 
-            RectTransform baseRt = startButton != null ? startButton.GetComponent<RectTransform>() : null;
-            bool hasBase = baseRt != null;
-            Vector2 baseAnchorMin = hasBase ? baseRt.anchorMin : new Vector2(0.5f, 0.5f);
-            Vector2 baseAnchorMax = hasBase ? baseRt.anchorMax : new Vector2(0.5f, 0.5f);
-            Vector2 basePivot = hasBase ? baseRt.pivot : new Vector2(0.5f, 0.5f);
-            Vector2 basePos = hasBase ? baseRt.anchoredPosition : Vector2.zero;
-            float baseW = hasBase && baseRt.sizeDelta.x > 1f ? Math.Max(baseRt.sizeDelta.x, 240f) : 420f;
-            float baseH = hasBase && baseRt.sizeDelta.y > 1f ? baseRt.sizeDelta.y : 52f;
-            float gap = 10f;
+            EnsureRuntimeStage();
+            if (_stage == null) return;
 
             rowButtons = new Button[TitleFormat.RowCount];
             rowImages = new Image[TitleFormat.RowCount];
             rowLabels = new Text[TitleFormat.RowCount];
-            for (int i = 0; i < TitleFormat.RowCount; i++)
-            {
-                string node = TitleFormat.RowNodeName(i);
-                Image img = UiKit.MakeSizedImage(parent, node, UiKit.Pill(), UiKit.Panel2,
-                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, baseW, baseH, true);
-                RectTransform rt = UiKit.RectOf(img.gameObject);
-                if (rt != null)
-                {
-                    rt.anchorMin = baseAnchorMin;
-                    rt.anchorMax = baseAnchorMax;
-                    rt.pivot = basePivot;
-                    float y = hasBase ? basePos.y - i * (baseH + gap) : 124f - i * (baseH + gap);
-                    float x = hasBase ? basePos.x : 0f;
-                    rt.anchoredPosition = new Vector2(x, y);
-                    rt.sizeDelta = new Vector2(baseW, baseH);
-                }
-                Button btn = img.gameObject.AddComponent<Button>();
-                Text label = UiKit.MakeText(img.transform, TitleFormat.RowLabelNodeName(i), TitleFormat.RowLabel(i), 22, UiKit.Cream, true,
-                    TextAnchor.MiddleCenter, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
-                UiKit.Stretch(UiKit.RectOf(label.gameObject), 14f, 4f, 14f, 4f);
-                TitleRowHover hover = img.gameObject.AddComponent<TitleRowHover>();
-                hover.owner = this;
-                hover.index = i;
-                rowButtons[i] = btn;
-                rowImages[i] = img;
-                rowLabels[i] = label;
-            }
+            _rowStrips = new Image[TitleFormat.RowCount];
+            _rowBars = new Image[TitleFormat.RowCount];
+            _rowTicks = new Image[TitleFormat.RowCount];
+            _rowChevrons = new Text[TitleFormat.RowCount];
+            _rowReasons = new Text[TitleFormat.RowCount];
+            _rowLabelRects = new RectTransform[TitleFormat.RowCount];
+            for (int i = 0; i < TitleFormat.RowCount; i++) BuildRow(_menuRect, i);
 
-            if (feedbackText == null)
-            {
-                feedbackText = UiKit.MakeText(panelRoot != null ? panelRoot.transform : parent, TitleFormat.FeedbackNodeName, "", 18, UiKit.Muted, true,
-                    TextAnchor.MiddleCenter, 0.5f, 0f, 0.5f, 0f, 0f, 150f, 760f, 26f);
-            }
-
-            // Grow the TITLE_Menu card (anchored bottom-right, pivot bottom-right -> grows upward) so all 5 rows
-            // and the credit line fit inside it, and drop the credit line below the last row.
-            if (menuRoot != null)
-            {
-                float creditH = 26f;
-                float rowsH = TitleFormat.RowCount * baseH + (TitleFormat.RowCount - 1) * gap;
-                float needH = 24f + rowsH + 16f + creditH + 14f;
-                float needW = Mathf.Max(menuRoot.sizeDelta.x, baseW + 48f);
-                menuRoot.sizeDelta = new Vector2(needW, needH);
-                if (creditText != null)
-                {
-                    RectTransform crt = creditText.GetComponent<RectTransform>();
-                    if (crt != null)
-                    {
-                        crt.anchorMin = new Vector2(0f, 1f);
-                        crt.anchorMax = new Vector2(0f, 1f);
-                        crt.pivot = new Vector2(0f, 1f);
-                        crt.anchoredPosition = new Vector2(24f, -(24f + rowsH + 16f));
-                        crt.sizeDelta = new Vector2(baseW, creditH);
-                    }
-                }
-            }
+            feedbackText = UiKit.MakeText(_stage, TitleFormat.FeedbackNodeName, "", 17, UiKit.Red,
+                false, TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f,
+                RowX, -(RowTop + TitleFormat.RowCount * RowPitch + 8f), 640f, 28f, true);
 
             _runtimeMenu = true;
             _rowActions = null;
             _buttonsBound = false;
             BindButtons();
+        }
+
+        private void EnsureRuntimeStage()
+        {
+            if (_stageBuilt || panelRoot == null) return;
+            Transform root = panelRoot.transform;
+
+            GameObject stageGo = UiKit.NewUiObject(RuntimeStageName, root);
+            _stage = UiKit.RectOf(stageGo);
+            UiKit.Stretch(_stage, 0f, 0f, 0f, 0f);
+            _stageGroup = stageGo.AddComponent<CanvasGroup>();
+            _stageGroup.alpha = 1f;
+            _stageGroup.interactable = true;
+            _stageGroup.blocksRaycasts = true;
+
+            // Dark #0A0B10 fill — active only when neither the live backdrop nor a key-art sprite exists.
+            _stageDim = UiKit.MakeStretchedImage(_stage, StageDimName, null, blankBackdropColor, false);
+
+            // Wordmark block top-left (x 96, y 84).
+            GameObject wordmarkGo = UiKit.NewUiObject(WordmarkRootName, _stage);
+            _wordmarkRoot = UiKit.RectOf(wordmarkGo);
+            UiKit.Place(_wordmarkRoot, 0f, 1f, 0f, 1f, WordmarkX, -WordmarkY, WordmarkWidth, WordmarkHeight);
+            _wordmarkBase = _wordmarkRoot.anchoredPosition;
+            UiKit.EnsureMask(wordmarkGo);
+
+            _rtTitle = UiKit.MakeText(_wordmarkRoot, WordmarkTitleName, TitleFormat.Title, 104, UiKit.Cream, true,
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 0f, 0f, WordmarkWidth, 120f, false, true);
+            UiKit.MakeSizedImage(_wordmarkRoot, WordmarkRuleName, null, UiKit.Amber, 0f, 1f, 0f, 1f, 4f, -124f, 280f, 4f, false);
+            _rtKicker = UiKit.MakeText(_wordmarkRoot, WordmarkKickerName, TitleFormat.Kicker, 18, UiKit.Amber, true,
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 0f, -144f, 640f, 24f);
+            _rtSub = UiKit.MakeText(_wordmarkRoot, WordmarkSubName, TitleFormat.Subtitle, 30, UiKit.Cream, true,
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 0f, -176f, 640f, 38f);
+            _rtTagline = UiKit.MakeText(_wordmarkRoot, WordmarkTaglineName, TitleFormat.Tagline, 20, UiKit.Muted, false,
+                TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, 0f, -222f, 420f, 64f, true);
+
+            // Resume card top-right (x 1256..1824, y 112..300) — shown only when a readable save exists.
+            Image card = UiKit.MakeSizedImage(_stage, ResumeCardName, UiKit.Round16(), UiKit.PanelOpaque,
+                1f, 1f, 1f, 1f, -ResumeRight, -ResumeTop, ResumeWidth, ResumeHeight, true);
+            _resumeCard = UiKit.RectOf(card.gameObject);
+            UiKit.EnsureMask(card);
+            _resumeCard.gameObject.SetActive(false);
+            UiKit.MakeStretchedImage(card.transform, ResumeOutlineName, UiKit.Outline16(), UiKit.Line, false);
+            UiKit.MakeImage(card.transform, ResumeAccentName, null, UiKit.Amber,
+                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 10f), new Vector2(4f, -10f), false);
+            _resumeKicker = UiKit.MakeText(card.transform, ResumeKickerName, TitleFormat.ResumeKicker, 14, UiKit.Amber, true,
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 24f, -16f, 240f, 20f);
+            _resumeDayLevel = UiKit.MakeText(card.transform, ResumeDayLevelName, "", 36, UiKit.Cream, true,
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 24f, -40f, 520f, 46f, false, true);
+            _resumeCharacter = UiKit.MakeText(card.transform, ResumeCharacterName, "", 20, UiKit.Cream, true,
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 24f, -90f, 520f, 26f);
+            _resumeWallet = UiKit.MakeText(card.transform, ResumeWalletName, "", 17, UiKit.Muted, false,
+                TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 24f, -118f, 520f, 24f);
+            _resumeCta = UiKit.MakeText(card.transform, ResumeCtaName, TitleFormat.ResumeContinueLabel, 16, UiKit.Amber, true,
+                TextAnchor.MiddleRight, 1f, 0f, 1f, 0f, -24f, 18f, 320f, 24f);
+            _resumeButton = card.gameObject.AddComponent<Button>();
+            _resumeButton.transition = Selectable.Transition.None;
+            _resumeButton.targetGraphic = card;
+
+            // Text-row menu left (x 96..600, y ~530..800), 52 px pitch.
+            GameObject menuGo = UiKit.NewUiObject(MenuNodeName, _stage);
+            _menuRect = UiKit.RectOf(menuGo);
+            UiKit.Place(_menuRect, 0f, 1f, 0f, 1f, RowX, -RowTop, RowWidth, TitleFormat.RowCount * RowPitch);
+            _menuBase = _menuRect.anchoredPosition;
+            UiKit.EnsureMask(menuGo);
+            menuRoot = _menuRect;
+
+            // Footer above the bottom letterbox (96 px): 1 px hairline 166 px up, hint / credit 132 px up.
+            UiKit.MakeImage(_stage, FooterRuleName, null, WithAlpha(UiKit.Cream, 0.15f),
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(96f, 166f), new Vector2(-96f, 167f), false);
+            _rtHint = UiKit.MakeText(_stage, HintNodeName, TitleFormat.Hint, 14, UiKit.Muted, false,
+                TextAnchor.MiddleLeft, 0f, 0f, 0f, 0f, 96f, 132f, 900f, 22f);
+            _rtCredit = UiKit.MakeText(_stage, CreditNodeName, TitleFormat.Credit, 14, UiKit.Muted, false,
+                TextAnchor.MiddleRight, 1f, 0f, 1f, 0f, -96f, 132f, 520f, 22f);
+
+            HideLegacyVisuals();
+            _stageBuilt = true;
+        }
+
+        private void BuildRow(RectTransform menu, int i)
+        {
+            if (menu == null) return;
+            string node = TitleFormat.RowNodeName(i);
+            GameObject rowGo = UiKit.NewUiObject(node, menu);
+            RectTransform rt = UiKit.RectOf(rowGo);
+            UiKit.Place(rt, 0f, 1f, 0f, 1f, 0f, -i * RowPitch, RowWidth, RowHeight);
+
+            Image hit = rowGo.AddComponent<Image>();
+            hit.sprite = null;
+            hit.color = new Color(1f, 1f, 1f, 0f);
+            hit.raycastTarget = true;
+
+            Image strip = UiKit.MakeImage(rt, node + "_Strip", UiKit.ShadeH(), StripColor(false),
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, false);
+            strip.gameObject.SetActive(false);
+            Image bar = UiKit.MakeImage(rt, node + "_Bar", null, UiKit.Amber,
+                new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(RowBarWidth, 0f), false);
+            bar.gameObject.SetActive(false);
+            Image tick = UiKit.MakeSizedImage(rt, node + "_Tick", null, UiKit.Amber,
+                0f, 0.5f, 0f, 0.5f, 20f, 0f, 3f, 20f, false);
+            tick.gameObject.SetActive(false);
+            Text label = UiKit.MakeText(rt, TitleFormat.RowLabelNodeName(i), TitleFormat.RowLabel(i), (int)RowIdleFontSize, UiKit.Cream, true,
+                TextAnchor.MiddleLeft, 0f, 0.5f, 0f, 0.5f, RowTextIdleX, 0f, 380f, RowHeight);
+            Text chevron = UiKit.MakeText(rt, node + "_Chevron", SelectedChevron, 30, UiKit.Amber, true,
+                TextAnchor.MiddleRight, 1f, 0.5f, 1f, 0.5f, -8f, 0f, 28f, RowHeight);
+            chevron.gameObject.SetActive(false);
+            Text reason = UiKit.MakeText(rt, node + "_Reason", "", 15, RowReasonColor, false,
+                TextAnchor.MiddleRight, 1f, 0.5f, 1f, 0.5f, -6f, 0f, 300f, 24f);
+            reason.gameObject.SetActive(false);
+
+            Button btn = rowGo.AddComponent<Button>();
+            btn.transition = Selectable.Transition.None;
+            btn.targetGraphic = hit;
+            TitleRowHover hover = rowGo.AddComponent<TitleRowHover>();
+            hover.owner = this;
+            hover.index = i;
+
+            rowButtons[i] = btn;
+            rowImages[i] = hit;
+            rowLabels[i] = label;
+            _rowStrips[i] = strip;
+            _rowBars[i] = bar;
+            _rowTicks[i] = tick;
+            _rowChevrons[i] = chevron;
+            _rowReasons[i] = reason;
+            _rowLabelRects[i] = UiKit.RectOf(label.gameObject);
+        }
+
+        // ------------------------------------------------------------------ legacy prefab visuals / backdrop
+
+        /// <summary>Deactivates the prefab's legacy title visuals and keeps only TITLE_Background / TITLE_Stage / TITLE_BackdropFx among the panel's direct children.</summary>
+        private void HideLegacyVisuals()
+        {
+            DeactivateComp(titleText);
+            DeactivateComp(kickerText);
+            DeactivateComp(taglineText);
+            DeactivateComp(hintText);
+            DeactivateComp(creditText);
+            DeactivateComp(startButton);
+            DeactivateComp(startLabel);
+            DeactivateComp(quitButton);
+            DeactivateComp(quitLabel);
+            if (panelRoot == null) return;
+            Transform root = panelRoot.transform;
+            int count = root.childCount;
+            for (int i = 0; i < count; i++)
+            {
+                Transform c = root.GetChild(i);
+                if (c == null) continue;
+                string n = c.name;
+                if (n == RuntimeStageName || n == TitleBackdropRig.FxRootName || n == BackgroundChildName) continue;
+                if (IsLegacyPanelChild(n)) SetActiveSafe(c.gameObject, false);
+            }
+        }
+
+        private static bool IsLegacyPanelChild(string n)
+        {
+            return n == "TITLE_Shade" || n == "TITLE_ShadeBottom" || n == "TITLE_Kicker" || n == "TITLE_Title" || n == "TITLE_Bar"
+                || n == "TITLE_Caption" || n == "TITLE_Menu" || n == "TITLE_Start" || n == "TITLE_Quit" || n == "TITLE_Credit";
+        }
+
+        /// <summary>Old prefab behaviour (no runtime stage, e.g. a 5-row wired prefab): key art at full opacity, shades off.</summary>
+        private void ApplyLegacyBackdrop()
+        {
+            if (background != null) background.color = background.sprite != null ? Color.white : blankBackdropColor;
+            if (panelRoot != null)
+            {
+                Transform shadeL = panelRoot.transform.Find("TITLE_Shade");
+                if (shadeL != null) shadeL.gameObject.SetActive(false);
+                Transform shadeB = panelRoot.transform.Find("TITLE_ShadeBottom");
+                if (shadeB != null) shadeB.gameObject.SetActive(false);
+            }
+        }
+
+        private void EnsureLiveBackdrop()
+        {
+            bool live = false;
+            try
+            {
+                if (_stageBuilt && panelRoot != null)
+                {
+                    if (_rig == null)
+                    {
+                        _rigGo = new GameObject("TITLE_BackdropRig");
+                        _rig = _rigGo.AddComponent<TitleBackdropRig>();
+                    }
+                    live = _rig.Ensure(panelRoot.transform);
+                }
+            }
+            catch (Exception)
+            {
+                live = false;
+            }
+            _rigLive = live;
+            if (live && _rig != null) _rig.SetShown(true);
+            ApplyBackdropMode();
+        }
+
+        private void HideLiveBackdrop()
+        {
+            if (_rig != null)
+            {
+                _rig.SetShown(false);
+                _rig.Dispose();
+            }
+            if (_rigGo != null) DestroySafe(_rigGo);
+            _rig = null;
+            _rigGo = null;
+            _rigLive = false;
+        }
+
+        /// <summary>Picks what renders behind TITLE_Stage: live camera (legacy background hidden), else the key-art sprite, else the dark #0A0B10 fill.</summary>
+        private void ApplyBackdropMode()
+        {
+            if (!_stageBuilt) return;
+            HideLegacyVisuals();
+            Image bg = ResolveBackgroundImage();
+            bool hasSprite = bg != null && bg.sprite != null;
+            if (_rigLive)
+            {
+                if (bg != null) SetActiveSafe(bg.gameObject, false);
+                if (_stageDim != null) SetActiveSafe(_stageDim.gameObject, false);
+                return;
+            }
+            if (bg != null)
+            {
+                SetActiveSafe(bg.gameObject, true);
+                bg.color = hasSprite ? Color.white : blankBackdropColor;
+            }
+            if (_stageDim != null) SetActiveSafe(_stageDim.gameObject, !hasSprite);
+        }
+
+        private Image ResolveBackgroundImage()
+        {
+            if (background != null) return background;
+            if (panelRoot == null) return null;
+            Transform found = panelRoot.transform.Find(BackgroundChildName);
+            return found != null ? found.GetComponent<Image>() : null;
+        }
+
+        // ------------------------------------------------------------------ resume card
+
+        private void ApplyResumeCard()
+        {
+            if (_resumeCard == null) return;
+            SaveSlotInfo info;
+            string family;
+            if (!TryReadResume(out info, out family))
+            {
+                SetActiveSafe(_resumeCard.gameObject, false);
+                return;
+            }
+            string characterName = string.IsNullOrEmpty(info.characterName) ? info.characterId : info.characterName;
+            string city = string.IsNullOrEmpty(info.cityName) ? info.cityId : info.cityName;
+            SetText(_resumeKicker, TitleFormat.ResumeKicker);
+            SetText(_resumeDayLevel, TitleFormat.ResumeLine(info.day, info.level));
+            SetText(_resumeCharacter, TitleFormat.ResumeCharacterLine(characterName, family));
+            SetText(_resumeWallet, TitleFormat.ResumeCityCashLine(city, info.cleanCash));
+            SetText(_resumeCta, TitleFormat.ResumeContinueLabel);
+            SetActiveSafe(_resumeCard.gameObject, true);
+        }
+
+        /// <summary>Latest readable save via GameManager.Instance.Slots.LatestSlot() / InspectSlot(); null-safe, never throws.</summary>
+        private static bool TryReadResume(out SaveSlotInfo info, out string family)
+        {
+            info = null;
+            family = "";
+            try
+            {
+                GameManager gm = GameManager.Instance;
+                if (gm == null || gm.Slots == null) return false;
+                string slot = gm.Slots.LatestSlot();
+                if (string.IsNullOrEmpty(slot)) return false;
+                info = gm.Slots.InspectSlot(slot);
+                if (info == null || !info.exists)
+                {
+                    info = null;
+                    return false;
+                }
+                if (gm.Catalog != null && !string.IsNullOrEmpty(info.characterId))
+                {
+                    PlayableCharacterData ch = gm.Catalog.FindPlayableCharacter(info.characterId);
+                    if (ch != null) family = ch.familyDisplay ?? "";
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                info = null;
+                family = "";
+                return false;
+            }
+        }
+
+        // ------------------------------------------------------------------ fade / slide-in
+
+        private void BeginFadeIn()
+        {
+            if (_stage == null) return;
+            if (_stageGroup == null) _stageGroup = _stage.GetComponent<CanvasGroup>();
+            bool reduced = UiTransitionFormat.ReducedMotion(AccessibilityState.CameraBob);
+            _fadeActive = !reduced;
+            _fadeElapsed = 0f;
+            if (_stageGroup != null) _stageGroup.alpha = _fadeActive ? 0f : 1f;
+            float slide = _fadeActive ? StageSlidePixels : 0f;
+            if (_wordmarkRoot != null) _wordmarkRoot.anchoredPosition = new Vector2(_wordmarkBase.x, _wordmarkBase.y - slide);
+            if (_menuRect != null) _menuRect.anchoredPosition = new Vector2(_menuBase.x, _menuBase.y - slide);
+        }
+
+        private void TickFade()
+        {
+            _fadeElapsed += Time.unscaledDeltaTime;
+            float t = StageFadeSeconds <= 0f ? 1f : Mathf.Clamp01(_fadeElapsed / StageFadeSeconds);
+            float eased = 1f - (1f - t) * (1f - t) * (1f - t);
+            if (_stageGroup != null) _stageGroup.alpha = eased;
+            float slide = (1f - eased) * StageSlidePixels;
+            if (_wordmarkRoot != null) _wordmarkRoot.anchoredPosition = new Vector2(_wordmarkBase.x, _wordmarkBase.y - slide);
+            if (_menuRect != null) _menuRect.anchoredPosition = new Vector2(_menuBase.x, _menuBase.y - slide);
+            if (t >= 1f)
+            {
+                _fadeActive = false;
+                if (_stageGroup != null) _stageGroup.alpha = 1f;
+                if (_wordmarkRoot != null) _wordmarkRoot.anchoredPosition = _wordmarkBase;
+                if (_menuRect != null) _menuRect.anchoredPosition = _menuBase;
+            }
         }
 
         // ------------------------------------------------------------------ buttons
@@ -627,6 +1052,13 @@ namespace Underlord.UI
             ActQuit();
         }
 
+        private void OnResumeClicked()
+        {
+            if (!IsShown) return;
+            if (_selected != TitleFormat.ContinueIndex) Select(TitleFormat.ContinueIndex);
+            Confirm();
+        }
+
         private void BindButtons()
         {
             if (_buttonsBound) return;
@@ -641,6 +1073,12 @@ namespace Underlord.UI
                 if (_quitAction == null) _quitAction = OnQuitClicked;
                 quitButton.onClick.RemoveListener(_quitAction);
                 quitButton.onClick.AddListener(_quitAction);
+            }
+            if (_resumeButton != null)
+            {
+                if (_resumeAction == null) _resumeAction = OnResumeClicked;
+                _resumeButton.onClick.RemoveListener(_resumeAction);
+                _resumeButton.onClick.AddListener(_resumeAction);
             }
             if (rowButtons != null && rowButtons.Length > 0)
             {
@@ -667,6 +1105,7 @@ namespace Underlord.UI
             _buttonsBound = false;
             if (startButton != null && _startAction != null) startButton.onClick.RemoveListener(_startAction);
             if (quitButton != null && _quitAction != null) quitButton.onClick.RemoveListener(_quitAction);
+            if (_resumeButton != null && _resumeAction != null) _resumeButton.onClick.RemoveListener(_resumeAction);
             if (rowButtons != null && _rowActions != null)
             {
                 for (int i = 0; i < rowButtons.Length && i < _rowActions.Length; i++)
@@ -734,13 +1173,20 @@ namespace Underlord.UI
             SetText(creditText, TitleFormat.Credit);
             SetText(startLabel, TitleFormat.NewGameLabel);
             SetText(quitLabel, TitleFormat.QuitLabel);
+            SetText(_rtTitle, TitleFormat.Title);
+            SetText(_rtKicker, TitleFormat.Kicker);
+            SetText(_rtSub, TitleFormat.Subtitle);
+            SetText(_rtTagline, TitleFormat.Tagline);
+            SetText(_rtHint, TitleFormat.Hint);
+            SetText(_rtCredit, TitleFormat.Credit);
         }
 
         private void ApplyBackdropFallback()
         {
             // The prefab builder assigns the key art as a sprite; a blank background (sprite == null)
             // would otherwise be an opaque white quad, so paint it the dark backing colour instead.
-            if (background != null && background.sprite == null) background.color = blankBackdropColor;
+            Image bg = ResolveBackgroundImage();
+            if (bg != null && bg.sprite == null) bg.color = blankBackdropColor;
         }
 
         private Text RowLabelNode(int i)
@@ -748,32 +1194,49 @@ namespace Underlord.UI
             return rowLabels != null && i >= 0 && i < rowLabels.Length ? rowLabels[i] : null;
         }
 
-        private Image RowImageNode(int i)
+        private RectTransform RowLabelRectNode(int i)
         {
-            if (rowImages != null && i >= 0 && i < rowImages.Length && rowImages[i] != null) return rowImages[i];
-            return null;
+            return _rowLabelRects != null && i >= 0 && i < _rowLabelRects.Length ? _rowLabelRects[i] : null;
         }
 
-        private static Color FillColor(TitleRowTone tone)
+        private static Image RowImageIn(Image[] arr, int i)
         {
-            switch (tone)
-            {
-                case TitleRowTone.Primary: return UiKit.Amber;
-                case TitleRowTone.Selected: return UiKit.Cream;
-                case TitleRowTone.Disabled: return UiKit.Panel2;
-                default: return UiKit.Panel2;
-            }
+            return arr != null && i >= 0 && i < arr.Length ? arr[i] : null;
         }
 
-        private static Color TextColor(TitleRowTone tone)
+        private static Text RowTextIn(Text[] arr, int i)
         {
-            switch (tone)
-            {
-                case TitleRowTone.Primary: return UiKit.Ink;
-                case TitleRowTone.Selected: return UiKit.Ink;
-                case TitleRowTone.Disabled: return UiKit.Muted;
-                default: return UiKit.Cream;
-            }
+            return arr != null && i >= 0 && i < arr.Length ? arr[i] : null;
+        }
+
+        // ------------------------------------------------------------------ row colours
+
+        private static readonly Color RowDisabledColor = new Color(UiKit.Muted.r, UiKit.Muted.g, UiKit.Muted.b, DisabledAlpha);
+        private static readonly Color RowReasonColor = new Color(UiKit.Muted.r, UiKit.Muted.g, UiKit.Muted.b, 0.75f);
+
+        private static Color WithAlpha(Color c, float a)
+        {
+            c.a = a;
+            return c;
+        }
+
+        private static Color StripColor(bool disabled)
+        {
+            float targetAlpha = disabled ? SelectedStripAlpha * 0.5f : SelectedStripAlpha;
+            Sprite shade = UiKit.ShadeH();
+            float tint = shade != null ? Mathf.Clamp01(targetAlpha / ShadeHPeakAlpha) : targetAlpha;
+            Color c = UiKit.Amber;
+            c.a = tint;
+            return c;
+        }
+
+        private static Color RowTextColor(int index, bool selected, bool disabled)
+        {
+            if (disabled) return RowDisabledColor;
+            if (selected) return UiKit.Cream;
+            if (index == TitleFormat.ContinueIndex || index == TitleFormat.NewGameIndex) return UiKit.Cream;
+            if (index == TitleFormat.QuitIndex) return WithAlpha(UiKit.Muted, 0.70f);
+            return WithAlpha(UiKit.Cream, 0.85f);
         }
 
         private static void SetText(Text text, string value)
@@ -784,6 +1247,20 @@ namespace Underlord.UI
         private static void SetActiveSafe(GameObject go, bool active)
         {
             if (go != null && go.activeSelf != active) go.SetActive(active);
+        }
+
+        private static void DeactivateComp(Component c)
+        {
+            if (c == null) return;
+            GameObject go = c.gameObject;
+            if (go != null) SetActiveSafe(go, false);
+        }
+
+        private static void DestroySafe(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
         }
 
         private void WarnMissingRefsOnce()
@@ -801,7 +1278,7 @@ namespace Underlord.UI
         }
     }
 
-    /// <summary>Pointer hover on a TITLE_Row_n pill selects that row (EventSystem). Added by TitleScreenUI.BuildRuntimeMenu.</summary>
+    /// <summary>Pointer hover on a TITLE_Row_n row selects that row (EventSystem). Added by TitleScreenUI.BuildRuntimeMenu.</summary>
     public sealed class TitleRowHover : MonoBehaviour, IPointerEnterHandler
     {
         public TitleScreenUI owner;

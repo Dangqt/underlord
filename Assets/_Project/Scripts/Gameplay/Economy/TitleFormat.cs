@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace Underlord.UI
 {
@@ -179,6 +180,86 @@ namespace Underlord.UI
             if (count <= 0) return 0;
             int m = (current + delta) % count;
             return m < 0 ? m + count : m;
+        }
+
+        // ------------------------------------------------------------------ main-menu overhaul copy (additive)
+        // Resume card ("LAST PLAYED") + per-row disabled reasons for the restyled title screen
+        // (docs/design/title-character-select-overhaul.md section 4.2). Every member above stays
+        // byte-identical; these are new pure copy helpers only.
+
+        /// <summary>Resume card kicker (top-left of the card).</summary>
+        public const string ResumeKicker = "LAST PLAYED";
+
+        /// <summary>Resume card mini call-to-action (same action as the CONTINUE row).</summary>
+        public const string ResumeContinueLabel = "▶ CONTINUE — Enter";
+
+        /// <summary>Resume card placeholder copy when no readable save exists (the card itself is hidden then).</summary>
+        public const string ResumeNoSave = "No journey in progress yet.";
+
+        /// <summary>Dash between character and family on the resume card ("Darlene · O'Kane").</summary>
+        public const string ResumeDot = " · ";
+
+        /// <summary>Wallet suffix on the resume card ("$4,280 clean").</summary>
+        public const string ResumeCleanSuffix = " clean";
+
+        /// <summary>Resume card headline: "DAY 12 · LEVEL 4" (negative inputs clamp to 0, invariant digits).</summary>
+        public static string ResumeLine(int day, int level)
+        {
+            int d = day < 0 ? 0 : day;
+            int l = level < 0 ? 0 : level;
+            return "DAY " + d.ToString(CultureInfo.InvariantCulture) + ResumeDot + "LEVEL " + l.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Resume card character line: "Darlene · O'Kane" (trimmed; empty parts are skipped, both empty -> "").</summary>
+        public static string ResumeCharacterLine(string characterName, string familyName)
+        {
+            string name = characterName == null ? "" : characterName.Trim();
+            string family = familyName == null ? "" : familyName.Trim();
+            if (name.Length == 0) return family;
+            if (family.Length == 0) return name;
+            return name + ResumeDot + family;
+        }
+
+        /// <summary>Resume card wallet: "$4,280 clean" (thousands separators, invariant; negative "-$12 clean").</summary>
+        public static string ResumeWallet(int cleanCash)
+        {
+            long abs = cleanCash < 0 ? -(long)cleanCash : cleanCash;
+            string sign = cleanCash < 0 ? "-" : "";
+            return sign + "$" + abs.ToString("N0", CultureInfo.InvariantCulture) + ResumeCleanSuffix;
+        }
+
+        /// <summary>Resume card city + wallet line: "Ashford · $4,280 clean" (empty city -> just the wallet).</summary>
+        public static string ResumeCityCashLine(string cityName, int cleanCash)
+        {
+            string wallet = ResumeWallet(cleanCash);
+            string city = cityName == null ? "" : cityName.Trim();
+            return city.Length == 0 ? wallet : city + ResumeDot + wallet;
+        }
+
+        /// <summary>
+        /// Muted reason shown at the right of a visually disabled menu row ("" = row is enabled):
+        ///   Continue  — "No saves yet." when no save exists;
+        ///   Load      — "No saves yet." when no save exists, else "Load unavailable." when no LoadHandler is wired;
+        ///   Settings  — "Settings unavailable." when no SettingsHandler is wired;
+        ///   New Game / Quit / out of range — "".
+        /// The row is still selectable and still answers with its usual feedback line on confirm.
+        /// </summary>
+        public static string MenuDisabledReason(int index, bool hasSave, bool loadAvailable, bool settingsAvailable)
+        {
+            if (index == ContinueIndex) return hasSave ? "" : NoSavesLine;
+            if (index == LoadIndex)
+            {
+                if (!hasSave) return NoSavesLine;
+                return loadAvailable ? "" : LoadUnavailableLine;
+            }
+            if (index == SettingsIndex) return settingsAvailable ? "" : SettingsUnavailableLine;
+            return "";
+        }
+
+        /// <summary>True when the row shows the muted disabled treatment (non-empty MenuDisabledReason).</summary>
+        public static bool RowDisabled(int index, bool hasSave, bool loadAvailable, bool settingsAvailable)
+        {
+            return MenuDisabledReason(index, hasSave, loadAvailable, settingsAvailable).Length > 0;
         }
 
         // ------------------------------------------------------------------ legacy helpers

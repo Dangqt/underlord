@@ -572,6 +572,169 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("", CharacterSelectFormat.BondName("nobody"));
             Assert.AreEqual("", CharacterSelectFormat.Skill(null));
         }
+
+        [Test]
+        public void LineupCopy_FamilyCardsTabsAndDossierLabels()
+        {
+            // constants
+            Assert.AreEqual("START CITY", CharacterSelectFormat.StartCityKicker);
+            Assert.AreEqual("drag \u21bb rotate", CharacterSelectFormat.RotateHint);
+            Assert.AreEqual("\u25c0 BACK [Esc]", CharacterSelectFormat.BackButtonLabel);
+            Assert.AreEqual("\u25b6 ", CharacterSelectFormat.CtaPrefix);
+            Assert.AreEqual("\u25b6", CharacterSelectFormat.SelectedMarker);
+            Assert.AreEqual("SKILL", CharacterSelectFormat.DossierLabels.Skill);
+            Assert.AreEqual("BOON", CharacterSelectFormat.DossierLabels.Boon);
+            Assert.AreEqual("BOND", CharacterSelectFormat.DossierLabels.Bond);
+            Assert.AreEqual("BIO", CharacterSelectFormat.DossierLabels.Bio);
+            Assert.AreEqual("STANDING", CharacterSelectFormat.DossierLabels.Standing);
+            Assert.AreEqual("START CITY", CharacterSelectFormat.DossierLabels.StartCity);
+            Assert.AreEqual("FAMILY", CharacterSelectFormat.DossierLabels.Family);
+            // family mottos: one per family, unique, non-empty; unknown -> ""
+            string[] ids = CharacterSelectFormat.FamilyIds;
+            HashSet<string> mottos = new HashSet<string>();
+            for (int i = 0; i < ids.Length; i++)
+            {
+                string m = CharacterSelectFormat.FamilyMotto(ids[i]);
+                Assert.IsTrue(m.Length > 10, "motto " + ids[i]);
+                Assert.IsTrue(mottos.Add(m), "unique motto " + ids[i]);
+                Assert.AreEqual(m, CharacterSelectFormat.FamilyMotto("  " + ids[i].ToUpperInvariant() + " "), "motto is case/space tolerant " + ids[i]);
+            }
+            Assert.AreEqual("", CharacterSelectFormat.FamilyMotto("nobody"));
+            Assert.AreEqual("", CharacterSelectFormat.FamilyMotto(null));
+            // crest tab sub-lines: "7 · Spirits (Alcohol)" / "7 · Gambling" / "6 · Botanicals (Bud)"
+            Assert.AreEqual("7 \u00b7 Spirits (Alcohol)", CharacterSelectFormat.FamilyTabLine("okane", 7));
+            Assert.AreEqual("7 \u00b7 Gambling", CharacterSelectFormat.FamilyTabLine("beaumont", 7));
+            Assert.AreEqual("6 \u00b7 Botanicals (Bud)", CharacterSelectFormat.FamilyTabLine("halloran", 6));
+            Assert.AreEqual("0 \u00b7 Gambling", CharacterSelectFormat.FamilyTabLine("beaumont", -3), "negative count clamps");
+            Assert.AreEqual("", CharacterSelectFormat.FamilyTabLine("nobody", 4));
+            Assert.AreEqual("", CharacterSelectFormat.FamilyTabLine(null, 4));
+            // family card scheme caption from the existing scheme copy
+            Assert.AreEqual("Spirits \u2014 Alcohol", CharacterSelectFormat.FamilySchemeCaption("okane"));
+            Assert.AreEqual("Gambling", CharacterSelectFormat.FamilySchemeCaption("beaumont"));
+            Assert.AreEqual("Botanicals \u2014 Bud", CharacterSelectFormat.FamilySchemeCaption("halloran"));
+            Assert.AreEqual("", CharacterSelectFormat.FamilySchemeCaption("nobody"));
+            Assert.AreEqual("", CharacterSelectFormat.FamilySchemeCaption(null));
+            // counter chip
+            Assert.AreEqual("20/20", CharacterSelectFormat.CounterChip(20, 20));
+            Assert.AreEqual("0/20", CharacterSelectFormat.CounterChip(0, 20));
+            Assert.AreEqual("0/0", CharacterSelectFormat.CounterChip(-4, -1), "negative counts clamp");
+            Assert.AreEqual("7/20", CharacterSelectFormat.CounterChip(7, 20));
+        }
+
+        [Test]
+        public void StandingPips_CtaAndStartCityLine()
+        {
+            // standing band word -> pips
+            Assert.AreEqual(1, CharacterSelectFormat.StandingPipCount("Bottom 10%"));
+            Assert.AreEqual(2, CharacterSelectFormat.StandingPipCount("Lower"));
+            Assert.AreEqual(3, CharacterSelectFormat.StandingPipCount("Middle"));
+            Assert.AreEqual(4, CharacterSelectFormat.StandingPipCount("Upper"));
+            Assert.AreEqual(5, CharacterSelectFormat.StandingPipCount("Top 10%"));
+            // band id -> same pips
+            Assert.AreEqual(1, CharacterSelectFormat.StandingPipCount("bottom10"));
+            Assert.AreEqual(2, CharacterSelectFormat.StandingPipCount("lower"));
+            Assert.AreEqual(3, CharacterSelectFormat.StandingPipCount("middle"));
+            Assert.AreEqual(4, CharacterSelectFormat.StandingPipCount("upper"));
+            Assert.AreEqual(5, CharacterSelectFormat.StandingPipCount("top10"));
+            Assert.AreEqual(3, CharacterSelectFormat.StandingPipCount("  MIDDLE "), "case/space tolerant");
+            Assert.AreEqual(0, CharacterSelectFormat.StandingPipCount("nobody"));
+            Assert.AreEqual(0, CharacterSelectFormat.StandingPipCount(""));
+            Assert.AreEqual(0, CharacterSelectFormat.StandingPipCount(null));
+            // every character has 1..5 pips
+            string[] ids = CharacterSelectFormat.AllIds();
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int byBand = CharacterSelectFormat.StandingPipCount(CharacterSelectFormat.StandingBand(ids[i]));
+                int byId = CharacterSelectFormat.StandingPipCount(CharacterSelectFormat.StandingId(ids[i]));
+                Assert.IsTrue(byBand >= 1 && byBand <= 5, "pips 1..5 for " + ids[i]);
+                Assert.AreEqual(byBand, byId, "band and id agree for " + ids[i]);
+            }
+            // pip glyph string: always 5 glyphs, filled then empty; "" for <= 0
+            Assert.AreEqual("", CharacterSelectFormat.StandingPipText(0));
+            Assert.AreEqual("", CharacterSelectFormat.StandingPipText(-2));
+            Assert.AreEqual("\u25ae\u25af\u25af\u25af\u25af", CharacterSelectFormat.StandingPipText(1));
+            Assert.AreEqual("\u25ae\u25ae\u25ae\u25af\u25af", CharacterSelectFormat.StandingPipText(3));
+            Assert.AreEqual("\u25ae\u25ae\u25ae\u25ae\u25ae", CharacterSelectFormat.StandingPipText(5));
+            Assert.AreEqual("\u25ae\u25ae\u25ae\u25ae\u25ae", CharacterSelectFormat.StandingPipText(9), "clamps to 5");
+            Assert.AreEqual(5, CharacterSelectFormat.StandingPipText(4).Length);
+            // CTA label: "START AS " + upper-cased name
+            Assert.AreEqual("START AS DARLENE", CharacterSelectFormat.CtaLabel("Darlene"));
+            Assert.AreEqual("START AS CORMAC \"MAC\" TULLEY", CharacterSelectFormat.CtaLabel("Cormac \"Mac\" Tulley"));
+            Assert.AreEqual("START AS PRIYA RAMAN", CharacterSelectFormat.CtaLabel("  Priya Raman  "));
+            Assert.AreEqual("", CharacterSelectFormat.CtaLabel(""));
+            Assert.AreEqual("", CharacterSelectFormat.CtaLabel("   "));
+            Assert.AreEqual("", CharacterSelectFormat.CtaLabel(null));
+            Assert.AreEqual("\u25b6 START AS WREN HALLORAN", CharacterSelectFormat.CtaButtonLabel("Wren Halloran"));
+            Assert.AreEqual("", CharacterSelectFormat.CtaButtonLabel(""));
+            Assert.AreEqual("", CharacterSelectFormat.CtaButtonLabel(null));
+            // start-city card line + tier stars
+            CharacterSelectFormat.CharacterCard mac = CharacterSelectFormat.CardOf("mac_tulley");
+            Assert.AreEqual("ASHFORD \u00b7 TIER 1", CharacterSelectFormat.StartCityCardLine(mac));
+            Assert.AreEqual("CALDERA CITY \u00b7 TIER 5", CharacterSelectFormat.StartCityCardLine(CharacterSelectFormat.CardOf("hart_winslow")));
+            Assert.AreEqual("NEW YORK \u00b7 TIER 6", CharacterSelectFormat.StartCityCardLine(CharacterSelectFormat.CardOf("mo_baptiste")));
+            Assert.AreEqual("T1 \u2605", CharacterSelectFormat.StartCityTierStars(mac));
+            Assert.AreEqual("T6 \u2605\u2605\u2605\u2605\u2605", CharacterSelectFormat.StartCityTierStars(CharacterSelectFormat.CardOf("milo_fang")));
+            Assert.AreEqual("", CharacterSelectFormat.StartCityCardLine((CharacterSelectFormat.CharacterCard)null));
+            Assert.AreEqual("", CharacterSelectFormat.StartCityTierStars((CharacterSelectFormat.CharacterCard)null));
+            CharacterSelectFormat.CharacterCard empty = CharacterSelectFormat.Resolve("empty_card", "", "", 0, "", "", "", 0, "", "", "", "", "", "", "", false, "", "");
+            Assert.AreEqual("", CharacterSelectFormat.StartCityCardLine(empty));
+            Assert.AreEqual("", CharacterSelectFormat.StartCityTierStars(empty));
+        }
+
+        [Test]
+        public void StartCityCell_AndDossierValues()
+        {
+            // deterministic 3x3 cell: always 0..8, stable across calls, differs across cities
+            HashSet<int> cells = new HashSet<int>();
+            string[] ids = CharacterSelectFormat.AllIds();
+            for (int i = 0; i < ids.Length; i++)
+            {
+                CharacterSelectFormat.CharacterCard card = CharacterSelectFormat.CardOf(ids[i]);
+                int cell = CharacterSelectFormat.StartCityCell(card.cityName, card.tier);
+                Assert.IsTrue(cell >= 0 && cell <= 8, "cell range " + ids[i]);
+                Assert.AreEqual(cell, CharacterSelectFormat.StartCityCell(card.cityName, card.tier), "cell deterministic " + ids[i]);
+                cells.Add(cell);
+            }
+            Assert.IsTrue(cells.Count >= 4, "the 3x3 grid highlights more than one cell across the roster: " + cells.Count);
+            Assert.AreEqual(0, CharacterSelectFormat.StartCityCell("", 0));
+            Assert.AreEqual(0, CharacterSelectFormat.StartCityCell(null, -2));
+            Assert.AreEqual(0, CharacterSelectFormat.StartCityCell(null, 0));
+            Assert.AreEqual(CharacterSelectFormat.StartCityCell("ashford", 1), CharacterSelectFormat.StartCityCell("  ASHFORD ", 1), "same cell regardless of case/space");
+            Assert.IsTrue(CharacterSelectFormat.StartCityCell("ashford", 2) >= 0 && CharacterSelectFormat.StartCityCell("ashford", 2) <= 8);
+            // dossier values for the story-bible card
+            CharacterSelectFormat.CharacterCard mac = CharacterSelectFormat.CardOf("mac_tulley");
+            Assert.AreEqual("Still-master (rusty)", CharacterSelectFormat.DossierSkill(mac));
+            Assert.AreEqual("Still Hand \u2014 the sweet-spot window on the pour/shake minigame is 15% wider; starts with one bottle of the old O'Kane wash.", CharacterSelectFormat.DossierBoon(mac));
+            Assert.AreEqual("Bridie O'Kane \u00b7 Ashford \u00b7 playable cross-link", CharacterSelectFormat.DossierBond(mac));
+            Assert.AreEqual("Bottom 10% \u2014 released last week after seven years, with $12 and a suit that no longer fits.", CharacterSelectFormat.DossierStanding(mac));
+            Assert.AreEqual(CharacterSelectFormat.Bio("mac_tulley"), CharacterSelectFormat.DossierBio(mac));
+            CharacterSelectFormat.CharacterCard bridie = CharacterSelectFormat.CardOf("bridie_okane");
+            Assert.AreEqual("Griffin \"Griff\" Doyle \u00b7 Ashford \u00b7 NPC", CharacterSelectFormat.DossierBond(bridie));
+            Assert.AreEqual("Chemistry PhD (never poured)", CharacterSelectFormat.DossierSkill(bridie));
+            Assert.IsTrue(CharacterSelectFormat.DossierBoon(bridie).StartsWith("Chemist's Palette \u2014 product quality gains +10%", System.StringComparison.Ordinal));
+            Assert.IsTrue(CharacterSelectFormat.DossierStanding(bridie).StartsWith("Top 10% \u2014 Siobhan's youngest granddaughter", System.StringComparison.Ordinal));
+            // every character: dossier rows are non-empty and the standing word always leads
+            for (int i = 0; i < ids.Length; i++)
+            {
+                CharacterSelectFormat.CharacterCard card = CharacterSelectFormat.CardOf(ids[i]);
+                Assert.IsTrue(CharacterSelectFormat.DossierSkill(card).Length > 0, "dossier skill " + ids[i]);
+                Assert.IsTrue(CharacterSelectFormat.DossierBoon(card).Length > 20, "dossier boon " + ids[i]);
+                Assert.IsTrue(CharacterSelectFormat.DossierBond(card).Length > 10, "dossier bond " + ids[i]);
+                Assert.IsTrue(CharacterSelectFormat.DossierStanding(card).StartsWith(card.standingBand, System.StringComparison.Ordinal), "dossier standing word first " + ids[i]);
+                Assert.IsTrue(CharacterSelectFormat.DossierBio(card).Length > 40, "dossier bio " + ids[i]);
+            }
+            // null cards are safe
+            Assert.AreEqual("", CharacterSelectFormat.DossierSkill(null));
+            Assert.AreEqual("", CharacterSelectFormat.DossierBoon(null));
+            Assert.AreEqual("", CharacterSelectFormat.DossierBond(null));
+            Assert.AreEqual("", CharacterSelectFormat.DossierStanding(null));
+            Assert.AreEqual("", CharacterSelectFormat.DossierBio(null));
+            // empty strings / partial fields
+            CharacterSelectFormat.CharacterCard partial = CharacterSelectFormat.Resolve("partial", "Pat", "", 0, "", "", "", 0, "", "", "", "", "", "", "", false, "", "");
+            Assert.AreEqual("Pat", partial.name);
+            Assert.IsFalse(CharacterSelectFormat.DossierBond(partial).Length > 0 && CharacterSelectFormat.DossierBond(partial).Contains("playable"));
+            Assert.AreEqual("", CharacterSelectFormat.DossierBond(partial));
+        }
     }
 }
 #endif

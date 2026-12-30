@@ -4,144 +4,195 @@ using Underlord.Core;
 using Underlord.Core.Minigames;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace Underlord.UI
 {
     /// <summary>
-    /// Character select screen (narrative update: the 20 playable characters, story-bible sections
-    /// 4-6). Opened at New Game before the run starts (TitleScreenUI.OnStartClicked ->
-    /// CharacterSelectUI.Open() when the optional `characterSelect` field is wired). A 3-column
-    /// family layout — O'Kane 7 · Beaumont 7 · Halloran 6 — one card per character (name + role
-    /// tag, age · family · scheme, Start: City · Tn ★, standing band, boon line, bio); the
-    /// selected card's full lines (incl. bond + standing) show in CSEL_Detail.
+    /// Character select screen ("THE LINEUP" full-screen pass): the 20 playable characters, story
+    /// bible sections 4-6. Opened at New Game before the run starts (TitleScreenUI.OnStartClicked
+    /// -> CharacterSelectUI.Open() when the optional `characterSelect` field is wired).
     ///
-    /// Data: the roster and every field are read from the landed Core — WorldCatalog.playableCharacters
+    /// Data: the roster and every field are read from the landed Core - WorldCatalog.playableCharacters
     /// (PlayableCharacterData: id, displayName, roleTag, age, familyId/familyDisplay, mainScheme,
     /// startCityId, tier, standingBand, standingLine, skill, boonName, boonText, bondName,
-    /// bondCityId, bio) — grouped into the three columns by familyId, and overlaid through
+    /// bondCityId, bio) - grouped into the three families by familyId, and overlaid through
     /// CharacterSelectFormat.Resolve (missing fields fall back to the story-bible table; unknown
-    /// ids still show Core's data). A catalog with no playableCharacters shows
-    /// ErrorDataNotLoaded ("Character data not loaded") and cannot confirm.
+    /// ids still show Core's data). A catalog with no playableCharacters shows ErrorDataNotLoaded
+    /// ("Character data not loaded") and cannot confirm.
     ///
     /// Confirm -> GameManager.Instance.NewGame(characterId) (Core v4: characterId, start city
     /// pre-unlocked, rival claimants, start boons) -> panel closes; the run is live. Cancel/Esc
     /// closes the panel and re-shows the scene's TitleScreenUI when one exists.
     ///
-    /// Input (legacy Input under #if ENABLE_LEGACY_INPUT_MANAGER, plus clicking): arrows/WASD —
-    /// Left/Right/A/D switch family column, Up/Down/W/S move the row; Tab cycles family; 1-3 jump
-    /// to that family column; Enter/Space/E confirm (starts as the selected character);
-    /// Esc/Backspace cancel. Clicking a card selects it; clicking the selected card again (or
-    /// CSEL_Confirm) starts.
+    /// Input (legacy Input under #if ENABLE_LEGACY_INPUT_MANAGER, plus clicking): arrows/WASD -
+    /// Left/Right/A/D switch family, Up/Down/W/S move the row; Tab cycles family; 1-3 jump to that
+    /// family; Enter/Space/E confirm; Esc/Backspace cancel. Clicking a card selects it; clicking
+    /// the selected card again (or CSEL_Confirm) starts. A pointer drag on the hero stage
+    /// (CSEL_Hero_Stage) rotates the model (presentation only).
     ///
-    /// Self-building fallback: when no serialized nodes are assigned (panelRoot / row arrays
-    /// empty) and buildRuntimePanelWhenMissing is true, BuildRuntimePanel builds CSEL_Panel in
-    /// code (full-screen #14110F alpha 0.94 dimmer panel + title + 3 columns with header + 7 rows
-    /// each + detail + hint + error + Confirm/Back buttons, legacy UnityEngine.UI Text/Button/
-    /// Image, built-in LegacyRuntime.ttf font, cream #F5F1E6, amber #FFD27A selection highlight,
-    /// muted #BEC8D8, red #FF9A8C, row card #1C1815). Prefab nodes (Mika) follow the CSEL_* names
-    /// in the notebook handoff and are bound either by the serialized fields or by Wire(...).
+    /// Runtime layout (BuildRuntimePanel, 1920 x 1080 reference, scales proportionally under the
+    /// CanvasScaler e.g. 960 x 540 at 0.5; legacy uGUI Text/Image/Button/RawImage, UiKit helpers,
+    /// built-in LegacyRuntime.ttf, no TMP):
+    ///   CSEL_Panel (full-screen root, CanvasGroup for the open fade/slide)
+    ///     CSEL_Dim              full-screen #0F0D0C a0.80 backdrop (raycast ON)
+    ///     CSEL_LeftShade        x 0..640 full height #0F0D0C a0.55 darker left gradient feel
+    ///     CSEL_Frame            transparent full-stretch anchor (RectMask2D via UiKit.EnsureMask)
+    ///       CSEL_Left (x 64..520)
+    ///         CSEL_Kicker "CHARACTER SELECT" 14 Bold amber / CSEL_Counter chip "20/20"
+    ///         CSEL_Title "WHO IS COMING BACK?" 40 Bold cream / CSEL_Subtitle 16 muted (wrapped)
+    ///         CSEL_FamilyTabs: CSEL_FamilyTab_Okane|Beaumont|Halloran (56 px rows, 6 px gap; _Bar 4 px
+    ///           amber strip, _Emblem ui_disc 22 + _Dot, _Name 22 Bold, _Sub 13 muted "7 · Spirits
+    ///           (Alcohol)", _Count) - selected = amber bar + cream name + brighter emblem
+    ///         CSEL_RosterRail (RectMask2D): CSEL_Roster_Okane|Beaumont|Halloran (only the selected
+    ///           family is active) each with 7 cards CSEL_Card_1..7 (456 wide, 72 px pitch, 60 high,
+    ///           68 high when selected): _Outline, _Strip (4 px amber), _Marker "▶", _Name 21 Bold,
+    ///           _Role 13 muted, _Stars (tier ★), _CityDot 8 px disc
+    ///       CSEL_Hero_Glow (ui_disc, amber a0.05) + CSEL_Hero_Stage (RawImage 680 x 920 at x 560,
+    ///         y 80; texture = CharacterSelectStage.Texture) + CSEL_Hero_Floor (ui_disc ellipse
+    ///         460 x 56, amber a0.25, pulses on selection change) + CSEL_Hero_Medallion (ui_disc 220
+    ///         fallback with CSEL_Hero_Initials 84 Bold amber) + CSEL_Hero_FallbackName +
+    ///         CSEL_Hero_RotateHint "drag ↻ rotate"
+    ///       CSEL_Right (x 1280..1856, w 576)
+    ///         CSEL_FamilyCard (576 x 132): _Name 28 Bold cream, _Scheme 14 Bold amber, _Motto 14 muted
+    ///         CSEL_StartCityCard (576 x 112): _Kicker "START CITY" 12 Bold amber, _Line 22 Bold
+    ///           cream "ASHFORD · TIER 1", _Sub "T1 ★", _Dot_1..9 3x3 dot grid (deterministic cell)
+    ///         CSEL_Dossier (576 x 512, PanelOpaque + Outline16 + RectMask2D): _Name 32 Bold, _Role
+    ///           15 amber, _Meta 14 muted, _StandingKicker/_StandingText + _Pip_1..5 (24 x 8),
+    ///           _Rule, _SkillLabel/_BoonLabel/_BondLabel/_BioLabel 11 Bold muted + _Skill/_Boon/
+    ///           _Bond/_Bio 15/14 cream/muted wrapped + truncated
+    ///       CSEL_Hint (NavHint legend), CSEL_Back (236 x 54 ghost pill "◀ BACK [Esc]"),
+    ///         CSEL_Confirm_Glow (amber a0.22 strip) + CSEL_Confirm (436 x 64 amber Pill, ink text
+    ///         "▶ START AS DARLENE"), CSEL_Error (top-centre red band), CSEL_Letterbox_Top /
+    ///         CSEL_Letterbox_Bottom (0 -> 110 px 0.2 s close before NewGame)
     ///
-    /// Restyle (character-select visual pass): the runtime panel is now an opaque full-screen
-    /// #0F0D0C a0.97 CSEL_Dim backdrop + a centred 1760 x 1000 CSEL_Frame card (ui_round_16
-    /// #14110F a0.97, ui_outline_16 outline, 4 px amber CSEL_Accent top strip) with a header
-    /// (kicker / 46 Bold title / subtitle / right counter chip), three 540-wide family columns
-    /// (accent bar + "O'KANE" 26 Bold + "7 playable · Spirits (Alcohol)" + seven fixed 62 px
-    /// compact cards: headline "Name — Role" + subline "47 · Spirits (Alcohol) · Ashford · T1 ★",
-    /// no bio/boon/skill so nothing can overflow), a bottom detail strip (ui_disc medallion with
-    /// initials + name/role; col A Start / Family · Standing / Skill / Boon; col B Bond / Bio,
-    /// wrapped + truncated) and a footer (controls legend + Back / amber Start pills). The
-    /// wired-prefab path keeps the old combined header / multi-line CardRowText / single
-    /// CSEL_Detail text.
+    /// The wired-prefab path (Wire / WireColumn / UseWiredPanel) keeps the legacy combined header /
+    /// multi-line CardRowText / single CSEL_Detail text and the synchronous confirm.
+    ///
+    /// Motion (all on Time.unscaledDeltaTime; Character Select is a Meta / timeScale 0 screen;
+    /// Update is allocation-free and does nothing while hidden):
+    ///   open     0.25 s CanvasGroup fade + left column slides in from -24 px / right from +24 px
+    ///   family   0.18 s roster container slides in from +/-28 px + fades (alpha 0.2 -> 1)
+    ///   select   0.24 s floor ring pulse (scale 1 -> 1.1 -> 1, alpha 0.25 -> 0.6 -> 0.25) and a
+    ///            0.22 s hero RawImage alpha crossfade (0.3 -> 1) while the hero stage plays its
+    ///            own 0.22 s swap scale-in
+    ///   confirm  0.2 s letterbox close, then GameManager.Instance.NewGame(characterId)
+    ///
+    /// Hero stage: CharacterSelectStage (720 x 900 RT on layer 31, 3 point lights, idle turntable
+    /// 18 deg/s + breathing sway + bob, drag-rotate via RotateBy(-dragDx * 0.35)). The old
+    /// CharacterPreviewStage plumbing (WirePreviewStage / Preview) is kept compiling: a wired
+    /// preview stage is still driven when present, otherwise the hero CharacterSelectStage feeds
+    /// PreviewCharacterId / PreviewActive. A missing model keeps the initials medallion hero.
     /// </summary>
-    public sealed class CharacterSelectUI : MonoBehaviour
+    public sealed class CharacterSelectUI : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
         public const int ColumnCount = 3;
         public const int MaxRowsPerColumn = 7;
         public const string RuntimePanelName = "CSEL_Panel";
 
         // runtime layout (1920 x 1080 reference; scales proportionally under the CanvasScaler, e.g. 960 x 540 at 0.5)
-        public const float CardWidth = 1760f;            // CSEL_Frame: centred card (80 / 40 px margins at 1920 x 1080)
-        public const float CardHeight = 1000f;
-        public const float CardPaddingX = 44f;
-        public const float AccentHeight = 4f;            // CSEL_Accent amber strip along the top edge of the card
-        public const float ColumnWidth = 540f;
-        public const float ColumnPitch = 560f;           // 540 + 20 gap
-        public const float ColumnTop = 160f;             // first column top (card-relative, below the header / error band)
-        public const float ColumnHeaderHeight = 54f;
-        public const float RowTop = 60f;                 // first card top (column-relative)
-        public const float RowHeight = 62f;              // fixed card height -> no overflow (two single-line texts only)
-        public const float RowGap = 6f;
-        public const float RowPitch = 68f;               // RowHeight + RowGap
-        public const float DetailTop = 700f;             // CSEL_Detail_Panel: bottom strip
-        public const float DetailWidth = 1672f;
-        public const float DetailHeight = 216f;
-        // left zone (0..388 of the strip): live 3D portrait frame + medallion/initials fallback + name/role
-        public const float PortraitFrameX = 18f;
-        public const float PortraitFrameY = -4f;         // 144 x 208, vertically centred in the 216-high strip
-        public const float PortraitFrameWidth = 144f;
-        public const float PortraitFrameHeight = 208f;
-        public const float PortraitInset = 4f;
-        public const float PortraitWidth = 136f;
-        public const float PortraitHeight = 200f;
-        public const float DetailMedallionSize = 84f;
-        public const float MedallionX = 232f;            // centred in the left zone (168..380, centre 274)
-        public const float MedallionY = -27f;
-        public const float DetailLeftZoneX = 168f;
-        public const float DetailLeftZoneWidth = 212f;
-        public const float DetailNameY = -115f;
-        public const float DetailNameHeight = 50f;
-        public const float DetailRoleY = -167f;
-        public const float DetailRoleHeight = 22f;
+        public const float CardWidth = 1920f;            // CSEL_Frame: full-stretch transparent anchor
+        public const float CardHeight = 1080f;
+        public const float LeftShadeWidth = 640f;
+        public const float LeftColumnX = 64f;
+        public const float LeftColumnWidth = 456f;
+        public const float LeftColumnTop = 44f;
+        public const float LeftSlidePx = 24f;
+        public const float TabHeight = 56f;
+        public const float TabGap = 6f;
+        public const float TabPitch = 62f;
+        public const float TabsTop = 134f;               // relative to CSEL_Left
+        public const float RosterTop = 330f;             // relative to CSEL_Left
+        public const float RosterHeight = 536f;
+        public const float RosterPitch = 72f;            // card pitch (60 px card + 12 px gap, 68 px when selected)
+        public const float RowHeight = 60f;              // RosterCardHeight (kept legacy name)
+        public const float RowPitch = 72f;               // RosterPitch (kept legacy name)
+        public const float RosterCardWidth = 456f;
+        public const float RosterCardHeight = 60f;
+        public const float RosterCardSelectedHeight = 68f;
+        public const float RosterCardGrowOffset = 2f;
+        public const float RosterSlidePx = 28f;
+        public const float RosterSlideSeconds = 0.18f;
+        public const float HeroLeftX = 560f;
+        public const float HeroTop = 80f;
+        public const float HeroWidth = 680f;
+        public const float HeroHeight = 920f;
+        public const float HeroMedallionSize = 220f;
+        public const float RightWidth = 576f;
+        public const float RightInset = 64f;
+        public const float RightTop = 80f;
+        public const float RightSlidePx = 24f;
+        public const float BackWidth = 236f;
+        public const float BackHeight = 54f;
+        public const float CtaWidth = 436f;
+        public const float CtaHeight = 64f;
+        public const float OpenSeconds = 0.25f;
+        public const float HeroFadeSeconds = 0.22f;
+        public const float PulseSeconds = 0.24f;
+        public const float CloseSeconds = 0.2f;
+        public const float LetterboxMax = 110f;
+        public const float FloorRingAlpha = 0.25f;
+        public const float DragDegreesPerPixel = 0.35f;
+        public const int StartCityDotCount = 9;
 
         // hud palette
-        private static readonly Color BackdropColor = new Color(0.05882f, 0.05098f, 0.04706f, 0.97f);     // #0F0D0C alpha 0.97 (opaque backdrop)
-        private static readonly Color CardColor = new Color(0.07843f, 0.06667f, 0.05882f, 0.97f);         // #14110F alpha 0.97 (CSEL_Frame)
-        private static readonly Color FrameOutlineColor = new Color(0.22745f, 0.19608f, 0.17255f, 0.6f);  // #3A322C alpha 0.6
-        private static readonly Color PanelColor = new Color(0.07843f, 0.06667f, 0.05882f, 0.94f);        // legacy wired-panel colour (kept for the prefab path)
-        private static readonly Color DimColor = new Color(0f, 0f, 0f, 0.45f);                            // legacy (kept for reference)
-        private static readonly Color Cream = new Color(0.96078f, 0.94510f, 0.90196f, 1f);               // #F5F1E6
-        private static readonly Color Amber = new Color(1f, 0.82353f, 0.47843f, 1f);                     // #FFD27A
-        private static readonly Color Muted = new Color(0.74510f, 0.78431f, 0.84706f, 1f);               // #BEC8D8
-        private static readonly Color Red = new Color(1f, 0.60392f, 0.54902f, 1f);                       // #FF9A8C
-        private static readonly Color RowColor = UiKit.Panel2;                                            // ui_kit panel-2 #1C1815 alpha 0.95
-        private static readonly Color ButtonDark = new Color(0.16471f, 0.14118f, 0.12549f, 1f);          // #2A2420
-        private static readonly Color Ink = new Color(0.07843f, 0.06667f, 0.05882f, 1f);                 // #14110F
+        private static readonly Color BackdropColor = new Color(0.05882f, 0.05098f, 0.04706f, 0.80f);      // #0F0D0C alpha 0.80
+        private static readonly Color LeftShadeColor = new Color(0.05882f, 0.05098f, 0.04706f, 0.55f);      // #0F0D0C alpha 0.55
+        private static readonly Color FrameOutlineColor = new Color(0.22745f, 0.19608f, 0.17255f, 0.6f);    // #3A322C alpha 0.6
+        private static readonly Color Cream = new Color(0.96078f, 0.94510f, 0.90196f, 1f);                  // #F5F1E6
+        private static readonly Color Amber = new Color(1f, 0.82353f, 0.47843f, 1f);                        // #FFD27A
+        private static readonly Color Muted = new Color(0.74510f, 0.78431f, 0.84706f, 1f);                  // #BEC8D8
+        private static readonly Color Red = new Color(1f, 0.60392f, 0.54902f, 1f);                          // #FF9A8C
+        private static readonly Color RowColor = UiKit.Panel2;                                              // ui_kit panel-2 #1C1815 alpha 0.95
+        private static readonly Color Ink = new Color(0.07843f, 0.06667f, 0.05882f, 1f);                    // #14110F
+        private static readonly Color TabIdleColor = new Color(0.07843f, 0.06667f, 0.05882f, 0.55f);        // #14110F alpha 0.55
+        private static readonly Color TabSelectedColor = new Color(1f, 0.82353f, 0.47843f, 0.12f);         // amber alpha 0.12
+        private static readonly Color CardIdleColor = new Color(0.07843f, 0.06667f, 0.05882f, 0.82f);       // #14110F alpha 0.82
+        private static readonly Color CardSelectedColor = new Color(0.12549f, 0.10588f, 0.08627f, 0.97f);   // #201B16 alpha 0.97
+        private static readonly Color GhostButtonColor = new Color(0.07843f, 0.06667f, 0.05882f, 0.72f);    // #14110F alpha 0.72
+        private static readonly Color PipOffColor = new Color(0.74510f, 0.78431f, 0.84706f, 0.22f);         // muted alpha 0.22
+        private static readonly Color RuleColor = new Color(0.74510f, 0.78431f, 0.84706f, 0.15f);           // muted alpha 0.15
+        private static readonly Color HeroGlowColor = new Color(1f, 0.82353f, 0.47843f, 0.05f);             // amber alpha 0.05
+        private static readonly Color FloorRingColor = new Color(1f, 0.82353f, 0.47843f, FloorRingAlpha);   // amber alpha 0.25
+        private static readonly Color ConfirmGlowColor = new Color(1f, 0.82353f, 0.47843f, 0.22f);          // amber alpha 0.22
+        private static readonly Color LetterboxColor = new Color(0f, 0f, 0f, 0.96f);
+        private static readonly Color ClearColor = new Color(1f, 1f, 1f, 0f);
 
         [Header("Panel (CSEL_Panel) — leave empty to build the panel in code")]
         [SerializeField] private GameObject panelRoot;      // CSEL_Panel
         [SerializeField] private Text kickerText;           // CSEL_Kicker ("CHARACTER SELECT")
         [SerializeField] private Text titleText;            // CSEL_Title ("WHO IS COMING BACK?")
         [SerializeField] private Text subtitleText;         // CSEL_Subtitle
-        [SerializeField] private Text detailText;           // CSEL_Detail (selected card's full lines)
-        [SerializeField] private Text hintText;             // CSEL_Hint ("[Enter] Start as <name> · [Esc] Back")
+        [SerializeField] private Text detailText;           // CSEL_Detail (selected card's full lines; wired prefab path)
+        [SerializeField] private Text hintText;             // CSEL_Hint (legend / "[Enter] Start as <name> · [Esc] Back")
         [SerializeField] private Text errorText;            // CSEL_Error (red: No character selected / Character data not loaded)
         [SerializeField] private Button confirmButton;      // CSEL_Confirm
-        [SerializeField] private Text confirmLabel;         // CSEL_Confirm_Label ("Start as <name>")
+        [SerializeField] private Text confirmLabel;         // CSEL_Confirm_Label ("Start as <name>" / "▶ START AS <NAME>")
         [SerializeField] private Button backButton;         // CSEL_Back
-        [SerializeField] private Text backLabel;            // CSEL_Back_Label ("Back")
+        [SerializeField] private Text backLabel;            // CSEL_Back_Label ("Back" / "◀ BACK [Esc]")
 
         [Header("Columns (CSEL_Col_Okane / CSEL_Col_Beaumont / CSEL_Col_Halloran) — index 0..2")]
-        [SerializeField] private GameObject[] columns = new GameObject[0];      // the 3 column roots
-        [SerializeField] private Text[] columnHeaders = new Text[0];            // CSEL_Col_<Name>_Header
+        [SerializeField] private GameObject[] columns = new GameObject[0];      // the 3 family roots (runtime: the crest tabs)
+        [SerializeField] private Text[] columnHeaders = new Text[0];            // family name text
 
-        [Header("O'Kane column rows (CSEL_Col_Okane/CSEL_Row_1..7)")]
+        [Header("O'Kane rows (runtime: CSEL_Roster_Okane / CSEL_Card_1..7)")]
         [SerializeField] private GameObject[] okaneRowRoots = new GameObject[0];
         [SerializeField] private Text[] okaneRowTexts = new Text[0];
         [SerializeField] private Button[] okaneRowButtons = new Button[0];
 
-        [Header("Beaumont column rows (CSEL_Col_Beaumont/CSEL_Row_1..7)")]
+        [Header("Beaumont rows (runtime: CSEL_Roster_Beaumont / CSEL_Card_1..7)")]
         [SerializeField] private GameObject[] beaumontRowRoots = new GameObject[0];
         [SerializeField] private Text[] beaumontRowTexts = new Text[0];
         [SerializeField] private Button[] beaumontRowButtons = new Button[0];
 
-        [Header("Halloran column rows (CSEL_Col_Halloran/CSEL_Row_1..7)")]
+        [Header("Halloran rows (runtime: CSEL_Roster_Halloran / CSEL_Card_1..7)")]
         [SerializeField] private GameObject[] halloranRowRoots = new GameObject[0];
         [SerializeField] private Text[] halloranRowTexts = new Text[0];
         [SerializeField] private Button[] halloranRowButtons = new Button[0];
 
         [Header("Behaviour")]
-        [Tooltip("When no serialized nodes are assigned, build CSEL_Panel in code (full-screen dimmer + frame + 3 columns + cards + hint).")]
+        [Tooltip("When no serialized nodes are assigned, build CSEL_Panel in code (full-screen lineup: crest tabs + roster rail + hero stage + dossier).")]
         [SerializeField] private bool buildRuntimePanelWhenMissing = true;
         [Tooltip("Show the scene's TitleScreenUI again when the player cancels (Esc / Back).")]
         [SerializeField] private bool returnToTitleOnCancel = true;
@@ -158,40 +209,90 @@ namespace Underlord.UI
         private string _errorValue = "";
         private string _confirmValue = "";
         private UnityAction[][] _rowActions = new UnityAction[ColumnCount][];
+        private UnityAction[] _tabActions;
         private UnityAction _confirmAction;
         private UnityAction _backAction;
         private bool _buttonsBound;
         private bool _runtimeBuilt;
-        private Font _runtimeFont;
         private bool _warned;
 
-        // runtime-restyle nodes (null on a wired prefab panel)
+        // runtime-layout nodes (null on a wired prefab panel)
         private bool _runtimeLayout;
-        private Image dimImage;
         private Image frameImage;
-        private Image frameOutline;
-        private Image accentImage;
         private Text counterLabel;
         private Image[] columnAccents;
         private Text[] columnSubHeaders;
+        private Text[] columnCounts;
+        private Image[] columnEmblems;
+        private Image[] columnEmblemDots;
+        private Image[] columnTabImages;
         private Text[][] rowMetaTexts;
-        private Image backOutlineImage;
-        private GameObject detailPanel;
-        private Image detailMedallion;
-        private Text detailInitials;
-        private Text detailName;
-        private Text detailRole;
-        private Text detailStart;
-        private Text detailFamily;
-        private Text detailSkill;
-        private Text detailBoon;
-        private Text detailBond;
-        private Text detailBio;
-        private Image detailPortraitFrame;
-        private Image detailPortraitBorder;
-        private RawImage detailPortrait;
+        private Text[][] rowStarsTexts;
+        private Text[][] rowMarkersTexts;
+        private Image[][] rowStripsImages;
+        private Image[][] rowDotsImages;
+        private Image[][] rowOutlineImages;
+        private CharacterSelectCardHover[][] rowHovers;
+
+        // hero stage nodes
+        private RawImage _heroRaw;
+        private Image heroMedallion;
+        private Text heroInitials;
+        private Text heroFallbackName;
+        private RectTransform _floorRect;
+        private Image _floorImage;
+
+        // right column nodes
+        private Text familyCardName;
+        private Text familyCardScheme;
+        private Text familyCardMotto;
+        private Text startCityKicker;
+        private Text startCityLine;
+        private Text startCityTier;
+        private Image[] startCityDots;
+        private Text dossierName;
+        private Text dossierRole;
+        private Text dossierMeta;
+        private Text dossierStandingKicker;
+        private Text dossierStandingText;
+        private Image[] dossierPips;
+        private Text dossierSkillLabel;
+        private Text dossierSkill;
+        private Text dossierBoonLabel;
+        private Text dossierBoon;
+        private Text dossierBondLabel;
+        private Text dossierBond;
+        private Text dossierBioLabel;
+        private Text dossierBio;
+
+        // motion state (unscaled seconds; Update is allocation-free and idle when hidden)
+        private CanvasGroup _panelGroup;
+        private RectTransform _leftRect;
+        private RectTransform _rightRect;
+        private Vector2 _leftBase;
+        private Vector2 _rightBase;
+        private float _openT = OpenSeconds;
+        private RectTransform[] _rosterRects;
+        private CanvasGroup[] _rosterGroups;
+        private float _rosterT = RosterSlideSeconds;
+        private int _rosterDir = 1;
+        private int _shownFamily = -1;
+        private float _pulseT = PulseSeconds;
+        private string _pulseId = "";
+        private float _heroFadeT = HeroFadeSeconds;
+        private Image _confirmGlow;
+        private RectTransform _barTop;
+        private RectTransform _barBottom;
+        private bool _confirming;
+        private float _confirmT;
+        private string _confirmId = "";
+        private bool _dragging;
+
+        // preview / hero stage plumbing
         private CharacterPreviewStage _preview;
         private bool _ownsPreview;
+        private CharacterSelectStage _stage;
+        private bool _ownsStage;
         private string _previewId = "";
         private bool _previewActive;
 
@@ -231,20 +332,23 @@ namespace Underlord.UI
         /// <summary>Last confirm label written to CSEL_Confirm_Label / CSEL_Confirm.</summary>
         public string ConfirmLabelText { get { return _confirmValue; } }
 
-        /// <summary>Last detail text written to CSEL_Detail (the selected card's eight lines).</summary>
+        /// <summary>Last detail text written to CSEL_Detail (the selected card's eight lines; wired prefab path).</summary>
         public string DetailText { get { return _detailValue; } }
 
         /// <summary>True when the panel was built in code (no serialized nodes).</summary>
         public bool UsesRuntimePanel { get { return _runtimeBuilt; } }
 
-        /// <summary>Last character id handed to the preview stage's Show ("" before the first Open / after Close).</summary>
+        /// <summary>Last character id handed to the hero stage's Show ("" before the first Open / after Close).</summary>
         public string PreviewCharacterId { get { return _previewId; } }
 
-        /// <summary>True when the preview stage reported a model for the selected character: the RawImage shows the live turntable and the medallion is hidden.</summary>
+        /// <summary>True when the hero stage reported a model for the selected character: CSEL_Hero_Stage shows the live turntable and the medallion hero is hidden.</summary>
         public bool PreviewActive { get { return _previewActive; } }
 
-        /// <summary>The turntable preview stage (null on the wired-prefab path / before the first runtime Refresh with a selection).</summary>
+        /// <summary>The legacy turntable preview stage (null unless wired via WirePreviewStage; the runtime layout uses Stage).</summary>
         public CharacterPreviewStage Preview { get { return _preview; } }
+
+        /// <summary>The hero 3D stage (null on the wired-prefab path / before the first runtime Refresh with a selection).</summary>
+        public CharacterSelectStage Stage { get { return _stage; } }
 
         // ------------------------------------------------------------------ lifecycle
 
@@ -257,14 +361,30 @@ namespace Underlord.UI
         private void OnDisable()
         {
             GameEvents.OnStateReplaced -= HandleStateReplaced;
+            if (_confirming) FlushConfirm();
             UnbindButtons();
             IsVisible = false;
+            _openT = OpenSeconds;
+            _dragging = false;
             UiTransition.Deactivate(panelRoot);
             HidePreview();
         }
 
         private void OnDestroy()
         {
+            if (_stage != null)
+            {
+                if (_ownsStage)
+                {
+                    try { _stage.Dispose(); } catch (Exception) { }
+                    _stage = null;
+                    _ownsStage = false;
+                }
+                else
+                {
+                    try { _stage.Hide(); } catch (Exception) { }
+                }
+            }
             if (_preview != null)
             {
                 if (_ownsPreview)
@@ -284,6 +404,8 @@ namespace Underlord.UI
 
         private void Update()
         {
+            if (_confirming) { TickConfirm(); return; }
+            if (IsVisible) TickMotion(Time.unscaledDeltaTime);
 #if ENABLE_LEGACY_INPUT_MANAGER
             // Legacy Input Manager enabled (Active Input Handling = Old or Both). Under New-only
             // this is compiled out: use MoveRow / SwitchColumn / SelectFamily / ConfirmSelected /
@@ -300,6 +422,31 @@ namespace Underlord.UI
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.E)) { ConfirmSelected(); return; }
             if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace)) { Cancel(); return; }
 #endif
+        }
+
+        // ------------------------------------------------------------------ pointer drag (hero rotate, presentation only)
+
+        /// <summary>Begins a hero rotation only when the press started inside the CSEL_Hero_Stage rect.</summary>
+        public void OnBeginDrag(PointerEventData eventData)
+        {
+            _dragging = false;
+            if (!IsVisible || _confirming || _heroRaw == null || eventData == null) return;
+            RectTransform rt = _heroRaw.rectTransform;
+            if (rt != null && RectTransformUtility.RectangleContainsScreenPoint(rt, eventData.position, eventData.pressEventCamera)) _dragging = true;
+        }
+
+        /// <summary>Drag on the hero: stage.RotateBy(-dragDx * 0.35 deg/px).</summary>
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (!_dragging || _stage == null || eventData == null) return;
+            try { _stage.RotateBy(-eventData.delta.x * DragDegreesPerPixel); }
+            catch (Exception) { }
+        }
+
+        /// <summary>Ends the hero rotation drag.</summary>
+        public void OnEndDrag(PointerEventData eventData)
+        {
+            _dragging = false;
         }
 
         private void HandleStateReplaced()
@@ -323,8 +470,8 @@ namespace Underlord.UI
         /// <summary>
         /// Opens the character-select panel for a New Game: reads the Core roster
         /// (WorldCatalog.playableCharacters), keeps the last selection when still available, and
-        /// shows the panel. With no Core character data the panel still opens and shows
-        /// ErrorDataNotLoaded.
+        /// shows the panel (open fade + slide). With no Core character data the panel still opens
+        /// and shows ErrorDataNotLoaded.
         /// </summary>
         public void Open()
         {
@@ -335,14 +482,25 @@ namespace Underlord.UI
             _selectedId = loaded ? EnsureSelection() : "";
             if (panelRoot == null) return;
             IsVisible = true;
+            _confirming = false;
+            _confirmId = "";
+            _dragging = false;
+            _openT = 0f;
+            if (_panelGroup != null && isActiveAndEnabled) _panelGroup.alpha = 0f;
+            if (_runtimeLayout) { _shownFamily = -1; _pulseId = ""; _rosterT = RosterSlideSeconds; _pulseT = PulseSeconds; _heroFadeT = HeroFadeSeconds; }
             UiTransition.Activate(panelRoot);
             Refresh();
         }
 
-        /// <summary>Hides the panel (no title re-show; use Cancel for the Back path) and switches the preview stage off.</summary>
+        /// <summary>Hides the panel (no title re-show; use Cancel for the Back path) and switches the hero stage off.</summary>
         public void Close()
         {
             IsVisible = false;
+            _confirming = false;
+            _confirmId = "";
+            _dragging = false;
+            _openT = OpenSeconds;
+            ApplyLetterbox(0f);
             UiTransition.Deactivate(panelRoot);
             HidePreview();
         }
@@ -350,6 +508,7 @@ namespace Underlord.UI
         /// <summary>Back / Esc: closes the panel, clears errors and shows the scene's TitleScreenUI when one exists.</summary>
         public void Cancel()
         {
+            if (_confirming) { _confirming = false; _confirmId = ""; ApplyLetterbox(0f); }
             LastError = "";
             _errorValue = "";
             SetText(errorText, "");
@@ -372,8 +531,11 @@ namespace Underlord.UI
             SetText(kickerText, CharacterSelectFormat.Kicker);
             SetText(titleText, CharacterSelectFormat.Title);
             SetText(subtitleText, CharacterSelectFormat.Subtitle);
-            SetText(backLabel, CharacterSelectFormat.BackLabel);
-            if (counterLabel != null) SetText(counterLabel, CharacterSelectFormat.CounterLine(_roster.Count, CountHouses()));
+            SetText(backLabel, _runtimeLayout ? CharacterSelectFormat.BackButtonLabel : CharacterSelectFormat.BackLabel);
+            if (counterLabel != null)
+                SetText(counterLabel, _runtimeLayout
+                    ? CharacterSelectFormat.CounterChip(_roster.Count, CharacterSelectFormat.CharacterCount)
+                    : CharacterSelectFormat.CounterLine(_roster.Count, CountHouses()));
 
             if (_roster.Count == 0)
             {
@@ -387,8 +549,11 @@ namespace Underlord.UI
                     if (column != null) SetActiveSafe(column, true);
                 }
                 _detailValue = "";
-                WriteDetail(null);
+                WriteDossier(null);
+                WriteFamilyCard("");
+                WriteStartCity(null);
                 UpdatePreview("");
+                if (_runtimeLayout) TrackPulse("");
                 _hintValue = CharacterSelectFormat.NavHint;
                 _confirmValue = "";
                 _errorValue = string.IsNullOrEmpty(LastError) ? CharacterSelectFormat.ErrorDataNotLoaded : LastError;
@@ -398,6 +563,7 @@ namespace Underlord.UI
                 if (errorText != null) { errorText.color = Red; SetActiveSafe(errorText.gameObject, _errorValue.Length > 0); }
                 SetText(confirmLabel, _confirmValue);
                 if (confirmButton != null) confirmButton.interactable = false;
+                if (_confirmGlow != null) SetActiveSafe(_confirmGlow.gameObject, false);
                 return;
             }
 
@@ -417,18 +583,28 @@ namespace Underlord.UI
             }
 
             _detailValue = selected != null ? CharacterSelectFormat.DetailText(selected) : "";
-            WriteDetail(selected);
+            WriteDossier(selected);
+            WriteFamilyCard(selectedColumn >= 0 ? CharacterSelectFormat.FamilyIds[selectedColumn] : "");
+            WriteStartCity(selected);
             UpdatePreview(selected != null ? _selectedId : "");
+            if (_runtimeLayout)
+            {
+                TrackFamily(selectedColumn);
+                TrackPulse(selected != null ? _selectedId : "");
+            }
             // runtime footer keeps the fixed controls legend; the wired prefab keeps the legacy "<name>" hint
             _hintValue = _runtimeLayout || selected == null ? CharacterSelectFormat.NavHint : CharacterSelectFormat.Hint(selected);
-            _confirmValue = selected != null ? CharacterSelectFormat.ConfirmLabel(selected) : "";
+            _confirmValue = selected != null
+                ? (_runtimeLayout ? CharacterSelectFormat.CtaButtonLabel(selected.name) : CharacterSelectFormat.ConfirmLabel(selected))
+                : "";
             _errorValue = LastError ?? "";
             SetText(detailText, _detailValue);
             SetText(hintText, _hintValue);
             SetText(errorText, _errorValue);
             if (errorText != null) { errorText.color = Red; SetActiveSafe(errorText.gameObject, _errorValue.Length > 0); }
             SetText(confirmLabel, _confirmValue);
-            if (confirmButton != null) confirmButton.interactable = selected != null;
+            if (confirmButton != null) confirmButton.interactable = selected != null && !_confirming;
+            if (_confirmGlow != null) SetActiveSafe(_confirmGlow.gameObject, selected != null);
         }
 
         private int CountHouses()
@@ -438,7 +614,7 @@ namespace Underlord.UI
             return n;
         }
 
-        /// <summary>Writes one column header. Runtime layout: big "O'KANE" + "7 playable · Spirits (Alcohol)" + accent bar (selected family amber). Wired prefab: the combined FamilyHeader text in amber (unchanged).</summary>
+        /// <summary>Writes one family tab. Runtime layout: crest tab (emblem + count + name + "7 · Spirits (Alcohol)" + amber bar when selected). Wired prefab: the combined FamilyHeader text in amber (unchanged).</summary>
         private void WriteColumnHeader(int c, string familyId, int count, bool selectedColumn)
         {
             Text header = Get(columnHeaders, c);
@@ -449,43 +625,97 @@ namespace Underlord.UI
                 return;
             }
             bool active = count > 0;
+            bool on = active && selectedColumn;
             if (header != null)
             {
                 SetText(header, CharacterSelectFormat.FamilyUpper(familyId));
-                header.color = active && selectedColumn ? Amber : Cream;
+                header.color = on ? Cream : (active ? Muted : new Color(Muted.r, Muted.g, Muted.b, 0.4f));
             }
             Text sub = Get(columnSubHeaders, c);
             if (sub != null)
             {
-                SetText(sub, CharacterSelectFormat.FamilyCountLine(familyId, count));
-                sub.color = Muted;
+                SetText(sub, CharacterSelectFormat.FamilyTabLine(familyId, count));
+                sub.color = on ? Cream : Muted;
             }
             Image accent = Get(columnAccents, c);
-            if (accent != null) accent.color = active && selectedColumn ? Amber : (active ? Muted : new Color(Muted.r, Muted.g, Muted.b, 0.4f));
+            if (accent != null) accent.color = new Color(Amber.r, Amber.g, Amber.b, on ? 1f : 0f);
+            Text countText = Get(columnCounts, c);
+            if (countText != null)
+            {
+                SetText(countText, count.ToString());
+                countText.color = on ? Amber : Muted;
+            }
+            Image emblem = Get(columnEmblems, c);
+            if (emblem != null) emblem.color = on ? Amber : new Color(Muted.r, Muted.g, Muted.b, active ? 0.6f : 0.25f);
+            Image dot = Get(columnEmblemDots, c);
+            if (dot != null) dot.color = new Color(Ink.r, Ink.g, Ink.b, on ? 1f : 0.35f);
+            Image tabImg = Get(columnTabImages, c);
+            if (tabImg != null) UiKit.Style(tabImg, UiKit.Round8(), on ? TabSelectedColor : TabIdleColor, true);
         }
 
-        /// <summary>Runtime only: writes the detail strip (medallion initials, name, role, start, family/standing, skill, boon, bond, bio). Wired panels paint CSEL_Detail from DetailText instead.</summary>
-        private void WriteDetail(CharacterSelectFormat.CharacterCard selected)
+        /// <summary>Runtime only: writes the right-column family card, start-city card and dossier from the selected card (all values from Core + CharacterSelectFormat).</summary>
+        private void WriteDossier(CharacterSelectFormat.CharacterCard selected)
         {
             if (!_runtimeLayout) return;
             bool has = selected != null && selected.valid;
-            SetText(detailInitials, has ? CharacterSelectFormat.DetailInitials(selected) : "");
-            SetText(detailName, has ? selected.name : "");
-            SetText(detailRole, has ? selected.roleTag : "");
-            SetText(detailStart, has ? CharacterSelectFormat.StartLine(selected) : "");
-            SetText(detailFamily, has ? CharacterSelectFormat.DetailFamilyStanding(selected) : "");
-            SetText(detailSkill, has ? CharacterSelectFormat.SkillLine(selected) : "");
-            SetText(detailBoon, has ? CharacterSelectFormat.BoonLine(selected) : "");
-            SetText(detailBond, has ? CharacterSelectFormat.DetailBondLine(selected) : "");
-            SetText(detailBio, has ? CharacterSelectFormat.DetailBioLine(selected) : "");
+            SetText(dossierName, has ? selected.name : "");
+            SetText(dossierRole, has ? selected.roleTag : "");
+            SetText(dossierMeta, has ? CharacterSelectFormat.MetaLine(selected) : "");
+            SetText(dossierStandingKicker, CharacterSelectFormat.DossierLabels.Standing);
+            SetText(dossierStandingText, has ? selected.standingBand : "");
+            int pips = has ? CharacterSelectFormat.StandingPipCount(selected.standingBand) : 0;
+            if (dossierPips != null)
+            {
+                for (int i = 0; i < dossierPips.Length; i++)
+                {
+                    Image pip = dossierPips[i];
+                    if (pip != null) pip.color = i < pips ? Amber : PipOffColor;
+                }
+            }
+            SetText(dossierSkillLabel, CharacterSelectFormat.DossierLabels.Skill);
+            SetText(dossierSkill, has ? CharacterSelectFormat.DossierSkill(selected) : "");
+            SetText(dossierBoonLabel, CharacterSelectFormat.DossierLabels.Boon);
+            SetText(dossierBoon, has ? CharacterSelectFormat.DossierBoon(selected) : "");
+            SetText(dossierBondLabel, CharacterSelectFormat.DossierLabels.Bond);
+            SetText(dossierBond, has ? CharacterSelectFormat.DossierBond(selected) : "");
+            SetText(dossierBioLabel, CharacterSelectFormat.DossierLabels.Bio);
+            SetText(dossierBio, has ? CharacterSelectFormat.DossierBio(selected) : "");
+            SetText(heroInitials, has ? CharacterSelectFormat.DetailInitials(selected) : "");
+            SetText(heroFallbackName, has ? selected.name : "");
         }
 
-        // ------------------------------------------------------------------ live 3D portrait preview (runtime only)
+        private void WriteFamilyCard(string familyId)
+        {
+            if (!_runtimeLayout) return;
+            SetText(familyCardName, CharacterSelectFormat.FamilyName(familyId));
+            SetText(familyCardScheme, CharacterSelectFormat.FamilySchemeCaption(familyId));
+            SetText(familyCardMotto, CharacterSelectFormat.FamilyMotto(familyId));
+        }
+
+        private void WriteStartCity(CharacterSelectFormat.CharacterCard selected)
+        {
+            if (!_runtimeLayout) return;
+            bool has = selected != null && selected.valid;
+            SetText(startCityKicker, CharacterSelectFormat.StartCityKicker);
+            SetText(startCityLine, has ? CharacterSelectFormat.StartCityCardLine(selected) : "");
+            SetText(startCityTier, has ? CharacterSelectFormat.StartCityTierStars(selected) : "");
+            int cell = has ? CharacterSelectFormat.StartCityCell(selected.cityName, selected.tier) : -1;
+            if (startCityDots != null)
+            {
+                for (int i = 0; i < startCityDots.Length; i++)
+                {
+                    Image dot = startCityDots[i];
+                    if (dot != null) dot.color = has && i == cell ? Amber : PipOffColor;
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ hero 3D stage + legacy preview plumbing
 
         /// <summary>
-        /// Test / wiring seam: use `stage` as the turntable (the UI does not own it then and only
-        /// calls Hide() on it). Null clears the seam. With no seam the UI lazily adds a
-        /// CharacterPreviewStage to its own GameObject on the first runtime Refresh.
+        /// Test / wiring seam: use `stage` as the legacy CharacterPreviewStage (the UI does not own
+        /// it then and only calls Hide() on it). Null clears the seam. With no seam the runtime
+        /// layout drives the hero CharacterSelectStage instead.
         /// </summary>
         public void WirePreviewStage(CharacterPreviewStage stage)
         {
@@ -499,25 +729,42 @@ namespace Underlord.UI
             _previewActive = false;
         }
 
-        private CharacterPreviewStage EnsurePreview()
+        /// <summary>Test / wiring seam: use `stage` as the hero 3D stage (the UI does not own it then and only calls Hide() on it). Null clears the seam.</summary>
+        public void WireStage(CharacterSelectStage stage)
         {
-            if (!_runtimeLayout) return null;           // prefab panels never build the preview
-            if (_preview != null) return _preview;
+            if (_stage != null && _ownsStage && !ReferenceEquals(_stage, stage))
+            {
+                try { _stage.Dispose(); } catch (Exception) { }
+            }
+            _stage = stage;
+            _ownsStage = false;
+            if (_stage != null)
+            {
+                try { _stage.Ensure(transform); } catch (Exception) { }
+            }
+            _previewId = "";
+            _previewActive = false;
+        }
+
+        private CharacterSelectStage EnsureStage()
+        {
+            if (!_runtimeLayout) return null;           // prefab panels never build the hero stage
+            if (_stage != null) return _stage;
             if (gameObject != null)
             {
-                CharacterPreviewStage existing = GetComponent<CharacterPreviewStage>();
-                if (existing != null) { _preview = existing; _ownsPreview = false; return _preview; }
-                CharacterPreviewStage added = gameObject.AddComponent<CharacterPreviewStage>();
-                if (added != null) { _preview = added; _ownsPreview = true; return _preview; }
+                CharacterSelectStage existing = GetComponent<CharacterSelectStage>();
+                if (existing != null) { _stage = existing; _ownsStage = false; existing.Ensure(transform); return _stage; }
+                CharacterSelectStage added = gameObject.AddComponent<CharacterSelectStage>();
+                if (added != null) { _stage = added; _ownsStage = true; added.Ensure(transform); return _stage; }
             }
             return null;
         }
 
         /// <summary>
-        /// Shows the selected character on the turntable. Show() is only called when the id changed
-        /// (no rebuild on every Refresh). Active -> the RawImage shows the stage texture and the
-        /// medallion/initials fallback is hidden; no model -> the medallion + initials stay and the
-        /// RawImage is hidden (the dark frame remains).
+        /// Shows the selected character on the hero stage. Show() is only called when the id changed
+        /// (no rebuild on every Refresh). Active -> CSEL_Hero_Stage shows the stage texture (fading
+        /// in over 0.22 s) and the medallion hero is hidden; no model -> the medallion + initials
+        /// stay and the RawImage is hidden.
         /// </summary>
         private void UpdatePreview(string characterId)
         {
@@ -525,19 +772,30 @@ namespace Underlord.UI
             string id = characterId == null ? "" : characterId.Trim();
             if (id.Length == 0)
             {
-                if (_preview != null) { try { _preview.Hide(); } catch (Exception) { } }
-                _previewId = "";
-                _previewActive = false;
-                ApplyPreviewVisual(false);
+                HidePreview();
                 return;
             }
-            CharacterPreviewStage stage = _preview != null ? _preview : EnsurePreview();
-            _preview = stage;
+            if (_preview != null)
+            {
+                // legacy externally wired CharacterPreviewStage: drive it, the full-screen layout keeps the medallion
+                if (id != _previewId)
+                {
+                    _previewId = id;
+                    bool okPreview = false;
+                    try { okPreview = _preview.Show(id); }
+                    catch (Exception) { okPreview = false; }
+                    _previewActive = okPreview;
+                }
+                ApplyHeroVisual(false);
+                return;
+            }
+            CharacterSelectStage stage = _stage != null ? _stage : EnsureStage();
+            _stage = stage;
             if (stage == null)
             {
                 _previewId = "";
                 _previewActive = false;
-                ApplyPreviewVisual(false);
+                ApplyHeroVisual(false);
                 return;
             }
             if (id != _previewId)
@@ -547,18 +805,20 @@ namespace Underlord.UI
                 try { ok = stage.Show(id); }
                 catch (Exception) { ok = false; }
                 _previewActive = ok;
+                _heroFadeT = 0f;
             }
-            ApplyPreviewVisual(_previewActive);
+            ApplyHeroVisual(_previewActive);
         }
 
-        private void ApplyPreviewVisual(bool active)
+        private void ApplyHeroVisual(bool active)
         {
-            if (detailPortrait != null)
+            if (_heroRaw != null)
             {
-                detailPortrait.texture = active && _preview != null ? _preview.Texture : null;
-                SetActiveSafe(detailPortrait.gameObject, active);
+                _heroRaw.texture = active && _stage != null ? _stage.Texture : null;
+                SetActiveSafe(_heroRaw.gameObject, active);
             }
-            if (detailMedallion != null) SetActiveSafe(detailMedallion.gameObject, !active);
+            if (heroMedallion != null) SetActiveSafe(heroMedallion.gameObject, !active);
+            if (heroFallbackName != null) SetActiveSafe(heroFallbackName.gameObject, !active);
         }
 
         private void HidePreview()
@@ -567,9 +827,13 @@ namespace Underlord.UI
             {
                 try { _preview.Hide(); } catch (Exception) { }
             }
+            if (_stage != null)
+            {
+                try { _stage.Hide(); } catch (Exception) { }
+            }
             _previewId = "";
             _previewActive = false;
-            ApplyPreviewVisual(false);
+            ApplyHeroVisual(false);
         }
 
         /// <summary>Selects a character by id (must be in the loaded Core roster); returns false when it is not offered.</summary>
@@ -637,10 +901,13 @@ namespace Underlord.UI
         /// Starts the run as the selected character: GameManager.Instance.NewGame(characterId)
         /// (Core v4: characterId, start city pre-unlocked, rival claimants, start boons), then
         /// closes the panel and raises CharacterStarted. Refusals: No character selected /
-        /// Character data not loaded (nothing is written locally).
+        /// Character data not loaded (nothing is written locally). The runtime full-screen layout
+        /// plays a 0.2 s letterbox close first and runs NewGame in Update (FinishConfirm, flushed
+        /// immediately if the panel is disabled mid-close); the wired prefab path starts at once.
         /// </summary>
         public bool ConfirmSelected()
         {
+            if (_confirming) return false;
             GameManager gm = GameManager.Instance;
             if (_roster.Count == 0 || gm == null || gm.Catalog == null)
             {
@@ -656,6 +923,26 @@ namespace Underlord.UI
                 return false;
             }
             if (gm.Catalog.FindPlayableCharacter(id) == null)
+            {
+                LastError = CharacterSelectFormat.ErrorDataNotLoaded;
+                Refresh();
+                return false;
+            }
+            if (_runtimeLayout && IsVisible && _barTop != null && _barBottom != null)
+            {
+                _confirming = true;
+                _confirmT = 0f;
+                _confirmId = id;
+                if (confirmButton != null) confirmButton.interactable = false;
+                return true;
+            }
+            return CompleteStart(id);
+        }
+
+        private bool CompleteStart(string id)
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.Catalog == null || gm.Catalog.FindPlayableCharacter(id) == null)
             {
                 LastError = CharacterSelectFormat.ErrorDataNotLoaded;
                 Refresh();
@@ -773,31 +1060,19 @@ namespace Underlord.UI
             _runtimeBuilt = false;
         }
 
-        // ------------------------------------------------------------------ runtime-built fallback panel
+        // ------------------------------------------------------------------ runtime-built full-screen panel
 
         /// <summary>
-        /// Builds the restyled runtime panel in code under `parent` (default this.transform), 1920 x 1080
-        /// reference: CSEL_Panel (full-screen root) -> CSEL_Dim (opaque #0F0D0C a0.97 backdrop, raycast ON)
-        /// + CSEL_Frame (1760 x 1000 centred ui_round_16 #14110F a0.97 card, CSEL_Frame_Outline
-        /// ui_outline_16 #3A322C a0.6, CSEL_Accent 4 px amber top strip):
-        ///   header  CSEL_Kicker / CSEL_Title (46 Bold, single line) / CSEL_Subtitle / CSEL_Counter
-        ///           (right chip: "20 playable · 3 houses") / CSEL_Error (centred under the header)
-        ///   columns CSEL_Col_Okane|Beaumont|Halloran (540 wide, x 44 + c*560): CSEL_Col_<Name>_Accent
-        ///           (4 x 26 bar), _Header ("O'KANE" 26 Bold), _Sub ("7 playable · Spirits (Alcohol)" 17
-        ///           muted); 7 fixed 62 px cards CSEL_Row_1..7 (6 px gap, ui_round_8 panel-2, selected amber
-        ///           + ink) with _Text (21 Bold headline "Cormac "Mac" Tulley — The Still Hand") and _Meta
-        ///           (15 muted "47 · Spirits (Alcohol) · Ashford · T1 ★") — no bio/boon/skill in cards
-        ///   detail  CSEL_Detail_Panel (1672 x 216 strip, y 700): left zone 0..388 = live 3D portrait
-    ///           CSEL_Detail_PortraitFrame (ui_round_8 panel-2, 144 x 208 at x 18) + outline +
-    ///           CSEL_Detail_Portrait (RawImage 136 x 200, texture = CharacterPreviewStage.Texture);
-    ///           fallback CSEL_Detail_Medallion (ui_disc 84 x 84 at x 232) -> CSEL_Detail_Initials
-    ///           (34 Bold amber) shown only while the preview has no model; CSEL_Detail_Name
-    ///           (22 Bold, 212 wide, up to 2 lines) / CSEL_Detail_Role (16 amber) under it; col A
-    ///           CSEL_Detail_Start / _Family / _Skill
-        ///           (wrapped 2 lines) / _Boon (wrapped, truncated); col B CSEL_Detail_Bond (wrapped) /
-        ///           _Bio (16 muted, wrapped, truncated)
-        ///   footer  CSEL_Hint (18 muted, bottom-left) + CSEL_Back (180 x 52 panel-2 pill + outline) and
-        ///           CSEL_Confirm (420 x 56 amber pill, ink text)
+        /// Builds the full-screen lineup panel in code under `parent` (default this.transform), 1920 x 1080
+        /// reference: CSEL_Panel (full-screen root, CanvasGroup) -> CSEL_Dim (#0F0D0C a0.80, raycast ON)
+        /// + CSEL_LeftShade (x 0..640, #0F0D0C a0.55) + CSEL_Frame (transparent full-stretch anchor,
+        /// RectMask2D) holding CSEL_Left (kicker/counter/title/subtitle, CSEL_FamilyTabs with the 3
+        /// crest tabs, CSEL_RosterRail with CSEL_Roster_Okane|Beaumont|Halloran x 7 CSEL_Card_n),
+        /// the hero stage (CSEL_Hero_Glow, CSEL_Hero_Stage RawImage, CSEL_Hero_Floor, CSEL_Hero_Medallion
+        /// + CSEL_Hero_Initials, CSEL_Hero_FallbackName, CSEL_Hero_RotateHint), CSEL_Right
+        /// (CSEL_FamilyCard, CSEL_StartCityCard + 3x3 CSEL_StartCity_Dot_n, CSEL_Dossier with pips,
+        /// SKILL/BOON/BOND/BIO rows) and the footer (CSEL_Hint, CSEL_Back ghost pill, CSEL_Confirm_Glow
+        /// + CSEL_Confirm amber pill, CSEL_Error band, CSEL_Letterbox_Top/Bottom).
         /// Fills the serialized fields so Refresh()/BindButtons work exactly as with a prefab. Idempotent.
         /// The wired-prefab path (Wire / WireColumn / UseWiredPanel) is untouched.
         /// </summary>
@@ -805,47 +1080,60 @@ namespace Underlord.UI
         {
             if (_runtimeBuilt && panelRoot != null) return;
             Transform root = parent != null ? parent : transform;
-            _runtimeFont = LoadBuiltinFont();
             _runtimeLayout = true;
 
             GameObject panel = NewUiObject(RuntimePanelName, root);
             panelRoot = panel;
             Stretch(RectOf(panel));
+            _panelGroup = panel.AddComponent<CanvasGroup>();
+            _panelGroup.alpha = 1f;
 
-            // ---- opaque backdrop + centred card
-            dimImage = UiKit.MakeStretchedImage(panel.transform, "CSEL_Dim", null, BackdropColor, true);
-            frameImage = UiKit.MakeSizedImage(panel.transform, "CSEL_Frame", UiKit.Round16(), CardColor,
-                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardWidth, CardHeight, true);
+            // ---- backdrop: full-screen dim + darker left shade + transparent full-stretch anchor frame
+            UiKit.MakeStretchedImage(panel.transform, "CSEL_Dim", null, BackdropColor, true);
+            UiKit.MakeImage(panel.transform, "CSEL_LeftShade", null, LeftShadeColor,
+                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0f), new Vector2(LeftShadeWidth, 0f), false);
+            frameImage = UiKit.MakeStretchedImage(panel.transform, "CSEL_Frame", null, ClearColor, false);
             UiKit.EnsureMask(frameImage);
             Transform ft = frameImage.transform;
-            frameOutline = UiKit.MakeSizedImage(ft, "CSEL_Frame_Outline", UiKit.Outline16(), FrameOutlineColor,
-                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, CardWidth, CardHeight, false);
-            accentImage = UiKit.MakeImage(ft, "CSEL_Accent", null, Amber,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -AccentHeight), new Vector2(0f, 0f), false);
 
-            // ---- header
-            kickerText = CreateText(ft, "CSEL_Kicker", CharacterSelectFormat.Kicker, 18, Amber, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 44f, -20f, 700f, 24f, false);
-            titleText = CreateText(ft, "CSEL_Title", CharacterSelectFormat.Title, 46, Cream, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 44f, -46f, 1300f, 58f, false);
-            subtitleText = CreateText(ft, "CSEL_Subtitle", CharacterSelectFormat.Subtitle, 20, Muted, false, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 44f, -104f, 1300f, 26f, false);
+            // ---- left column (x 64..520): kicker / counter chip / title / subtitle / crest tabs / roster rail
+            GameObject leftGo = NewUiObject("CSEL_Left", ft);
+            RectTransform leftRt = RectOf(leftGo);
+            Place(leftRt, 0f, 1f, 0f, 1f, LeftColumnX, -LeftColumnTop, LeftColumnWidth, 940f);
+            _leftRect = leftRt;
+            _leftBase = new Vector2(LeftColumnX, -LeftColumnTop);
+            Transform lt = leftGo.transform;
 
-            Image chip = UiKit.MakeSizedImage(ft, "CSEL_Counter", UiKit.Pill(), RowColor,
-                1f, 1f, 1f, 1f, -44f, -22f, 300f, 38f, false);
-            counterLabel = UiKit.MakeText(chip.transform, "CSEL_Counter_Label", "", 16, Muted, true, TextAnchor.MiddleCenter,
+            kickerText = CreateText(lt, "CSEL_Kicker", CharacterSelectFormat.Kicker, 14, Amber, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 0f, 0f, 320f, 18f, false);
+            Image chip = UiKit.MakeSizedImage(lt, "CSEL_Counter", UiKit.Pill(), RowColor,
+                1f, 1f, 1f, 1f, 0f, 0f, 132f, 26f, false);
+            counterLabel = UiKit.MakeText(chip.transform, "CSEL_Counter_Label", "", 12, Muted, true, TextAnchor.MiddleCenter,
                 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
-            Stretch(RectOf(counterLabel.gameObject), 10f, 2f, 10f, 2f);
-            errorText = UiKit.MakeText(ft, "CSEL_Error", "", 20, Red, true, TextAnchor.MiddleCenter,
-                0.5f, 1f, 0.5f, 1f, 0f, -130f, 900f, 26f);
-            SetActiveSafe(errorText.gameObject, false);
+            Stretch(RectOf(counterLabel.gameObject), 8f, 2f, 8f, 2f);
+            titleText = CreateText(lt, "CSEL_Title", CharacterSelectFormat.Title, 40, Cream, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 0f, -22f, LeftColumnWidth, 50f, false, true);
+            subtitleText = CreateText(lt, "CSEL_Subtitle", CharacterSelectFormat.Subtitle, 16, Muted, false, TextAnchor.UpperLeft,
+                0f, 1f, 0f, 1f, 0f, -78f, LeftColumnWidth, 42f, true);
 
-            // ---- three family columns
+            // family crest tabs: 3 x 56 px rows, 6 px gap (selected = amber left bar + cream name + brighter emblem)
+            GameObject tabsGo = NewUiObject("CSEL_FamilyTabs", lt);
+            Place(RectOf(tabsGo), 0f, 1f, 0f, 1f, 0f, -TabsTop, LeftColumnWidth, 3f * TabPitch - TabGap);
             columns = new GameObject[ColumnCount];
             columnHeaders = new Text[ColumnCount];
             columnSubHeaders = new Text[ColumnCount];
             columnAccents = new Image[ColumnCount];
+            columnCounts = new Text[ColumnCount];
+            columnEmblems = new Image[ColumnCount];
+            columnEmblemDots = new Image[ColumnCount];
+            columnTabImages = new Image[ColumnCount];
             rowMetaTexts = new Text[ColumnCount][];
+            rowStarsTexts = new Text[ColumnCount][];
+            rowMarkersTexts = new Text[ColumnCount][];
+            rowStripsImages = new Image[ColumnCount][];
+            rowDotsImages = new Image[ColumnCount][];
+            rowOutlineImages = new Image[ColumnCount][];
+            rowHovers = new CharacterSelectCardHover[ColumnCount][];
             okaneRowRoots = new GameObject[MaxRowsPerColumn];
             okaneRowTexts = new Text[MaxRowsPerColumn];
             okaneRowButtons = new Button[MaxRowsPerColumn];
@@ -860,95 +1148,226 @@ namespace Underlord.UI
             for (int c = 0; c < ColumnCount; c++)
             {
                 string familyId = CharacterSelectFormat.FamilyIds[c];
-                GameObject col = NewUiObject("CSEL_Col_" + nodeNames[c], ft);
-                Place(RectOf(col), 0f, 1f, 0f, 1f, CardPaddingX + c * ColumnPitch, -ColumnTop, ColumnWidth,
-                    ColumnHeaderHeight + RowTop + MaxRowsPerColumn * RowPitch);
+                GameObject col = NewUiObject("CSEL_FamilyTab_" + nodeNames[c], tabsGo.transform);
+                Place(RectOf(col), 0f, 1f, 0f, 1f, 0f, -(c * TabPitch), LeftColumnWidth, TabHeight);
+                Image tabImg = col.AddComponent<Image>();
+                UiKit.Style(tabImg, UiKit.Round8(), TabIdleColor, true);
+                Button tabBtn = col.AddComponent<Button>();
+                tabBtn.targetGraphic = tabImg;
+                columnTabImages[c] = tabImg;
+                columnAccents[c] = UiKit.MakeImage(col.transform, "CSEL_FamilyTab_" + nodeNames[c] + "_Bar", null, Amber,
+                    new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 8f), new Vector2(4f, -8f), false);
+                Image emblem = UiKit.MakeSizedImage(col.transform, "CSEL_FamilyTab_" + nodeNames[c] + "_Emblem", UiKit.Disc(), Amber,
+                    0f, 0.5f, 0f, 0.5f, 16f, 0f, 22f, 22f, false);
+                columnEmblems[c] = emblem;
+                columnEmblemDots[c] = UiKit.MakeSizedImage(emblem.transform, "CSEL_FamilyTab_" + nodeNames[c] + "_Dot", UiKit.Disc(), Ink,
+                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, 8f, 8f, false);
+                columnHeaders[c] = CreateText(col.transform, "CSEL_FamilyTab_" + nodeNames[c] + "_Name", CharacterSelectFormat.FamilyUpper(familyId),
+                    22, Cream, true, TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 50f, -6f, 320f, 28f, false);
+                columnSubHeaders[c] = CreateText(col.transform, "CSEL_FamilyTab_" + nodeNames[c] + "_Sub",
+                    CharacterSelectFormat.FamilyTabLine(familyId, CharacterSelectFormat.FamilyCount(familyId)),
+                    13, Muted, false, TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 50f, -32f, 340f, 18f, false);
+                columnCounts[c] = CreateText(col.transform, "CSEL_FamilyTab_" + nodeNames[c] + "_Count", "",
+                    13, Muted, true, TextAnchor.MiddleRight, 1f, 0.5f, 1f, 0.5f, -14f, 0f, 60f, 20f, false);
                 columns[c] = col;
                 UiKit.EnsureMask(col);
-                columnAccents[c] = UiKit.MakeSizedImage(col.transform, "CSEL_Col_" + nodeNames[c] + "_Accent", null, Amber,
-                    0f, 1f, 0f, 1f, 0f, -3f, 4f, 26f, false);
-                columnHeaders[c] = CreateText(col.transform, "CSEL_Col_" + nodeNames[c] + "_Header", CharacterSelectFormat.FamilyUpper(familyId),
-                    26, Cream, true, TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 14f, 0f, ColumnWidth - 20f, 32f, false);
-                columnSubHeaders[c] = CreateText(col.transform, "CSEL_Col_" + nodeNames[c] + "_Sub",
-                    CharacterSelectFormat.FamilyCountLine(familyId, CharacterSelectFormat.FamilyCount(familyId)),
-                    17, Muted, false, TextAnchor.MiddleLeft, 0f, 1f, 0f, 1f, 14f, -31f, ColumnWidth - 20f, 22f, false);
+            }
+
+            // roster rail: the selected family's characters as vertical cards (72 px pitch, 60 high / 68 selected)
+            Image rail = UiKit.MakeSizedImage(lt, "CSEL_RosterRail", null, ClearColor,
+                0f, 1f, 0f, 1f, 0f, -RosterTop, LeftColumnWidth, RosterHeight, false);
+            UiKit.EnsureMask(rail);
+            _rosterRects = new RectTransform[ColumnCount];
+            _rosterGroups = new CanvasGroup[ColumnCount];
+            for (int c = 0; c < ColumnCount; c++)
+            {
+                GameObject famGo = NewUiObject("CSEL_Roster_" + nodeNames[c], rail.transform);
+                RectTransform famRt = RectOf(famGo);
+                Place(famRt, 0f, 1f, 0f, 1f, 0f, 0f, LeftColumnWidth, RosterHeight);
+                CanvasGroup famGroup = famGo.AddComponent<CanvasGroup>();
+                famGroup.alpha = 1f;
+                _rosterRects[c] = famRt;
+                _rosterGroups[c] = famGroup;
                 rowMetaTexts[c] = new Text[MaxRowsPerColumn];
+                rowStarsTexts[c] = new Text[MaxRowsPerColumn];
+                rowMarkersTexts[c] = new Text[MaxRowsPerColumn];
+                rowStripsImages[c] = new Image[MaxRowsPerColumn];
+                rowDotsImages[c] = new Image[MaxRowsPerColumn];
+                rowOutlineImages[c] = new Image[MaxRowsPerColumn];
+                rowHovers[c] = new CharacterSelectCardHover[MaxRowsPerColumn];
                 for (int r = 0; r < MaxRowsPerColumn; r++)
                 {
-                    GameObject row = NewUiObject("CSEL_Row_" + (r + 1), col.transform);
-                    Place(RectOf(row), 0f, 1f, 0f, 1f, 0f, -(RowTop + r * RowPitch), ColumnWidth, RowHeight);
+                    GameObject row = NewUiObject("CSEL_Card_" + (r + 1), famGo.transform);
+                    Place(RectOf(row), 0f, 1f, 0f, 1f, 0f, -(r * RosterPitch), RosterCardWidth, RosterCardHeight);
                     Image rimg = row.AddComponent<Image>();
-                    UiKit.Style(rimg, UiKit.Round8(), RowColor, true);
+                    UiKit.Style(rimg, UiKit.Round8(), CardIdleColor, true);
                     Button rbtn = row.AddComponent<Button>();
-                    Text rtext = CreateText(row.transform, "CSEL_Row_" + (r + 1) + "_Text", "", 21, Cream, true, TextAnchor.MiddleLeft,
-                        0f, 1f, 0f, 1f, 14f, -8f, ColumnWidth - 28f, 26f, false);
-                    Text rmeta = CreateText(row.transform, "CSEL_Row_" + (r + 1) + "_Meta", "", 15, Muted, false, TextAnchor.MiddleLeft,
-                        0f, 1f, 0f, 1f, 14f, -34f, ColumnWidth - 28f, 20f, false);
+                    rbtn.targetGraphic = rimg;
+                    Image outline = UiKit.MakeStretchedImage(row.transform, "CSEL_Card_" + (r + 1) + "_Outline", UiKit.Outline16(), CharacterSelectCardHover.OutlineIdle, false);
+                    Image strip = UiKit.MakeImage(row.transform, "CSEL_Card_" + (r + 1) + "_Strip", null, Amber,
+                        new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 7f), new Vector2(4f, -7f), false);
+                    Text marker = CreateText(row.transform, "CSEL_Card_" + (r + 1) + "_Marker", CharacterSelectFormat.SelectedMarker,
+                        13, Amber, true, TextAnchor.MiddleCenter, 0f, 0.5f, 0f, 0.5f, 12f, 0f, 18f, 22f, false);
+                    Text rtext = CreateText(row.transform, "CSEL_Card_" + (r + 1) + "_Name", "", 21, Cream, true, TextAnchor.MiddleLeft,
+                        0f, 1f, 0f, 1f, 34f, -6f, 372f, 28f, false);
+                    Text rmeta = CreateText(row.transform, "CSEL_Card_" + (r + 1) + "_Role", "", 13, Muted, false, TextAnchor.MiddleLeft,
+                        0f, 1f, 0f, 1f, 34f, -33f, 280f, 18f, false);
+                    Text rstars = CreateText(row.transform, "CSEL_Card_" + (r + 1) + "_Stars", "", 13, Amber, true, TextAnchor.MiddleRight,
+                        1f, 0f, 1f, 0f, -12f, 9f, 120f, 18f, false);
+                    Image rdot = UiKit.MakeSizedImage(row.transform, "CSEL_Card_" + (r + 1) + "_CityDot", UiKit.Disc(), Amber,
+                        1f, 1f, 1f, 1f, -14f, -12f, 8f, 8f, false);
+                    CharacterSelectCardHover hover = row.AddComponent<CharacterSelectCardHover>();
+                    hover.outline = outline;
                     rowMetaTexts[c][r] = rmeta;
+                    rowStarsTexts[c][r] = rstars;
+                    rowMarkersTexts[c][r] = marker;
+                    rowStripsImages[c][r] = strip;
+                    rowDotsImages[c][r] = rdot;
+                    rowOutlineImages[c][r] = outline;
+                    rowHovers[c][r] = hover;
+                    SetActiveSafe(marker.gameObject, false);
+                    SetActiveSafe(strip.gameObject, false);
                     SetRowSlot(c, r, row, rtext, rbtn);
                 }
             }
 
-            // ---- detail strip (bottom): medallion + name/role left; two wrapped text columns right
-            Image strip = UiKit.MakeSizedImage(ft, "CSEL_Detail_Panel", UiKit.Round8(), RowColor,
-                0f, 1f, 0f, 1f, CardPaddingX, -DetailTop, DetailWidth, DetailHeight, false);
-            detailPanel = strip.gameObject;
-            Transform dt = strip.transform;
-            UiKit.EnsureMask(strip.gameObject); // detail card clips long name/bio text to its rect
+            // ---- hero 3D stage (centre, x 560..1240, y 80..1000): glow, RawImage, floor ring, medallion fallback, hint
+            UiKit.MakeSizedImage(ft, "CSEL_Hero_Glow", UiKit.Disc(), HeroGlowColor,
+                0f, 1f, 0f, 1f, 590f, -110f, 620f, 620f, false);
+            GameObject heroGo = NewUiObject("CSEL_Hero_Stage", ft);
+            Place(RectOf(heroGo), 0f, 1f, 0f, 1f, HeroLeftX, -HeroTop, HeroWidth, HeroHeight);
+            RawImage heroRaw = heroGo.AddComponent<RawImage>();
+            heroRaw.texture = null;
+            heroRaw.uvRect = new Rect(0f, 0f, 1f, 1f);
+            heroRaw.color = Color.white;
+            heroRaw.raycastTarget = true;
+            _heroRaw = heroRaw;
+            Image floor = UiKit.MakeSizedImage(ft, "CSEL_Hero_Floor", UiKit.Disc(), FloorRingColor,
+                0f, 1f, 0f, 1f, 670f, -884f, 460f, 56f, false);
+            _floorImage = floor;
+            _floorRect = RectOf(floor.gameObject);
+            heroMedallion = UiKit.MakeSizedImage(ft, "CSEL_Hero_Medallion", UiKit.Disc(), UiKit.Panel,
+                0.5f, 0.5f, 0.5f, 0.5f, -60f, 10f, HeroMedallionSize, HeroMedallionSize, false);
+            heroInitials = CreateText(heroMedallion.transform, "CSEL_Hero_Initials", "", 84, Amber, true, TextAnchor.MiddleCenter,
+                0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, HeroMedallionSize - 4f, 124f, false, true);
+            heroFallbackName = CreateText(ft, "CSEL_Hero_FallbackName", "", 22, Cream, true, TextAnchor.MiddleCenter,
+                0.5f, 0.5f, 0.5f, 0.5f, -60f, -140f, 440f, 32f, false);
+            CreateText(ft, "CSEL_Hero_RotateHint", CharacterSelectFormat.RotateHint, 14, Muted, false, TextAnchor.MiddleCenter,
+                0.5f, 0f, 0.5f, 0f, -60f, 84f, 320f, 20f, false);
 
-            // live 3D portrait: 144 x 208 dark frame + RawImage (texture = the preview stage RenderTexture)
-            Image pframe = UiKit.MakeSizedImage(dt, "CSEL_Detail_PortraitFrame", UiKit.Round8(), RowColor,
-                0f, 1f, 0f, 1f, PortraitFrameX, PortraitFrameY, PortraitFrameWidth, PortraitFrameHeight, false);
-            detailPortraitFrame = pframe;
-            detailPortraitBorder = UiKit.MakeStretchedImage(pframe.transform, "CSEL_Detail_PortraitFrame_Outline", UiKit.Outline16(), FrameOutlineColor, false);
-            GameObject portraitGo = NewUiObject("CSEL_Detail_Portrait", pframe.transform);
-            Place(RectOf(portraitGo), 0f, 1f, 0f, 1f, PortraitInset, -PortraitInset, PortraitWidth, PortraitHeight);
-            RawImage raw = portraitGo.AddComponent<RawImage>();
-            raw.texture = null;
-            raw.uvRect = new Rect(0f, 0f, 1f, 1f);
-            raw.color = Color.white;
-            raw.raycastTarget = false;
-            detailPortrait = raw;
-            SetActiveSafe(portraitGo, false);       // shown only while the stage reports a model
+            // ---- right column (x 1280..1856): family card / start city card / dossier
+            GameObject rightGo = NewUiObject("CSEL_Right", ft);
+            RectTransform rightRt = RectOf(rightGo);
+            Place(rightRt, 1f, 1f, 1f, 1f, -RightInset, -RightTop, RightWidth, 800f);
+            _rightRect = rightRt;
+            _rightBase = new Vector2(-RightInset, -RightTop);
+            Transform rt = rightGo.transform;
 
-            // fallback when a model is missing: medallion + initials (hidden while the portrait is live)
-            Image medallion = UiKit.MakeSizedImage(dt, "CSEL_Detail_Medallion", UiKit.Disc(), UiKit.Panel,
-                0f, 1f, 0f, 1f, MedallionX, MedallionY, DetailMedallionSize, DetailMedallionSize, false);
-            detailMedallion = medallion;
-            detailInitials = UiKit.MakeText(medallion.transform, "CSEL_Detail_Initials", "", 34, Amber, true, TextAnchor.MiddleCenter,
-                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
-            Stretch(RectOf(detailInitials.gameObject), 0f, 0f, 0f, 0f);
-            detailName = CreateText(dt, "CSEL_Detail_Name", "", 22, Cream, true, TextAnchor.MiddleCenter,
-                0f, 1f, 0f, 1f, DetailLeftZoneX, DetailNameY, DetailLeftZoneWidth, DetailNameHeight, true);
-            detailName.verticalOverflow = VerticalWrapMode.Truncate;
-            detailRole = CreateText(dt, "CSEL_Detail_Role", "", 16, Amber, true, TextAnchor.MiddleCenter,
-                0f, 1f, 0f, 1f, DetailLeftZoneX, DetailRoleY, DetailLeftZoneWidth, DetailRoleHeight, false);
+            Image famCard = UiKit.MakeSizedImage(rt, "CSEL_FamilyCard", UiKit.Round16(), CardIdleColor,
+                0f, 1f, 0f, 1f, 0f, 0f, RightWidth, 132f, false);
+            UiKit.MakeStretchedImage(famCard.transform, "CSEL_FamilyCard_Outline", UiKit.Outline16(), FrameOutlineColor, false);
+            familyCardName = CreateText(famCard.transform, "CSEL_FamilyCard_Name", "", 28, Cream, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, -14f, 520f, 36f, false);
+            familyCardScheme = CreateText(famCard.transform, "CSEL_FamilyCard_Scheme", "", 14, Amber, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, -52f, 520f, 20f, false);
+            familyCardMotto = CreateText(famCard.transform, "CSEL_FamilyCard_Motto", "", 14, Muted, false, TextAnchor.UpperLeft,
+                0f, 1f, 0f, 1f, 24f, -78f, 528f, 40f, true);
 
-            const float colAx = 388f, colBx = 1030f, colW = 628f;
-            detailStart = CreateText(dt, "CSEL_Detail_Start", "", 18, Cream, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colAx, -12f, colW, 26f, false);
-            detailFamily = CreateText(dt, "CSEL_Detail_Family", "", 18, Muted, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colAx, -40f, colW, 26f, false);
-            detailSkill = CreateText(dt, "CSEL_Detail_Skill", "", 17, Cream, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colAx, -68f, colW, 42f, true);
-            detailSkill.verticalOverflow = VerticalWrapMode.Truncate;
-            detailBoon = CreateText(dt, "CSEL_Detail_Boon", "", 17, Cream, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colAx, -114f, colW, 66f, true);
-            detailBoon.verticalOverflow = VerticalWrapMode.Truncate;
-            detailBond = CreateText(dt, "CSEL_Detail_Bond", "", 17, Cream, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colBx, -12f, colW, 46f, true);
-            detailBond.verticalOverflow = VerticalWrapMode.Truncate;
-            detailBio = CreateText(dt, "CSEL_Detail_Bio", "", 16, Muted, false, TextAnchor.UpperLeft, 0f, 1f, 0f, 1f, colBx, -64f, colW, 96f, true);
-            detailBio.verticalOverflow = VerticalWrapMode.Truncate;
+            Image cityCard = UiKit.MakeSizedImage(rt, "CSEL_StartCityCard", UiKit.Round16(), CardIdleColor,
+                0f, 1f, 0f, 1f, 0f, -148f, RightWidth, 112f, false);
+            UiKit.MakeStretchedImage(cityCard.transform, "CSEL_StartCityCard_Outline", UiKit.Outline16(), FrameOutlineColor, false);
+            startCityKicker = CreateText(cityCard.transform, "CSEL_StartCity_Kicker", CharacterSelectFormat.StartCityKicker, 12, Amber, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, -14f, 300f, 16f, false);
+            startCityLine = CreateText(cityCard.transform, "CSEL_StartCity_Line", "", 22, Cream, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, -36f, 440f, 30f, false, true);
+            startCityTier = CreateText(cityCard.transform, "CSEL_StartCity_Sub", "", 13, Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, -72f, 420f, 18f, false);
+            startCityDots = new Image[StartCityDotCount];
+            for (int i = 0; i < StartCityDotCount; i++)
+            {
+                int dotRow = i / 3;
+                int dotCol = i % 3;
+                startCityDots[i] = UiKit.MakeSizedImage(cityCard.transform, "CSEL_StartCity_Dot_" + (i + 1), UiKit.Disc(), PipOffColor,
+                    1f, 1f, 0.5f, 0.5f, -70f - (2 - dotCol) * 24f, -24f - dotRow * 24f, 12f, 12f, false);
+            }
 
-            // ---- footer: fixed controls legend bottom-left; Back pill + amber Start pill bottom-right
-            hintText = CreateText(ft, "CSEL_Hint", CharacterSelectFormat.NavHint, 18, Muted, false, TextAnchor.MiddleLeft,
-                0f, 0f, 0f, 0f, 44f, 26f, 900f, 28f, false);
-            Text backLabelText;
-            backButton = CreateButton(ft, "CSEL_Back", 1f, 0f, 1f, 0f, -484f, 20f, 180f, 52f, RowColor, out backLabelText, CharacterSelectFormat.BackLabel, 20, Cream);
-            backLabel = backLabelText;
-            backOutlineImage = UiKit.MakeStretchedImage(backButton.transform, "CSEL_Back_Outline", UiKit.Outline16(), FrameOutlineColor, false);
-            Text confLabel;
-            confirmButton = CreateButton(ft, "CSEL_Confirm", 1f, 0f, 1f, 0f, -44f, 16f, 420f, 56f, Amber, out confLabel, CharacterSelectFormat.StartLabel, 20, Ink);
-            confirmLabel = confLabel;
+            Image dossier = UiKit.MakeSizedImage(rt, "CSEL_Dossier", UiKit.Round16(), UiKit.PanelOpaque,
+                0f, 1f, 0f, 1f, 0f, -276f, RightWidth, 512f, false);
+            UiKit.MakeStretchedImage(dossier.transform, "CSEL_Dossier_Outline", UiKit.Outline16(), FrameOutlineColor, false);
+            UiKit.EnsureMask(dossier);
+            Transform dt = dossier.transform;
+            dossierName = CreateText(dt, "CSEL_Dossier_Name", "", 32, Cream, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, -16f, 528f, 40f, false, true);
+            dossierRole = CreateText(dt, "CSEL_Dossier_Role", "", 15, Amber, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, -58f, 528f, 20f, false);
+            dossierMeta = CreateText(dt, "CSEL_Dossier_Meta", "", 14, Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, -82f, 528f, 18f, false);
+            dossierStandingKicker = CreateText(dt, "CSEL_Dossier_StandingKicker", CharacterSelectFormat.DossierLabels.Standing, 11, Muted, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 24f, -112f, 110f, 16f, false);
+            dossierStandingText = CreateText(dt, "CSEL_Dossier_StandingText", "", 13, Cream, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 136f, -111f, 300f, 18f, false);
+            dossierPips = new Image[5];
+            for (int i = 0; i < 5; i++)
+            {
+                dossierPips[i] = UiKit.MakeSizedImage(dt, "CSEL_Dossier_Pip_" + (i + 1), UiKit.Round8(), PipOffColor,
+                    0f, 1f, 0f, 1f, 24f + i * 30f, -134f, 24f, 8f, false);
+            }
+            UiKit.MakeSizedImage(dt, "CSEL_Dossier_Rule", null, RuleColor, 0f, 1f, 0f, 1f, 24f, -154f, 528f, 1f, false);
+            dossierSkillLabel = CreateText(dt, "CSEL_Dossier_SkillLabel", CharacterSelectFormat.DossierLabels.Skill, 11, Muted, true, TextAnchor.UpperLeft,
+                0f, 1f, 0f, 1f, 24f, -166f, 88f, 16f, false);
+            dossierSkill = CreateText(dt, "CSEL_Dossier_Skill", "", 15, Cream, false, TextAnchor.UpperLeft,
+                0f, 1f, 0f, 1f, 120f, -162f, 432f, 40f, true);
+            dossierBoonLabel = CreateText(dt, "CSEL_Dossier_BoonLabel", CharacterSelectFormat.DossierLabels.Boon, 11, Muted, true, TextAnchor.UpperLeft,
+                0f, 1f, 0f, 1f, 24f, -212f, 88f, 16f, false);
+            dossierBoon = CreateText(dt, "CSEL_Dossier_Boon", "", 15, Cream, false, TextAnchor.UpperLeft,
+                0f, 1f, 0f, 1f, 120f, -208f, 432f, 54f, true);
+            dossierBondLabel = CreateText(dt, "CSEL_Dossier_BondLabel", CharacterSelectFormat.DossierLabels.Bond, 11, Muted, true, TextAnchor.UpperLeft,
+                0f, 1f, 0f, 1f, 24f, -272f, 88f, 16f, false);
+            dossierBond = CreateText(dt, "CSEL_Dossier_Bond", "", 15, Cream, false, TextAnchor.UpperLeft,
+                0f, 1f, 0f, 1f, 120f, -268f, 432f, 40f, true);
+            dossierBioLabel = CreateText(dt, "CSEL_Dossier_BioLabel", CharacterSelectFormat.DossierLabels.Bio, 11, Muted, true, TextAnchor.UpperLeft,
+                0f, 1f, 0f, 1f, 24f, -318f, 88f, 16f, false);
+            dossierBio = CreateText(dt, "CSEL_Dossier_Bio", "", 14, Muted, false, TextAnchor.UpperLeft,
+                0f, 1f, 0f, 1f, 120f, -314f, 432f, 70f, true);
+
+            // ---- footer: hint legend, ghost Back, amber CTA with glow strip
+            hintText = CreateText(ft, "CSEL_Hint", CharacterSelectFormat.NavHint, 14, Muted, false, TextAnchor.MiddleLeft,
+                0f, 0f, 0f, 0f, 64f, 16f, 920f, 22f, false);
+            GameObject backGo = NewUiObject("CSEL_Back", ft);
+            Place(RectOf(backGo), 0f, 0f, 0f, 0f, 64f, 46f, BackWidth, BackHeight);
+            Image backImg = backGo.AddComponent<Image>();
+            UiKit.Style(backImg, UiKit.Pill(), GhostButtonColor, true);
+            backButton = backGo.AddComponent<Button>();
+            backButton.targetGraphic = backImg;
+            UiKit.MakeStretchedImage(backGo.transform, "CSEL_Back_Outline", UiKit.Outline16(), FrameOutlineColor, false);
+            backLabel = CreateText(backGo.transform, "CSEL_Back_Label", CharacterSelectFormat.BackButtonLabel, 16, Cream, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, false);
+            Stretch(RectOf(backLabel.gameObject), 10f, 4f, 10f, 4f);
+
+            _confirmGlow = UiKit.MakeSizedImage(ft, "CSEL_Confirm_Glow", UiKit.Pill(), ConfirmGlowColor,
+                1f, 0f, 1f, 0f, -58f, 34f, CtaWidth + 12f, CtaHeight + 12f, false);
+            GameObject confGo = NewUiObject("CSEL_Confirm", ft);
+            Place(RectOf(confGo), 1f, 0f, 1f, 0f, -64f, 40f, CtaWidth, CtaHeight);
+            Image confImg = confGo.AddComponent<Image>();
+            UiKit.Style(confImg, UiKit.Pill(), Amber, true);
+            confirmButton = confGo.AddComponent<Button>();
+            confirmButton.targetGraphic = confImg;
+            confirmLabel = CreateText(confGo.transform, "CSEL_Confirm_Label", "", 24, Ink, true, TextAnchor.MiddleCenter,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, false, true);
+            Stretch(RectOf(confirmLabel.gameObject), 16f, 4f, 16f, 4f);
+
+            // ---- error band (top centre) + confirm letterbox bars (created last so they cover the stage)
+            errorText = CreateText(ft, "CSEL_Error", "", 18, Red, true, TextAnchor.MiddleCenter,
+                0.5f, 1f, 0.5f, 1f, 0f, -26f, 760f, 28f, false);
+            SetActiveSafe(errorText.gameObject, false);
+            _barTop = UiKit.MakeImage(ft, "CSEL_Letterbox_Top", null, LetterboxColor,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 0f), new Vector2(0f, 0f), false).rectTransform;
+            _barBottom = UiKit.MakeImage(ft, "CSEL_Letterbox_Bottom", null, LetterboxColor,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), false).rectTransform;
 
             _runtimeBuilt = true;
             BindButtons();
+            ResetOpenVisuals();
             UiTransition.Deactivate(panelRoot);
         }
 
@@ -975,49 +1394,12 @@ namespace Underlord.UI
         }
 
         private Text CreateText(Transform parent, string name, string content, int fontSize, Color color, bool bold, TextAnchor alignment,
-            float ax, float ay, float px, float py, float x, float y, float w, float h, bool wrap)
+            float ax, float ay, float px, float py, float x, float y, float w, float h, bool wrap, bool bestFit = false)
         {
-            GameObject go = NewUiObject(name, parent);
-            RectTransform rt = RectOf(go);
-            Place(rt, ax, ay, px, py, x, y, w, h);
-            Text text = go.AddComponent<Text>();
-            if (_runtimeFont != null) text.font = _runtimeFont;
-            text.fontSize = fontSize;
-            text.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
-            text.alignment = alignment;
-            text.color = color;
-            text.text = content ?? "";
+            Text text = UiKit.MakeText(parent, name, content, fontSize, color, bold, alignment, ax, ay, px, py, x, y, w, h, wrap, bestFit);
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
             text.verticalOverflow = VerticalWrapMode.Truncate;
-            text.raycastTarget = false;
             return text;
-        }
-
-        private Button CreateButton(Transform parent, string name, float ax, float ay, float px, float py, float x, float y, float w, float h,
-            Color background, out Text label, string labelText, int fontSize, Color labelColor)
-        {
-            GameObject go = NewUiObject(name, parent);
-            RectTransform rt = RectOf(go);
-            Place(rt, ax, ay, px, py, x, y, w, h);
-            Image img = go.AddComponent<Image>();
-            UiKit.Style(img, UiKit.Pill(), background, true);
-            Button button = go.AddComponent<Button>();
-            label = CreateText(go.transform, name + "_Label", labelText, fontSize, labelColor, true, TextAnchor.MiddleCenter,
-                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, false);
-            RectTransform lrt = RectOf(label.gameObject);
-            Stretch(lrt, 8f, 4f, 8f, 4f);
-            return button;
-        }
-
-        private static Font LoadBuiltinFont()
-        {
-            Font font = null;
-            try { font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); }
-            catch (Exception) { font = null; }
-            if (font != null) return font;
-            try { font = Resources.GetBuiltinResource<Font>("Arial.ttf"); }
-            catch (Exception) { font = null; }
-            return font;
         }
 
         private static GameObject NewUiObject(string name, Transform parent)
@@ -1055,6 +1437,145 @@ namespace Underlord.UI
             rt.pivot = new Vector2(px, py);
             rt.anchoredPosition = new Vector2(x, y);
             rt.sizeDelta = new Vector2(w, h);
+        }
+
+        // ------------------------------------------------------------------ motion (unscaled, allocation-free)
+
+        private void TickMotion(float dt)
+        {
+            if (dt <= 0f || float.IsNaN(dt)) return;
+            if (_runtimeLayout && _openT < OpenSeconds)
+            {
+                _openT += dt;
+                float t = _openT >= OpenSeconds ? 1f : _openT / OpenSeconds;
+                float inv = 1f - t;
+                float e = 1f - inv * inv * inv;
+                if (_panelGroup != null) _panelGroup.alpha = e;
+                if (_leftRect != null) _leftRect.anchoredPosition = new Vector2(_leftBase.x - LeftSlidePx * (1f - e), _leftBase.y);
+                if (_rightRect != null) _rightRect.anchoredPosition = new Vector2(_rightBase.x + RightSlidePx * (1f - e), _rightBase.y);
+                if (t >= 1f) ResetOpenVisuals();
+            }
+            if (_rosterT < RosterSlideSeconds && _shownFamily >= 0 && _rosterRects != null && _shownFamily < _rosterRects.Length)
+            {
+                _rosterT += dt;
+                float t = _rosterT >= RosterSlideSeconds ? 1f : _rosterT / RosterSlideSeconds;
+                RectTransform famRect = _rosterRects[_shownFamily];
+                CanvasGroup famGroup = _rosterGroups != null && _shownFamily < _rosterGroups.Length ? _rosterGroups[_shownFamily] : null;
+                if (famRect != null) famRect.anchoredPosition = new Vector2(_rosterDir * RosterSlidePx * (1f - t), 0f);
+                if (famGroup != null) famGroup.alpha = 0.2f + 0.8f * t;
+                if (t >= 1f)
+                {
+                    if (famRect != null) famRect.anchoredPosition = Vector2.zero;
+                    if (famGroup != null) famGroup.alpha = 1f;
+                }
+            }
+            if (_pulseT < PulseSeconds && _floorRect != null && _floorImage != null)
+            {
+                _pulseT += dt;
+                float t = _pulseT >= PulseSeconds ? 1f : _pulseT / PulseSeconds;
+                float pulse = Mathf.Sin(Mathf.PI * t);
+                float s = 1f + 0.10f * pulse;
+                _floorRect.localScale = new Vector3(s, 1f, 1f);
+                _floorImage.color = new Color(Amber.r, Amber.g, Amber.b, FloorRingAlpha + 0.35f * pulse);
+                if (t >= 1f)
+                {
+                    _floorRect.localScale = Vector3.one;
+                    _floorImage.color = FloorRingColor;
+                }
+            }
+            if (_heroFadeT < HeroFadeSeconds && _heroRaw != null)
+            {
+                _heroFadeT += dt;
+                float t = _heroFadeT >= HeroFadeSeconds ? 1f : _heroFadeT / HeroFadeSeconds;
+                _heroRaw.color = new Color(1f, 1f, 1f, 0.3f + 0.7f * t);
+                if (t >= 1f) _heroRaw.color = Color.white;
+            }
+        }
+
+        private void ResetOpenVisuals()
+        {
+            _openT = OpenSeconds;
+            if (_panelGroup != null) _panelGroup.alpha = 1f;
+            if (_leftRect != null) _leftRect.anchoredPosition = _leftBase;
+            if (_rightRect != null) _rightRect.anchoredPosition = _rightBase;
+            ApplyLetterbox(0f);
+        }
+
+        private void TrackFamily(int selectedColumn)
+        {
+            if (!_runtimeLayout || _rosterRects == null) return;
+            if (selectedColumn < 0) selectedColumn = 0;
+            if (_shownFamily == selectedColumn) return;
+            int previous = _shownFamily;
+            _shownFamily = selectedColumn;
+            for (int c = 0; c < ColumnCount; c++)
+            {
+                bool on = c == selectedColumn;
+                RectTransform famRect = _rosterRects[c];
+                CanvasGroup famGroup = _rosterGroups != null ? _rosterGroups[c] : null;
+                if (famRect != null)
+                {
+                    SetActiveSafe(famRect.gameObject, on);
+                    famRect.anchoredPosition = Vector2.zero;
+                }
+                if (famGroup != null) famGroup.alpha = 1f;
+            }
+            if (previous >= 0)
+            {
+                _rosterDir = selectedColumn > previous ? 1 : -1;
+                _rosterT = 0f;
+                RectTransform famRect = _rosterRects[selectedColumn];
+                CanvasGroup famGroup = _rosterGroups != null ? _rosterGroups[selectedColumn] : null;
+                if (famRect != null) famRect.anchoredPosition = new Vector2(_rosterDir * RosterSlidePx, 0f);
+                if (famGroup != null) famGroup.alpha = 0.2f;
+            }
+        }
+
+        private void TrackPulse(string id)
+        {
+            string next = id ?? "";
+            if (next == _pulseId) return;
+            _pulseId = next;
+            if (next.Length > 0) _pulseT = 0f;
+        }
+
+        private void ApplyLetterbox(float t)
+        {
+            if (_barTop == null || _barBottom == null) return;
+            float tt = t <= 0f ? 0f : (t >= 1f ? 1f : t);
+            float h = LetterboxMax * tt;
+            _barTop.offsetMin = new Vector2(0f, -h);
+            _barTop.offsetMax = new Vector2(0f, 0f);
+            _barBottom.offsetMin = new Vector2(0f, 0f);
+            _barBottom.offsetMax = new Vector2(0f, h);
+        }
+
+        private void TickConfirm()
+        {
+            float dt = Time.unscaledDeltaTime;
+            if (dt < 0f || float.IsNaN(dt)) dt = 0f;
+            _confirmT += dt;
+            float t = CloseSeconds <= 0f ? 1f : _confirmT / CloseSeconds;
+            if (t > 1f) t = 1f;
+            ApplyLetterbox(t);
+            if (t >= 1f) FinishConfirm();
+        }
+
+        private void FlushConfirm()
+        {
+            if (!_confirming) return;
+            _confirmT = CloseSeconds;
+            ApplyLetterbox(1f);
+            FinishConfirm();
+        }
+
+        private void FinishConfirm()
+        {
+            _confirming = false;
+            string id = _confirmId;
+            _confirmId = "";
+            ApplyLetterbox(0f);
+            CompleteStart(id);
         }
 
         // ------------------------------------------------------------------ roster / cards
@@ -1177,20 +1698,45 @@ namespace Underlord.UI
                         Text text = Get(texts, r);
                         if (_runtimeLayout)
                         {
-                            // Compact card: line 1 name — role (21 Bold), line 2 age · scheme · city · tier (15).
-                            // No bio/boon/skill in the card; the fixed 62 px card cannot overflow.
+                            // Rail card: name (21 Bold cream) / role (13 muted) / tier ★ / start-city dot / "▶" + amber strip when selected.
                             value = CharacterSelectFormat.CardCompactText(card);
-                            if (text != null)
-                            {
-                                SetText(text, CharacterSelectFormat.CardHeadline(card));
-                                text.color = rowSelected ? Ink : Cream;
-                            }
+                            SetText(text, card.name);
+                            if (text != null) text.color = Cream;
                             Text meta = Get(metas, r);
                             if (meta != null)
                             {
-                                SetText(meta, CharacterSelectFormat.CardSubline(card));
-                                meta.color = rowSelected ? Ink : Muted;
+                                SetText(meta, card.roleTag ?? "");
+                                meta.color = Muted;
                             }
+                            Text stars = GetAt(rowStarsTexts, column, r);
+                            if (stars != null)
+                            {
+                                SetText(stars, CharacterSelectFormat.Stars(card.tier));
+                                stars.color = rowSelected ? Amber : new Color(Amber.r, Amber.g, Amber.b, 0.72f);
+                            }
+                            Text marker = GetAt(rowMarkersTexts, column, r);
+                            if (marker != null)
+                            {
+                                SetText(marker, CharacterSelectFormat.SelectedMarker);
+                                marker.color = Amber;
+                                SetActiveSafe(marker.gameObject, rowSelected);
+                            }
+                            Image strip = GetAt(rowStripsImages, column, r);
+                            if (strip != null)
+                            {
+                                strip.color = Amber;
+                                SetActiveSafe(strip.gameObject, rowSelected);
+                            }
+                            Image dotDot = GetAt(rowDotsImages, column, r);
+                            if (dotDot != null) dotDot.color = new Color(Amber.r, Amber.g, Amber.b, rowSelected ? 1f : 0.7f);
+                            Image outline = GetAt(rowOutlineImages, column, r);
+                            if (outline != null) outline.color = rowSelected ? CharacterSelectCardHover.OutlineSelected : CharacterSelectCardHover.OutlineIdle;
+                            CharacterSelectCardHover hover = GetAt(rowHovers, column, r);
+                            if (hover != null) hover.SetSelected(rowSelected);
+                            RectTransform cardRt = rootOrNull(roots, r) != null ? RectOf(roots[r]) : null;
+                            if (cardRt != null)
+                                Place(cardRt, 0f, 1f, 0f, 1f, 0f, -(r * RosterPitch) + (rowSelected ? RosterCardGrowOffset : 0f),
+                                    RosterCardWidth, rowSelected ? RosterCardSelectedHeight : RosterCardHeight);
                         }
                         else
                         {
@@ -1204,6 +1750,10 @@ namespace Underlord.UI
                 {
                     SetText(Get(texts, r), "");
                     SetText(Get(metas, r), "");
+                    SetText(GetAt(rowStarsTexts, column, r), "");
+                    SetText(GetAt(rowMarkersTexts, column, r), "");
+                    SetActiveSafe(GetAt(rowMarkersTexts, column, r) != null ? rowMarkersTexts[column][r].gameObject : null, false);
+                    SetActiveSafe(GetAt(rowStripsImages, column, r) != null ? rowStripsImages[column][r].gameObject : null, false);
                 }
                 _rowTextsCache[column][r] = value;
                 if (!_runtimeLayout) SetText(Get(texts, r), value);
@@ -1211,11 +1761,20 @@ namespace Underlord.UI
                 if (root != null)
                 {
                     SetActiveSafe(root, r < count);
-                    // ui_kit: selected row amber fill (ui_round_8) + ink text, others panel-2.
+                    // ui_kit: runtime rail card = dark card + amber outline when selected; wired prefab = amber fill + ink text.
                     Image rowImg = root.GetComponent<Image>();
-                    if (rowImg != null) UiKit.Style(rowImg, UiKit.Round8(), rowSelected ? Amber : RowColor, true);
+                    if (rowImg != null)
+                    {
+                        if (_runtimeLayout) UiKit.Style(rowImg, UiKit.Round8(), rowSelected ? CardSelectedColor : CardIdleColor, true);
+                        else UiKit.Style(rowImg, UiKit.Round8(), rowSelected ? Amber : RowColor, true);
+                    }
                 }
             }
+        }
+
+        private static GameObject rootOrNull(GameObject[] roots, int index)
+        {
+            return roots != null && index >= 0 && index < roots.Length ? roots[index] : null;
         }
 
         private void clearRows(int column)
@@ -1228,6 +1787,8 @@ namespace Underlord.UI
                 _rowTextsCache[column][r] = "";
                 SetText(Get(texts, r), "");
                 SetText(Get(metas, r), "");
+                SetText(GetAt(rowStarsTexts, column, r), "");
+                SetText(GetAt(rowMarkersTexts, column, r), "");
                 GameObject root = Get(roots, r);
                 if (root != null) SetActiveSafe(root, false);
             }
@@ -1298,6 +1859,16 @@ namespace Underlord.UI
                 backButton.onClick.RemoveListener(_backAction);
                 backButton.onClick.AddListener(_backAction);
             }
+            if (_tabActions == null || _tabActions.Length != ColumnCount) _tabActions = new UnityAction[ColumnCount];
+            for (int c = 0; c < ColumnCount; c++)
+            {
+                Image tabImg = Get(columnTabImages, c);
+                Button tabBtn = tabImg != null ? tabImg.GetComponent<Button>() : null;
+                if (tabBtn == null) continue;
+                if (_tabActions[c] == null) { int idx = c; _tabActions[c] = () => SelectFamily(idx); }
+                tabBtn.onClick.RemoveListener(_tabActions[c]);
+                tabBtn.onClick.AddListener(_tabActions[c]);
+            }
             if (_rowActions == null || _rowActions.Length != ColumnCount) _rowActions = new UnityAction[ColumnCount][];
             for (int c = 0; c < ColumnCount; c++)
             {
@@ -1321,6 +1892,15 @@ namespace Underlord.UI
             _buttonsBound = false;
             if (confirmButton != null && _confirmAction != null) confirmButton.onClick.RemoveListener(_confirmAction);
             if (backButton != null && _backAction != null) backButton.onClick.RemoveListener(_backAction);
+            if (_tabActions != null)
+            {
+                for (int c = 0; c < ColumnCount && c < _tabActions.Length; c++)
+                {
+                    Image tabImg = Get(columnTabImages, c);
+                    Button tabBtn = tabImg != null ? tabImg.GetComponent<Button>() : null;
+                    if (tabBtn != null && _tabActions[c] != null) tabBtn.onClick.RemoveListener(_tabActions[c]);
+                }
+            }
             if (_rowActions != null)
             {
                 for (int c = 0; c < ColumnCount && c < _rowActions.Length; c++)
@@ -1355,6 +1935,14 @@ namespace Underlord.UI
             return array[index];
         }
 
+        private static T GetAt<T>(T[][] jagged, int a, int b) where T : class
+        {
+            if (jagged == null || a < 0 || a >= jagged.Length) return null;
+            T[] row = jagged[a];
+            if (row == null || b < 0 || b >= row.Length) return null;
+            return row[b];
+        }
+
         private static Color ColourOf(WarTone tone)
         {
             switch (tone)
@@ -1376,6 +1964,37 @@ namespace Underlord.UI
         private static void SetActiveSafe(GameObject go, bool active)
         {
             if (go != null && go.activeSelf != active) go.SetActive(active);
+        }
+    }
+
+    /// <summary>
+    /// Hover outline for one runtime roster card (CSEL_Card_n): lifts the border to amber alpha
+    /// 0.35 on pointer enter and back to the idle hairline on exit; a selected card keeps its amber
+    /// outline (SetSelected from CharacterSelectUI). Presentation only.
+    /// </summary>
+    public sealed class CharacterSelectCardHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    {
+        public static readonly Color OutlineIdle = new Color(0.22745f, 0.19608f, 0.17255f, 0.55f);   // #3A322C alpha 0.55
+        public static readonly Color OutlineHover = new Color(1f, 0.82353f, 0.47843f, 0.35f);        // amber alpha 0.35
+        public static readonly Color OutlineSelected = new Color(1f, 0.82353f, 0.47843f, 0.95f);     // amber alpha 0.95
+
+        public Image outline;
+        public bool selected;
+
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            if (!selected && outline != null) outline.color = OutlineHover;
+        }
+
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            if (!selected && outline != null) outline.color = OutlineIdle;
+        }
+
+        public void SetSelected(bool on)
+        {
+            selected = on;
+            if (outline != null) outline.color = on ? OutlineSelected : OutlineIdle;
         }
     }
 }

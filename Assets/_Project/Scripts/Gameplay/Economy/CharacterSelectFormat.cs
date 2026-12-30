@@ -1096,5 +1096,179 @@ namespace Underlord.UI
                 default: return WarTone.Neutral;
             }
         }
+
+        // ------------------------------------------------------------------ full-screen lineup stage copy (visual overhaul, additive)
+
+        /// <summary>Kicker above the start-city card.</summary>
+        public const string StartCityKicker = "START CITY";
+        /// <summary>Hint under the hero stage.</summary>
+        public const string RotateHint = "drag \u21bb rotate";
+        /// <summary>Ghost Back button label of the full-screen layout.</summary>
+        public const string BackButtonLabel = "\u25c0 BACK [Esc]";
+        /// <summary>Prefix of the primary CTA label ("\u25b6 START AS DARLENE").</summary>
+        public const string CtaPrefix = "\u25b6 ";
+        /// <summary>Marker of the selected roster card.</summary>
+        public const string SelectedMarker = "\u25b6";
+
+        /// <summary>Dossier micro-row labels (uppercase, never colour-only state).</summary>
+        public static class DossierLabels
+        {
+            public const string Skill = "SKILL";
+            public const string Boon = "BOON";
+            public const string Bond = "BOND";
+            public const string Bio = "BIO";
+            public const string Standing = "STANDING";
+            public const string StartCity = "START CITY";
+            public const string Family = "FAMILY";
+        }
+
+        /// <summary>One-line family motto for the family card; "" for unknown.</summary>
+        public static string FamilyMotto(string familyId)
+        {
+            switch (familyId == null ? "" : familyId.Trim().ToLowerInvariant())
+            {
+                case "okane": return "Blood remembers what the bottle forgets.";
+                case "beaumont": return "The house always keeps its share.";
+                case "halloran": return "What the mountain grows, the mountain keeps.";
+                default: return "";
+            }
+        }
+
+        /// <summary>Family crest tab sub-line: "7 \u00b7 Spirits (Alcohol)" (count clamped &gt;= 0); "" for unknown.</summary>
+        public static string FamilyTabLine(string familyId, int count)
+        {
+            string scheme = FamilyScheme(familyId);
+            if (scheme.Length == 0) return "";
+            return (count < 0 ? 0 : count) + " \u00b7 " + scheme;
+        }
+
+        /// <summary>Family card scheme caption from the existing scheme copy: "Spirits \u2014 Alcohol", "Gambling", "Botanicals \u2014 Bud"; "" for unknown.</summary>
+        public static string FamilySchemeCaption(string familyId)
+        {
+            string scheme = FamilyScheme(familyId);
+            if (scheme.Length == 0) return "";
+            int open = scheme.IndexOf('(');
+            int close = scheme.LastIndexOf(')');
+            if (open > 0 && close > open)
+                return scheme.Substring(0, open).Trim() + " \u2014 " + scheme.Substring(open + 1, close - open - 1).Trim();
+            return scheme;
+        }
+
+        /// <summary>Header/tab counter chip: "20/20" (both clamped &gt;= 0).</summary>
+        public static string CounterChip(int count, int total)
+        {
+            return (count < 0 ? 0 : count) + "/" + (total < 0 ? 0 : total);
+        }
+
+        /// <summary>
+        /// Standing pips filled 0..5 from a band word ("Bottom 10%" -> 1, "Lower" -> 2, "Middle" -> 3,
+        /// "Upper" -> 4, "Top 10%" -> 5) or a band id ("bottom10" -> 1 ... "top10" -> 5); 0 when unknown.
+        /// </summary>
+        public static int StandingPipCount(string band)
+        {
+            switch ((band ?? "").Trim().ToLowerInvariant())
+            {
+                case "bottom 10%": case "bottom10": return 1;
+                case "lower": return 2;
+                case "middle": return 3;
+                case "upper": return 4;
+                case "top 10%": case "top10": return 5;
+                default: return 0;
+            }
+        }
+
+        /// <summary>Accessible standing pip glyphs: 5 glyphs, `filled` (clamped 0..5) "\u25ae" then "\u25af"; "" when filled &lt;= 0.</summary>
+        public static string StandingPipText(int filled)
+        {
+            int n = filled < 0 ? 0 : (filled > 5 ? 5 : filled);
+            if (n == 0) return "";
+            string s = "";
+            for (int i = 0; i < 5; i++) s += i < n ? "\u25ae" : "\u25af";
+            return s;
+        }
+
+        /// <summary>Primary CTA label: "START AS DARLENE" (name upper-cased, trimmed); "" for an empty name.</summary>
+        public static string CtaLabel(string name)
+        {
+            string n = (name ?? "").Trim();
+            return n.Length == 0 ? "" : "START AS " + n.ToUpperInvariant();
+        }
+
+        /// <summary>Full CTA button caption: "\u25b6 START AS DARLENE"; "" for an empty name.</summary>
+        public static string CtaButtonLabel(string name)
+        {
+            string label = CtaLabel(name);
+            return label.Length == 0 ? "" : CtaPrefix + label;
+        }
+
+        /// <summary>Start-city card headline: "ASHFORD \u00b7 TIER 2"; "" when the card has no city and no tier.</summary>
+        public static string StartCityCardLine(CharacterCard card)
+        {
+            if (card == null) return "";
+            string city = (card.cityName ?? "").Trim();
+            string line = city.ToUpperInvariant();
+            if (card.tier > 0) line += (line.Length > 0 ? " \u00b7 " : "") + "TIER " + card.tier;
+            return line;
+        }
+
+        /// <summary>Start-city card tier sub-line: "T2 \u2605\u2605" ("" when tier &lt;= 0 / null card).</summary>
+        public static string StartCityTierStars(CharacterCard card)
+        {
+            if (card == null || card.tier <= 0) return "";
+            return "T" + card.tier + " " + Stars(card.tier);
+        }
+
+        /// <summary>
+        /// Deterministic 0..8 cell of the 3x3 start-district dot grid for a city name + tier
+        /// (0 when both are empty / non-positive, else always 0..8). Pure hash, no state.
+        /// </summary>
+        public static int StartCityCell(string cityName, int tier)
+        {
+            string s = (cityName ?? "").Trim().ToLowerInvariant();
+            if (s.Length == 0 && tier <= 0) return 0;
+            int sum = 0;
+            for (int i = 0; i < s.Length; i++) sum = (sum * 31 + s[i]) % 9;
+            sum = (sum + (tier > 0 ? tier * 3 : 0) + 9) % 9;
+            return sum;
+        }
+
+        /// <summary>Dossier SKILL value: the card's skill text ("" for null).</summary>
+        public static string DossierSkill(CharacterCard card)
+        {
+            return card == null ? "" : (card.skill ?? "");
+        }
+
+        /// <summary>Dossier BOON value: "Still Hand \u2014 the sweet-spot window ..." (name \u2014 description; empty parts dropped).</summary>
+        public static string DossierBoon(CharacterCard card)
+        {
+            if (card == null) return "";
+            string name = (card.boonName ?? "").Trim();
+            string desc = (card.boonDesc ?? "").Trim();
+            if (name.Length == 0) return desc;
+            return desc.Length == 0 ? name : name + " \u2014 " + desc;
+        }
+
+        /// <summary>Dossier BOND value: "Bridie O'Kane \u00b7 Ashford \u00b7 playable cross-link" (city dropped when empty).</summary>
+        public static string DossierBond(CharacterCard card)
+        {
+            if (card == null || card.bondName.Length == 0) return "";
+            string city = (card.bondCityName ?? "").Trim();
+            string line = card.bondName + (city.Length > 0 ? " \u00b7 " + city : "");
+            return line + (card.bondPlayable ? " \u00b7 playable cross-link" : " \u00b7 NPC");
+        }
+
+        /// <summary>Dossier STANDING value: "Bottom 10% \u2014 released last week ..." (band word first, never colour-only).</summary>
+        public static string DossierStanding(CharacterCard card)
+        {
+            if (card == null || card.standingBand.Length == 0) return "";
+            string note = (card.standingLine ?? "").Trim();
+            return note.Length == 0 ? card.standingBand : card.standingBand + " \u2014 " + note;
+        }
+
+        /// <summary>Dossier BIO value: the card's bio ("" for null).</summary>
+        public static string DossierBio(CharacterCard card)
+        {
+            return card == null ? "" : (card.bio ?? "");
+        }
     }
 }
