@@ -130,9 +130,10 @@ namespace Underlord.Gameplay
             "Visual_HeroUpgrades/Hero_GooseneckLamps",
             "Visual_HeroUpgrades/Hero_StreetAmenities",
             "Visual_HeroUpgrades/Hero_OakBarrels",
-            // old houses along the dissolved lanes (the plan fills the blocks now)
-            "House_District/Residential_Lane",
-            "House_District/Residential_Lane_East",
+            // ALL old houses of the dissolved lanes: the root holds the two lane groups AND twelve house
+            // prefab instances (House_17, House_54, ...) whose colliders sat inside the relocated Motel /
+            // Hardware footprints (the old House_17 trapped the player spawn). The plan fills the blocks now.
+            "House_District",
             // old puddles + street lamp sockets
             "Wet_Puddles",
             "Ashford_Lighting/StreetLamps"

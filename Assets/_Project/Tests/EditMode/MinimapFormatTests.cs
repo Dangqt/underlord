@@ -1371,13 +1371,19 @@ namespace Underlord.Core.Tests
                 }
             }
             Assert.AreEqual(1, water, "the bay is one water block");
-            Assert.IsTrue(road + alley == plan.streets.Count, "one road/alley block per StreetSpec (" + (road + alley) + " vs " + plan.streets.Count + ")");
+            // 34 StreetSpecs + the relocated alley-still block (KindAlley, 32..36 x 42..58)
+            Assert.IsTrue(road + alley == plan.streets.Count + 1, "one road/alley block per StreetSpec + relocated alley still (" + (road + alley) + " vs " + (plan.streets.Count + 1) + ")");
             Assert.IsTrue(road >= 25, "roads present (" + road + ")");
-            Assert.IsTrue(alley >= 4, "alley-kind streets painted as alleys (" + alley + ")");
+            Assert.IsTrue(alley >= 5, "alley-kind streets + relocated alley still painted as alleys (" + alley + ")");
             Assert.IsTrue(sidewalk >= plan.streets.Count * 2, "2 m sidewalk strips each side of every street");
-            Assert.AreEqual(7, kiosk, "7 scheme lots -> 7 kiosk blocks");
-            Assert.AreEqual(plan.buildings.Count, building, "one building block per TownBuildingLot");
-            Assert.AreEqual(126, building, "126 filler buildings on seed 1234");
+            // 7 scheme lots + 7 relocated kiosk blocks (diner-gap PackShop, vape, chop, kitchen, press, warehouse, shroom)
+            Assert.AreEqual(14, kiosk, "7 scheme lots + 7 relocated kiosk blocks");
+            // 126 plan buildings + 5 relocated authored buildings (Spur, Hardware, Motel, Grow room, Car Wash)
+            Assert.AreEqual(plan.buildings.Count + 5, building, "one building block per TownBuildingLot + 5 relocated authored buildings");
+            Assert.AreEqual(131, building, "126 filler buildings + 5 relocated on seed 1234");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 8f) < 0.001f && Math.Abs(b.X1 - 32f) < 0.001f && Math.Abs(b.Z0 - 38f) < 0.001f && Math.Abs(b.Z1 - 58f) < 0.001f), "relocated Rusty Spur footprint on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 62f) < 0.001f && Math.Abs(b.X1 - 102f) < 0.001f && Math.Abs(b.Z0 - 5f) < 0.001f && Math.Abs(b.Z1 - 11f) < 0.001f), "relocated Motel footprint on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 8f) < 0.001f && Math.Abs(b.X1 - 36f) < 0.001f && Math.Abs(b.Z0 - 8f) < 0.001f && Math.Abs(b.Z1 - 22f) < 0.001f), "relocated Car Wash footprint on the map");
             Assert.IsTrue(lot >= 1, "pier -> lot block");
             // old town geometry is still in there
             Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST W" && Math.Abs(b.Z0 - 24f) < 0.001f && Math.Abs(b.Z1 - 36f) < 0.001f), "Main St West road block");

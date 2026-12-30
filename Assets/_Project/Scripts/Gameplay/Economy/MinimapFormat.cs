@@ -444,6 +444,10 @@ namespace Underlord.UI
                 MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, lot.rect.minX, lot.rect.minZ, lot.rect.maxX, lot.rect.maxZ, "");
             }
 
+            // ---- relocated authored base-town landmarks (BaseTownRework): real building footprints on the map
+            //      (added before the plan buildings so buildings still paint last, on top of courts/walks) ----
+            AddReworkBlocks(l);
+
             // ---- buildings -> KindBuilding ----
             for (int i = 0; i < g.buildings.Count; i++)
             {
@@ -471,6 +475,37 @@ namespace Underlord.UI
                     p.rect.CenterX, p.rect.CenterZ, false, MinimapFormat.CatRetail));
             }
             return l;
+        }
+
+        /// <summary>
+        /// Footprints of the authored buildings that BaseTownRework relocates into the five reserved rework
+        /// sites (translation-only: new = old + (dx, dz)). Kept in sync with BaseTownRework's cluster deltas.
+        /// </summary>
+        private static void AddReworkBlocks(MinimapLayout l)
+        {
+            // Non-building parts first (court, walkway, alley, kiosk shells) so every KindBuilding block is
+            // painted last, after all courts / walks / kiosks of the reworked core.
+            // alley still (+2, +36): 32..36 x 42..58
+            MinimapFormat.AddBlock(l, MinimapFormat.KindAlley, 32f, 42f, 36f, 58f, "");
+            // motel + grow room (+58, -45): court 62..102 z -7..2.4, walkway 2.4..5
+            MinimapFormat.AddBlock(l, MinimapFormat.KindLot, 62f, -7f, 102f, 2.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindSidewalk, 62f, 2.4f, 102f, 5f, "");
+            // kiosks: diner gap / PackShop 60..64 x 51..57.4; strip (-51, 0) vape 40.2..44.2, chop 44.4..48.8,
+            // kitchen 49.2..53.8, press 54.2..59, warehouse 59.4..64 (z 15..21.4); shroom 70.4..75.6 x 72..77.2
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 60f, 51f, 64f, 57.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 40.2f, 15.4f, 44.2f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 44.4f, 15f, 48.8f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 49.2f, 15f, 53.8f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 54.2f, 15f, 59f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 59.4f, 15f, 64f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 70.4f, 72f, 75.6f, 77.2f, "");
+            // buildings: Rusty Spur 8..32 x 38..58, Hardware 36..60 x 42..58 (row_a +2, +38), Motel rooms
+            // 62..102 x 5..11, Grow room 102.7..105.9 x 8..12.6 (motel +58, -45), Car Wash 8..36 x 8..22 (-54, 0)
+            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 8f, 38f, 32f, 58f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 36f, 42f, 60f, 58f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 62f, 5f, 102f, 11f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 102.7f, 8f, 105.9f, 12.6f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 8f, 8f, 36f, 22f, "");
         }
 
         private static void AddPlaceBlock(MinimapLayout l, TownPlaceSpec p, string kind)

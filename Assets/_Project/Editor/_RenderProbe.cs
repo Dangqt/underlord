@@ -741,5 +741,62 @@ namespace Underlord.EditorTools
             cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();
             Debug.Log("[RenderProbe] rework: " + ok + "/" + names.Length + " views into " + outDir);
         }
+
+        // ---- Rework diagnostics: apply BaseTownRework + GrandTownBuilder in edit mode and report colliders around key anchors.
+        public static void ReworkDiag()
+        {
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
+            Underlord.Gameplay.BaseTownRework rework = new GameObject("Probe_BaseTownRework").AddComponent<Underlord.Gameplay.BaseTownRework>();
+            rework.Apply();
+            Underlord.Gameplay.GrandTownBuilder builder = new GameObject("Probe_GrandTownBuilder").AddComponent<Underlord.Gameplay.GrandTownBuilder>();
+            System.Reflection.MethodInfo build = typeof(Underlord.Gameplay.GrandTownBuilder).GetMethod("Build",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (build != null) build.Invoke(builder, null);
+            Physics.SyncTransforms();
+            string[] anchors = { "RuntimeRoot/Player", "Ashford_Anchors/Motel_Spawn", "Ashford_Anchors/Motel_Bed", "Ashford_Anchors/Hardware_Counter", "Ashford_Anchors/Spur_SaleCounter", "Ashford_Anchors/Alley_Still", "RuntimeRoot/Interactables/HardwareCounter", "RuntimeRoot/Interactables/Still_Interactable", "RuntimeRoot/Interactables/SalePoint" };
+            for (int i = 0; i < anchors.Length; i++)
+            {
+                GameObject go = GameObject.Find(anchors[i]);
+                if (go == null) { Debug.Log("[ReworkDiag] MISSING " + anchors[i]); continue; }
+                Vector3 p = go.transform.position;
+                Collider[] hits = Physics.OverlapSphere(p + Vector3.up * 0.9f, 0.35f, ~0, QueryTriggerInteraction.Ignore);
+                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                for (int k = 0; k < hits.Length; k++)
+                {
+                    if (hits[k] == null || hits[k].gameObject == go) continue;
+                    bool isPlayer = hits[k].transform.root != null && hits[k].transform.root.name == "Player";
+                    if (isPlayer) continue;
+                    sb.Append(hits[k].name).Append(" [").Append(PathOf(hits[k].transform)).Append("] ");
+                }
+                RaycastHit hit;
+                bool ground = Physics.Raycast(p + Vector3.up * 0.5f, Vector3.down, out hit, 4f, ~0, QueryTriggerInteraction.Ignore);
+                Debug.Log("[ReworkDiag] " + anchors[i] + " pos=" + p.ToString("F2") + " nearColliders(" + hits.Length + "): " + sb.ToString() + " ground=" + (ground ? (hit.collider.name + "@" + hit.point.y.ToString("F2")) : "NONE"));
+            }
+            // residual active colliders inside the dissolved old block that are NOT plan/rework/new-build objects
+            Collider[] all = UnityEngine.Object.FindObjectsByType<Collider>(FindObjectsSortMode.None);
+            int residual = 0;
+            for (int i = 0; i < all.Length; i++)
+            {
+                Collider c = all[i];
+                if (c == null || !c.gameObject.activeInHierarchy) continue;
+                Vector3 p = c.bounds.center;
+                if (p.x < 0f || p.x > 120f || p.z < 0f || p.z > 60f) continue;
+                string path = PathOf(c.transform);
+                if (path.StartsWith("GrandTown_Geometry/", StringComparison.Ordinal) || path.StartsWith("Probe_", StringComparison.Ordinal)) continue;
+                residual++;
+                if (residual <= 40) Debug.Log("[ReworkDiag] oldblock-collider: " + c.name + " [" + path + "] c=" + c.bounds.center.ToString("F1"));
+            }
+            Debug.Log("[ReworkDiag] residual active colliders inside old block rect (excluding GrandTown_Geometry): " + residual);
+        }
+
+        private static string PathOf(Transform t)
+        {
+            string s = t.name;
+            Transform p = t.parent;
+            int guard = 0;
+            while (p != null && guard++ < 8) { s = p.name + "/" + s; p = p.parent; }
+            return s;
+        }
+
     }
 }
