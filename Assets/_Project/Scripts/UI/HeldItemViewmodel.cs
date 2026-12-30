@@ -73,6 +73,11 @@ namespace Underlord.UI
         private float _walkClock;
         private float _walkBlend;
 
+        /// <summary>Live consumption animation progress (0..1) driven by ConsumableProductUse while holding LMB.</summary>
+        public static float ConsumeProgress01;
+        /// <summary>Animation gesture style: "drink" | "puff" | "rip" | "pop".</summary>
+        public static string ConsumeStyle = "";
+
         /// <summary>True while a held item 3D model is currently visible in the player's hand.</summary>
         public bool IsShowing { get { return _isShowing; } }
 
@@ -366,8 +371,38 @@ namespace Underlord.UI
                 }
             }
 
-            _motionPivot.localPosition = new Vector3(swayX, dropY + swayY, 0f);
-            _motionPivot.localRotation = Quaternion.Euler(equipPitch, 0f, swayRoll);
+            Vector3 consumePos = Vector3.zero;
+            Vector3 consumeRot = Vector3.zero;
+            float cp = Mathf.Clamp01(ConsumeProgress01);
+            if (cp > 0.001f)
+            {
+                float lift = Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, cp * 2.2f));
+                float pulse = Mathf.Sin(cp * Mathf.PI * 6f);
+                if (ConsumeStyle == "drink")
+                {
+                    consumePos = new Vector3(-0.17f * lift, 0.14f * lift + pulse * 0.012f * lift, -0.15f * lift);
+                    consumeRot = new Vector3(-62f * lift + pulse * 6f * lift, 10f * lift, 28f * lift);
+                }
+                else if (ConsumeStyle == "puff")
+                {
+                    consumePos = new Vector3(-0.16f * lift, 0.11f * lift, -0.17f * lift);
+                    consumeRot = new Vector3(-22f * lift, -18f * lift, 18f * lift + pulse * 3f * lift);
+                }
+                else if (ConsumeStyle == "rip")
+                {
+                    float shake = Mathf.Sin(cp * Mathf.PI * 14f) * 0.018f * lift;
+                    consumePos = new Vector3(-0.22f * lift + shake, 0.06f * lift, -0.08f * lift);
+                    consumeRot = new Vector3(12f * lift, -12f * lift, shake * 420f);
+                }
+                else
+                {
+                    consumePos = new Vector3(-0.14f * lift, 0.10f * lift + pulse * 0.015f * lift, -0.12f * lift);
+                    consumeRot = new Vector3(-30f * lift, -14f * lift, 16f * lift);
+                }
+            }
+
+            _motionPivot.localPosition = new Vector3(swayX, dropY + swayY, 0f) + consumePos;
+            _motionPivot.localRotation = Quaternion.Euler(equipPitch + consumeRot.x, consumeRot.y, swayRoll + consumeRot.z);
         }
 
         // ------------------------------------------------------------------ product model factory
