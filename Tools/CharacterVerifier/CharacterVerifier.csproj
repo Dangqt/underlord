@@ -23,6 +23,8 @@
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterRecipe.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterNames.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterPresets.cs" />
+    <!-- Family colour stories + design details + manifest palette parser for the 36 Char_* models. -->
+    <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterFamilyStyle.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterRecipeGenerator.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterKit.cs" />
     <Compile Include="../../Assets/_Project/Scripts/Gameplay/Characters/CharacterMeshBuilder.cs" />

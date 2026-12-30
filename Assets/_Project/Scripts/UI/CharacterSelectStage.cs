@@ -496,6 +496,7 @@ namespace Underlord.UI
             {
                 CharacterRecipe recipe = CharacterPresets.CustomerDefault();
                 recipe.ModelKey = key;
+                CharacterFamilyStyle.ApplyToRecipe(recipe, key);
                 recipe.DisplayName = "";
                 Transform parent = _rig != null ? _rig.transform : null;
                 model = CharacterAssembler.Spawn(recipe, parent, new Vector3(0f, RigY, 0f), InitialYaw);

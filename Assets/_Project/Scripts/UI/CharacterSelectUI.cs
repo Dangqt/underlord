@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Underlord.Core;
 using Underlord.Core.Minigames;
+using Underlord.Gameplay.Characters;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
@@ -637,16 +638,17 @@ namespace Underlord.UI
                 SetText(sub, CharacterSelectFormat.FamilyTabLine(familyId, count));
                 sub.color = on ? Cream : Muted;
             }
+            Color accentColor = FamilyAccent(familyId);
             Image accent = Get(columnAccents, c);
-            if (accent != null) accent.color = new Color(Amber.r, Amber.g, Amber.b, on ? 1f : 0f);
+            if (accent != null) accent.color = new Color(accentColor.r, accentColor.g, accentColor.b, on ? 1f : 0f);
             Text countText = Get(columnCounts, c);
             if (countText != null)
             {
                 SetText(countText, count.ToString());
-                countText.color = on ? Amber : Muted;
+                countText.color = on ? accentColor : Muted;
             }
             Image emblem = Get(columnEmblems, c);
-            if (emblem != null) emblem.color = on ? Amber : new Color(Muted.r, Muted.g, Muted.b, active ? 0.6f : 0.25f);
+            if (emblem != null) emblem.color = on ? accentColor : new Color(Muted.r, Muted.g, Muted.b, active ? 0.6f : 0.25f);
             Image dot = Get(columnEmblemDots, c);
             if (dot != null) dot.color = new Color(Ink.r, Ink.g, Ink.b, on ? 1f : 0.35f);
             Image tabImg = Get(columnTabImages, c);
@@ -684,11 +686,20 @@ namespace Underlord.UI
             SetText(heroFallbackName, has ? selected.name : "");
         }
 
+        /// <summary>Family signature accent colour (CharacterFamilyStyle.AccentHex), amber #FFD27A when empty/unknown.</summary>
+        private static Color FamilyAccent(string familyId)
+        {
+            string hex = CharacterFamilyStyle.AccentHex(familyId);
+            if (!CharacterPalette.IsHex(hex)) return Amber;
+            return CharacterPalette.ToColor(hex);
+        }
+
         private void WriteFamilyCard(string familyId)
         {
             if (!_runtimeLayout) return;
             SetText(familyCardName, CharacterSelectFormat.FamilyName(familyId));
             SetText(familyCardScheme, CharacterSelectFormat.FamilySchemeCaption(familyId));
+            if (familyCardScheme != null) familyCardScheme.color = FamilyAccent(familyId);
             SetText(familyCardMotto, CharacterSelectFormat.FamilyMotto(familyId));
         }
 

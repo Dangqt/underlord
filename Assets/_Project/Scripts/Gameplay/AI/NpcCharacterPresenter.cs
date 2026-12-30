@@ -260,6 +260,7 @@ namespace Underlord.Gameplay
             if (key.Length == 0) return null;
             CharacterRecipe recipe = CharacterPresets.CustomerDefault();
             recipe.ModelKey = key;
+            CharacterFamilyStyle.ApplyToRecipe(recipe, key);
             string trimmed = displayName != null ? displayName.Trim() : string.Empty;
             if (trimmed.Length > 0) recipe.DisplayName = trimmed;
             if (heightMeters > 0f)
