@@ -64,18 +64,70 @@ namespace Underlord.UI
         /// <summary>Detail-panel button label that closes the map ([Esc]).</summary>
         public const string CloseButtonLabel = "[Esc] Close";
 
-        /// <summary>Compact corridor node card width in pixels (WorldMapController.NodeWidth matches).</summary>
+        /// <summary>Legacy compact corridor node card width (kept for existing callers/tests; the redesigned [M] map uses CardWidth = 244).</summary>
         public const float CompactNodeWidth = 220f;
-        /// <summary>Compact corridor node card height in pixels (WorldMapController.NodeHeight matches).</summary>
+        /// <summary>Legacy compact corridor node card height (kept for existing callers/tests; the redesigned [M] map uses CardHeight = 80).</summary>
         public const float CompactNodeHeight = 56f;
+        /// <summary>World-corridor node card width in pixels (WorldMapController.NodeWidth matches).</summary>
+        public const float CardWidth = 244f;
+        /// <summary>World-corridor node card height in pixels (WorldMapController.NodeHeight matches).</summary>
+        public const float CardHeight = 80f;
+        /// <summary>Node name row character budget (16 px bold in a NodeWidth-48 = 196 px row, x=40..236).</summary>
+        public const int CardNameMaxChars = 21;
+        /// <summary>Node state row character budget (12 px in the same 196 px row; longest real string "Locked - unlocks at Lv 8" = 24).</summary>
+        public const int CardStateMaxChars = 28;
+        /// <summary>Node detail row character budget (11 px in the same 196 px row; "Tier 8 · 12/12 sites" = 20).</summary>
+        public const int CardDetailMaxChars = 30;
         /// <summary>Minimum clear gap kept between two node cards by LayoutNodes (pixels).</summary>
         public const float NodeLayoutGap = 8f;
         /// <summary>Upper bound on pairwise relaxation passes in LayoutNodes (deterministic, bounded).</summary>
         public const int NodeLayoutIterations = 256;
         /// <summary>Ring-search step (pixels) of the LayoutNodes repair pass.</summary>
         public const float NodeLayoutRepairStep = 4f;
-        /// <summary>Character budget per detail-panel line (WorldMapController.SetDetailText runs every line through TruncateLines with this).</summary>
-        public const int DetailLineMaxChars = 72;
+        /// <summary>
+        /// Character budget per detail-panel line (WorldMapController.SetDetailText runs every line
+        /// through TruncateLines with this). 120 covers the longest real BuildDetail line — the
+        /// New York trait row ("Character: The Big Apple — The biggest stage and the hungriest
+        /// Commission — everything costs more here.", 103 chars) — and still fits one unwrapped
+        /// line in the 1380 px detail body at 15 px (120 * ~9 px worst case = 1080 px).
+        /// </summary>
+        public const int DetailLineMaxChars = 120;
+        /// <summary>Whole detail-body character budget (5 lines of DetailLineMaxChars + 4 newlines = 604, with headroom).</summary>
+        public const int DetailBodyMaxChars = 640;
+
+        // ---- detail banner geometry (MAP_DetailPanel / MAP_Nodes insets inside the 1500x940 MAP_Frame)
+        /// <summary>MAP_DetailPanel bottom inset inside MAP_Frame (px).</summary>
+        public const float DetailPanelBottomInset = 48f;
+        /// <summary>MAP_DetailPanel top inset inside MAP_Frame (px).</summary>
+        public const float DetailPanelTopInset = 202f;
+        /// <summary>MAP_DetailPanel height (px): 202 - 48 = 154.</summary>
+        public const float DetailPanelHeight = DetailPanelTopInset - DetailPanelBottomInset;
+        /// <summary>MAP_Nodes bottom inset: keeps every card clear of the detail banner (10 px gap above its top edge).</summary>
+        public const float MapAreaBottomInset = 212f;
+        /// <summary>Prefab MAP_Frame width (px) — the frame MAP_Nodes stretches inside.</summary>
+        public const float MapFrameWidth = 1500f;
+        /// <summary>Prefab MAP_Frame height (px).</summary>
+        public const float MapFrameHeight = 940f;
+        /// <summary>Prefab MAP_Nodes side inset inside MAP_Frame (left = right = 40 px).</summary>
+        public const float MapAreaSideInset = 40f;
+        /// <summary>Prefab MAP_Nodes top inset inside MAP_Frame (px).</summary>
+        public const float MapAreaTopInset = 96f;
+
+        // ---- route distance pill / "YOU ARE HERE" callout geometry
+        /// <summary>Route distance pill width (px).</summary>
+        public const float LinkLabelWidth = 72f;
+        /// <summary>Route distance pill height (px).</summary>
+        public const float LinkLabelHeight = 18f;
+        /// <summary>Minimum clear stretch between two cards before a distance pill is shown (pill width + 12 px).</summary>
+        public const float LinkLabelMinClearStretch = 84f;
+        /// <summary>Kilometres shown per layout pixel on route distance pills.</summary>
+        public const float KmPerPixel = 0.42f;
+        /// <summary>"YOU ARE HERE" callout width (px).</summary>
+        public const float YouAreHereWidth = 104f;
+        /// <summary>"YOU ARE HERE" callout height (px).</summary>
+        public const float YouAreHereHeight = 20f;
+        /// <summary>Clear gap (px) between the current-city card edge and the callout pill.</summary>
+        public const float YouAreHereGap = 4f;
 
         private const float LayoutEps = 0.001f;
         private const char EllipsisChar = '\u2026';
@@ -251,6 +303,68 @@ namespace Underlord.UI
             return string.Join("\n", lines.ToArray());
         }
 
+        // ------------------------------------------------------------------ node card rows / detail body
+
+        /// <summary>
+        /// Node card state row: "You are here" (current city) / "Travel ready" (unlocked, not
+        /// current) / "Locked - unlocks at Lv N" (N clamped to at least 1). Short enough for the
+        /// 196 px state row at 12 px (longest: 24 chars).
+        /// </summary>
+        public static string NodeStateText(bool isCurrent, bool unlocked, int unlockLevel)
+        {
+            if (isCurrent) return CurrentLabel;
+            if (unlocked) return "Travel ready";
+            return "Locked - unlocks at Lv " + I(unlockLevel < 1 ? 1 : unlockLevel);
+        }
+
+        /// <summary>Node card third row: "Tier N · o/t sites" (tier clamped to at least 1, sites clamped like SiteCountTag).</summary>
+        public static string NodeDetailText(int tier, int ownedSites, int totalSites)
+        {
+            return "Tier " + I(tier < 1 ? 1 : tier) + Sep + SiteCountTag(ownedSites, totalSites) + " sites";
+        }
+
+        /// <summary>
+        /// Shortens a node-card row to at most maxChars characters: text already within budget is
+        /// returned unchanged; longer text is cut with Truncate (trailing "…" counts toward the
+        /// budget). Null/empty text or maxChars &lt;= 0 returns "". Never throws.
+        /// </summary>
+        public static string FitCardText(string text, int maxChars)
+        {
+            if (string.IsNullOrEmpty(text) || maxChars <= 0) return "";
+            return text.Length <= maxChars ? text : Truncate(text, maxChars);
+        }
+
+        /// <summary>
+        /// Five-row detail-panel body (one fact per line, never wrapped over each other):
+        ///   row1 title + "  -  " + state        ("Ashford · T1  -  You are here")
+        ///   row2 sites + "   |   " + heat      ("Sites: 1/5 owned   |   Heat 20 · Wanted")
+        ///   row3 trait row                      ("Character: Home Turf — ...", "No trait recorded.")
+        ///   row4 districts row (dropped when empty)
+        ///   row5 refusal line when non-empty, else action line (dropped when both empty)
+        /// Empty parts are dropped; a row with both parts empty is skipped.
+        /// </summary>
+        public static string DetailPanelBody(string titleLine, string stateLine, string sitesLine, string heatLine,
+            string traitLine, string districtsLine, string actionLine, string refusalLine)
+        {
+            List<string> lines = new List<string>();
+            string title = Clean(titleLine);
+            string state = Clean(stateLine);
+            string row1 = title.Length == 0 ? state : (state.Length == 0 ? title : title + "  -  " + state);
+            if (row1.Length > 0) lines.Add(row1);
+            string sites = Clean(sitesLine);
+            string heat = Clean(heatLine);
+            string row2 = sites.Length == 0 ? heat : (heat.Length == 0 ? sites : sites + "   |   " + heat);
+            if (row2.Length > 0) lines.Add(row2);
+            string trait = Clean(traitLine);
+            if (trait.Length > 0) lines.Add(trait);
+            string districts = Clean(districtsLine);
+            if (districts.Length > 0) lines.Add(districts);
+            string last = Clean(refusalLine);
+            if (last.Length == 0) last = Clean(actionLine);
+            if (last.Length > 0) lines.Add(last);
+            return string.Join("\n", lines.ToArray());
+        }
+
         // ------------------------------------------------------------------ corridor layout
 
         /// <summary>
@@ -344,6 +458,56 @@ namespace Underlord.UI
                 }
             }
             return segments;
+        }
+
+        // ------------------------------------------------------------------ route pill / callout geometry
+
+        /// <summary>
+        /// Clear stretch (px) of a corridor segment between the two card edges along the segment
+        /// direction: length - 2 * half-extent of a nodeW x nodeH card along the segment ray.
+        /// Non-finite / negative length counts as 0; NaN angle counts as 0 degrees.
+        /// </summary>
+        public static float ClearStretch(CorridorSegment s, float nodeW, float nodeH)
+        {
+            if (float.IsNaN(s.length) || float.IsInfinity(s.length) || s.length <= 0f) return 0f;
+            double rad = (float.IsNaN(s.angleDeg) || float.IsInfinity(s.angleDeg) ? 0f : s.angleDeg) * (Math.PI / 180.0);
+            float c = (float)Math.Abs(Math.Cos(rad));
+            float sn = (float)Math.Abs(Math.Sin(rad));
+            float halfX = c > 0.001f ? SanitizeSize(nodeW) * 0.5f / c : float.MaxValue;
+            float halfY = sn > 0.001f ? SanitizeSize(nodeH) * 0.5f / sn : float.MaxValue;
+            float half = Math.Min(halfX, halfY);
+            float clear = s.length - 2f * half;
+            return clear > 0f ? clear : 0f;
+        }
+
+        /// <summary>True when the clear stretch between the two cards is at least LinkLabelMinClearStretch (84 px) — the distance pill fits without touching either card.</summary>
+        public static bool LinkLabelVisible(CorridorSegment s, float nodeW, float nodeH)
+        {
+            return ClearStretch(s, nodeW, nodeH) >= LinkLabelMinClearStretch;
+        }
+
+        /// <summary>Rounded distance shown on a route pill: nearest 5 km (min 5) = max(5, round(length * KmPerPixel / 5) * 5).</summary>
+        public static int LinkDistanceKm(float lengthPx)
+        {
+            if (float.IsNaN(lengthPx) || float.IsInfinity(lengthPx) || lengthPx <= 0f) return 5;
+            int km = (int)Math.Round(lengthPx * KmPerPixel / 5.0) * 5;
+            return km < 5 ? 5 : km;
+        }
+
+        /// <summary>
+        /// Vertical centre (centre-origin, same space as the laid-out node points) of the
+        /// "YOU ARE HERE" callout for a card at nodeY: 4 px above the card top, or 4 px below the
+        /// card bottom when the pill would clip the top of the map area (area height areaH).
+        /// </summary>
+        public static float YouAreHereCenterY(float nodeY, float nodeH, float areaH)
+        {
+            float halfNodeH = SanitizeSize(nodeH) * 0.5f;
+            float halfAreaH = SanitizeSize(areaH) * 0.5f;
+            float aboveCenter = nodeY + halfNodeH + YouAreHereGap + YouAreHereHeight * 0.5f;
+            float aboveTop = aboveCenter + YouAreHereHeight * 0.5f;
+            if (aboveTop + 2f > halfAreaH)
+                return nodeY - halfNodeH - YouAreHereGap - YouAreHereHeight * 0.5f;
+            return aboveCenter;
         }
 
         // ------------------------------------------------------------------ node layout (collision-free)

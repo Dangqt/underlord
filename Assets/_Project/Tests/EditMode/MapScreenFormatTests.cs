@@ -669,6 +669,239 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("No rows", MapScreenFormat.WindowReadout(0, 0, 20));
             Assert.AreEqual("No rows", MapScreenFormat.WindowReadout(10, 0, 0));
         }
+
+        // ------------------------------------------------------------------ [M] map redesign: 244x80 cards, 154 px detail, route pills, callout
+
+        // Real 8-city catalog mapPosition values (CoreDataSeeder: ashford, city_b, millport,
+        // st_jude, timberline, cedar_crest, caldera, new_york), origin bottom-left 0..1.
+        private static readonly float[] RealMapX = { 0.22f, 0.58f, 0.74f, 0.86f, 0.62f, 0.40f, 0.20f, 0.92f };
+        private static readonly float[] RealMapY = { 0.62f, 0.40f, 0.60f, 0.78f, 0.88f, 0.84f, 0.34f, 0.22f };
+
+        private static readonly string[] RealCityNames =
+        {
+            "Ashford", "Red Mesa", "Millport", "St. Jude Parish",
+            "Timberline", "Cedar Crest", "Caldera City", "New York"
+        };
+
+        private static List<MapScreenPoint> RealCatalogRaw(float areaW, float areaH, float padding)
+        {
+            List<MapScreenPoint> raw = new List<MapScreenPoint>();
+            for (int i = 0; i < RealMapX.Length; i++)
+                raw.Add(MapScreenFormat.NodePosition(RealMapX[i], RealMapY[i], areaW, areaH, padding));
+            return raw;
+        }
+
+        private static void AssertCardGaps(List<MapScreenPoint> pts, float nodeW, float nodeH)
+        {
+            float needX = nodeW + MapScreenFormat.NodeLayoutGap;
+            float needY = nodeH + MapScreenFormat.NodeLayoutGap;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                for (int j = i + 1; j < pts.Count; j++)
+                {
+                    bool apart = MathAbs(pts[i].x - pts[j].x) >= needX - 0.01f || MathAbs(pts[i].y - pts[j].y) >= needY - 0.01f;
+                    Assert.IsTrue(apart, "cards " + i + "/" + j + " closer than card + gap at " + nodeW + "x" + nodeH);
+                }
+            }
+        }
+
+        [Test]
+        public void LayoutNodes_RealCatalog244x80_RealAreaZeroOverlapEveryAnchor()
+        {
+            // Prefab MAP_Frame 1500x940, MAP_Nodes side insets 40 / top inset 96 (prefab offsets)
+            // and the controller's 212 px bottom inset above MAP_DetailPanel:
+            //   width  = 1500 - 40 - 40            = 1420
+            //   height = 940 - 96 - 212            = 632
+            Assert.AreEqual(1500f, MapScreenFormat.MapFrameWidth, 0.001f);
+            Assert.AreEqual(940f, MapScreenFormat.MapFrameHeight, 0.001f);
+            Assert.AreEqual(40f, MapScreenFormat.MapAreaSideInset, 0.001f);
+            Assert.AreEqual(96f, MapScreenFormat.MapAreaTopInset, 0.001f);
+            Assert.AreEqual(212f, MapScreenFormat.MapAreaBottomInset, 0.001f);
+            Assert.AreEqual(244f, MapScreenFormat.CardWidth, 0.001f);
+            Assert.AreEqual(80f, MapScreenFormat.CardHeight, 0.001f);
+            Assert.IsTrue(MapScreenFormat.MapAreaBottomInset > MapScreenFormat.DetailPanelTopInset,
+                "MAP_Nodes bottom inset leaves a clear gap above the detail panel");
+            Assert.AreEqual(48f, MapScreenFormat.DetailPanelBottomInset, 0.001f);
+            Assert.AreEqual(202f, MapScreenFormat.DetailPanelTopInset, 0.001f);
+            Assert.AreEqual(154f, MapScreenFormat.DetailPanelHeight, 0.001f);
+
+            float areaW = MapScreenFormat.MapFrameWidth - 2f * MapScreenFormat.MapAreaSideInset;
+            float areaH = MapScreenFormat.MapFrameHeight - MapScreenFormat.MapAreaTopInset - MapScreenFormat.MapAreaBottomInset;
+            Assert.AreEqual(1420f, areaW, 0.001f);
+            Assert.AreEqual(632f, areaH, 0.001f);
+
+            List<MapScreenPoint> raw = RealCatalogRaw(areaW, areaH, 72f);
+            Assert.AreEqual(8, raw.Count);
+            float boundX = areaW * 0.5f - 72f - MapScreenFormat.CardWidth * 0.5f;   // 516
+            float boundY = areaH * 0.5f - 72f - MapScreenFormat.CardHeight * 0.5f;  // 204
+            Assert.AreEqual(516f, boundX, 0.001f);
+            Assert.AreEqual(204f, boundY, 0.001f);
+
+            for (int anchor = -1; anchor < raw.Count; anchor++)
+            {
+                List<MapScreenPoint> laid = MapScreenFormat.LayoutNodes(raw, MapScreenFormat.CardWidth, MapScreenFormat.CardHeight,
+                    areaW, areaH, 72f, MapScreenFormat.NodeLayoutGap, anchor);
+                Assert.AreEqual(8, laid.Count);
+                AssertNoPairwiseOverlap(laid, MapScreenFormat.CardWidth, MapScreenFormat.CardHeight);
+                AssertCardGaps(laid, MapScreenFormat.CardWidth, MapScreenFormat.CardHeight);
+                AssertInsidePadded(laid, MapScreenFormat.CardWidth, MapScreenFormat.CardHeight, areaW, areaH, 72f);
+                if (anchor >= 0)
+                {
+                    float ex = raw[anchor].x < -boundX ? -boundX : (raw[anchor].x > boundX ? boundX : raw[anchor].x);
+                    float ey = raw[anchor].y < -boundY ? -boundY : (raw[anchor].y > boundY ? boundY : raw[anchor].y);
+                    Assert.AreEqual(ex, laid[anchor].x, 0.001f, "anchor " + anchor + " x must stay put");
+                    Assert.AreEqual(ey, laid[anchor].y, 0.001f, "anchor " + anchor + " y must stay put");
+                }
+            }
+
+            // Runtime-built fallback area (MAP_Nodes built at 1800x760 when no prefab is assigned) also resolves.
+            List<MapScreenPoint> fallbackRaw = RealCatalogRaw(1800f, 760f, 72f);
+            List<MapScreenPoint> fallback = MapScreenFormat.LayoutNodes(fallbackRaw, MapScreenFormat.CardWidth, MapScreenFormat.CardHeight,
+                1800f, 760f, 72f, MapScreenFormat.NodeLayoutGap, 0);
+            Assert.AreEqual(8, fallback.Count);
+            AssertNoPairwiseOverlap(fallback, MapScreenFormat.CardWidth, MapScreenFormat.CardHeight);
+            AssertCardGaps(fallback, MapScreenFormat.CardWidth, MapScreenFormat.CardHeight);
+            AssertInsidePadded(fallback, MapScreenFormat.CardWidth, MapScreenFormat.CardHeight, 1800f, 760f, 72f);
+        }
+
+        [Test]
+        public void CardRows_FitCardTextAndCopyBudgets()
+        {
+            Assert.AreEqual("", MapScreenFormat.FitCardText(null, 10));
+            Assert.AreEqual("", MapScreenFormat.FitCardText("", 10));
+            Assert.AreEqual("", MapScreenFormat.FitCardText("abc", 0));
+            Assert.AreEqual("", MapScreenFormat.FitCardText("abc", -4));
+            Assert.AreEqual("Ashford", MapScreenFormat.FitCardText("Ashford", 21));
+            Assert.AreEqual("\u2026", MapScreenFormat.FitCardText("ABCDEFGHIJ", 1));
+            string cut = MapScreenFormat.FitCardText("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 21);
+            Assert.AreEqual(21, cut.Length);
+            Assert.AreEqual('\u2026', cut[20]);
+
+            // Node card rows (16 bold / 12 / 11 in a NodeWidth - 48 = 196 px column at x = 40..236).
+            Assert.AreEqual(196f, MapScreenFormat.CardWidth - 48f, 0.001f);
+            Assert.AreEqual(21, MapScreenFormat.CardNameMaxChars);
+            Assert.AreEqual(28, MapScreenFormat.CardStateMaxChars);
+            Assert.AreEqual(30, MapScreenFormat.CardDetailMaxChars);
+            for (int i = 0; i < RealCityNames.Length; i++)
+            {
+                string selectedName = "> " + RealCityNames[i];
+                Assert.IsTrue(selectedName.Length <= MapScreenFormat.CardNameMaxChars, "name budget exceeded: " + selectedName);
+                Assert.AreEqual(selectedName, MapScreenFormat.FitCardText(selectedName, MapScreenFormat.CardNameMaxChars));
+            }
+
+            Assert.AreEqual("You are here", MapScreenFormat.NodeStateText(true, true, 1));
+            Assert.AreEqual("You are here", MapScreenFormat.NodeStateText(true, false, 3));
+            Assert.AreEqual("Travel ready", MapScreenFormat.NodeStateText(false, true, 4));
+            Assert.AreEqual("Locked - unlocks at Lv 8", MapScreenFormat.NodeStateText(false, false, 8));
+            Assert.AreEqual("Locked - unlocks at Lv 1", MapScreenFormat.NodeStateText(false, false, 0));
+            for (int lv = 1; lv <= 9; lv++)
+            {
+                string state = MapScreenFormat.NodeStateText(false, false, lv);
+                Assert.IsTrue(state.Length <= MapScreenFormat.CardStateMaxChars, "state budget exceeded: " + state);
+                Assert.AreEqual(state, MapScreenFormat.FitCardText(state, MapScreenFormat.CardStateMaxChars));
+            }
+
+            Assert.AreEqual("Tier 2 · 12/12 sites", MapScreenFormat.NodeDetailText(2, 12, 12));
+            Assert.AreEqual("Tier 1 · 0/0 sites", MapScreenFormat.NodeDetailText(0, 0, 0));
+            Assert.AreEqual("Tier 8 · 5/5 sites", MapScreenFormat.NodeDetailText(8, 9, 5));
+            string detail = MapScreenFormat.NodeDetailText(8, 12, 12);
+            Assert.IsTrue(detail.Length <= MapScreenFormat.CardDetailMaxChars, "detail row budget exceeded: " + detail);
+            Assert.AreEqual(detail, MapScreenFormat.FitCardText(detail, MapScreenFormat.CardDetailMaxChars));
+
+            // Vertical budget: rows at y -8 (h 22), -32 (h 18), -52 (h 18) end at -70 inside the 80 px card.
+            Assert.IsTrue(52f + 18f <= MapScreenFormat.CardHeight - 10f);
+
+            // Detail banner: 154 px tall holds 5 lines of 15 px text (~18 px line) + 20 px padding.
+            Assert.IsTrue(MapScreenFormat.DetailPanelHeight >= 5f * 18f + 20f, "detail panel must hold 5 lines + padding");
+        }
+
+        [Test]
+        public void DetailPanelBody_FiveRowsAndRealCopyFitsBudget()
+        {
+            string body = MapScreenFormat.DetailPanelBody(
+                "Red Mesa · T2", "Unlocked", "Sites: 1/5 owned", "Heat 20 · Wanted",
+                "Character: Boomtown — sale prices +15% · heat +15%", "Districts: Old Town · The Strip",
+                "[Enter] Travel", "");
+            string[] lines = body.Split('\n');
+            Assert.AreEqual(5, lines.Length);
+            Assert.AreEqual("Red Mesa · T2  -  Unlocked", lines[0]);
+            Assert.AreEqual("Sites: 1/5 owned   |   Heat 20 · Wanted", lines[1]);
+            Assert.AreEqual("Character: Boomtown — sale prices +15% · heat +15%", lines[2]);
+            Assert.AreEqual("Districts: Old Town · The Strip", lines[3]);
+            Assert.AreEqual("[Enter] Travel", lines[4]);
+
+            // Refusal wins over the action line; empty trait / districts rows are dropped.
+            string refused = MapScreenFormat.DetailPanelBody("Millport · T3", "Locked — unlocks at level 3", "Sites: 0/2 owned", "Heat 5",
+                "", "Districts: —", "[Enter] Travel", "Locked — unlocks at level 3");
+            string[] rLines = refused.Split('\n');
+            Assert.AreEqual(4, rLines.Length);
+            Assert.AreEqual("Millport · T3  -  Locked — unlocks at level 3", rLines[0]);
+            Assert.AreEqual("Locked — unlocks at level 3", rLines[3]);
+            Assert.AreEqual("", MapScreenFormat.DetailPanelBody("", "", " ", null, null, null, null, null));
+
+            // Longest real BuildDetail line: New York trait row = 103 chars (fits DetailLineMaxChars = 120).
+            string nyTrait = MapScreenFormat.TraitLine("The Big Apple",
+                "The biggest stage and the hungriest Commission — everything costs more here.");
+            Assert.AreEqual(103, nyTrait.Length);
+            Assert.IsTrue(nyTrait.Length <= MapScreenFormat.DetailLineMaxChars, "longest real trait must fit one line");
+            Assert.AreEqual(nyTrait, MapScreenFormat.TruncateLines(nyTrait, MapScreenFormat.DetailLineMaxChars));
+            // Longest real districts line: New York "Districts: Midtown · Penthouse Row · Harbor Yard · Subway Row" = 61 chars.
+            string nyDistricts = MapScreenFormat.DistrictsLine(new List<string> { "Midtown", "Penthouse Row", "Harbor Yard", "Subway Row" });
+            Assert.AreEqual(61, nyDistricts.Length);
+            Assert.IsTrue(nyDistricts.Length <= MapScreenFormat.DetailLineMaxChars);
+            // Worst-case row 2 (two-digit site counts + heat + dead-or-alive) also fits.
+            string worstRow2 = MapScreenFormat.SitesLine(12, 12) + "   |   " + MapScreenFormat.HeatLine(120, MapScreenFormat.WantedLabel(true, true));
+            Assert.IsTrue(worstRow2.Length <= MapScreenFormat.DetailLineMaxChars, "row 2 budget exceeded: " + worstRow2.Length);
+            // Five budgeted lines + four newlines fit the whole-body budget.
+            Assert.IsTrue(5 * MapScreenFormat.DetailLineMaxChars + 4 <= MapScreenFormat.DetailBodyMaxChars);
+            // Trait row still passes the pre-existing budget example untouched.
+            string trait = "Character: Boomtown — sale prices +15% · tribute +10% · heat +15%";
+            Assert.AreEqual(trait, MapScreenFormat.TruncateLines(trait, MapScreenFormat.DetailLineMaxChars));
+            Assert.IsTrue(MapScreenFormat.DetailLineMaxChars >= 103, "DetailLineMaxChars must cover the 103-char NY trait");
+        }
+
+        [Test]
+        public void RoutePills_AndYouAreHereCalloutGeometry()
+        {
+            CorridorSegment h;
+            h.fromIndex = 0; h.toIndex = 1; h.fromX = 0f; h.fromY = 0f; h.toX = 400f; h.toY = 0f;
+            h.midX = 200f; h.midY = 0f; h.length = 400f; h.angleDeg = 0f;
+            Assert.AreEqual(156f, MapScreenFormat.ClearStretch(h, 244f, 80f), 0.001f);
+            Assert.IsTrue(MapScreenFormat.LinkLabelVisible(h, 244f, 80f));
+            h.length = 300f;
+            Assert.AreEqual(56f, MapScreenFormat.ClearStretch(h, 244f, 80f), 0.001f);
+            Assert.IsFalse(MapScreenFormat.LinkLabelVisible(h, 244f, 80f));
+
+            CorridorSegment v;
+            v.fromIndex = 0; v.toIndex = 1; v.fromX = 0f; v.fromY = 0f; v.toX = 0f; v.toY = 300f;
+            v.midX = 0f; v.midY = 150f; v.length = 300f; v.angleDeg = 90f;
+            Assert.AreEqual(220f, MapScreenFormat.ClearStretch(v, 244f, 80f), 0.001f);
+            Assert.IsTrue(MapScreenFormat.LinkLabelVisible(v, 244f, 80f));
+            v.length = 0f;
+            Assert.AreEqual(0f, MapScreenFormat.ClearStretch(v, 244f, 80f), 0.001f);
+            Assert.IsFalse(MapScreenFormat.LinkLabelVisible(v, 244f, 80f));
+
+            Assert.AreEqual(5, MapScreenFormat.LinkDistanceKm(10f));
+            Assert.AreEqual(40, MapScreenFormat.LinkDistanceKm(100f));
+            Assert.AreEqual(125, MapScreenFormat.LinkDistanceKm(300f));
+            Assert.AreEqual(5, MapScreenFormat.LinkDistanceKm(float.NaN));
+            Assert.AreEqual(5, MapScreenFormat.LinkDistanceKm(-50f));
+
+            // Callout above the card with a 4 px gap; flips below (4 px gap) when it would clip the top of the area.
+            float above = MapScreenFormat.YouAreHereCenterY(0f, 80f, 632f);
+            Assert.AreEqual(54f, above, 0.001f);                       // card top 40 + gap 4 + half pill 10
+            Assert.AreEqual(44f, above - 10f, 0.001f);                // pill bottom edge
+            float below = MapScreenFormat.YouAreHereCenterY(280f, 80f, 632f);
+            Assert.AreEqual(226f, below, 0.001f);                     // card bottom 240 - gap 4 - half pill 10
+            Assert.AreEqual(236f, below + 10f, 0.001f);               // pill top edge sits 4 px under the card bottom
+            Assert.IsTrue(below + 10f <= 280f - 40f - 4f + 0.001f);
+            // Real top bound (204): above still fits inside the 632 px area.
+            float topBound = MapScreenFormat.YouAreHereCenterY(204f, 80f, 632f);
+            Assert.IsTrue(topBound + 10f <= 316f + 0.001f);
+            // Callout width 104 stays inside the card's own horizontal footprint (244) and thus inside the map area.
+            Assert.IsTrue(MapScreenFormat.YouAreHereWidth <= MapScreenFormat.CardWidth);
+            Assert.AreEqual(20f, MapScreenFormat.YouAreHereHeight, 0.001f);
+        }
     }
 }
 #endif

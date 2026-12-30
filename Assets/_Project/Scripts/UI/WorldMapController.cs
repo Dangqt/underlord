@@ -27,7 +27,9 @@ namespace Underlord.UI
     ///     MAP_DetailPanel / MAP_Details right-hand panel, MAP_CityView page, MAP_Error, MAP_Hint).
     ///     Node widgets are grown lazily as cities are known (EnsureNodeCapacity).
     ///
-    /// Cartographic frame: compact 220x56 node cards placed by MapScreenFormat.LayoutNodes
+    /// Cartographic frame: 244x80 node cards (Name 16 bold / State 12 / Detail 11 "Tier N · x/y sites",
+    /// drawn MAP_Node_Lock padlock on locked cards, hover border, "YOU ARE HERE" amber pill above or
+    /// below the current card, route distance pills) placed by MapScreenFormat.LayoutNodes
     /// (deterministic collision-free layout, current city anchored; corridor bars in MAP_Links
     /// follow the laid-out centres and draw behind the cards), MAP_Nodes has a RectMask2D plus a
     /// subtle tinted backdrop / grid / outline (MAP_MapBackground, MAP_GridV1..5, MAP_GridH1..3,
@@ -112,11 +114,14 @@ namespace Underlord.UI
         public const int CityViewRows = 18;
 
         private const float NodePadding = 72f;
-        private const float NodeWidth = 196f;
-        private const float NodeHeight = 58f;
+        private const float NodeWidth = MapScreenFormat.CardWidth;       // 244
+        private const float NodeHeight = MapScreenFormat.CardHeight;     // 80
+        private const int NameMaxChars = MapScreenFormat.CardNameMaxChars;       // 21
+        private const int DetailRowMaxChars = MapScreenFormat.CardDetailMaxChars; // 30
+        private static readonly Color LockedPanelColor = new Color(0.07f, 0.065f, 0.06f, 0.92f);
+        private static readonly Color LockedDetailColor = new Color(0.5f, 0.47f, 0.43f, 1f);
+        private static readonly Color HoverBorderColor = new Color(1f, 0.93f, 0.66f, 1f);
         private const string OverworldArtResource = "UI/Map_Heartland_Overworld";
-        private const int DetailLineMaxChars = 140;
-        private const int DetailMaxChars = 640;
 
         [Header("Panel")]
         [Tooltip("MAP_Panel. Built at runtime when null and buildRuntimeWhenMissing is true.")]
@@ -178,6 +183,11 @@ namespace Underlord.UI
         private string _errorValue = "";
         private string _cityValue = "";
         private int _linkSignature = -1;
+        private int _hover = -1;
+        private GameObject _youAreHere;
+        private Canvas _canvasCache;
+        private readonly List<GameObject> _linkLabels = new List<GameObject>();
+        private readonly List<Text> _linkLabelTexts = new List<Text>();
 
         /// <summary>True while the map panel is open.</summary>
         public bool IsOpen { get; private set; }
@@ -347,6 +357,7 @@ namespace Underlord.UI
             SetError("");
             _cityView = false;
             _cityViewScroll = 0;
+            _hover = -1;
             _selected = DefaultSelection(GameManager.Instance);
             Refresh();
         }
@@ -402,6 +413,7 @@ namespace Underlord.UI
             IsOpen = true;
             _cityView = false;
             _cityViewScroll = 0;
+            _hover = -1;
             SetError("");
             _selected = DefaultSelection(GameManager.Instance);
             UiTransition.Activate(panelRoot);
@@ -414,6 +426,7 @@ namespace Underlord.UI
             IsOpen = false;
             _cityView = false;
             _cityViewScroll = 0;
+            _hover = -1;
             SetError("");
             if (panelRoot != null) UiTransition.Deactivate(panelRoot);
         }
@@ -519,6 +532,7 @@ namespace Underlord.UI
             }
             if (!IsOpen) return;
             if (!MapOwnsLegacyKeys()) return;
+            UpdateHover();
 
             if (_cityView)
             {
@@ -612,11 +626,13 @@ namespace Underlord.UI
             {
                 _cityView = false;
                 _cityViewScroll = 0;
+                _hover = -1;
                 if (IsOpen) Refresh();
                 return;
             }
             _cityView = true;
             _cityViewScroll = 0;
+            _hover = -1;
             if (IsOpen) Refresh();
         }
 
@@ -745,6 +761,7 @@ namespace Underlord.UI
                 _selected = -1;
                 HideAllNodes();
                 ClearLinks();
+                SetActiveSafe(_youAreHere, false);
                 SetHint(MapScreenFormat.MapHint);
                 SetDetailText("");
                 SetDetailVisible(false);
@@ -805,23 +822,26 @@ namespace Underlord.UI
 
                 if (view.nameText != null)
                 {
-                    string prefix = selected ? "> " : (isCurrent ? "* " : "");
-                    string label = prefix + displayName + " · T" + city.unlockLevel;
+                    string prefix = selected ? "> " : "";
+                    string label = MapScreenFormat.FitCardText(prefix + displayName, NameMaxChars);
                     if (view.nameText.text != label) view.nameText.text = label;
                     view.nameText.color = selected ? highlightNameColor : ToneColor(tone);
                 }
                 if (view.stateText != null)
                 {
-                    string state = isCurrent
-                        ? "You are here (" + owned + "/" + total + ")"
-                        : (unlocked ? "Travel ready (" + owned + "/" + total + ")" : "Locked · Lv." + city.unlockLevel);
+                    string state = MapScreenFormat.FitCardText(
+                        MapScreenFormat.NodeStateText(isCurrent, unlocked, city.unlockLevel), MapScreenFormat.CardStateMaxChars);
                     if (view.stateText.text != state) view.stateText.text = state;
                     view.stateText.color = StateColor(tone);
                 }
                 if (view.detailText != null)
                 {
-                    // Full faction/threat/trait details live in the bottom detail banner so node cards stay clean & overlap-free.
-                    SetActiveSafe(view.detailText.gameObject, false);
+                    // Third fixed row: tier + site count only (faction/threat/trait live in the detail panel).
+                    SetActiveSafe(view.detailText.gameObject, true);
+                    string row3 = MapScreenFormat.FitCardText(
+                        MapScreenFormat.NodeDetailText(city.unlockLevel, owned, total), DetailRowMaxChars);
+                    if (view.detailText.text != row3) view.detailText.text = row3;
+                    view.detailText.color = unlocked ? lockedStateColor : LockedDetailColor;
                 }
                 if (view.button != null) view.button.interactable = true;
             }
@@ -847,6 +867,7 @@ namespace Underlord.UI
             }
 
             RenderLinks(corridor);
+            PlaceYouAreHere(corridor, currentAnchor, areaW, areaH);
 
             // Details panel for the selected city.
             string selId = _cityIds[_selected] ?? "";
@@ -898,10 +919,8 @@ namespace Underlord.UI
             string action = MapScreenFormat.TravelActionLine(canTravel, isCurrent, jailed, traveling);
             string refusal = MapScreenFormat.RefusalLine(isCurrent, jailed, _errorValue);
 
-            string row1 = title + "   |   " + state + "   |   " + sites + "   |   " + heatLine;
-            string row2 = trait + (string.IsNullOrEmpty(districts) ? "" : "   |   " + districts);
-            string row3 = !string.IsNullOrEmpty(refusal) ? refusal : action;
-            return string.IsNullOrEmpty(row3) ? (row1 + "\n" + row2) : (row1 + "\n" + row2 + "\n" + row3);
+            // One fact per line so nothing wraps over anything else (5-row detail banner copy in MapScreenFormat).
+            return MapScreenFormat.DetailPanelBody(title, state, sites, heatLine, trait, districts, action, refusal);
         }
 
         private void BuildCityView(GameManager gm)
@@ -1167,8 +1186,8 @@ namespace Underlord.UI
             else if (mapArea.anchorMin == Vector2.zero && mapArea.anchorMax == Vector2.one)
             {
                 // Reserve clean bottom space inside MAP_Frame for the horizontal detail banner so it never overlaps any city node.
-                if (mapArea.offsetMin.y < 168f)
-                    mapArea.offsetMin = new Vector2(mapArea.offsetMin.x, 168f);
+                if (mapArea.offsetMin.y < MapScreenFormat.MapAreaBottomInset)
+                    mapArea.offsetMin = new Vector2(mapArea.offsetMin.x, MapScreenFormat.MapAreaBottomInset);
             }
 
             Transform frameHost = (mapArea != null && mapArea.parent != null) ? mapArea.parent : panel;
@@ -1201,13 +1220,13 @@ namespace Underlord.UI
                 drt.anchorMin = new Vector2(0f, 0f);
                 drt.anchorMax = new Vector2(1f, 0f);
                 drt.pivot = new Vector2(0.5f, 0f);
-                drt.offsetMin = new Vector2(40f, 48f);
-                drt.offsetMax = new Vector2(-40f, 158f);
+                drt.offsetMin = new Vector2(40f, MapScreenFormat.DetailPanelBottomInset);
+                drt.offsetMax = new Vector2(-40f, MapScreenFormat.DetailPanelTopInset);
                 Image detailPanel = detailGo.AddComponent<Image>();
                 UiKit.Style(detailPanel, UiKit.Round16(), new Color(0x14 / 255f, 0x11 / 255f, 0x0F / 255f, 0.96f), false);
                 UiKit.MakeStretchedImage(detailGo.transform, "MAP_DetailOutline", UiKit.Outline16(), new Color(UiKit.Amber.r, UiKit.Amber.g, UiKit.Amber.b, 0.55f), false);
                 _detailPanel = detailGo;
-                detailText = UiKit.MakeText(detailGo.transform, "MAP_Details", "", 16, UiKit.Cream, false, TextAnchor.MiddleLeft,
+                detailText = UiKit.MakeText(detailGo.transform, "MAP_Details", "", 15, UiKit.Cream, false, TextAnchor.UpperLeft,
                     0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, true);
                 UiKit.Stretch(UiKit.RectOf(detailText.gameObject), 20f, 10f, 20f, 10f);
             }
@@ -1369,11 +1388,12 @@ namespace Underlord.UI
             view.button = pill.gameObject.AddComponent<Button>();
             view.marker = UiKit.MakeSizedImage(pill.transform, node + "_Marker", UiKit.Disc(), UiKit.Cream,
                 0f, 0.5f, 0f, 0.5f, 14f, 0f, 14f, 14f, false);
-            view.nameText = UiKit.MakeText(pill.transform, node + "_Name", "", 17, UiKit.Cream, true, TextAnchor.MiddleLeft,
-                0f, 1f, 0f, 1f, 38f, -6f, NodeWidth - 50f, 30f);
+            view.nameText = UiKit.MakeText(pill.transform, node + "_Name", "", 16, UiKit.Cream, true, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 40f, -8f, NodeWidth - 48f, 22f);
             view.stateText = UiKit.MakeText(pill.transform, node + "_State", "", 12, UiKit.Muted, false, TextAnchor.MiddleLeft,
-                0f, 0f, 0f, 0f, 38f, 6f, NodeWidth - 50f, 20f);
-            view.detailText = null;
+                0f, 1f, 0f, 1f, 40f, -32f, NodeWidth - 48f, 18f);
+            view.detailText = UiKit.MakeText(pill.transform, node + "_Detail", "", 11, UiKit.Muted, false, TextAnchor.MiddleLeft,
+                0f, 1f, 0f, 1f, 40f, -52f, NodeWidth - 48f, 18f);
             // Node pills always draw after (on top of) MAP_Links.
             pill.transform.SetAsLastSibling();
             return view;
@@ -1407,7 +1427,7 @@ namespace Underlord.UI
             {
                 Color bg = selected
                     ? new Color(0.24f, 0.16f, 0.08f, 0.96f)
-                    : (isCurrent ? new Color(0.16f, 0.12f, 0.08f, 0.94f) : new Color(0.10f, 0.08f, 0.07f, 0.90f));
+                    : (isCurrent ? new Color(0.16f, 0.12f, 0.08f, 0.94f) : (unlocked ? new Color(0.10f, 0.08f, 0.07f, 0.90f) : LockedPanelColor));
                 UiKit.Style(view.pill, UiKit.Round8(), bg, true);
             }
             Transform outlineT = view.root.transform.Find("MAP_Node_Border");
@@ -1418,7 +1438,9 @@ namespace Underlord.UI
             }
             if (border != null)
             {
-                Color borderColor = selected
+                int viewIndex = nodes != null ? Array.IndexOf(nodes, view) : -1;
+                bool hovered = viewIndex >= 0 && viewIndex == _hover && !selected;
+                Color borderColor = hovered ? HoverBorderColor : selected
                     ? UiKit.Amber
                     : (isCurrent ? new Color(0.95f, 0.78f, 0.42f, 0.85f)
                         : (unlocked ? new Color(0.85f, 0.78f, 0.64f, 0.55f) : new Color(0.42f, 0.38f, 0.34f, 0.45f)));
@@ -1441,13 +1463,15 @@ namespace Underlord.UI
                     : (unlocked ? new Color(0.96f, 0.88f, 0.64f, 1f) : new Color(0.48f, 0.45f, 0.42f, 0.85f));
                 UiKit.Style(view.marker, UiKit.Disc(), pinColor, false);
                 RectTransform mrt = view.marker.rectTransform;
-                UiKit.Place(mrt, 0f, 0.5f, 0f, 0.5f, 12f, 0f, 16f, 16f);
+                UiKit.Place(mrt, 0f, 0.5f, 0f, 0.5f, 14f, 0f, 16f, 16f);
+                SetActiveSafe(view.marker.gameObject, unlocked);
             }
+            EnsureLockIcon(view.root.transform, !unlocked);
             if (view.nameText != null)
             {
                 RectTransform nrt = view.nameText.rectTransform;
-                UiKit.Place(nrt, 0f, 1f, 0f, 1f, 36f, -6f, NodeWidth - 44f, 24f);
-                view.nameText.fontSize = 15;
+                UiKit.Place(nrt, 0f, 1f, 0f, 1f, 40f, -8f, NodeWidth - 48f, 22f);
+                view.nameText.fontSize = 16;
                 view.nameText.fontStyle = FontStyle.Bold;
                 view.nameText.alignment = TextAnchor.MiddleLeft;
                 view.nameText.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -1456,12 +1480,79 @@ namespace Underlord.UI
             if (view.stateText != null)
             {
                 RectTransform srt = view.stateText.rectTransform;
-                UiKit.Place(srt, 0f, 0f, 0f, 0f, 36f, 6f, NodeWidth - 44f, 20f);
+                UiKit.Place(srt, 0f, 1f, 0f, 1f, 40f, -32f, NodeWidth - 48f, 18f);
                 view.stateText.fontSize = 12;
                 view.stateText.alignment = TextAnchor.MiddleLeft;
                 view.stateText.horizontalOverflow = HorizontalWrapMode.Wrap;
                 view.stateText.verticalOverflow = VerticalWrapMode.Truncate;
             }
+            if (view.detailText != null)
+            {
+                RectTransform drt = view.detailText.rectTransform;
+                UiKit.Place(drt, 0f, 1f, 0f, 1f, 40f, -52f, NodeWidth - 48f, 18f);
+                view.detailText.fontSize = 11;
+                view.detailText.alignment = TextAnchor.MiddleLeft;
+                view.detailText.horizontalOverflow = HorizontalWrapMode.Wrap;
+                view.detailText.verticalOverflow = VerticalWrapMode.Truncate;
+            }
+        }
+
+        /// <summary>Drawn padlock (body + shackle) on a locked card; no font glyph needed.</summary>
+        private static void EnsureLockIcon(Transform card, bool show)
+        {
+            Transform lockT = card.Find("MAP_Node_Lock");
+            if (lockT == null)
+            {
+                GameObject holder = UiKit.NewUiObject("MAP_Node_Lock", card);
+                UiKit.Place(UiKit.RectOf(holder), 0f, 0.5f, 0f, 0.5f, 12f, 0f, 20f, 22f);
+                Color metal = new Color(0.78f, 0.7f, 0.55f, 1f);
+                UiKit.MakeSizedImage(holder.transform, "Shackle", UiKit.Outline16(), metal, 0.5f, 1f, 0.5f, 1f, 0f, 0f, 12f, 12f, false);
+                UiKit.MakeSizedImage(holder.transform, "Body", UiKit.Round8(), metal, 0.5f, 0f, 0.5f, 0f, 0f, 0f, 18f, 12f, false);
+                lockT = holder.transform;
+            }
+            SetActiveSafe(lockT.gameObject, show);
+        }
+
+        private void UpdateHover()
+        {
+#if ENABLE_LEGACY_INPUT_MANAGER
+            int hover = -1;
+            if (!_cityView && nodes != null)
+            {
+                Vector2 mouse = Input.mousePosition;
+                if (_canvasCache == null) _canvasCache = GetComponentInParent<Canvas>();
+                Camera cam = _canvasCache != null && _canvasCache.renderMode != RenderMode.ScreenSpaceOverlay ? _canvasCache.worldCamera : null;
+                for (int i = 0; i < nodes.Length && i < _cityCount; i++)
+                {
+                    MapNodeView v = nodes[i];
+                    if (v == null || v.rect == null || v.root == null || !v.root.activeInHierarchy) continue;
+                    if (RectTransformUtility.RectangleContainsScreenPoint(v.rect, mouse, cam)) { hover = i; break; }
+                }
+            }
+            if (hover != _hover) { _hover = hover; Refresh(); }
+#endif
+        }
+
+        /// <summary>Amber callout above (or below, near the top edge) the current city's card.</summary>
+        private void PlaceYouAreHere(List<CorridorNode> corridor, int currentAnchor, float areaW, float areaH)
+        {
+            if (mapArea == null) return;
+            if (_youAreHere == null)
+            {
+                Image tag = UiKit.MakeSizedImage(mapArea, "MAP_YouAreHere", UiKit.Pill(), UiKit.Amber,
+                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, MapScreenFormat.YouAreHereWidth, MapScreenFormat.YouAreHereHeight, false);
+                Text t = UiKit.MakeText(tag.transform, "MAP_YouAreHere_Label", "YOU ARE HERE", 11, new Color(0.1f, 0.07f, 0.04f, 1f), true, TextAnchor.MiddleCenter,
+                    0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, false);
+                UiKit.Stretch(UiKit.RectOf(t.gameObject), 2f, 0f, 2f, 0f);
+                _youAreHere = tag.gameObject;
+            }
+            bool show = !_cityView && currentAnchor >= 0 && currentAnchor < corridor.Count;
+            SetActiveSafe(_youAreHere, show);
+            if (!show) return;
+            CorridorNode n = corridor[currentAnchor];
+            float cy = MapScreenFormat.YouAreHereCenterY(n.y, NodeHeight, areaH);
+            UiKit.Place(UiKit.RectOf(_youAreHere), 0.5f, 0.5f, 0.5f, 0.5f, n.x, cy, MapScreenFormat.YouAreHereWidth, MapScreenFormat.YouAreHereHeight);
+            _youAreHere.transform.SetAsLastSibling();
         }
 
         private void RenderLinks(List<CorridorNode> corridor)
@@ -1497,6 +1588,40 @@ namespace Underlord.UI
                 if (!go.activeSelf) go.SetActive(true);
             }
             _linkSignature = segments.Count;
+            RenderLinkLabels(segments);
+        }
+
+        /// <summary>Distance pill at each route midpoint (only where the visible stretch between two cards is long enough).</summary>
+        private void RenderLinkLabels(List<CorridorSegment> segments)
+        {
+            while (_linkLabels.Count < segments.Count)
+            {
+                Image bg = UiKit.MakeSizedImage(linksRoot, "MAP_LinkLabel_" + _linkLabels.Count, UiKit.Pill(), new Color(0.08f, 0.065f, 0.05f, 0.95f),
+                    0.5f, 0.5f, 0.5f, 0.5f, 0f, 0f, MapScreenFormat.LinkLabelWidth, MapScreenFormat.LinkLabelHeight, false);
+                Text t = UiKit.MakeText(bg.transform, "Km", "", 11, UiKit.Cream, false, TextAnchor.MiddleCenter, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, false);
+                UiKit.Stretch(UiKit.RectOf(t.gameObject), 2f, 0f, 2f, 0f);
+                _linkLabels.Add(bg.gameObject);
+                _linkLabelTexts.Add(t);
+            }
+            for (int i = 0; i < _linkLabels.Count; i++)
+            {
+                GameObject go = _linkLabels[i];
+                if (go == null) continue;
+                bool show = false;
+                if (i < segments.Count)
+                {
+                    CorridorSegment s = segments[i];
+                    show = MapScreenFormat.LinkLabelVisible(s, NodeWidth, NodeHeight);
+                    if (show)
+                    {
+                        UiKit.Place(UiKit.RectOf(go), 0.5f, 0.5f, 0.5f, 0.5f, s.midX, s.midY, MapScreenFormat.LinkLabelWidth, MapScreenFormat.LinkLabelHeight);
+                        Text t = i < _linkLabelTexts.Count ? _linkLabelTexts[i] : null;
+                        string label = MapScreenFormat.LinkDistanceKm(s.length) + " km";
+                        if (t != null && t.text != label) t.text = label;
+                    }
+                }
+                SetActiveSafe(go, show);
+            }
         }
 
         private void ClearLinks()
@@ -1504,6 +1629,10 @@ namespace Underlord.UI
             for (int i = 0; i < _runtimeLinks.Count; i++)
             {
                 if (_runtimeLinks[i] != null && _runtimeLinks[i].activeSelf) _runtimeLinks[i].SetActive(false);
+            }
+            for (int i = 0; i < _linkLabels.Count; i++)
+            {
+                if (_linkLabels[i] != null && _linkLabels[i].activeSelf) _linkLabels[i].SetActive(false);
             }
             _linkSignature = 0;
         }
@@ -1530,8 +1659,8 @@ namespace Underlord.UI
         {
             // Length-budget guard (null-safe): each line capped through MapScreenFormat, whole
             // body capped, so the detail panel can never overflow its masked rect.
-            string clean = MapScreenFormat.TruncateLines(text, DetailLineMaxChars);
-            if (clean.Length > DetailMaxChars) clean = MapScreenFormat.Truncate(clean, DetailMaxChars);
+            string clean = MapScreenFormat.TruncateLines(text, MapScreenFormat.DetailLineMaxChars);
+            if (clean.Length > MapScreenFormat.DetailBodyMaxChars) clean = MapScreenFormat.Truncate(clean, MapScreenFormat.DetailBodyMaxChars);
             _detailValue = clean;
             if (detailText != null && detailText.text != _detailValue) detailText.text = _detailValue;
         }

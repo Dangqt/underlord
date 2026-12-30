@@ -164,6 +164,8 @@ namespace Underlord.UI
         public const string PlayerObjectName = "Player";
         public const string CompassLabel = "N";
         public const float RoadLabelMaxWidth = 140f;
+        /// <summary>Player-centred view scale (px per metre) — MinimapFormat.ViewPxPerMetre (2.2: ~160 x 86 m in the 352 x 190 map).</summary>
+        public const float ViewPxPerMetre = MinimapFormat.ViewPxPerMetre;
 
         // node names (main / Mika / Nadia can Find() them under HUD_Canvas)
         public const string RootName = "HUD_Minimap";
@@ -174,6 +176,7 @@ namespace Underlord.UI
         public const string CountName = "HUD_Minimap_Count";
         public const string MapName = "HUD_Minimap_Map";
         public const string MapOutlineName = "HUD_Minimap_Map_Outline";
+        public const string WorldName = "HUD_Minimap_World";             // scrolling world container (player-centred view)
         public const string BlockPrefix = "HUD_Minimap_Block_";          // + index 0..N-1 (layout.Blocks order)
         public const string EdgeSuffix = "_Edge";                        // building / kiosk outline behind Block_i
         public const string RoadDashPrefix = "HUD_Minimap_RoadDash_";    // + 0..n road centre-line dashes
@@ -237,6 +240,8 @@ namespace Underlord.UI
         private Text _title;
         private Text _count;
         private Image _map;
+        private RectTransform _world;
+        private RectTransform _markerParent;
         private RectTransform _legendRoot;
         private Text _legendMore;
         private readonly List<Image> _blockImages = new List<Image>();
@@ -283,6 +288,14 @@ namespace Underlord.UI
         private string _titleText = "";
         private string _countText = "";
         private int _legendOverflow;
+        private Vector2 _viewOffsetApplied;
+        private bool _viewOffsetValid;
+        private MinimapLayout _proceduralLayout;
+        private string _proceduralCityId = "";
+        private GeneratedCityLayout _proceduralSource;
+        private float _proceduralOriginX, _proceduralOriginZ;
+        /// <summary>True: the map is always the player-centred scrolling view (a top-left anchored world container under a fixed centre player arrow).</summary>
+        private static readonly bool PlayerCentredView = true;
 
         // ------------------------------------------------------------------ read-outs
 
@@ -292,6 +305,10 @@ namespace Underlord.UI
         public RectTransform Root { get { return _root; } }
         /// <summary>The map body rect (HUD_Minimap_Map; null before the first build).</summary>
         public RectTransform MapRect { get { return _map != null ? _map.rectTransform : null; } }
+        /// <summary>The scrolling world container inside the map body (HUD_Minimap_World; null before build / while hidden).</summary>
+        public RectTransform WorldRect { get { return _world; } }
+        /// <summary>True while the player-centred view is active (the map content scrolls under the fixed centre player arrow).</summary>
+        public bool PlayerCentred { get { return PlayerCentredView; } }
         /// <summary>The player marker root (HUD_Minimap_Player; null while hidden / before build).</summary>
         public RectTransform PlayerRoot { get { return _playerRoot; } }
         /// <summary>Active layout (null while hidden).</summary>
@@ -683,7 +700,19 @@ namespace Underlord.UI
             if (active)
             {
                 if (_testLayout != null) layout = _testLayout;
-                else layout = MinimapFormat.Resolve(gm.State.player.currentCityId, ActiveSceneName());
+                else
+                {
+                    string sceneName = ActiveSceneName();
+                    Underlord.Gameplay.ProceduralCityBuilder proc = Underlord.Gameplay.ProceduralCityBuilder.Instance;
+                    if (proc != null && proc.IsInProceduralCity && proc.ActiveLayout != null && sceneName != Minimaps.SceneRedMesa)
+                    {
+                        layout = ProceduralLayoutFor(proc);
+                    }
+                    else
+                    {
+                        layout = MinimapFormat.ResolveView(gm.State.player.currentCityId, sceneName);
+                    }
+                }
             }
             if (layout == null)
             {
@@ -711,6 +740,28 @@ namespace Underlord.UI
             {
                 return "";
             }
+        }
+
+        /// <summary>
+        /// Cached MinimapLayout for the active F1 procedural city (ProceduralCityBuilder.ActiveLayout built at
+        /// ProceduralOrigin): rebuilt only when the city id, generated layout or world origin changes.
+        /// </summary>
+        private MinimapLayout ProceduralLayoutFor(Underlord.Gameplay.ProceduralCityBuilder proc)
+        {
+            GeneratedCityLayout gen = proc != null ? proc.ActiveLayout : null;
+            if (gen == null) return null;
+            string city = gen.cityId ?? "";
+            float ox = Underlord.Gameplay.ProceduralCityBuilder.ProceduralOrigin.x;
+            float oz = Underlord.Gameplay.ProceduralCityBuilder.ProceduralOrigin.z;
+            if (_proceduralLayout != null && ReferenceEquals(_proceduralSource, gen) && _proceduralCityId == city
+                && _proceduralOriginX == ox && _proceduralOriginZ == oz)
+                return _proceduralLayout;
+            _proceduralLayout = MinimapFormat.BuildProceduralLayout(gen, ox, oz);
+            _proceduralSource = gen;
+            _proceduralCityId = city;
+            _proceduralOriginX = ox;
+            _proceduralOriginZ = oz;
+            return _proceduralLayout;
         }
 
         private void SetVisible(bool visible)
@@ -748,6 +799,10 @@ namespace Underlord.UI
             _targetHeading = 0f;
             _headingInitialized = false;
             _playerHeadingApplied = float.NaN;
+            _world = null;
+            _markerParent = null;
+            _viewOffsetApplied = Vector2.zero;
+            _viewOffsetValid = false;
             if (_title != null && _title.text.Length > 0) _title.text = "";
             if (_count != null && _count.text.Length > 0) _count.text = "";
         }
@@ -771,6 +826,10 @@ namespace Underlord.UI
             _playerArrow = null;
             _mapOutline = null;
             _compass = null;
+            _world = null;
+            _markerParent = null;
+            _viewOffsetApplied = Vector2.zero;
+            _viewOffsetValid = false;
             _playerHeadingApplied = float.NaN;
             _headingInitialized = false;
         }
@@ -846,6 +905,7 @@ namespace Underlord.UI
 
             _map = UiKit.MakeSizedImage(_root, MapName, UiKit.Round8(), HexColor(MinimapFormat.ColorMapBack, MapAlpha),
                 0f, 1f, 0f, 1f, MapX, -MapTopY, MapWidth, MapHeight, false);
+            UiKit.EnsureMask(_map.gameObject);
 
             _legendRoot = UiKit.RectOf(UiKit.NewUiObject(LegendName, _root));
             UiKit.Place(_legendRoot, 0f, 1f, 0f, 1f, LegendX, -LegendTopY, MinimapFormat.LegendWidth, LegendHeight);
@@ -863,20 +923,46 @@ namespace Underlord.UI
             if (_title != null) _title.text = _titleText;
             if (_count != null) _count.text = _countText;
 
-            BuildBlocks(layout);
-            BuildRoadDashes(layout);
-            BuildRoadLabels(layout);
-            List<MinimapPoint> pts = MinimapFormat.PlaceMarkers(layout, MapWidth, MapHeight, MinimapFormat.MapPad, MinimapFormat.MarkerMinSeparation);
-            BuildMarkers(layout, pts);
-            BuildHeroLabels(layout, pts);
-            BuildPlayerMarker();
-            _mapOutline = UiKit.MakeStretchedImage(_map.transform, MapOutlineName, UiKit.Outline16(), WithAlpha(UiKit.Line, OutlineAlpha));
-            BuildCompass();
-            BuildLegend(layout);
+            if (PlayerCentredView)
+            {
+                // Player-centred view: HUD_Minimap_World is a top-left anchored container inside the map body
+                // (clipped by the RectMask2D on HUD_Minimap_Map). Its anchoredPosition scrolls so the player's
+                // world point stays under the fixed centre player arrow (MinimapFormat.ViewOffset); every
+                // block / dash / label / marker is placed in unclamped view px (MinimapFormat.ViewBlock etc.).
+                _world = UiKit.RectOf(UiKit.NewUiObject(WorldName, _map.transform));
+                UiKit.Place(_world, 0f, 1f, 0f, 1f, 0f, 0f, 0f, 0f);
+                _markerParent = _world;
+                BuildBlocks(layout);
+                BuildRoadDashes(layout);
+                BuildRoadLabels(layout);
+                List<MinimapPoint> pts = MinimapFormat.ViewPlaceMarkers(layout, MinimapFormat.ViewPxPerMetre);
+                BuildMarkers(layout, pts);
+                BuildPlayerMarker();
+                _mapOutline = UiKit.MakeStretchedImage(_map.transform, MapOutlineName, UiKit.Outline16(), WithAlpha(UiKit.Line, OutlineAlpha));
+                BuildCompass();
+                BuildLegend(layout);
+            }
+            else
+            {
+                // Legacy whole-map layout (not used by the HUD any more; kept for reference / source guards).
+                BuildBlocks(layout);
+                BuildRoadDashes(layout);
+                BuildRoadLabels(layout);
+                List<MinimapPoint> pts = MinimapFormat.PlaceMarkers(layout, MapWidth, MapHeight, MinimapFormat.MapPad, MinimapFormat.MarkerMinSeparation);
+                BuildMarkers(layout, pts);
+                BuildHeroLabels(layout, pts);
+                BuildPlayerMarker();
+                _mapOutline = UiKit.MakeStretchedImage(_map.transform, MapOutlineName, UiKit.Outline16(), WithAlpha(UiKit.Line, OutlineAlpha));
+                BuildCompass();
+                BuildLegend(layout);
+            }
         }
 
         private void BuildBlocks(MinimapLayout layout)
         {
+            // Player-centred view px, parented under the scrolling world container (_world): rects are NOT
+            // clamped to the 0..MapWidth / 0..MapHeight box — the RectMask2D on HUD_Minimap_Map clips them.
+            Transform parent = _world != null ? (Transform)_world : _map.transform;
             // Pass 1: 2 px darker outline rects behind the building / kiosk footprints (all edges first
             // so no building fill paints over a neighbour's outline).
             float edge = MinimapFormat.BlockOutlineWidth;
@@ -887,60 +973,43 @@ namespace Underlord.UI
                 string outline = MinimapFormat.BlockOutline(b.Kind);
                 if (outline.Length == 0) continue;
                 float x0, y0, x1, y1;
-                layout.ProjectBlock(b, MapWidth, MapHeight, MinimapFormat.MapPad, out x0, out y0, out x1, out y1);
+                MinimapFormat.ViewBlock(layout, b, MinimapFormat.ViewPxPerMetre, out x0, out y0, out x1, out y1);
                 x0 -= edge; y0 -= edge; x1 += edge; y1 += edge;
-                ClampRectToMap(ref x0, ref y0, ref x1, ref y1);
-                Image e = UiKit.MakeSizedImage(_map.transform, BlockPrefix + i + EdgeSuffix, null, HexColor(outline, 1f),
+                Image e = UiKit.MakeSizedImage(parent, BlockPrefix + i + EdgeSuffix, null, HexColor(outline, 1f),
                     0f, 1f, 0f, 1f, x0, -y0, x1 - x0, y1 - y0, false);
                 _edgeImages.Add(e);
             }
 
-            // Pass 2: block fills in layout order (grass, lots, roads, sidewalks, alleys, kiosks, buildings).
+            // Pass 2: block fills in layout order (grass, water, places, roads, alleys, sidewalks, kiosks, buildings).
             for (int i = 0; i < layout.Blocks.Count; i++)
             {
                 MinimapBlock b = layout.Blocks[i];
                 if (b == null) continue;
                 float x0, y0, x1, y1;
-                layout.ProjectBlock(b, MapWidth, MapHeight, MinimapFormat.MapPad, out x0, out y0, out x1, out y1);
+                MinimapFormat.ViewBlock(layout, b, MinimapFormat.ViewPxPerMetre, out x0, out y0, out x1, out y1);
                 float w = x1 - x0; if (w < 1f) w = 1f;
                 float h = y1 - y0; if (h < 1f) h = 1f;
-                // Clamp inside the map body (blocks built from world bounds already are; belt-and-braces).
-                if (x0 < 0f) { w += x0; x0 = 0f; }
-                if (y0 < 0f) { h += y0; y0 = 0f; }
-                if (x0 + w > MapWidth) w = MapWidth - x0;
-                if (y0 + h > MapHeight) h = MapHeight - y0;
-                if (w < 1f) w = 1f;
-                if (h < 1f) h = 1f;
                 Color c = HexColor(MinimapFormat.BlockColor(b.Kind), MinimapFormat.BlockAlpha(b.Kind));
-                Image img = UiKit.MakeSizedImage(_map.transform, BlockPrefix + i, null, c,
+                Image img = UiKit.MakeSizedImage(parent, BlockPrefix + i, null, c,
                     0f, 1f, 0f, 1f, x0, -y0, w, h, false);
                 _blockImages.Add(img);
             }
         }
 
-        private void ClampRectToMap(ref float x0, ref float y0, ref float x1, ref float y1)
-        {
-            if (x0 < 0f) x0 = 0f;
-            if (y0 < 0f) y0 = 0f;
-            if (x1 > MapWidth) x1 = MapWidth;
-            if (y1 > MapHeight) y1 = MapHeight;
-            if (x1 - x0 < 1f) x1 = x0 + 1f;
-            if (y1 - y0 < 1f) y1 = y0 + 1f;
-        }
-
         private void BuildRoadDashes(MinimapLayout layout)
         {
+            Transform parent = _world != null ? (Transform)_world : _map.transform;
             Color dash = HexColor(MinimapFormat.ColorRoadDash, MinimapFormat.RoadDashAlpha);
             int n = 0;
             for (int i = 0; i < layout.Blocks.Count; i++)
             {
                 MinimapBlock b = layout.Blocks[i];
                 if (b == null || b.Kind != MinimapFormat.KindRoad) continue;
-                List<MinimapRect> rects = MinimapFormat.RoadDashes(layout, b, MapWidth, MapHeight, MinimapFormat.MapPad);
+                List<MinimapRect> rects = MinimapFormat.ViewRoadDashes(layout, b, MinimapFormat.ViewPxPerMetre);
                 for (int k = 0; k < rects.Count; k++)
                 {
                     MinimapRect r = rects[k];
-                    Image img = UiKit.MakeSizedImage(_map.transform, RoadDashPrefix + n, null, dash,
+                    Image img = UiKit.MakeSizedImage(parent, RoadDashPrefix + n, null, dash,
                         0f, 1f, 0f, 1f, r.X, -r.Y, r.W, r.H, false);
                     _dashImages.Add(img);
                     n++;
@@ -950,19 +1019,26 @@ namespace Underlord.UI
 
         private void BuildRoadLabels(MinimapLayout layout)
         {
+            // View mode: a road label sits at the block centre in view px when it is a horizontal road (w >= h)
+            // and the horizontal length fits the text (len * RoadLabelCharWidth + RoadLabelPadding <= w).
+            // Vertical roads are skipped. The label scrolls with _world like the rest of the map content.
+            Transform parent = _world != null ? (Transform)_world : _map.transform;
             Color ink = HexColor(MinimapFormat.ColorRoadLabel, 1f);
             int n = 0;
             for (int i = 0; i < layout.Blocks.Count; i++)
             {
                 MinimapBlock b = layout.Blocks[i];
                 if (b == null || b.Kind != MinimapFormat.KindRoad || string.IsNullOrEmpty(b.Label)) continue;
-                if (!MinimapFormat.RoadLabelFits(layout, b, MapWidth, MapHeight, MinimapFormat.MapPad)) continue;
                 float x0, y0, x1, y1;
-                layout.ProjectBlock(b, MapWidth, MapHeight, MinimapFormat.MapPad, out x0, out y0, out x1, out y1);
+                MinimapFormat.ViewBlock(layout, b, MinimapFormat.ViewPxPerMetre, out x0, out y0, out x1, out y1);
+                float w = x1 - x0, h = y1 - y0;
+                if (w < h) continue;
+                float need = b.Label.Length * MinimapFormat.RoadLabelCharWidth + MinimapFormat.RoadLabelPadding;
+                if (w < need) continue;
                 float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
-                float w = Math.Min(RoadLabelMaxWidth, Math.Max(24f, (x1 - x0) - 8f));
-                Text t = UiKit.MakeText(_map.transform, RoadLabelPrefix + (n + 1), b.Label, MinimapFormat.RoadLabelFontSize, ink, true,
-                    TextAnchor.MiddleCenter, 0f, 1f, 0.5f, 0.5f, cx, -cy, w, 12f);
+                float lw = Math.Min(RoadLabelMaxWidth, Math.Max(24f, w - 8f));
+                Text t = UiKit.MakeText(parent, RoadLabelPrefix + (n + 1), b.Label, MinimapFormat.RoadLabelFontSize, ink, true,
+                    TextAnchor.MiddleCenter, 0f, 1f, 0.5f, 0.5f, cx, -cy, lw, 12f);
                 _roadLabels.Add(t);
                 n++;
             }
@@ -976,6 +1052,7 @@ namespace Underlord.UI
 
         private void BuildMarkers(MinimapLayout layout, List<MinimapPoint> pts)
         {
+            Transform markerParent = _markerParent != null ? _markerParent : _map.transform;
             for (int i = 0; i < layout.Landmarks.Count; i++)
             {
                 MinimapLandmark lm = layout.Landmarks[i];
@@ -987,7 +1064,7 @@ namespace Underlord.UI
                 int priority = MinimapFormat.LandmarkPriority(lm);
                 float ringAlpha = MinimapFormat.MarkerRingAlpha(priority);
 
-                RectTransform root = UiKit.RectOf(UiKit.NewUiObject(node, _map.transform));
+                RectTransform root = UiKit.RectOf(UiKit.NewUiObject(node, markerParent));
                 UiKit.Place(root, 0f, 1f, 0.5f, 0.5f, mp.X, -mp.Y, MarkerSize, MarkerSize);
 
                 Image halo = null;
@@ -1261,8 +1338,18 @@ namespace Underlord.UI
             _playerWorldZ = pos.z;
             _playerWorldPos = new Vector2(pos.x, pos.z);
             _playerYaw = yaw;
-            MinimapPoint mp = MinimapFormat.PlayerPoint(_layout, pos.x, pos.z, MapWidth, MapHeight, MinimapFormat.PlayerPad);
-            _playerPoint = mp;
+            // Player-centred view: the arrow is fixed at the map centre and the world container scrolls
+            // under it (its anchoredPosition puts the player's world point exactly at the map centre).
+            _playerPoint.X = MapWidth * 0.5f;
+            _playerPoint.Y = MapHeight * 0.5f;
+            MinimapPoint off = MinimapFormat.ViewOffset(_layout, pos.x, pos.z, MapWidth, MapHeight, MinimapFormat.ViewPxPerMetre);
+            Vector2 worldWant = new Vector2(off.X, off.Y);
+            if (_world != null && (!_viewOffsetValid || _viewOffsetApplied != worldWant))
+            {
+                _world.anchoredPosition = worldWant;
+                _viewOffsetApplied = worldWant;
+                _viewOffsetValid = true;
+            }
             float target = MinimapFormat.HeadingDegrees(yaw);
             _targetHeading = target;
             // Damped 12 Hz shortest-arc follow; snap on the first frame after show / rebuild and under
@@ -1274,7 +1361,7 @@ namespace Underlord.UI
 
             if (_playerRoot != null)
             {
-                Vector2 want = new Vector2(mp.X, -mp.Y);
+                Vector2 want = new Vector2(MapWidth * 0.5f, -MapHeight * 0.5f);
                 if (_playerRoot.anchoredPosition != want) _playerRoot.anchoredPosition = want;
                 if (!_playerShown)
                 {

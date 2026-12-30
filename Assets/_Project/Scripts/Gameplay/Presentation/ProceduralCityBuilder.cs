@@ -66,7 +66,7 @@ namespace Underlord.Gameplay
             public bool isUnlocked;
         }
 
-        private static readonly Vector3 ProceduralOrigin = new Vector3(0f, 0f, 400f);
+        public static readonly Vector3 ProceduralOrigin = new Vector3(0f, 0f, 400f);
 
         private static readonly string[] PreviewCityIds =
         {
@@ -115,6 +115,7 @@ namespace Underlord.Gameplay
         private string _hudInfo = "";
         private float _hudTimer;
         private string _lockedGatePrompt = "";
+        private bool _atmosphereApplied;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoBootstrap()
@@ -217,6 +218,17 @@ namespace Underlord.Gameplay
             _cityRoot.transform.position = ProceduralOrigin;
 
             BuildGeometry(layout, _cityRoot.transform);
+
+            // Town identity atmosphere (fog / ambient) for this city's theme
+            TownLandmarksFactory.AtmosphereHint hint = TownLandmarksFactory.AtmosphereFor(layout.cityId);
+            if (IsSaneAtmosphere(hint))
+            {
+                RenderSettings.fog = true;
+                RenderSettings.fogColor = hint.fogColor;
+                RenderSettings.fogDensity = hint.fogDensity;
+                RenderSettings.ambientSkyColor = hint.ambientSky;
+                _atmosphereApplied = true;
+            }
             _lastAppliedEffectiveLevel = -1;
             RefreshDistrictGates(true);
 
@@ -258,6 +270,26 @@ namespace Underlord.Gameplay
             _ownedMaterials.Clear();
             _activeCityId = "";
             _activeLayout = null;
+            if (_atmosphereApplied)
+            {
+                RenderSettings.fog = false;
+                _atmosphereApplied = false;
+            }
+        }
+
+        private static bool IsSaneAtmosphere(TownLandmarksFactory.AtmosphereHint hint)
+        {
+            if (float.IsNaN(hint.fogDensity) || float.IsInfinity(hint.fogDensity)) return false;
+            if (hint.fogDensity <= 0f || hint.fogDensity > 0.1f) return false;
+            if (!IsSaneColor(hint.fogColor) || !IsSaneColor(hint.ambientSky)) return false;
+            return hint.fogColor.a > 0f && hint.ambientSky.a > 0f;
+        }
+
+        private static bool IsSaneColor(Color c)
+        {
+            if (float.IsNaN(c.r) || float.IsNaN(c.g) || float.IsNaN(c.b) || float.IsNaN(c.a)) return false;
+            if (float.IsInfinity(c.r) || float.IsInfinity(c.g) || float.IsInfinity(c.b) || float.IsInfinity(c.a)) return false;
+            return c.r >= 0f && c.g >= 0f && c.b >= 0f && c.r <= 1f && c.g <= 1f && c.b <= 1f;
         }
 
         // ------------------------------------------------------------------ 3D Construction
@@ -413,6 +445,9 @@ namespace Underlord.Gameplay
 
             // 10. Playable Hubs (Supply Store + Process Bench + Money Laundering Station) in Central Plaza & Every District
             BuildPlayableDistrictHubs(root, layout, p, trimMat, chromeMat, neonPrimary, winWarm, launderGlowMat);
+
+            // 11. Town identity pass: themed terrain ring, skyline, per-district landmarks & street dressing
+            TownLandmarksFactory.Build(root, layout, layout.cityId, _ownedMaterials);
         }
 
         // ------------------------------------------------------------------ Multi-Street Sidewalks, Lanes & Traffic Lights

@@ -31,6 +31,8 @@ namespace Underlord.Gameplay
         public static CityIdentityAtmosphere Instance { get; private set; }
 
         private string _lastAppliedCityId = "";
+        private string _observedCityId = "";
+        private CityTravelService _hookedTravelService;
         private string _bannerTitle = "";
         private string _bannerSubtitle = "";
         private Color _bannerColor = new Color(1f, 0.84f, 0.42f, 1f);
@@ -56,6 +58,9 @@ namespace Underlord.Gameplay
             if (Instance != null)
             {
                 Instance._suppressedAshfordNpcs.Clear();
+                Instance._observedCityId = "";
+                Instance.UnhookTravelService();
+                Instance.EnsureTravelServiceHooked();
                 Instance.ApplyCurrentCityIdentity(true);
             }
         }
@@ -84,7 +89,13 @@ namespace Underlord.Gameplay
                 GameEvents.OnStateReplaced += HandleStateReplaced;
                 _subscribed = true;
             }
+            EnsureTravelServiceHooked();
             ApplyCurrentCityIdentity(false);
+        }
+
+        private void Start()
+        {
+            EnsureTravelServiceHooked();
         }
 
         private void OnDisable()
@@ -96,10 +107,12 @@ namespace Underlord.Gameplay
                 GameEvents.OnStateReplaced -= HandleStateReplaced;
                 _subscribed = false;
             }
+            UnhookTravelService();
         }
 
         private void OnDestroy()
         {
+            UnhookTravelService();
             if (Instance == this) Instance = null;
             if (_whiteTex != null) Destroy(_whiteTex);
         }
@@ -115,12 +128,104 @@ namespace Underlord.Gameplay
                     _bannerSubtitle = "";
                 }
             }
+            PollCityChange();
         }
 
         private void HandleStateReplaced()
         {
             _lastAppliedCityId = "";
+            _observedCityId = "";
+            GameManager gm = GameManager.Instance;
+            if (gm != null && gm.State != null && gm.State.player != null && gm.Catalog != null)
+            {
+                string cityId = gm.State.player.currentCityId ?? "";
+                CityData city = string.IsNullOrEmpty(cityId) ? null : gm.Catalog.FindCity(cityId);
+                if (city != null)
+                {
+                    _observedCityId = cityId;
+                    ReconcileProceduralCity(cityId, city);
+                }
+            }
             ApplyCurrentCityIdentity(false);
+        }
+
+        private void PollCityChange()
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.State.player == null || gm.Catalog == null) return;
+            string cityId = gm.State.player.currentCityId ?? "";
+            if (string.IsNullOrEmpty(cityId)) return;
+            if (string.Equals(cityId, _observedCityId, StringComparison.Ordinal)) return;
+            _observedCityId = cityId;
+            CityData city = gm.Catalog.FindCity(cityId);
+            if (city == null) return;
+            ReconcileProceduralCity(cityId, city);
+            ApplyCurrentCityIdentity(true);
+        }
+
+        private void EnsureTravelServiceHooked()
+        {
+            if (_hookedTravelService != null) return;
+            CityTravelService[] services = FindObjectsByType<CityTravelService>(FindObjectsInactive.Include);
+            for (int i = 0; i < services.Length; i++)
+            {
+                CityTravelService svc = services[i];
+                if (svc == null) continue;
+                svc.TravelCompleted -= HandleTravelCompleted;
+                svc.TravelCompleted += HandleTravelCompleted;
+                _hookedTravelService = svc;
+                break;
+            }
+        }
+
+        private void UnhookTravelService()
+        {
+            if (_hookedTravelService == null) return;
+            _hookedTravelService.TravelCompleted -= HandleTravelCompleted;
+            _hookedTravelService = null;
+        }
+
+        private void HandleTravelCompleted(string cityId, string sceneName)
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm == null || gm.State == null || gm.State.player == null || gm.Catalog == null) return;
+            string current = gm.State.player.currentCityId ?? "";
+            if (string.IsNullOrEmpty(current) || !string.Equals(current, cityId ?? "", StringComparison.Ordinal)) return;
+            CityData city = gm.Catalog.FindCity(current);
+            if (city == null) return;
+            _observedCityId = current;
+            ReconcileProceduralCity(current, city);
+            ApplyCurrentCityIdentity(true);
+        }
+
+        /// <summary>
+        /// Aligns the runtime procedural city with the current city: cities without their own
+        /// loadable scene get a built F1 town (BuildAndTeleport), cities with their own scene
+        /// drop any procedural city (ClearProceduralCity). Idempotent for an already matching city.
+        /// </summary>
+        private void ReconcileProceduralCity(string cityId, CityData city)
+        {
+            if (city == null || string.IsNullOrEmpty(cityId) || !Application.isPlaying) return;
+            ProceduralCityBuilder builder = ProceduralCityBuilder.Instance;
+            bool hasOwnLoadableScene = !string.IsNullOrEmpty(city.sceneName)
+                && Application.CanStreamedLevelBeLoaded(CityTravelService.SceneKey(city.sceneName));
+            if (!hasOwnLoadableScene)
+            {
+                if (builder == null)
+                {
+                    GameObject go = new GameObject("ProceduralCityBuilder");
+                    builder = go.AddComponent<ProceduralCityBuilder>();
+                }
+                if (builder != null && !(builder.IsInProceduralCity
+                    && string.Equals(builder.ActiveCityId, cityId, StringComparison.Ordinal)))
+                {
+                    builder.BuildAndTeleport(cityId, city.unlockLevel);
+                }
+            }
+            else if (builder != null && builder.IsInProceduralCity)
+            {
+                builder.ClearProceduralCity(true);
+            }
         }
 
         private void HandleLevelUp(int newLevel)
@@ -168,22 +273,9 @@ namespace Underlord.Gameplay
             CityData city = gm.Catalog.FindCity(cityId);
             if (city == null) return;
 
-            // For cities 3..8 that don't have their own dedicated .unity scene in BuildSettings,
-            // generate a real F1-noise procedural city scaled to the city's tier and teleport there!
-            bool hasOwnLoadableScene = !string.IsNullOrEmpty(city.sceneName)
-                && Application.CanStreamedLevelBeLoaded(CityTravelService.SceneKey(city.sceneName));
-            if (!hasOwnLoadableScene && Application.isPlaying)
-            {
-                if (ProceduralCityBuilder.Instance != null)
-                {
-                    ProceduralCityBuilder.Instance.BuildAndTeleport(cityId, city.unlockLevel);
-                }
-            }
-            else if (hasOwnLoadableScene && ProceduralCityBuilder.Instance != null && ProceduralCityBuilder.Instance.IsInProceduralCity)
-            {
-                ProceduralCityBuilder.Instance.ClearProceduralCity(true);
-            }
-
+            EnsureTravelServiceHooked();
+            _observedCityId = cityId;
+            ReconcileProceduralCity(cityId, city);
             ApplyCurrentCityIdentity(true);
         }
 

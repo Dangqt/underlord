@@ -1308,6 +1308,540 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(iCreate > 0 && iStoreTex2 > iCreate, "texture only cached after Sprite.Create succeeds");
         }
 
+        // ------------------------------------------------------------------ player-centred view, Grand Town, procedural towns
+
+        [Test]
+        public void GrandAshford_FromGrandTownPlan()
+        {
+            GrandTownLayout plan = GrandTownPlan.Build("ashford", 1234);
+            MinimapLayout g = Minimaps.GrandAshford;
+            Assert.AreSame(g, Minimaps.GrandAshford, "lazy shared instance");
+            Assert.AreEqual("ashford", g.CityId);
+            Assert.AreEqual("Ashford", g.CityLabel);
+            Assert.AreEqual(plan.worldBounds.minX, g.WorldMinX, 0.001f, "world min X = plan worldBounds");
+            Assert.AreEqual(plan.worldBounds.maxX, g.WorldMaxX, 0.001f, "world max X = plan worldBounds");
+            Assert.AreEqual(plan.worldBounds.minZ, g.WorldMinZ, 0.001f, "world min Z = plan worldBounds");
+            Assert.AreEqual(plan.worldBounds.maxZ, g.WorldMaxZ, 0.001f, "world max Z = plan worldBounds");
+            Assert.AreEqual(-260f, g.WorldMinX, 0.001f);
+            Assert.AreEqual(380f, g.WorldMaxX, 0.001f);
+            Assert.AreEqual(-200f, g.WorldMinZ, 0.001f);
+            Assert.AreEqual(260f, g.WorldMaxZ, 0.001f);
+
+            // first block = grass covering the whole world bounds
+            MinimapBlock ground = g.Blocks[0];
+            Assert.AreEqual(MinimapFormat.KindGrass, ground.Kind, "first block is ground");
+            Assert.AreEqual(g.WorldMinX, ground.X0, 0.001f);
+            Assert.AreEqual(g.WorldMaxX, ground.X1, 0.001f);
+            Assert.AreEqual(g.WorldMinZ, ground.Z0, 0.001f);
+            Assert.AreEqual(g.WorldMaxZ, ground.Z1, 0.001f);
+
+            // block mix + every block inside world bounds, positive, valid kind, labels only on roads
+            string[] kinds = { "grass", "water", "lot", "road", "sidewalk", "alley", "kiosk", "building" };
+            int water = 0, road = 0, alley = 0, sidewalk = 0, kiosk = 0, building = 0, lot = 0;
+            for (int i = 0; i < g.Blocks.Count; i++)
+            {
+                MinimapBlock b = g.Blocks[i];
+                Assert.IsTrue(Array.IndexOf(kinds, b.Kind) >= 0, "Grand Town block " + i + " kind " + b.Kind);
+                Assert.IsTrue(b.X1 > b.X0 && b.Z1 > b.Z0, "Grand Town block " + i + " positive size");
+                Assert.IsTrue(b.X0 >= g.WorldMinX - 0.001f && b.X1 <= g.WorldMaxX + 0.001f, "Grand Town block " + i + " inside X bounds");
+                Assert.IsTrue(b.Z0 >= g.WorldMinZ - 0.001f && b.Z1 <= g.WorldMaxZ + 0.001f, "Grand Town block " + i + " inside Z bounds");
+                if (b.Kind == "water") water++;
+                else if (b.Kind == "road") road++;
+                else if (b.Kind == "alley") alley++;
+                else if (b.Kind == "sidewalk") sidewalk++;
+                else if (b.Kind == "kiosk") kiosk++;
+                else if (b.Kind == "building") building++;
+                else if (b.Kind == "lot") lot++;
+                if (b.Kind == "road")
+                {
+                    Assert.IsFalse(string.IsNullOrEmpty(b.Label), "Grand Town road " + i + " carries a short label");
+                    Assert.IsTrue(b.Label.Length <= 12, "road label '" + b.Label + "' <= 12 chars");
+                    Assert.AreEqual(b.Label, b.Label.ToUpperInvariant(), "road label uppercase: " + b.Label);
+                }
+                else
+                {
+                    Assert.AreEqual("", b.Label, "Grand Town non-road block " + i + " has no label");
+                }
+            }
+            Assert.AreEqual(1, water, "the bay is one water block");
+            Assert.IsTrue(road + alley == plan.streets.Count, "one road/alley block per StreetSpec (" + (road + alley) + " vs " + plan.streets.Count + ")");
+            Assert.IsTrue(road >= 25, "roads present (" + road + ")");
+            Assert.IsTrue(alley >= 4, "alley-kind streets painted as alleys (" + alley + ")");
+            Assert.IsTrue(sidewalk >= plan.streets.Count * 2, "2 m sidewalk strips each side of every street");
+            Assert.AreEqual(7, kiosk, "7 scheme lots -> 7 kiosk blocks");
+            Assert.AreEqual(plan.buildings.Count, building, "one building block per TownBuildingLot");
+            Assert.AreEqual(137, building, "137 filler buildings on seed 1234");
+            Assert.IsTrue(lot >= 1, "pier -> lot block");
+            // old town geometry is still in there
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST W" && Math.Abs(b.Z0 - 24f) < 0.001f && Math.Abs(b.Z1 - 36f) < 0.001f), "Main St West road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk"), "scheme lots are kiosks");
+            // paint order: ground first, water before roads, buildings after every non-building
+            int lastNonBuilding = -1, firstBuilding = int.MaxValue;
+            int waterIdx = -1, firstRoadIdx = int.MaxValue;
+            for (int i = 0; i < g.Blocks.Count; i++)
+            {
+                string k = g.Blocks[i].Kind;
+                if (k == "building") { if (i < firstBuilding) firstBuilding = i; } else if (i > lastNonBuilding) lastNonBuilding = i;
+                if (k == "water") waterIdx = i;
+                if (k == "road" && i < firstRoadIdx) firstRoadIdx = i;
+            }
+            Assert.IsTrue(waterIdx > 0 && waterIdx < firstRoadIdx, "water painted after ground and before the streets");
+            Assert.IsTrue(lastNonBuilding < firstBuilding, "buildings painted last");
+
+            // landmarks: 9 Ashford first (same ids/labels/icons/coords), then 7 scheme lots, then 6 non-water places
+            Assert.IsTrue(g.Landmarks.Count >= 9 + 7 + 6, "9 + 7 + 6 landmarks");
+            Assert.AreEqual(22, g.Landmarks.Count, "9 Ashford + 7 scheme lots + 6 places");
+            for (int i = 0; i < 9; i++)
+            {
+                MinimapLandmark a = Minimaps.Ashford.Landmarks[i];
+                MinimapLandmark m = g.Landmarks[i];
+                Assert.AreEqual(a.Id, m.Id, "Ashford landmark " + i + " id first");
+                Assert.AreEqual(a.Label, m.Label, a.Id + " label");
+                Assert.AreEqual(a.FullName, m.FullName, a.Id + " fullName");
+                Assert.AreEqual(a.Kind, m.Kind, a.Id + " kind");
+                Assert.AreEqual(a.IconId, m.IconId, a.Id + " icon");
+                Assert.AreEqual(a.Category, m.Category, a.Id + " category");
+                Assert.AreEqual(a.IsStore, m.IsStore, a.Id + " isStore");
+                Assert.AreEqual(a.WorldX, m.WorldX, 0.001f, a.Id + " worldX");
+                Assert.AreEqual(a.WorldZ, m.WorldZ, 0.001f, a.Id + " worldZ");
+                Assert.AreNotSame(a, m, "Grand Town owns its landmark instances");
+            }
+            string[] lotIds = { "lot_pack", "lot_vapes", "lot_chopshop", "lot_shroomcellar", "lot_kitchenelixir", "lot_brickpress", "lot_front" };
+            string[] lotLabels = { "Pack Shop", "Vapes", "Chop Shop", "Shroom Cellar", "Elixir Lab", "Brick Press", "Front" };
+            string[] lotIcons = { "packs", "pods", "parts", "caps", "elixir", "blocks", "envelopes" };
+            for (int i = 0; i < lotIds.Length; i++)
+            {
+                MinimapLandmark m = g.Find(lotIds[i]);
+                Assert.IsNotNull(m, "scheme lot landmark " + lotIds[i]);
+                Assert.AreEqual(lotLabels[i], m.Label, lotIds[i] + " label");
+                Assert.AreEqual("shop", m.Kind, lotIds[i] + " kind");
+                Assert.AreEqual(lotIcons[i], m.IconId, lotIds[i] + " icon");
+                Assert.IsTrue(m.IsStore, lotIds[i] + " is a store");
+                Assert.AreEqual(MinimapFormat.CatRetail, m.Category, lotIds[i] + " category");
+                SchemeLotSpec lotSpec = plan.LotById(lotIds[i]);
+                Assert.IsNotNull(lotSpec, "plan lot " + lotIds[i]);
+                Assert.AreEqual(lotSpec.rect.CenterX, m.WorldX, 0.001f, lotIds[i] + " worldX = lot rect centre");
+                Assert.AreEqual(lotSpec.rect.CenterZ, m.WorldZ, 0.001f, lotIds[i] + " worldZ = lot rect centre");
+            }
+            SchemeLotSpec packLot = plan.LotById("lot_pack");
+            MinimapLandmark packLm = g.Find("lot_pack");
+            Assert.AreEqual(packLot.rect.CenterX, packLm.WorldX, 0.001f, "lot_pack landmark at the lot centre X");
+            Assert.AreEqual(packLot.rect.CenterZ, packLm.WorldZ, 0.001f, "lot_pack landmark at the lot centre Z");
+            string[] placeIds = { "plaza_founders", "plaza_neon", "plaza_boardwalk", "plaza_skyline", "park_hillside", "pier_main" };
+            string[] placeLabels = { "Founders Sq", "Neon Plaza", "Boardwalk", "Skyline Plaza", "Hillside Park", "Main Pier" };
+            for (int i = 0; i < placeIds.Length; i++)
+            {
+                MinimapLandmark m = g.Find(placeIds[i]);
+                Assert.IsNotNull(m, "place landmark " + placeIds[i]);
+                Assert.AreEqual(placeLabels[i], m.Label, placeIds[i] + " label");
+                Assert.AreEqual("store", m.Kind, placeIds[i] + " kind");
+                Assert.AreEqual("crate", m.IconId, placeIds[i] + " icon");
+                Assert.AreEqual(MinimapFormat.CatRetail, m.Category, placeIds[i] + " category");
+            }
+            Assert.IsNull(g.Find("water_bay"), "the bay is water, not a landmark");
+
+            // every landmark inside world bounds, non-empty, unique ids, fits a legend chip; icons exist on disk
+            string icons = FindIconsDir();
+            HashSet<string> ids = new HashSet<string>();
+            for (int i = 0; i < g.Landmarks.Count; i++)
+            {
+                MinimapLandmark m = g.Landmarks[i];
+                Assert.IsFalse(string.IsNullOrEmpty(m.Id), "Grand Town landmark " + i + " id");
+                Assert.IsFalse(string.IsNullOrEmpty(m.Label), m.Id + " label");
+                Assert.IsFalse(string.IsNullOrEmpty(m.FullName), m.Id + " fullName");
+                Assert.IsFalse(string.IsNullOrEmpty(m.Kind), m.Id + " kind");
+                Assert.IsFalse(string.IsNullOrEmpty(m.IconId), m.Id + " iconId");
+                Assert.IsTrue(m.Label.Length <= MinimapFormat.LegendMaxLabelChars, m.Id + " label <= 20 chars");
+                Assert.IsTrue(ids.Add(m.Id), "duplicate Grand Town landmark id " + m.Id);
+                Assert.IsTrue(m.WorldX > g.WorldMinX && m.WorldX < g.WorldMaxX, m.Id + " X inside world bounds");
+                Assert.IsTrue(m.WorldZ > g.WorldMinZ && m.WorldZ < g.WorldMaxZ, m.Id + " Z inside world bounds");
+                if (icons != null) Assert.IsTrue(File.Exists(Path.Combine(icons, IconSpritesFile(m.IconId))), m.Id + " icon on disk: " + m.IconId);
+            }
+            // legacy layouts untouched
+            Assert.AreEqual(22, Minimaps.Ashford.Blocks.Count, "legacy Ashford still 22 blocks");
+            Assert.AreEqual(9, Minimaps.Ashford.Landmarks.Count, "legacy Ashford still 9 landmarks");
+            Assert.AreEqual(120f, Minimaps.Ashford.WorldMaxX, 0.001f, "legacy Ashford still 120 x 60");
+        }
+
+        [Test]
+        public void ViewMath_PlayerCentredProjection()
+        {
+            Assert.AreEqual(2.2f, MinimapFormat.ViewPxPerMetre, 0.0001f, "2.2 px/m (~160 x 86 m in 352 x 190)");
+            MinimapLayout a = Minimaps.Ashford;
+
+            // ViewPoint: unclamped view px relative to the layout's world min
+            MinimapPoint p0 = MinimapFormat.ViewPoint(a, 0f, 0f);
+            Assert.AreEqual(0f, p0.X, 0.001f);
+            Assert.AreEqual(0f, p0.Y, 0.001f, "world min -> (0,0)");
+            MinimapPoint p10 = MinimapFormat.ViewPoint(a, 10f, 4f);
+            Assert.AreEqual(22f, p10.X, 0.001f, "10 m -> 22 px");
+            Assert.AreEqual(8.8f, p10.Y, 0.001f, "4 m -> 8.8 px");
+            MinimapPoint pneg = MinimapFormat.ViewPoint(a, -5f, -2f);
+            Assert.AreEqual(-11f, pneg.X, 0.001f, "unclamped left of the world");
+            Assert.AreEqual(-4.4f, pneg.Y, 0.001f, "unclamped above the world");
+            MinimapPoint pfar = MinimapFormat.ViewPoint(a, 200f, 100f);
+            Assert.AreEqual(440f, pfar.X, 0.001f, "unclamped right of the world");
+            Assert.AreEqual(220f, pfar.Y, 0.001f, "unclamped below the world");
+            MinimapPoint pnull = MinimapFormat.ViewPoint(null, 10f, 10f);
+            Assert.AreEqual(0f, pnull.X, 0.001f);
+            Assert.AreEqual(0f, pnull.Y, 0.001f, "null layout -> (0,0)");
+            Assert.AreEqual(5f, MinimapFormat.ViewPoint(a, 2f, 3f, 2.5f).X, 0.001f, "custom scale honoured");
+
+            // ViewBlock: min/max of the two ViewPoint corners, unclamped
+            MinimapBlock spur = a.Blocks.Find(b => b.Kind == "building" && b.X0 == 6f && b.Z0 == 2f);
+            Assert.IsNotNull(spur);
+            float x0, y0, x1, y1;
+            MinimapFormat.ViewBlock(a, spur, 2.2f, out x0, out y0, out x1, out y1);
+            Assert.AreEqual(6f * 2.2f, x0, 0.001f);
+            Assert.AreEqual(2f * 2.2f, y0, 0.001f);
+            Assert.AreEqual(30f * 2.2f, x1, 0.001f);
+            Assert.AreEqual(22f * 2.2f, y1, 0.001f);
+            MinimapFormat.ViewBlock(a, null, 2.2f, out x0, out y0, out x1, out y1);
+            Assert.AreEqual(0f, x0 + y0 + x1 + y1, 0f, "null block -> zeros");
+            // Grand Town content far east of the old town is (unclamped) way outside the 352 x 190 map box
+            MinimapBlock east = Minimaps.GrandAshford.Blocks.Find(b => b.Kind == "building" && b.X0 > 300f);
+            Assert.IsNotNull(east, "a building in the far-east Foundry district");
+            MinimapFormat.ViewBlock(Minimaps.GrandAshford, east, 2.2f, out x0, out y0, out x1, out y1);
+            Assert.IsTrue(x0 > MapW, "view px is not clamped to the map box (the RectMask2D clips)");
+
+            // ViewOffset: player's world point lands at the map centre (map-local centre = (MapW/2, -MapH/2))
+            float[] px = { 0f, 17.5f, 60f, 119.9f, -20f, 200f, 410f };
+            float[] pz = { 0f, 4f, 30f, 60f, 80f, -10f, 250f };
+            for (int i = 0; i < px.Length; i++)
+            {
+                MinimapLayout l = i == 6 ? Minimaps.GrandAshford : a;
+                MinimapPoint p = MinimapFormat.ViewPoint(l, px[i], pz[i]);
+                MinimapPoint off = MinimapFormat.ViewOffset(l, px[i], pz[i], MapW, MapH);
+                Assert.AreEqual(MapW * 0.5f, off.X + p.X, 0.001f, "off.X + p.X == map centre X at " + px[i]);
+                Assert.AreEqual(MapH * 0.5f, p.Y - off.Y, 0.001f, "p.Y - off.Y == map centre Y at " + pz[i]);
+            }
+            MinimapPoint c = MinimapFormat.ViewOffset(a, 60f, 30f, MapW, MapH);
+            Assert.AreEqual(44f, c.X, 0.001f, "Ashford centre (60,30) -> p (132,66) -> off X 176-132 = 44");
+            Assert.AreEqual(-29f, c.Y, 0.001f, "off Y = -(95-66) = -29");
+            MinimapPoint mn = MinimapFormat.ViewOffset(a, 0f, 0f, MapW, MapH);
+            Assert.AreEqual(176f, mn.X, 0.001f);
+            Assert.AreEqual(-95f, mn.Y, 0.001f);
+            MinimapPoint outOf = MinimapFormat.ViewOffset(a, -100f, 200f, MapW, MapH);
+            Assert.AreEqual(MapW * 0.5f - (-100f * 2.2f), outOf.X, 0.001f, "unclamped offset X");
+            Assert.AreEqual(-(MapH * 0.5f - 200f * 2.2f), outOf.Y, 0.001f, "unclamped offset Y");
+            MinimapPoint s5 = MinimapFormat.ViewOffset(a, 10f, 10f, MapW, MapH, 5f);
+            Assert.AreEqual(MapW * 0.5f - 50f, s5.X, 0.001f, "custom scale offset X");
+            Assert.AreEqual(-(MapH * 0.5f - 50f), s5.Y, 0.001f, "custom scale offset Y");
+            MinimapPoint nulOff = MinimapFormat.ViewOffset(null, 10f, 10f, MapW, MapH);
+            Assert.AreEqual(176f, nulOff.X, 0.001f, "null layout -> p (0,0) -> off (mapW/2, -mapH/2)");
+            Assert.AreEqual(-95f, nulOff.Y, 0.001f);
+        }
+
+        [Test]
+        public void ViewMarkers_Dashes_AndWaterStyle()
+        {
+            MinimapLayout[] all = { Minimaps.Ashford, Minimaps.CityB, Minimaps.GrandAshford };
+            for (int k = 0; k < all.Length; k++)
+            {
+                MinimapLayout l = all[k];
+                List<MinimapPoint> pts = MinimapFormat.ViewPlaceMarkers(l);
+                Assert.AreEqual(l.Landmarks.Count, pts.Count, l.CityId + " one view marker per landmark");
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    MinimapLandmark lm = l.Landmarks[i];
+                    MinimapPoint p = MinimapFormat.ViewPoint(l, lm.WorldX, lm.WorldZ);
+                    Assert.AreEqual(p.X, pts[i].X, 0.0001f, lm.Id + " view marker X = ViewPoint");
+                    Assert.AreEqual(p.Y, pts[i].Y, 0.0001f, lm.Id + " view marker Y = ViewPoint");
+                }
+            }
+            // no de-overlap: two close Ashford stores keep their true world separation in view px
+            MinimapLayout a = Minimaps.Ashford;
+            List<MinimapPoint> apts = MinimapFormat.ViewPlaceMarkers(a);
+            int vi = a.Landmarks.FindIndex(m => m.Id == "ashford_vape_kiosk");
+            int ci = a.Landmarks.FindIndex(m => m.Id == "ashford_chop_shop");
+            Assert.AreEqual((97.0f - 93.2f) * 2.2f, apts[ci].X - apts[vi].X, 0.001f, "vape kiosk / chop shop keep their true 3.8 m gap (no nudging)");
+            Assert.AreEqual((19.0f - 19.2f) * 2.2f, apts[ci].Y - apts[vi].Y, 0.001f);
+            Assert.AreEqual(0, MinimapFormat.ViewPlaceMarkers(null).Count, "null layout -> empty");
+
+            // ViewRoadDashes: same 9 / 7 / 2 px dash rhythm, in unclamped view px
+            MinimapBlock main = a.Blocks.Find(b => b.Kind == "road" && b.Label == "MAIN ST");
+            Assert.IsNotNull(main);
+            float x0, y0, x1, y1;
+            MinimapFormat.ViewBlock(a, main, 2.2f, out x0, out y0, out x1, out y1);
+            Assert.AreEqual(120f * 2.2f, x1 - x0, 0.01f, "Main Street 120 m = 264 view px");
+            Assert.AreEqual(12f * 2.2f, y1 - y0, 0.01f, "Main Street 12 m = 26.4 view px");
+            List<MinimapRect> dashes = MinimapFormat.ViewRoadDashes(a, main);
+            Assert.AreEqual(16, dashes.Count, "264 px -> 16 dashes (9 + 7 = 16 px pitch)");
+            for (int i = 0; i < dashes.Count; i++)
+            {
+                MinimapRect d = dashes[i];
+                Assert.AreEqual(9f, d.W, 0.001f, "dash 9 px long");
+                Assert.AreEqual(2f, d.H, 0.001f, "dash 2 px thick");
+                Assert.IsTrue(d.X >= x0 && d.X + d.W <= x1, "dash inside the block view rect X");
+                Assert.IsTrue(d.Y > y0 && d.Y + d.H < y1, "dash in the road's middle band");
+                Assert.AreEqual((y0 + y1) * 0.5f, d.Y + d.H * 0.5f, 0.01f, "dash centred on the road");
+                if (i > 0) Assert.AreEqual(16f, d.X - dashes[i - 1].X, 0.01f, "dash pitch 9 + 7 = 16 px");
+            }
+            // vertical road -> vertical dashes; short road -> none; non-road / null -> none
+            MinimapLayout synth = new MinimapLayout { WorldMinX = 0f, WorldMaxX = 100f, WorldMinZ = 0f, WorldMaxZ = 100f };
+            MinimapBlock vroad = new MinimapBlock("road", 40f, 0f, 46f, 60f, "UP");
+            MinimapBlock shortRoad = new MinimapBlock("road", 0f, 0f, 10f, 3f, "SHORT");
+            synth.Blocks.Add(vroad);
+            synth.Blocks.Add(shortRoad);
+            List<MinimapRect> vert = MinimapFormat.ViewRoadDashes(synth, vroad);
+            Assert.IsTrue(vert.Count >= 6, "vertical road gets vertical dashes");
+            for (int i = 0; i < vert.Count; i++)
+            {
+                Assert.AreEqual(2f, vert[i].W, 0.001f, "vertical dash 2 px wide");
+                Assert.AreEqual(9f, vert[i].H, 0.001f, "vertical dash 9 px tall");
+                Assert.AreEqual(43f * 2.2f, vert[i].X + vert[i].W * 0.5f, 0.01f, "vertical dash centred on the road X");
+            }
+            Assert.AreEqual(0, MinimapFormat.ViewRoadDashes(synth, shortRoad).Count, "short road (< DashMinSpan view px) gets no dashes");
+            MinimapBlock spur = a.Blocks.Find(b => b.Kind == "building" && b.X0 == 6f);
+            Assert.AreEqual(0, MinimapFormat.ViewRoadDashes(a, spur).Count, "buildings get no centre line");
+            Assert.AreEqual(0, MinimapFormat.ViewRoadDashes(a, null).Count);
+            Assert.AreEqual(0, MinimapFormat.ViewRoadDashes(null, main).Count);
+            // cap 64 dashes per block
+            MinimapLayout big = new MinimapLayout { WorldMinX = 0f, WorldMaxX = 4000f, WorldMinZ = 0f, WorldMaxZ = 100f };
+            MinimapBlock huge = new MinimapBlock("road", 0f, 0f, 3000f, 10f, "HUGE");
+            big.Blocks.Add(huge);
+            Assert.AreEqual(64, MinimapFormat.ViewRoadDashes(big, huge).Count, "dashes capped at 64 per road");
+
+            // water kind: colour + no outline
+            Assert.AreEqual("water", MinimapFormat.KindWater);
+            Assert.AreEqual("#1E3A4F", MinimapFormat.ColorWater);
+            Assert.AreEqual("#1E3A4F", MinimapFormat.BlockColor(MinimapFormat.KindWater), "water block colour");
+            Assert.AreEqual("", MinimapFormat.BlockOutline(MinimapFormat.KindWater), "water has no outline");
+            Assert.AreEqual(1f, MinimapFormat.BlockAlpha(MinimapFormat.KindWater), 0f, "water fill opaque");
+            Assert.IsTrue(Minimaps.GrandAshford.Blocks.Exists(b => b.Kind == MinimapFormat.KindWater && b.X1 - b.X0 == 640f), "the 640 m bay is a KindWater block");
+        }
+
+        [Test]
+        public void ResolveView_AshfordBecomesGrandTown_ResolveUntouched()
+        {
+            Assert.AreSame(Minimaps.GrandAshford, MinimapFormat.ResolveView("ashford", "City_Ashford"), "City_Ashford -> Grand Town");
+            Assert.AreSame(Minimaps.GrandAshford, MinimapFormat.ResolveView("ashford", ""), "no scene + ashford -> Grand Town");
+            Assert.AreSame(Minimaps.GrandAshford, MinimapFormat.ResolveView("unknown", null), "unknown city -> Ashford -> Grand Town");
+            Assert.AreSame(Minimaps.CityB, MinimapFormat.ResolveView("city_b", "City_B"), "City_B stays CityB");
+            Assert.AreSame(Minimaps.CityB, MinimapFormat.ResolveView("city_b", ""), "city_b id stays CityB");
+            Assert.AreSame(Minimaps.CityB, MinimapFormat.ResolveView("ashford", "City_B"), "scene City_B wins over a stale city id");
+            Assert.AreSame(Minimaps.GrandAshford, MinimapFormat.ResolveView("city_b", "City_Ashford"), "scene City_Ashford wins -> Grand Town");
+            Assert.IsNull(MinimapFormat.ResolveView("city_b", "City_Millport"), "other scene -> null");
+            Assert.IsNull(MinimapFormat.ResolveView("ashford", "Some_Test_Scene"), "unknown scene -> null");
+            // Resolve itself untouched (legacy whole-map layout)
+            Assert.AreSame(Minimaps.Ashford, MinimapFormat.Resolve("ashford", "City_Ashford"), "Resolve still returns the 120 x 60 Ashford");
+            Assert.AreSame(Minimaps.Ashford, MinimapFormat.Resolve("ashford", ""), "Resolve city id");
+            Assert.AreSame(Minimaps.CityB, MinimapFormat.Resolve("city_b", "City_B"));
+            Assert.IsNull(MinimapFormat.Resolve("ashford", "Some_Test_Scene"));
+            Assert.AreNotSame(Minimaps.Ashford, Minimaps.GrandAshford, "Grand Town is its own layout");
+        }
+
+        [Test]
+        public void BuildProceduralLayout_F1Cities()
+        {
+            Assert.IsNull(MinimapFormat.BuildProceduralLayout(null, 0f, 0f), "null layout -> null");
+            string[] ids = { "millport", "new_york" };
+            int[] tiers = { 3, 8 };
+            float originX = 0f, originZ = 400f;
+            for (int t = 0; t < ids.Length; t++)
+            {
+                GeneratedCityLayout gen = F1CityGenerator.Generate(ids[t], tiers[t]);
+                MinimapLayout l = MinimapFormat.BuildProceduralLayout(gen, originX, originZ);
+                Assert.IsNotNull(l, ids[t] + " layout built");
+                Assert.AreEqual(ids[t], l.CityId, "city id");
+                Assert.AreEqual(MinimapFormat.ProceduralCityLabel(ids[t]), l.CityLabel, "pretty city label");
+                float halfW = gen.totalWidth * 0.5f + 12f;
+                float halfD = gen.totalDepth * 0.5f + 12f;
+                Assert.AreEqual(originX - halfW, l.WorldMinX, 0.001f, "world min X = originX - (totalWidth/2 + 12)");
+                Assert.AreEqual(originX + halfW, l.WorldMaxX, 0.001f, "world max X = originX + (totalWidth/2 + 12)");
+                Assert.AreEqual(originZ - halfD, l.WorldMinZ, 0.001f, "world min Z = originZ - (totalDepth/2 + 12)");
+                Assert.AreEqual(originZ + halfD, l.WorldMaxZ, 0.001f, "world max Z = originZ + (totalDepth/2 + 12)");
+
+                MinimapBlock ground = l.Blocks[0];
+                Assert.AreEqual(MinimapFormat.KindGrass, ground.Kind, "first block is ground");
+                Assert.AreEqual(l.WorldMinX, ground.X0, 0.001f);
+                Assert.AreEqual(l.WorldMaxX, ground.X1, 0.001f);
+                Assert.AreEqual(l.WorldMinZ, ground.Z0, 0.001f);
+                Assert.AreEqual(l.WorldMaxZ, ground.Z1, 0.001f, "grass covers the whole world bounds");
+
+                int roads = 0, buildings = 0, plazas = 0;
+                for (int i = 0; i < l.Blocks.Count; i++)
+                {
+                    MinimapBlock b = l.Blocks[i];
+                    Assert.IsTrue(b.Kind == "grass" || b.Kind == "road" || b.Kind == "building" || b.Kind == "sidewalk", ids[t] + " block kind " + b.Kind);
+                    Assert.IsTrue(b.X1 > b.X0 && b.Z1 > b.Z0, ids[t] + " block " + i + " positive size");
+                    Assert.IsTrue(b.X0 >= l.WorldMinX - 0.001f && b.X1 <= l.WorldMaxX + 0.001f, ids[t] + " block " + i + " inside X bounds");
+                    Assert.IsTrue(b.Z0 >= l.WorldMinZ - 0.001f && b.Z1 <= l.WorldMaxZ + 0.001f, ids[t] + " block " + i + " inside Z bounds");
+                    if (b.Kind == "road")
+                    {
+                        roads++;
+                        Assert.IsFalse(string.IsNullOrEmpty(b.Label), ids[t] + " road " + i + " label");
+                        Assert.IsTrue(b.Label.Length <= 12, "road label '" + b.Label + "' <= 12 chars");
+                        Assert.AreEqual(b.Label, b.Label.ToUpperInvariant(), "road label uppercase");
+                    }
+                    else
+                    {
+                        if (b.Kind == "building") buildings++;
+                        if (b.Kind == "sidewalk") plazas++;
+                        Assert.AreEqual("", b.Label, ids[t] + " non-road block has no label");
+                    }
+                }
+                Assert.AreEqual(gen.roads.Count, roads, ids[t] + " one road block per RoadArterySpec");
+                Assert.AreEqual(gen.buildings.Count, buildings, ids[t] + " one building block per CityBuildingSpec");
+                Assert.AreEqual(1, plazas, ids[t] + " one central plaza (KindSidewalk)");
+                MinimapBlock plaza = l.Blocks.Find(b => b.Kind == MinimapFormat.KindSidewalk);
+                Assert.AreEqual(originX - gen.plazaHalfSize, plaza.X0, 0.01f, "plaza X0 = origin - plazaHalfSize");
+                Assert.AreEqual(originZ + gen.plazaHalfSize, plaza.Z1, 0.01f, "plaza Z1 = origin + plazaHalfSize");
+
+                // world coords = origin + local for roads and buildings
+                RoadArterySpec r0 = gen.roads[0];
+                float hw = r0.width * 0.5f, hl = r0.length * 0.5f;
+                float ex0 = r0.isEastWest ? originX - hl : originX + r0.centerCoord - hw;
+                float ex1 = r0.isEastWest ? originX + hl : originX + r0.centerCoord + hw;
+                float ez0 = r0.isEastWest ? originZ + r0.centerCoord - hw : originZ - hl;
+                float ez1 = r0.isEastWest ? originZ + r0.centerCoord + hw : originZ + hl;
+                Assert.IsTrue(l.Blocks.Exists(b => b.Kind == "road" && Math.Abs(b.X0 - ex0) < 0.01f && Math.Abs(b.X1 - ex1) < 0.01f
+                    && Math.Abs(b.Z0 - ez0) < 0.01f && Math.Abs(b.Z1 - ez1) < 0.01f), ids[t] + " first artery rect = origin + local");
+                RoadArterySpec ew = gen.roads.Find(r => r.isEastWest);
+                Assert.IsNotNull(ew, ids[t] + " has an east-west artery");
+                float ewHw = ew.width * 0.5f, ewHl = ew.length * 0.5f;
+                Assert.IsTrue(l.Blocks.Exists(b => b.Kind == "road" && Math.Abs(b.X0 - (originX - ewHl)) < 0.01f && Math.Abs(b.X1 - (originX + ewHl)) < 0.01f
+                    && Math.Abs(b.Z0 - (originZ + ew.centerCoord - ewHw)) < 0.01f && Math.Abs(b.Z1 - (originZ + ew.centerCoord + ewHw)) < 0.01f),
+                    ids[t] + " east-west artery rect = origin + local (runs along X)");
+                CityBuildingSpec bs = gen.buildings[gen.buildings.Count / 2];
+                float bcx = originX + bs.worldX, bcz = originZ + bs.worldZ;
+                Assert.IsTrue(l.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - (bcx - bs.width * 0.5f)) < 0.01f
+                    && Math.Abs(b.X1 - (bcx + bs.width * 0.5f)) < 0.01f && Math.Abs(b.Z0 - (bcz - bs.depth * 0.5f)) < 0.01f
+                    && Math.Abs(b.Z1 - (bcz + bs.depth * 0.5f)) < 0.01f), ids[t] + " building block = origin + worldX/worldZ +- half size");
+
+                // landmarks: one per district + the supply hub
+                Assert.AreEqual(gen.districts.Count + 1, l.Landmarks.Count, ids[t] + " one landmark per district + supply");
+                for (int d = 0; d < gen.districts.Count; d++)
+                {
+                    DistrictZoneSpec zone = gen.districts[d];
+                    MinimapLandmark lm = l.Find("f1_" + zone.id);
+                    Assert.IsNotNull(lm, ids[t] + " district landmark f1_" + zone.id);
+                    Assert.AreEqual(MinimapFormat.ShortDistrictLabel(zone.id, zone.name), lm.Label, zone.id + " short district label");
+                    Assert.IsTrue(lm.Label.Length > 0 && lm.Label.Length <= MinimapFormat.LegendMaxLabelChars, zone.id + " label fits a legend chip");
+                    Assert.AreEqual("store", lm.Kind, zone.id + " kind");
+                    Assert.AreEqual("crate", lm.IconId, zone.id + " icon");
+                    Assert.IsTrue(lm.IsStore, zone.id + " isStore");
+                    Assert.AreEqual(MinimapFormat.CatRetail, lm.Category, zone.id + " category");
+                    Assert.AreEqual(originX + zone.centerX, lm.WorldX, 0.01f, zone.id + " landmark X = origin + centerX");
+                    Assert.AreEqual(originZ + zone.centerZ, lm.WorldZ, 0.01f, zone.id + " landmark Z = origin + centerZ");
+                }
+                MinimapLandmark supply = l.Find("f1_supply");
+                Assert.IsNotNull(supply, ids[t] + " supply hub landmark");
+                Assert.AreEqual("Supply Store", supply.Label);
+                Assert.AreEqual("store", supply.Kind);
+                Assert.AreEqual("crate", supply.IconId);
+                Assert.IsTrue(supply.IsStore);
+                Assert.AreEqual(MinimapFormat.CatRetail, supply.Category);
+                Assert.AreEqual(originX, supply.WorldX, 0.001f, "supply hub at the plaza centre X");
+                Assert.AreEqual(originZ, supply.WorldZ, 0.001f, "supply hub at the plaza centre Z");
+
+                // every landmark inside bounds, unique ids, label non-empty; icons on disk
+                string icons = FindIconsDir();
+                HashSet<string> lmIds = new HashSet<string>();
+                for (int i = 0; i < l.Landmarks.Count; i++)
+                {
+                    MinimapLandmark m = l.Landmarks[i];
+                    Assert.IsTrue(lmIds.Add(m.Id), ids[t] + " duplicate landmark id " + m.Id);
+                    Assert.IsFalse(string.IsNullOrEmpty(m.Label), m.Id + " label");
+                    Assert.IsTrue(m.WorldX > l.WorldMinX && m.WorldX < l.WorldMaxX, m.Id + " X inside world bounds");
+                    Assert.IsTrue(m.WorldZ > l.WorldMinZ && m.WorldZ < l.WorldMaxZ, m.Id + " Z inside world bounds");
+                    if (icons != null) Assert.IsTrue(File.Exists(Path.Combine(icons, IconSpritesFile(m.IconId))), m.Id + " icon on disk: " + m.IconId);
+                }
+            }
+            // two specs really differ (different sizes), both build
+            GeneratedCityLayout mill = F1CityGenerator.Generate("millport", 3);
+            GeneratedCityLayout ny = F1CityGenerator.Generate("new_york", 8);
+            Assert.AreNotEqual(mill.totalWidth, ny.totalWidth, "different city sizes");
+            Assert.AreNotEqual(mill.buildings.Count, ny.buildings.Count, "different building counts");
+            MinimapLayout millMap = MinimapFormat.BuildProceduralLayout(mill, 0f, 400f);
+            MinimapLayout nyMap = MinimapFormat.BuildProceduralLayout(ny, 0f, 400f);
+            Assert.IsTrue(nyMap.Blocks.Count > millMap.Blocks.Count, "New York has more blocks than Millport");
+            Assert.AreEqual("Millport", millMap.CityLabel);
+            Assert.AreEqual("New York", nyMap.CityLabel);
+
+            // pretty city names + fallback
+            Assert.AreEqual("Millport", MinimapFormat.ProceduralCityLabel("millport"));
+            Assert.AreEqual("St. Jude Parish", MinimapFormat.ProceduralCityLabel("st_jude"));
+            Assert.AreEqual("Timberline", MinimapFormat.ProceduralCityLabel("timberline"));
+            Assert.AreEqual("Cedar Crest", MinimapFormat.ProceduralCityLabel("cedar_crest"));
+            Assert.AreEqual("Caldera City", MinimapFormat.ProceduralCityLabel("caldera"));
+            Assert.AreEqual("New York", MinimapFormat.ProceduralCityLabel("new_york"));
+            Assert.AreEqual("Red Mesa", MinimapFormat.ProceduralCityLabel("red_mesa"));
+            Assert.AreEqual("Test Town", MinimapFormat.ProceduralCityLabel("test_town"), "unknown id -> Title-case");
+            Assert.AreEqual("Procedural City", MinimapFormat.ProceduralCityLabel(null));
+        }
+
+        [Test]
+        public void SourceGuards_MinimapHudUI_PlayerCentredView()
+        {
+            string path = FindProjectFile("Assets/_Project/Scripts/UI/MinimapHudUI.cs");
+            Assert.IsNotNull(path, "MinimapHudUI.cs found from the test working directory");
+            string code = File.ReadAllText(path);
+
+            // world container + view scale + clipping
+            Assert.IsTrue(code.Contains("public const string WorldName = \"HUD_Minimap_World\";"), "world container name");
+            Assert.IsTrue(code.Contains("public const float ViewPxPerMetre = MinimapFormat.ViewPxPerMetre;"), "HUD uses the shared view scale");
+            string ensureBuilt = MethodBody(code, "private void EnsureBuilt()", "private void BuildContent(");
+            int iMap = ensureBuilt.IndexOf("_map = UiKit.MakeSizedImage(_root, MapName", StringComparison.Ordinal);
+            int iMask = ensureBuilt.IndexOf("UiKit.EnsureMask(_map.gameObject);", StringComparison.Ordinal);
+            Assert.IsTrue(iMap >= 0 && iMask > iMap, "RectMask2D added to HUD_Minimap_Map once in EnsureBuilt, after _map is created");
+
+            // view build order: _world -> blocks/dashes/labels/markers -> player -> outline -> compass -> legend
+            string build = MethodBody(code, "private void BuildContent(MinimapLayout layout)", "private void BuildBlocks(MinimapLayout layout)");
+            int iWorld = build.IndexOf("_world = UiKit.RectOf(UiKit.NewUiObject(WorldName, _map.transform));", StringComparison.Ordinal);
+            int iPlace = build.IndexOf("UiKit.Place(_world, 0f, 1f, 0f, 1f, 0f, 0f, 0f, 0f);", StringComparison.Ordinal);
+            int iMarkerParent = build.IndexOf("_markerParent = _world;", StringComparison.Ordinal);
+            int iViewPts = build.IndexOf("MinimapFormat.ViewPlaceMarkers(layout, MinimapFormat.ViewPxPerMetre)", StringComparison.Ordinal);
+            int iPlayer = build.IndexOf("BuildPlayerMarker();", StringComparison.Ordinal);
+            int iOutline = build.IndexOf("_mapOutline = UiKit.MakeStretchedImage(_map.transform", StringComparison.Ordinal);
+            Assert.IsTrue(iWorld >= 0 && iPlace > iWorld, "_world created as a top-left anchored child of HUD_Minimap_Map");
+            Assert.IsTrue(iMarkerParent > iPlace && iMarkerParent < iViewPts, "_markerParent set to _world before BuildMarkers");
+            Assert.IsTrue(iPlayer > iViewPts, "player marker appended after the world content");
+            Assert.IsTrue(iOutline > iPlayer, "map outline added after the player marker (as before)");
+            Assert.IsTrue(build.Contains("BuildHeroLabels(") == false || build.IndexOf("BuildHeroLabels(layout, pts);", StringComparison.Ordinal) > iOutline,
+                "hero labels only in the legacy else branch");
+            int iElse = build.IndexOf("else", StringComparison.Ordinal);
+            Assert.IsTrue(iElse > 0 && build.IndexOf("List<MinimapPoint> pts = MinimapFormat.PlaceMarkers(layout, MapWidth, MapHeight, MinimapFormat.MapPad, MinimapFormat.MarkerMinSeparation);", StringComparison.Ordinal) > iElse,
+                "legacy whole-map placement kept in the else branch");
+
+            // blocks / dashes / labels / markers in unclamped view px
+            string blocks = MethodBody(code, "private void BuildBlocks(MinimapLayout layout)", "private void BuildRoadDashes(MinimapLayout layout)");
+            Assert.AreEqual(2, CountOf(blocks, "MinimapFormat.ViewBlock(layout, b, MinimapFormat.ViewPxPerMetre, out x0, out y0, out x1, out y1)"), "edge + fill rects from ViewBlock");
+            Assert.IsFalse(blocks.Contains("ProjectBlock("), "blocks no longer use the whole-map projection");
+            Assert.IsFalse(blocks.Contains("ClampRectToMap"), "view blocks are not clamped to the map box (the mask clips)");
+            string dashes = MethodBody(code, "private void BuildRoadDashes(MinimapLayout layout)", "private void BuildRoadLabels(MinimapLayout layout)");
+            Assert.IsTrue(dashes.Contains("MinimapFormat.ViewRoadDashes(layout, b, MinimapFormat.ViewPxPerMetre)"), "road dashes from ViewRoadDashes");
+            string labels = MethodBody(code, "private void BuildRoadLabels(MinimapLayout layout)", "private void BuildCompass()");
+            Assert.IsTrue(labels.Contains("MinimapFormat.ViewBlock(layout, b, MinimapFormat.ViewPxPerMetre, out x0, out y0, out x1, out y1)"), "road labels placed in view px");
+            Assert.IsTrue(labels.Contains("MinimapFormat.RoadLabelCharWidth") && labels.Contains("MinimapFormat.RoadLabelPadding"), "road label fit uses the shared char width / padding");
+            string markers = MethodBody(code, "private void BuildMarkers(MinimapLayout layout, List<MinimapPoint> pts)", "private void BuildHeroLabels(");
+            Assert.IsTrue(markers.Contains("UiKit.NewUiObject(node, markerParent)"), "markers parented under _world via _markerParent");
+
+            // player marker fixed at the map centre, world container scrolled by ViewOffset
+            string update = MethodBody(code, "private void UpdatePlayerMarker()", "private MarkerNodes FindMarker(");
+            Assert.IsTrue(update.Contains("MinimapPoint off = MinimapFormat.ViewOffset(_layout, pos.x, pos.z, MapWidth, MapHeight, MinimapFormat.ViewPxPerMetre);"), "world offset from ViewOffset");
+            Assert.IsTrue(update.Contains("_world.anchoredPosition = worldWant;"), "world container scrolled under the player");
+            Assert.IsTrue(update.Contains("_viewOffsetApplied != worldWant"), "world scroll is change-guarded");
+            Assert.IsTrue(update.Contains("_playerPoint.X = MapWidth * 0.5f;"), "player point = map centre X");
+            Assert.IsTrue(update.Contains("_playerPoint.Y = MapHeight * 0.5f;"), "player point = map centre Y");
+            Assert.IsTrue(update.Contains("Vector2 want = new Vector2(MapWidth * 0.5f, -MapHeight * 0.5f);"), "player arrow fixed at the map centre");
+            Assert.IsFalse(update.Contains("MinimapFormat.PlayerPoint("), "player no longer clamped to the map edge");
+
+            // resets
+            string clearMap = MethodBody(code, "private void ClearMapChildren()", "private void ClearLegendChildren()");
+            Assert.IsTrue(clearMap.Contains("_world = null;"), "ClearMapChildren nulls _world");
+            Assert.IsTrue(clearMap.Contains("_markerParent = null;"), "ClearMapChildren nulls _markerParent");
+            Assert.IsTrue(clearMap.Contains("_viewOffsetValid = false;"), "ClearMapChildren resets the cached offset flag");
+
+            // layout resolution: procedural F1 towns + ResolveView; City_B scene still wins
+            Assert.IsTrue(code.Contains("MinimapFormat.ResolveView(gm.State.player.currentCityId, sceneName)"), "ResolveView for authored towns");
+            Assert.IsTrue(code.Contains("Underlord.Gameplay.ProceduralCityBuilder proc = Underlord.Gameplay.ProceduralCityBuilder.Instance;"), "ProceduralCityBuilder.Instance lookup (no FindObjectOfType)");
+            Assert.IsTrue(code.Contains("proc != null && proc.IsInProceduralCity && proc.ActiveLayout != null && sceneName != Minimaps.SceneRedMesa"), "procedural city layout unless the City_B scene wins");
+            Assert.IsTrue(code.Contains("Underlord.Gameplay.ProceduralCityBuilder.ProceduralOrigin.x") && code.Contains("Underlord.Gameplay.ProceduralCityBuilder.ProceduralOrigin.z"), "procedural world origin");
+            Assert.IsTrue(code.Contains("_proceduralLayout = MinimapFormat.BuildProceduralLayout(gen, ox, oz);"), "procedural layout built through MinimapFormat.BuildProceduralLayout");
+            Assert.IsTrue(code.Contains("private MinimapLayout _proceduralLayout;"), "procedural layout cached");
+        }
+
         private static int CountOf(string text, string needle)
         {
             int n = 0, i = 0;

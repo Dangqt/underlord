@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Underlord.Core;
 
 namespace Underlord.UI
 {
@@ -222,6 +223,7 @@ namespace Underlord.UI
 
         private static MinimapLayout _ashford;
         private static MinimapLayout _cityB;
+        private static MinimapLayout _grandAshford;
 
         /// <summary>Ashford layout (City_Ashford): 120 x 60 m block, Main Street z 24..36, 9 marked places.</summary>
         public static MinimapLayout Ashford
@@ -240,6 +242,22 @@ namespace Underlord.UI
             {
                 if (_cityB == null) _cityB = BuildCityB();
                 return _cityB;
+            }
+        }
+
+        /// <summary>
+        /// Ashford's expanded Grand Town layout (GrandTownPlan.Build("ashford", 1234)): 640 x 460 m world with
+        /// the authored old-town streets / water bay / places / 7 scheme lots / 137 buildings, the same 9
+        /// Ashford landmarks first (legend order for the old town unchanged), then the 7 scheme lots and the
+        /// 6 non-water places. Used by the player-centred HUD view (MinimapFormat.ResolveView); the legacy
+        /// whole-map Minimaps.Ashford stays untouched.
+        /// </summary>
+        public static MinimapLayout GrandAshford
+        {
+            get
+            {
+                if (_grandAshford == null) _grandAshford = BuildGrandAshford();
+                return _grandAshford;
             }
         }
 
@@ -316,6 +334,12 @@ namespace Underlord.UI
             l.Blocks.Add(new MinimapBlock(MinimapFormat.KindBuilding, 108.6f, 9.6f, 119.4f, 13.2f));
 
             // ---- landmarks (SceneWiringBuilder.BuildSites Ashford order, real display names + icons) ----
+            AddAshfordLandmarks(l);
+            return l;
+        }
+
+        private static void AddAshfordLandmarks(MinimapLayout l)
+        {
             l.Landmarks.Add(new MinimapLandmark("ashford_motel_hq", "Motel HQ", "Motel HQ", "motel_hq", "home", 41.6f, 52.0f, false, MinimapFormat.CatMotel));
             l.Landmarks.Add(new MinimapLandmark("ashford_spur", "Rusty Spur", "The Rusty Spur", "bar", "bourbon", 21.0f, 16.3f, true, MinimapFormat.CatBar));
             l.Landmarks.Add(new MinimapLandmark("ashford_diner", "Diner", "Diner", "diner", "donuts", 60.0f, 30.0f, true, MinimapFormat.CatFood));
@@ -325,7 +349,155 @@ namespace Underlord.UI
             l.Landmarks.Add(new MinimapLandmark("ashford_pack_shop", "Pack Shop", "Pack & Card Shop", "shop", "packs", 60.0f, 17.6f, true, MinimapFormat.CatRetail));
             l.Landmarks.Add(new MinimapLandmark("ashford_vape_kiosk", "Vape Kiosk", "Vape Kiosk", "shop", "pods", 93.2f, 19.2f, true, MinimapFormat.CatRetail));
             l.Landmarks.Add(new MinimapLandmark("ashford_chop_shop", "Chop Shop", "Chop Shop", "garage", "parts", 97.0f, 19.0f, true, MinimapFormat.CatRetail));
+        }
+
+        // ------------------------------------------------------------------ Ashford Grand Town (GrandTownPlan)
+
+        private static MinimapLayout BuildGrandAshford()
+        {
+            GrandTownLayout g = GrandTownPlan.Build(CityAshford, 1234);
+            MinimapLayout l = new MinimapLayout
+            {
+                CityId = CityAshford,
+                CityLabel = "Ashford",
+                WorldMinX = g.worldBounds.minX,
+                WorldMaxX = g.worldBounds.maxX,
+                WorldMinZ = g.worldBounds.minZ,
+                WorldMaxZ = g.worldBounds.maxZ
+            };
+
+            // ---- ground: whole world bounds first ----
+            l.Blocks.Add(new MinimapBlock(MinimapFormat.KindGrass, l.WorldMinX, l.WorldMinZ, l.WorldMaxX, l.WorldMaxZ));
+
+            // ---- places: water bay first (KindWater), then plaza / park / pier ----
+            for (int i = 0; i < g.places.Count; i++)
+            {
+                TownPlaceSpec p = g.places[i];
+                if (p == null || p.kind != PlaceKind.Water) continue;
+                AddPlaceBlock(l, p, MinimapFormat.KindWater);
+            }
+            for (int i = 0; i < g.places.Count; i++)
+            {
+                TownPlaceSpec p = g.places[i];
+                if (p == null || p.kind == PlaceKind.Water) continue;
+                string kind = p.kind == PlaceKind.Plaza ? MinimapFormat.KindSidewalk
+                    : (p.kind == PlaceKind.Park ? MinimapFormat.KindGrass : MinimapFormat.KindLot);
+                AddPlaceBlock(l, p, kind);
+            }
+
+            // ---- streets: every StreetSpec -> KindRoad, alley kind -> KindAlley, short uppercase label ----
+            for (int i = 0; i < g.streets.Count; i++)
+            {
+                StreetSpec s = g.streets[i];
+                if (s == null) continue;
+                bool alley = s.kind == StreetKind.Alley;
+                string kind = alley ? MinimapFormat.KindAlley : MinimapFormat.KindRoad;
+                MinimapFormat.AddBlock(l, kind, s.rect.minX, s.rect.minZ, s.rect.maxX, s.rect.maxZ, alley ? "" : MinimapFormat.ShortRoadLabel(s.name));
+            }
+
+            // ---- sidewalk strips 2 m each side of every street ----
+            for (int i = 0; i < g.streets.Count; i++)
+            {
+                StreetSpec s = g.streets[i];
+                if (s == null) continue;
+                TownRect r = s.rect;
+                if (s.eastWest)
+                {
+                    MinimapFormat.AddBlock(l, MinimapFormat.KindSidewalk, r.minX, r.minZ - 2f, r.maxX, r.minZ, "");
+                    MinimapFormat.AddBlock(l, MinimapFormat.KindSidewalk, r.minX, r.maxZ, r.maxX, r.maxZ + 2f, "");
+                }
+                else
+                {
+                    MinimapFormat.AddBlock(l, MinimapFormat.KindSidewalk, r.minX - 2f, r.minZ, r.minX, r.maxZ, "");
+                    MinimapFormat.AddBlock(l, MinimapFormat.KindSidewalk, r.maxX, r.minZ, r.maxX + 2f, r.maxZ, "");
+                }
+            }
+
+            // ---- 7 scheme lots -> kiosks ----
+            for (int i = 0; i < g.schemeLots.Count; i++)
+            {
+                SchemeLotSpec lot = g.schemeLots[i];
+                if (lot == null) continue;
+                MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, lot.rect.minX, lot.rect.minZ, lot.rect.maxX, lot.rect.maxZ, "");
+            }
+
+            // ---- buildings -> KindBuilding ----
+            for (int i = 0; i < g.buildings.Count; i++)
+            {
+                TownBuildingLot b = g.buildings[i];
+                if (b == null) continue;
+                MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, b.rect.minX, b.rect.minZ, b.rect.maxX, b.rect.maxZ, "");
+            }
+
+            // ---- landmarks: the 9 Ashford landmarks first (legend order unchanged), then the 7 scheme lots, then the 6 non-water places ----
+            AddAshfordLandmarks(l);
+            for (int i = 0; i < g.schemeLots.Count; i++)
+            {
+                SchemeLotSpec lot = g.schemeLots[i];
+                if (lot == null) continue;
+                string label = SchemeLotLabel(lot.kind);
+                l.Landmarks.Add(new MinimapLandmark(lot.id, label, label, "shop", SchemeLotIcon(lot.kind),
+                    lot.rect.CenterX, lot.rect.CenterZ, true, MinimapFormat.CatRetail));
+            }
+            for (int i = 0; i < g.places.Count; i++)
+            {
+                TownPlaceSpec p = g.places[i];
+                if (p == null || p.kind == PlaceKind.Water) continue;
+                string label = PlaceLabel(p.id, p.name);
+                l.Landmarks.Add(new MinimapLandmark(p.id, label, string.IsNullOrEmpty(p.name) ? label : p.name, "store", "crate",
+                    p.rect.CenterX, p.rect.CenterZ, false, MinimapFormat.CatRetail));
+            }
             return l;
+        }
+
+        private static void AddPlaceBlock(MinimapLayout l, TownPlaceSpec p, string kind)
+        {
+            TownRect r = p.rect;
+            MinimapFormat.AddBlock(l, kind, r.minX, r.minZ, r.maxX, r.maxZ, "");
+        }
+
+        private static string SchemeLotLabel(SchemeLotKind kind)
+        {
+            switch (kind)
+            {
+                case SchemeLotKind.Pack: return "Pack Shop";
+                case SchemeLotKind.Vapes: return "Vapes";
+                case SchemeLotKind.ChopShop: return "Chop Shop";
+                case SchemeLotKind.ShroomCellar: return "Shroom Cellar";
+                case SchemeLotKind.KitchenElixir: return "Elixir Lab";
+                case SchemeLotKind.BrickPress: return "Brick Press";
+                case SchemeLotKind.Front: return "Front";
+                default: return "Scheme Lot";
+            }
+        }
+
+        private static string SchemeLotIcon(SchemeLotKind kind)
+        {
+            switch (kind)
+            {
+                case SchemeLotKind.Pack: return "packs";
+                case SchemeLotKind.Vapes: return "pods";
+                case SchemeLotKind.ChopShop: return "parts";
+                case SchemeLotKind.ShroomCellar: return "caps";
+                case SchemeLotKind.KitchenElixir: return "elixir";
+                case SchemeLotKind.BrickPress: return "blocks";
+                case SchemeLotKind.Front: return "envelopes";
+                default: return "crate";
+            }
+        }
+
+        private static string PlaceLabel(string id, string name)
+        {
+            switch (id)
+            {
+                case "plaza_founders": return "Founders Sq";
+                case "plaza_neon": return "Neon Plaza";
+                case "plaza_boardwalk": return "Boardwalk";
+                case "plaza_skyline": return "Skyline Plaza";
+                case "park_hillside": return "Hillside Park";
+                case "pier_main": return "Main Pier";
+                default: return MinimapFormat.ClipLabel(name);
+            }
         }
 
         // ------------------------------------------------------------------ Red Mesa (City_B)
@@ -422,6 +594,7 @@ namespace Underlord.UI
         public const string KindAlley = "alley";
         public const string KindKiosk = "kiosk";
         public const string KindBuilding = "building";
+        public const string KindWater = "water";
 
         // readable town palette (hex strings so the pure layer stays engine-free)
         public const string ColorGrass = "#2A2E22";
@@ -435,6 +608,7 @@ namespace Underlord.UI
         public const string ColorKioskEdge = "#4A3828";
         public const string ColorBuilding = "#8A6F52";
         public const string ColorBuildingEdge = "#44342A";
+        public const string ColorWater = "#1E3A4F";
 
         // marker / legend categories
         public const string CatBar = "bar";
@@ -474,6 +648,7 @@ namespace Underlord.UI
                 case KindRoad: return ColorRoad;
                 case KindKiosk: return ColorKiosk;
                 case KindBuilding: return ColorBuilding;
+                case KindWater: return ColorWater;
                 default: return ColorLot;
             }
         }
@@ -616,6 +791,316 @@ namespace Underlord.UI
             string scene = (sceneName ?? "").Trim();
             if (scene.Length > 0) return Minimaps.LayoutForScene(scene);
             return Minimaps.LayoutFor(cityId);
+        }
+
+        /// <summary>
+        /// Scene-aware layout resolution for the player-centred HUD view: like Resolve (the scene wins) but a
+        /// resolved Minimaps.Ashford becomes the expanded Minimaps.GrandAshford; CityB stays CityB; unknown
+        /// scenes stay null (hide). Resolve itself is untouched (pure whole-map tests assert it).
+        /// </summary>
+        public static MinimapLayout ResolveView(string cityId, string sceneName)
+        {
+            MinimapLayout resolved = Resolve(cityId, sceneName);
+            if (ReferenceEquals(resolved, Minimaps.Ashford)) return Minimaps.GrandAshford;
+            return resolved;
+        }
+
+        // ------------------------------------------------------------------ player-centred view (352 x 190 map ~ 160 x 86 m)
+
+        /// <summary>Player-centred view scale: the 352 x 190 map shows ~160 x 86 m around the player.</summary>
+        public const float ViewPxPerMetre = 2.2f;
+        /// <summary>Per-road dash cap of ViewRoadDashes (dashes beyond 64 along one road are dropped).</summary>
+        public const int ViewDashMax = 64;
+
+        /// <summary>
+        /// Unclamped view px of a world XZ point relative to the layout's world min: ((worldX - WorldMinX) * pxPerMetre,
+        /// (worldZ - WorldMinZ) * pxPerMetre) — origin top-left, X right, Y down. null layout -> (0,0).
+        /// </summary>
+        public static MinimapPoint ViewPoint(MinimapLayout layout, float worldX, float worldZ, float pxPerMetre = ViewPxPerMetre)
+        {
+            if (layout == null) return new MinimapPoint(0f, 0f);
+            return new MinimapPoint((worldX - layout.WorldMinX) * pxPerMetre, (worldZ - layout.WorldMinZ) * pxPerMetre);
+        }
+
+        /// <summary>Unclamped view rect of a block (min/max of the two ViewPoint corners); null block -> zeros.</summary>
+        public static void ViewBlock(MinimapLayout layout, MinimapBlock block, float pxPerMetre, out float x0, out float y0, out float x1, out float y1)
+        {
+            if (block == null) { x0 = y0 = x1 = y1 = 0f; return; }
+            MinimapPoint a = ViewPoint(layout, block.X0, block.Z0, pxPerMetre);
+            MinimapPoint b = ViewPoint(layout, block.X1, block.Z1, pxPerMetre);
+            x0 = Math.Min(a.X, b.X); x1 = Math.Max(a.X, b.X);
+            y0 = Math.Min(a.Y, b.Y); y1 = Math.Max(a.Y, b.Y);
+        }
+
+        /// <summary>
+        /// anchoredPosition (top-left anchor/pivot, X right, Y UP) for the scrolling world container so that the
+        /// player's world point sits at the map centre: X = mapW*0.5 - p.X, Y = -(mapH*0.5 - p.Y) with
+        /// p = ViewPoint(layout, playerX, playerZ). A child placed at (p.X, -p.Y) then lands on (mapW*0.5, -mapH*0.5).
+        /// </summary>
+        public static MinimapPoint ViewOffset(MinimapLayout layout, float playerX, float playerZ, float mapW, float mapH, float pxPerMetre = ViewPxPerMetre)
+        {
+            MinimapPoint p = ViewPoint(layout, playerX, playerZ, pxPerMetre);
+            return new MinimapPoint(mapW * 0.5f - p.X, -(mapH * 0.5f - p.Y));
+        }
+
+        /// <summary>ViewPoint of every landmark in layout order (no de-overlap: the content moves with the world). Null landmark -> (0,0).</summary>
+        public static List<MinimapPoint> ViewPlaceMarkers(MinimapLayout layout, float pxPerMetre = ViewPxPerMetre)
+        {
+            List<MinimapPoint> pts = new List<MinimapPoint>();
+            if (layout == null) return pts;
+            for (int i = 0; i < layout.Landmarks.Count; i++)
+            {
+                MinimapLandmark lm = layout.Landmarks[i];
+                pts.Add(lm != null ? ViewPoint(layout, lm.WorldX, lm.WorldZ, pxPerMetre) : new MinimapPoint(0f, 0f));
+            }
+            return pts;
+        }
+
+        /// <summary>
+        /// Centre-line dashes of a road block in view px (same dash thickness 2 / dash 9 / gap 7 as RoadDashes but
+        /// unclamped, scaled by pxPerMetre): blocks whose long axis is shorter than DashMinSpan view px get none;
+        /// at most ViewDashMax (64) per block. Empty for non-road blocks / null layout.
+        /// </summary>
+        public static List<MinimapRect> ViewRoadDashes(MinimapLayout layout, MinimapBlock block, float pxPerMetre = ViewPxPerMetre)
+        {
+            List<MinimapRect> dashes = new List<MinimapRect>();
+            if (layout == null || block == null || block.Kind != KindRoad) return dashes;
+            float thickness = DashThickness, dashLength = DashLength, gap = DashGap;
+            float step = dashLength + gap;
+            if (step <= 0f) return dashes;
+            float x0, y0, x1, y1;
+            ViewBlock(layout, block, pxPerMetre, out x0, out y0, out x1, out y1);
+            float w = x1 - x0, h = y1 - y0;
+            if (w >= h)
+            {
+                if (w < DashMinSpan) return dashes;
+                float y = (y0 + y1) * 0.5f - thickness * 0.5f;
+                for (float x = x0 + gap * 0.5f; x + dashLength <= x1 - gap * 0.5f + 0.001f; x += step)
+                {
+                    dashes.Add(new MinimapRect(x, y, dashLength, thickness));
+                    if (dashes.Count >= ViewDashMax) break;
+                }
+            }
+            else
+            {
+                if (h < DashMinSpan) return dashes;
+                float x = (x0 + x1) * 0.5f - thickness * 0.5f;
+                for (float y = y0 + gap * 0.5f; y + dashLength <= y1 - gap * 0.5f + 0.001f; y += step)
+                {
+                    dashes.Add(new MinimapRect(x, y, thickness, dashLength));
+                    if (dashes.Count >= ViewDashMax) break;
+                }
+            }
+            return dashes;
+        }
+
+        /// <summary>
+        /// MinimapLayout for an F1 procedural town (ProceduralCityBuilder builds it at world origin (0,0,400):
+        /// world coords = origin + local): world bounds = origin +- (totalWidth/2 + 12, totalDepth/2 + 12);
+        /// blocks = grass whole bounds, roads (RoadArterySpec rects, short uppercase labels), buildings
+        /// (CityBuildingSpec footprints), central plaza (KindSidewalk); landmarks = one per DistrictZoneSpec
+        /// ("f1_" + district.id, short district name, kind "store", icon "crate") + the central supply hub
+        /// "f1_supply" ("Supply Store") at the plaza. null layout -> null.
+        /// </summary>
+        public static MinimapLayout BuildProceduralLayout(GeneratedCityLayout layout, float originX, float originZ)
+        {
+            if (layout == null) return null;
+            string cityId = layout.cityId ?? "";
+            float halfW = Math.Max(0f, layout.totalWidth) * 0.5f + 12f;
+            float halfD = Math.Max(0f, layout.totalDepth) * 0.5f + 12f;
+            MinimapLayout l = new MinimapLayout
+            {
+                CityId = cityId,
+                CityLabel = ProceduralCityLabel(cityId),
+                WorldMinX = originX - halfW,
+                WorldMaxX = originX + halfW,
+                WorldMinZ = originZ - halfD,
+                WorldMaxZ = originZ + halfD
+            };
+
+            // ---- grass whole bounds first ----
+            l.Blocks.Add(new MinimapBlock(KindGrass, l.WorldMinX, l.WorldMinZ, l.WorldMaxX, l.WorldMaxZ));
+
+            // ---- roads ----
+            for (int i = 0; i < layout.roads.Count; i++)
+            {
+                RoadArterySpec r = layout.roads[i];
+                if (r == null) continue;
+                float hw = Math.Max(0f, r.width) * 0.5f;
+                float hl = Math.Max(0f, r.length) * 0.5f;
+                float x0, z0, x1, z1;
+                if (r.isEastWest)
+                {
+                    x0 = originX - hl; x1 = originX + hl;
+                    z0 = originZ + r.centerCoord - hw; z1 = originZ + r.centerCoord + hw;
+                }
+                else
+                {
+                    x0 = originX + r.centerCoord - hw; x1 = originX + r.centerCoord + hw;
+                    z0 = originZ - hl; z1 = originZ + hl;
+                }
+                AddBlock(l, KindRoad, x0, z0, x1, z1, ShortRoadLabel(r.roadName));
+            }
+
+            // ---- buildings ----
+            for (int i = 0; i < layout.buildings.Count; i++)
+            {
+                CityBuildingSpec b = layout.buildings[i];
+                if (b == null) continue;
+                float hw = Math.Max(0f, b.width) * 0.5f;
+                float hd = Math.Max(0f, b.depth) * 0.5f;
+                float cx = originX + b.worldX, cz = originZ + b.worldZ;
+                AddBlock(l, KindBuilding, cx - hw, cz - hd, cx + hw, cz + hd, "");
+            }
+
+            // ---- central plaza ----
+            float ph = Math.Max(0f, layout.plazaHalfSize);
+            if (ph > 0f) AddBlock(l, KindSidewalk, originX - ph, originZ - ph, originX + ph, originZ + ph, "");
+
+            // ---- landmarks: one per district, then the central supply hub ----
+            for (int i = 0; i < layout.districts.Count; i++)
+            {
+                DistrictZoneSpec d = layout.districts[i];
+                if (d == null) continue;
+                string shortName = ShortDistrictLabel(d.id, d.name);
+                float wx = ClampValue(originX + d.centerX, l.WorldMinX + 1f, l.WorldMaxX - 1f);
+                float wz = ClampValue(originZ + d.centerZ, l.WorldMinZ + 1f, l.WorldMaxZ - 1f);
+                l.Landmarks.Add(new MinimapLandmark("f1_" + (d.id ?? ""), shortName,
+                    string.IsNullOrEmpty(d.name) ? shortName : d.name, "store", "crate", wx, wz, true, CatRetail));
+            }
+            l.Landmarks.Add(new MinimapLandmark("f1_supply", "Supply Store", "Supply Store", "store", "crate", originX, originZ, true, CatRetail));
+            return l;
+        }
+
+        /// <summary>Adds a block to a layout clamped to its world bounds; drops degenerate rects. True when added.</summary>
+        internal static bool AddBlock(MinimapLayout l, string kind, float x0, float z0, float x1, float z1, string label)
+        {
+            if (l == null) return false;
+            if (x1 < x0) { float t = x0; x0 = x1; x1 = t; }
+            if (z1 < z0) { float t = z0; z0 = z1; z1 = t; }
+            if (x0 < l.WorldMinX) x0 = l.WorldMinX;
+            if (x1 > l.WorldMaxX) x1 = l.WorldMaxX;
+            if (z0 < l.WorldMinZ) z0 = l.WorldMinZ;
+            if (z1 > l.WorldMaxZ) z1 = l.WorldMaxZ;
+            if (x1 - x0 < 0.01f || z1 - z0 < 0.01f) return false;
+            l.Blocks.Add(new MinimapBlock(kind, x0, z0, x1, z1, label ?? ""));
+            return true;
+        }
+
+        private static float ClampValue(float v, float lo, float hi)
+        {
+            if (hi < lo) return (lo + hi) * 0.5f;
+            if (v < lo) return lo;
+            if (v > hi) return hi;
+            return v;
+        }
+
+        private static readonly string[] RoadWordsFrom = { "WEST", "EAST", "NORTH", "SOUTH", "ROAD", "BOULEVARD", "AVENUE", "STREET", "DRIVE", "PARKWAY", "HIGHWAY", "CRESCENT" };
+        private static readonly string[] RoadWordsTo = { "W", "E", "N", "S", "RD", "BLVD", "AVE", "ST", "DR", "PKWY", "HWY", "CRES" };
+        private const int RoadLabelMaxChars = 12;
+
+        /// <summary>
+        /// Short uppercase road label (max 12 chars): compass words and street types abbreviated
+        /// ("Main St West" -> "MAIN ST W"), then the trailing type token / trailing words dropped until it fits.
+        /// </summary>
+        public static string ShortRoadLabel(string name)
+        {
+            string s = (name ?? "").Trim();
+            if (s.Length == 0) return "";
+            string[] words = s.ToUpperInvariant().Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0) return "";
+            List<string> tokens = new List<string>();
+            for (int i = 0; i < words.Length; i++) tokens.Add(AbbreviateRoadWord(words[i]));
+            if (tokens.Count > 1 && RoadTokensLength(tokens) > RoadLabelMaxChars && IsRoadTypeToken(tokens[tokens.Count - 1]))
+                tokens.RemoveAt(tokens.Count - 1);
+            while (tokens.Count > 1 && RoadTokensLength(tokens) > RoadLabelMaxChars) tokens.RemoveAt(tokens.Count - 1);
+            string label = string.Join(" ", tokens.ToArray());
+            if (label.Length > RoadLabelMaxChars) label = label.Substring(0, RoadLabelMaxChars).TrimEnd();
+            return label;
+        }
+
+        private static string AbbreviateRoadWord(string word)
+        {
+            for (int i = 0; i < RoadWordsFrom.Length; i++)
+                if (word == RoadWordsFrom[i]) return RoadWordsTo[i];
+            return word;
+        }
+
+        private static bool IsRoadTypeToken(string token)
+        {
+            for (int i = 0; i < RoadWordsTo.Length; i++)
+                if (token == RoadWordsTo[i]) return true;
+            return false;
+        }
+
+        private static int RoadTokensLength(List<string> tokens)
+        {
+            int n = 0;
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                if (i > 0) n++;
+                n += tokens[i].Length;
+            }
+            return n;
+        }
+
+        /// <summary>Pretty city label for a procedural city id ("millport" -> "Millport", "st_jude" -> "St. Jude Parish"); unknown ids are Title-cased.</summary>
+        public static string ProceduralCityLabel(string cityId)
+        {
+            string id = (cityId ?? "").Trim().ToLowerInvariant();
+            switch (id)
+            {
+                case "ashford": return "Ashford";
+                case "city_b":
+                case "red_mesa":
+                case "redmesa": return "Red Mesa";
+                case "millport": return "Millport";
+                case "st_jude": return "St. Jude Parish";
+                case "timberline": return "Timberline";
+                case "cedar_crest": return "Cedar Crest";
+                case "caldera": return "Caldera City";
+                case "new_york": return "New York";
+            }
+            string raw = (cityId ?? "").Trim();
+            if (raw.Length == 0) return "Procedural City";
+            string[] parts = raw.Replace('-', '_').Split(new char[] { '_' }, StringSplitOptions.RemoveEmptyEntries);
+            string acc = "";
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string w = parts[i];
+                if (w.Length == 0) continue;
+                string cap = char.ToUpperInvariant(w[0]) + (w.Length > 1 ? w.Substring(1).ToLowerInvariant() : "");
+                acc = acc.Length == 0 ? cap : acc + " " + cap;
+            }
+            return acc.Length > 0 ? acc : "Procedural City";
+        }
+
+        /// <summary>Short district label (<= LegendMaxLabelChars) for a procedural district: known ids get a compact name, others the leading words of the district name.</summary>
+        public static string ShortDistrictLabel(string id, string name)
+        {
+            string key = (id ?? "").Trim().ToLowerInvariant();
+            switch (key)
+            {
+                case "old_motel": return "Old Motel";
+                case "downtown_strip": return "Downtown";
+                case "harbor_docks": return "Harbor Docks";
+                case "suburbia_heights": return "Suburbia";
+                case "financial_skyline": return "Skyline";
+            }
+            string s = (name ?? "").Trim();
+            if (s.Length == 0) return "District";
+            string[] words = s.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string acc = "";
+            for (int i = 0; i < words.Length; i++)
+            {
+                string w = words[i];
+                if (w == "&") continue;
+                string next = acc.Length == 0 ? w : acc + " " + w;
+                if (next.Length > LegendMaxLabelChars) break;
+                acc = next;
+            }
+            if (acc.Length == 0) acc = ClipLabel(s);
+            return acc;
         }
 
         // ------------------------------------------------------------------ projection / heading
