@@ -8,9 +8,11 @@ namespace Underlord.Core.Tests
 {
     /// <summary>
     /// Engine-free checks for the Grand Town contract (GrandTownPlan) and its runtime consumers:
-    ///   - pure plan checks: counts, goal bounds, scheme-lot orientation vs. the SchemeBuildingsGrandA
-    ///     adapter math, district gates (on an unlockLevel &gt; 1 district, spanning their road, barrier
-    ///     orientation for all four gate yaws), landmarks, places and the sidewalk strip cut algorithm;
+    ///   - pure plan checks: counts, goal bounds, the dissolved old block (the authored 120x60 block is now
+    ///     crossed by Main St / Old Town West / East Street / Old Town South / Old Town North), the five
+    ///     reserved reworkSites (docs/team/ashford-rework-spec.md), scheme-lot orientation vs. the
+    ///     SchemeBuildingsGrandA adapter math, district gates (5 gated districts; motel_row gate at (140,30)
+    ///     on Main St East), landmarks, places and the sidewalk strip cut algorithm (seams at the new core);
     ///   - source guards (File.ReadAllText) on GrandTownBuilder.cs / SchemeBuildingsGrandA.cs for the
     ///     constants and invariants that only exist in the Unity-side MonoBehaviour code.
     /// Runs in Tools/CoreVerifier (no UnityEngine reference) and in Unity EditMode.
@@ -22,6 +24,7 @@ namespace Underlord.Core.Tests
         private const string SchemeAPath = "Assets/_Project/Scripts/Gameplay/Presentation/SchemeBuildingsGrandA.cs";
         private const float SidewalkWidth = 2f;
         private const float LotGroundY = 0.02f;
+        private const float Eps = 1e-3f;
 
         private static GrandTownLayout Make() { return GrandTownPlan.Build("ashford", 1234); }
 
@@ -110,6 +113,41 @@ namespace Underlord.Core.Tests
             return ax0 < bx1 - eps && ax1 > bx0 + eps && az0 < bz1 - eps && az1 > bz0 + eps;
         }
 
+        // Penetration depth of two axis-aligned rects (0 when they do not overlap).
+        private static float OverlapDepth(float ax0, float ax1, float az0, float az1, float bx0, float bx1, float bz0, float bz1)
+        {
+            float dx = Math.Min(ax1, bx1) - Math.Max(ax0, bx0);
+            float dz = Math.Min(az1, bz1) - Math.Max(az0, bz0);
+            if (dx <= 0f || dz <= 0f) return 0f;
+            return Math.Min(dx, dz);
+        }
+
+        private static TownReworkSite Site(GrandTownLayout L, string id)
+        {
+            for (int i = 0; i < L.reworkSites.Count; i++) if (L.reworkSites[i].id == id) return L.reworkSites[i];
+            Assert.Fail("missing rework site " + id);
+            return null;
+        }
+
+        private static void AssertRect(TownRect r, float minX, float minZ, float maxX, float maxZ, string what)
+        {
+            Assert.AreEqual(minX, r.minX, Eps, what + " minX");
+            Assert.AreEqual(minZ, r.minZ, Eps, what + " minZ");
+            Assert.AreEqual(maxX, r.maxX, Eps, what + " maxX");
+            Assert.AreEqual(maxZ, r.maxZ, Eps, what + " maxZ");
+        }
+
+        private static bool HasSlab(List<Strip> slabs, string street, float x0, float x1, float z0, float z1)
+        {
+            for (int i = 0; i < slabs.Count; i++)
+            {
+                Strip a = slabs[i];
+                if (a.street == street && Math.Abs(a.x0 - x0) < Eps && Math.Abs(a.x1 - x1) < Eps
+                    && Math.Abs(a.z0 - z0) < Eps && Math.Abs(a.z1 - z1) < Eps) return true;
+            }
+            return false;
+        }
+
         // Exact port of GrandTownBuilder.BuildSidewalkStrips + Subtract.
         private static List<Strip> BuildSlabs(GrandTownLayout L)
         {
@@ -186,12 +224,14 @@ namespace Underlord.Core.Tests
             GrandTownLayout L = Make();
             Assert.AreEqual("ashford", L.cityId);
             Assert.AreEqual(1234, L.seed);
-            Assert.AreEqual(29, L.streets.Count);
+            Assert.AreEqual(34, L.streets.Count);
             Assert.AreEqual(7, L.districts.Count);
             Assert.AreEqual(7, L.schemeLots.Count);
-            Assert.AreEqual(137, L.buildings.Count);
+            Assert.AreEqual(126, L.buildings.Count);
             Assert.AreEqual(7, L.places.Count);
             Assert.AreEqual(19, L.landmarks.Count);
+            Assert.AreEqual(5, L.reworkSites.Count);
+            // authoredBlock stays a data field (0,0)-(120,60) even though the old block is dissolved
             Assert.AreEqual(0f, L.authoredBlock.minX, 1e-4f);
             Assert.AreEqual(0f, L.authoredBlock.minZ, 1e-4f);
             Assert.AreEqual(120f, L.authoredBlock.maxX, 1e-4f);
@@ -213,6 +253,117 @@ namespace Underlord.Core.Tests
                 Assert.IsTrue(b.districtIndex >= 0 && b.districtIndex < L.districts.Count);
             }
             for (int q = 0; q < 4; q++) Assert.Greater(yawCounts[q], 0, "buildings with yaw " + (q * 90));
+        }
+
+        [Test]
+        public void ReworkSites_AreReserved_FromStreetsBuildingsLotsPlaces_AndMatchTheSpec()
+        {
+            GrandTownLayout L = Make();
+            Assert.AreEqual(5, L.reworkSites.Count);
+            string[] ids = { "motel", "row_a", "carwash", "kiosks", "shroom" };
+            float[] rects =
+            {
+                60f, -7.5f, 112f, 13.5f,   // motel: relocated Motel + Grow room
+                8f, 37f, 65f, 59.5f,       // row_a: Rusty Spur + alley still + Hardware + diner gap
+                8f, 6f, 37f, 23f,          // carwash
+                39f, 14f, 65f, 23f,        // kiosks: Vape, Chop, Kitchen Lab, Press, warehouse/hands
+                69f, 71f, 77f, 78f         // shroom: Shroom Cellar
+            };
+            for (int w = 0; w < ids.Length; w++)
+            {
+                TownReworkSite site = Site(L, ids[w]);
+                Assert.IsNotNull(site, "rework site " + ids[w]);
+                AssertRect(site.rect, rects[w * 4], rects[w * 4 + 1], rects[w * 4 + 2], rects[w * 4 + 3], "rework site " + ids[w]);
+            }
+            for (int w = 0; w < L.reworkSites.Count; w++)
+            {
+                TownReworkSite site = L.reworkSites[w];
+                TownRect r = site.rect;
+                // inside world bounds
+                Assert.IsTrue(r.minX >= L.worldBounds.minX && r.maxX <= L.worldBounds.maxX
+                    && r.minZ >= L.worldBounds.minZ && r.maxZ <= L.worldBounds.maxZ, site.id + " inside world bounds");
+                // inside one district: all four corners resolve to the same district as the centre (Old Town)
+                int di = L.DistrictAtPoint(r.CenterX, r.CenterZ);
+                Assert.AreEqual(0, di, site.id + " sits in Old Town");
+                Assert.AreEqual(di, L.DistrictAtPoint(r.minX, r.minZ), site.id + " corner in its district");
+                Assert.AreEqual(di, L.DistrictAtPoint(r.maxX, r.minZ), site.id + " corner in its district");
+                Assert.AreEqual(di, L.DistrictAtPoint(r.minX, r.maxZ), site.id + " corner in its district");
+                Assert.AreEqual(di, L.DistrictAtPoint(r.maxX, r.maxZ), site.id + " corner in its district");
+                // no plan street asphalt, building, place or scheme lot inside a rework site
+                for (int s = 0; s < L.streets.Count; s++)
+                    Assert.IsFalse(r.Overlaps(L.streets[s].rect, 0f), site.id + " overlaps street " + L.streets[s].name);
+                for (int b = 0; b < L.buildings.Count; b++)
+                    Assert.IsFalse(r.Overlaps(L.buildings[b].rect, 0f), site.id + " overlaps building " + b + " (" + L.buildings[b].rect.minX + "," + L.buildings[b].rect.minZ + ")");
+                for (int p = 0; p < L.places.Count; p++)
+                    Assert.IsFalse(r.Overlaps(L.places[p].rect, 0f), site.id + " overlaps place " + L.places[p].id);
+                for (int k = 0; k < L.schemeLots.Count; k++)
+                    Assert.IsFalse(r.Overlaps(L.schemeLots[k].rect, 0f), site.id + " overlaps " + L.schemeLots[k].id);
+                for (int k = w + 1; k < L.reworkSites.Count; k++)
+                    Assert.IsFalse(r.Overlaps(L.reworkSites[k].rect, 0f), site.id + " overlaps " + L.reworkSites[k].id);
+            }
+            // the new core streets run BETWEEN the sites (Motel row_a strip / kiosk strip south of Main St)
+            TownRect row = Site(L, "row_a").rect;
+            Assert.IsTrue(Site(L, "carwash").rect.maxZ <= row.minZ, "carwash row south of row_a");
+            Assert.IsTrue(Site(L, "kiosks").rect.minX >= Site(L, "carwash").rect.maxX, "kiosk strip east of the car wash");
+        }
+
+        [Test]
+        public void NewCoreStreets_CrossTheDissolvedOldBlock_AndSeam()
+        {
+            GrandTownLayout L = Make();
+            Assert.AreEqual(34, L.streets.Count);
+
+            StreetSpec west = L.StreetByName("Main St West");
+            StreetSpec main = L.StreetByName("Main St");
+            StreetSpec east = L.StreetByName("Main St East");
+            Assert.IsNotNull(west); Assert.IsNotNull(main); Assert.IsNotNull(east);
+            // Main St centre segment (0,24)-(120,36) sits exactly in the old block and seams both neighbours
+            AssertRect(main.rect, 0f, 24f, 120f, 36f, "Main St");
+            Assert.AreEqual(30f, main.centerCoord, Eps);
+            Assert.AreEqual(12f, main.width, Eps);
+            Assert.IsTrue(main.eastWest);
+            Assert.AreEqual(1, main.unlockLevel);
+            AssertRect(west.rect, -100f, 24f, 0f, 36f, "Main St West");
+            AssertRect(east.rect, 120f, 24f, 250f, 36f, "Main St East");
+            Assert.AreEqual(2, east.unlockLevel, "Main St East stays gated at Motel Row (level 2)");
+            Assert.AreEqual(west.rect.maxX, main.rect.minX, Eps, "Main St abuts Main St West at x=0");
+            Assert.AreEqual(main.rect.maxX, east.rect.minX, Eps, "Main St abuts Main St East at x=120");
+            Assert.AreEqual(west.centerCoord, main.centerCoord, Eps, "one continuous Main Street centre line");
+            Assert.AreEqual(east.centerCoord, main.centerCoord, Eps);
+            Assert.AreEqual(west.rect.minZ, main.rect.minZ, Eps, "same asphalt band across the seams");
+            Assert.AreEqual(main.rect.maxZ, east.rect.maxZ, Eps);
+            AssertRect(main.rect, L.mainStreetBand.minX, L.mainStreetBand.minZ, L.mainStreetBand.maxX, L.mainStreetBand.maxZ, "Main St == mainStreetBand");
+
+            // the four new Old Town streets (all level 1)
+            StreetSpec south = L.StreetByName("Old Town South");
+            StreetSpec north = L.StreetByName("Old Town North");
+            StreetSpec oldWest = L.StreetByName("Old Town West");
+            StreetSpec eastSt = L.StreetByName("East Street");
+            Assert.IsNotNull(south); Assert.IsNotNull(north); Assert.IsNotNull(oldWest); Assert.IsNotNull(eastSt);
+            AssertRect(south.rect, -100f, -19f, 170f, -9f, "Old Town South");
+            Assert.AreEqual(10f, south.width, Eps); Assert.IsTrue(south.eastWest); Assert.AreEqual(1, south.unlockLevel);
+            Assert.AreEqual(-14f, south.centerCoord, Eps);
+            AssertRect(north.rect, -50f, 60f, 170f, 70f, "Old Town North");
+            Assert.AreEqual(10f, north.width, Eps); Assert.IsTrue(north.eastWest); Assert.AreEqual(1, north.unlockLevel);
+            Assert.AreEqual(65f, north.centerCoord, Eps);
+            AssertRect(oldWest.rect, -6f, -60f, 6f, 110f, "Old Town West");
+            Assert.AreEqual(12f, oldWest.width, Eps); Assert.IsFalse(oldWest.eastWest); Assert.AreEqual(1, oldWest.unlockLevel);
+            Assert.AreEqual(0f, oldWest.centerCoord, Eps);
+            AssertRect(eastSt.rect, 114f, -60f, 126f, 110f, "East Street");
+            Assert.AreEqual(12f, eastSt.width, Eps); Assert.IsFalse(eastSt.eastWest); Assert.AreEqual(1, eastSt.unlockLevel);
+            Assert.AreEqual(120f, eastSt.centerCoord, Eps);
+
+            // Old Town West (x=0) and East Street (x=120) cross the dissolved block north-south, Main St
+            // crosses it east-west, and Old Town South / North cross both NS streets.
+            Assert.IsTrue(oldWest.rect.Overlaps(L.authoredBlock, 0f), "Old Town West crosses the dissolved old block");
+            Assert.IsTrue(eastSt.rect.Overlaps(L.authoredBlock, 0f), "East Street crosses the dissolved old block");
+            Assert.IsTrue(main.rect.Overlaps(oldWest.rect, 0f) && main.rect.Overlaps(eastSt.rect, 0f), "Main St crosses Old Town West and East Street");
+            Assert.IsTrue(oldWest.rect.Overlaps(south.rect, 0f) && eastSt.rect.Overlaps(south.rect, 0f), "Old Town South crosses both NS streets");
+            Assert.IsTrue(oldWest.rect.Overlaps(north.rect, 0f) && eastSt.rect.Overlaps(north.rect, 0f), "Old Town North crosses both NS streets");
+            Assert.IsTrue(west.rect.Overlaps(oldWest.rect, 0f) && east.rect.Overlaps(eastSt.rect, 0f), "Main St West/East cross Old Town West/East Street");
+            // Old Town West runs between Old Town South and Old Town North; East Street too
+            Assert.IsTrue(oldWest.rect.minZ <= south.rect.minZ && oldWest.rect.maxZ >= north.rect.maxZ, "Old Town West spans the Old Town block");
+            Assert.IsTrue(eastSt.rect.minZ <= south.rect.minZ && eastSt.rect.maxZ >= north.rect.maxZ, "East Street spans the Old Town block");
         }
 
         [Test]
@@ -412,7 +563,7 @@ namespace Underlord.Core.Tests
                 }
                 Assert.IsNotNull(on, d.id + " gate stands on a street of the declared axis");
                 Assert.IsTrue(on.eastWest == d.gateOnEastWestRoad);
-                Assert.IsTrue(d.gateSpan >= on.width, d.id + " gateSpan " + d.gateSpan + " >= road width " + on.width);
+                Assert.AreEqual(on.width, d.gateSpan, Eps, d.id + " gateSpan spans the road width " + on.name);
                 Assert.IsTrue(d.gateSpan <= on.width + 2f, d.id + " gateSpan close to road width");
 
                 // gateYaw faces along the road: east-west road -> yaw 90/270, north-south road -> yaw 0/180
@@ -438,14 +589,20 @@ namespace Underlord.Core.Tests
                 Assert.IsTrue(dotRoad < 1e-3f, d.id + " barrier long axis is across the road");
                 float dotLongThin = longX * thinX + longZ * thinZ;
                 Assert.IsTrue(Math.Abs(dotLongThin) < 1e-3f, d.id + " barrier long and thin axes are orthogonal");
-                // explicit real cases: Motel Row (123, 30) yaw 90 on Main St East, Cannery (-100, -62) yaw 180
-                // on Dock Ave, Skyline (170, 120) yaw 0 on Tower Ave. Downtown (west) is open at level 1 (no gate).
+
+                // explicit real cases: Motel Row (140, 30) yaw 90 on Main St East (moved out of the East
+                // Street crossroads at x=120); Cannery (-100, -62) yaw 180 on Dock Avenue; Foundry (252, 30)
+                // yaw 90 on Foundry Road; Hillside (-102, 30) yaw 270 on Hillside Road; Skyline (170, 120)
+                // yaw 0 on Tower Avenue. Old Town + Downtown are open at level 1 (no gate).
                 if (d.id == "motel_row")
                 {
-                    Assert.AreEqual(123f, d.gateX, 1f); Assert.AreEqual(30f, d.gateZ, 1f);
+                    Assert.AreEqual(140f, d.gateX, 1f); Assert.AreEqual(30f, d.gateZ, 1f);
                     Assert.AreEqual(90f, d.gateYaw, 1f); Assert.IsTrue(d.gateOnEastWestRoad);
+                    Assert.AreEqual(12f, d.gateSpan, 1e-3f, "barrier spans Main St East (width 12)");
                     Assert.AreEqual(0f, longX, 1e-4f); Assert.AreEqual(-1f, longZ, 1e-4f);
                     Assert.AreEqual("Main St East", on.name);
+                    Assert.IsTrue(d.gateX > L.StreetByName("East Street").rect.maxX, "motel_row gate sits east of East Street (x 114..126)");
+                    Assert.IsTrue(d.gateX >= on.rect.minX && d.gateX <= on.rect.maxX, "gate inside Main St East x 120..250");
                 }
                 if (d.id == "cannery")
                 {
@@ -453,6 +610,20 @@ namespace Underlord.Core.Tests
                     Assert.AreEqual(180f, d.gateYaw, 1f); Assert.IsFalse(d.gateOnEastWestRoad);
                     Assert.AreEqual(-1f, longX, 1e-4f); Assert.AreEqual(0f, longZ, 1e-4f); // long axis along X -> blocks Z travel
                     Assert.AreEqual("Dock Avenue", on.name);
+                }
+                if (d.id == "foundry")
+                {
+                    Assert.AreEqual(252f, d.gateX, 1f); Assert.AreEqual(30f, d.gateZ, 1f);
+                    Assert.AreEqual(90f, d.gateYaw, 1f); Assert.IsTrue(d.gateOnEastWestRoad);
+                    Assert.AreEqual(0f, longX, 1e-4f); Assert.AreEqual(-1f, longZ, 1e-4f);
+                    Assert.AreEqual("Foundry Road", on.name);
+                }
+                if (d.id == "hillside")
+                {
+                    Assert.AreEqual(-102f, d.gateX, 1f); Assert.AreEqual(30f, d.gateZ, 1f);
+                    Assert.AreEqual(270f, d.gateYaw, 1f); Assert.IsTrue(d.gateOnEastWestRoad);
+                    Assert.AreEqual(0f, longX, 1e-4f); Assert.AreEqual(1f, longZ, 1e-4f);
+                    Assert.AreEqual("Hillside Road", on.name);
                 }
                 if (d.id == "skyline")
                 {
@@ -470,7 +641,7 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
-        public void SidewalkStrips_NeverOverlap_CrossRoads_OrEnterAuthoredBlock()
+        public void SidewalkStrips_NeverOverlap_OrCrossRoads_AndSeamAtTheNewCore()
         {
             GrandTownLayout L = Make();
             List<Strip> slabs = BuildSlabs(L);
@@ -493,33 +664,148 @@ namespace Underlord.Core.Tests
                     Assert.IsFalse(Overlap(a.x0, a.x1, a.z0, a.z1, st.rect.minX, st.rect.maxX, st.rect.minZ, st.rect.maxZ, 0.001f),
                         "slab " + a.street + " crosses road " + st.name);
                 }
-                Assert.IsFalse(Overlap(a.x0, a.x1, a.z0, a.z1, L.authoredBlock.minX, L.authoredBlock.maxX, L.authoredBlock.minZ, L.authoredBlock.maxZ, 0f),
-                    "slab " + a.street + " intrudes on authored block");
+                // Every crossing street's whole zone (asphalt + both sidewalk bands) is cut out of this
+                // street's strips, so no slab sits in another street's sidewalk band either.
+                for (int s = 0; s < L.streets.Count; s++)
+                {
+                    StreetSpec st = L.streets[s];
+                    if (st.name == a.street || st.eastWest == L.StreetByName(a.street).eastWest) continue;
+                    float zx0 = st.eastWest ? st.rect.minX : st.rect.minX - SidewalkWidth;
+                    float zx1 = st.eastWest ? st.rect.maxX : st.rect.maxX + SidewalkWidth;
+                    float zz0 = st.eastWest ? st.rect.minZ - SidewalkWidth : st.rect.minZ;
+                    float zz1 = st.eastWest ? st.rect.maxZ + SidewalkWidth : st.rect.maxZ;
+                    Assert.IsFalse(Overlap(a.x0, a.x1, a.z0, a.z1, zx0, zx1, zz0, zz1, 0.001f),
+                        "slab " + a.street + " sits in crossing zone of " + st.name);
+                }
             }
-            // Seams with the authored block (AshfordGreyboxBuilder: Sidewalk_South z 22..24, Sidewalk_North z 36..38, x 0..120)
-            bool westSouth = false, westNorth = false, eastSouth = false, eastNorth = false;
-            bool westCutMid = false;
+
+            // ---- Main St centre segment (0..120): sidewalks run x 8..112, cut by Old Town West zone
+            // [-8,8] on the west and East Street zone [112,128] on the east; they lie inside the dissolved
+            // old block (z 0..60) and abut Old Town West / East Street sidewalk bands at x = 8 / 112.
+            Assert.IsTrue(HasSlab(slabs, "Main St", 8f, 112f, 22f, 24f), "Main St south sidewalk runs x 8..112");
+            Assert.IsTrue(HasSlab(slabs, "Main St", 8f, 112f, 36f, 38f), "Main St north sidewalk runs x 8..112");
+            int mainSlabs = 0;
             for (int i = 0; i < slabs.Count; i++)
             {
                 Strip a = slabs[i];
-                if (a.street == "Main St West" && Math.Abs(a.z0 - 22f) < 1e-3f && Math.Abs(a.z1 - 24f) < 1e-3f && Math.Abs(a.x1 - 0f) < 1e-3f) westSouth = true;
-                if (a.street == "Main St West" && Math.Abs(a.z0 - 36f) < 1e-3f && Math.Abs(a.z1 - 38f) < 1e-3f && Math.Abs(a.x1 - 0f) < 1e-3f) westNorth = true;
-                if (a.street == "Main St West" && Math.Abs(a.z0 - 22f) < 1e-3f && Math.Abs(a.x0 + 91f) < 1e-3f && Math.Abs(a.x1 + 57f) < 1e-3f) westCutMid = true; // cut [-109,-91] (Downtown Ave) and [-57,-43] (Founders Spur Ave)
-                if (a.street == "Main St East" && Math.Abs(a.z0 - 22f) < 1e-3f && Math.Abs(a.z1 - 24f) < 1e-3f && Math.Abs(a.x0 - 120f) < 1e-3f) eastSouth = true;
-                if (a.street == "Main St East" && Math.Abs(a.z0 - 36f) < 1e-3f && Math.Abs(a.z1 - 38f) < 1e-3f && Math.Abs(a.x0 - 120f) < 1e-3f) eastNorth = true;
+                if (a.street != "Main St") continue;
+                mainSlabs++;
+                Assert.IsTrue(a.x0 >= 8f - Eps && a.x1 <= 112f + Eps, "Main St slab cut by Old Town West [-8,8] and East Street [112,128]");
+                Assert.IsTrue(a.z0 >= L.authoredBlock.minZ && a.z1 <= L.authoredBlock.maxZ, "Main St sidewalk inside the dissolved old block");
             }
-            Assert.IsTrue(westSouth, "Main St West south sidewalk runs to x = 0 (authored Sidewalk_South seam)");
-            Assert.IsTrue(westNorth, "Main St West north sidewalk runs to x = 0 (authored Sidewalk_North seam)");
-            Assert.IsTrue(eastSouth, "Main St East south sidewalk starts at x = 120");
-            Assert.IsTrue(eastNorth, "Main St East north sidewalk starts at x = 120");
-            Assert.IsTrue(westCutMid, "Main St West south sidewalk cut by Downtown Ave zone [-109,-91] and Founders Spur Ave zone [-57,-43]");
-            // No street asphalt inside the authored block either.
-            for (int s = 0; s < L.streets.Count; s++)
+            Assert.AreEqual(2, mainSlabs, "Main St has exactly two sidewalk strips (south + north)");
+            // the slabs directly abut Old Town West's east band [6,8] and East Street's west band [112,114]
+            Assert.IsTrue(HasSlab(slabs, "Old Town West", 6f, 8f, 15f, 22f), "Old Town West east band meets Main St south sidewalk at z=22");
+            Assert.IsTrue(HasSlab(slabs, "Old Town West", 6f, 8f, 38f, 45f), "Old Town West east band meets Main St north sidewalk at z=38");
+            Assert.IsTrue(HasSlab(slabs, "East Street", 112f, 114f, 15f, 22f), "East Street west band meets Main St south sidewalk at z=22");
+            Assert.IsTrue(HasSlab(slabs, "East Street", 112f, 114f, 38f, 45f), "East Street west band meets Main St north sidewalk at z=38");
+
+            // ---- Main St West: south + north strips cut at Downtown Ave zone [-109,-91], Founders Spur
+            // Ave zone [-57,-43] and Old Town West zone [-8,8] -> spans [-91,-57] and [-43,-8].
+            Assert.IsTrue(HasSlab(slabs, "Main St West", -91f, -57f, 22f, 24f), "Main St West south [-91,-57]");
+            Assert.IsTrue(HasSlab(slabs, "Main St West", -43f, -8f, 22f, 24f), "Main St West south [-43,-8]");
+            Assert.IsTrue(HasSlab(slabs, "Main St West", -91f, -57f, 36f, 38f), "Main St West north [-91,-57]");
+            Assert.IsTrue(HasSlab(slabs, "Main St West", -43f, -8f, 36f, 38f), "Main St West north [-43,-8]");
+            int westSlabs = 0;
+            for (int i = 0; i < slabs.Count; i++)
             {
-                StreetSpec st = L.streets[s];
-                Assert.IsFalse(Overlap(st.rect.minX, st.rect.maxX, st.rect.minZ, st.rect.maxZ, L.authoredBlock.minX, L.authoredBlock.maxX, L.authoredBlock.minZ, L.authoredBlock.maxZ, 0f),
-                    "road " + st.name + " intrudes on authored block");
+                Strip a = slabs[i];
+                if (a.street != "Main St West") continue;
+                westSlabs++;
+                Assert.IsTrue(a.x1 <= -8f + Eps, "Main St West sidewalk stops at Old Town West's zone [-8,8]");
+                Assert.IsFalse(a.x0 < -91f - Eps && a.x1 > -91f + Eps, "Main St West cut at Downtown Ave zone [-109,-91]");
+                Assert.IsFalse(a.x0 < -57f - Eps && a.x1 > -57f + Eps, "Main St West cut at Founders Spur Ave zone [-57,-43]");
             }
+            Assert.AreEqual(4, westSlabs, "Main St West has 4 sidewalk strips (2 spans x 2 sides)");
+
+            // ---- Main St East: starts at x=128 (East Street zone [112,128]), cut at Motel Row Ave zone
+            // [162,178] and Foundry Ave zone [241,259] -> spans [128,162] and [178,241].
+            Assert.IsTrue(HasSlab(slabs, "Main St East", 128f, 162f, 22f, 24f), "Main St East south [128,162]");
+            Assert.IsTrue(HasSlab(slabs, "Main St East", 178f, 241f, 22f, 24f), "Main St East south [178,241]");
+            Assert.IsTrue(HasSlab(slabs, "Main St East", 128f, 162f, 36f, 38f), "Main St East north [128,162]");
+            Assert.IsTrue(HasSlab(slabs, "Main St East", 178f, 241f, 36f, 38f), "Main St East north [178,241]");
+            for (int i = 0; i < slabs.Count; i++)
+            {
+                Strip a = slabs[i];
+                if (a.street != "Main St East") continue;
+                Assert.IsTrue(a.x0 >= 128f - Eps, "Main St East sidewalk starts after East Street's zone [112,128]");
+            }
+
+            // ---- Old Town South (z -14, bands [-21,-19] and [-9,-7]): spans cut at Downtown Ave [-109,-91],
+            // Founders Spur Ave [-57,-43], Old Town West [-8,8], East Street [112,128] and Motel Row Ave
+            // [162,178] -> [-91,-57], [-43,-8], [8,112], [128,162].
+            float[] southSpans = { -91f, -57f, -43f, -8f, 8f, 112f, 128f, 162f };
+            for (int k = 0; k < southSpans.Length; k += 2)
+            {
+                Assert.IsTrue(HasSlab(slabs, "Old Town South", southSpans[k], southSpans[k + 1], -21f, -19f), "Old Town South south band [" + southSpans[k] + "," + southSpans[k + 1] + "]");
+                Assert.IsTrue(HasSlab(slabs, "Old Town South", southSpans[k], southSpans[k + 1], -9f, -7f), "Old Town South north band [" + southSpans[k] + "," + southSpans[k + 1] + "]");
+            }
+            for (int i = 0; i < slabs.Count; i++)
+            {
+                Strip a = slabs[i];
+                if (a.street != "Old Town South") continue;
+                Assert.IsTrue(a.x0 >= -91f - Eps && a.x1 <= 162f + Eps, "Old Town South slab inside its cut envelope");
+                Assert.IsFalse(a.x0 < 112f - Eps && a.x1 > 112f + Eps, "Old Town South cut at East Street zone [112,128]");
+                Assert.IsFalse(a.x0 < 8f - Eps && a.x1 > 8f + Eps, "Old Town South cut at Old Town West zone [-8,8]");
+            }
+
+            // ---- Old Town North (z 65, bands [58,60] and [70,72]): spans cut at Old Town West [-8,8],
+            // East Street [112,128] and Motel Row Ave [162,178] -> [-43,-8], [8,112], [128,162].
+            float[] northSpans = { -43f, -8f, 8f, 112f, 128f, 162f };
+            for (int k = 0; k < northSpans.Length; k += 2)
+            {
+                Assert.IsTrue(HasSlab(slabs, "Old Town North", northSpans[k], northSpans[k + 1], 58f, 60f), "Old Town North south band [" + northSpans[k] + "," + northSpans[k + 1] + "]");
+                Assert.IsTrue(HasSlab(slabs, "Old Town North", northSpans[k], northSpans[k + 1], 70f, 72f), "Old Town North north band [" + northSpans[k] + "," + northSpans[k + 1] + "]");
+            }
+
+            // ---- Old Town West (x 0) and East Street (x 120): both NS streets have bands [-8,-6]/[6,8]
+            // and [112,114]/[126,128], cut at Bayfront Boulevard [-69,-51], Old Town South [-21,-7], Lane A
+            // West [5,15], Main St / Main St West [22,38], Lane B West [45,55], Old Town North [58,72] and
+            // Commerce Row [101,119] -> z spans [-51,-21], [-7,5], [15,22], [38,45], [55,58], [72,101].
+            float[] nsSpans = { -51f, -21f, -7f, 5f, 15f, 22f, 38f, 45f, 55f, 58f, 72f, 101f };
+            for (int k = 0; k < nsSpans.Length; k += 2)
+            {
+                Assert.IsTrue(HasSlab(slabs, "Old Town West", -8f, -6f, nsSpans[k], nsSpans[k + 1]), "Old Town West west band z [" + nsSpans[k] + "," + nsSpans[k + 1] + "]");
+                Assert.IsTrue(HasSlab(slabs, "Old Town West", 6f, 8f, nsSpans[k], nsSpans[k + 1]), "Old Town West east band z [" + nsSpans[k] + "," + nsSpans[k + 1] + "]");
+                Assert.IsTrue(HasSlab(slabs, "East Street", 112f, 114f, nsSpans[k], nsSpans[k + 1]), "East Street west band z [" + nsSpans[k] + "," + nsSpans[k + 1] + "]");
+                Assert.IsTrue(HasSlab(slabs, "East Street", 126f, 128f, nsSpans[k], nsSpans[k + 1]), "East Street east band z [" + nsSpans[k] + "," + nsSpans[k + 1] + "]");
+            }
+            for (int i = 0; i < slabs.Count; i++)
+            {
+                Strip a = slabs[i];
+                if (a.street != "Old Town West" && a.street != "East Street") continue;
+                Assert.IsFalse(a.z0 < 38f - Eps && a.z1 > 22f + Eps, a.street + " cut at the Main St zone z [22,38]");
+                Assert.IsFalse(a.z0 < -7f - Eps && a.z1 > -21f + Eps, a.street + " cut at the Old Town South zone z [-21,-7]");
+                Assert.IsFalse(a.z0 < 72f - Eps && a.z1 > 58f + Eps, a.street + " cut at the Old Town North zone z [58,72]");
+            }
+
+            // ---- Rework sites: the curb bands in front of the relocated authored buildings are expected
+            // and desired (the strips may clip the street-front edge of a site by at most SidewalkWidth),
+            // and nothing wider than a sidewalk band enters a reserved footprint.
+            int curbs = 0;
+            for (int i = 0; i < slabs.Count; i++)
+            {
+                Strip a = slabs[i];
+                for (int w = 0; w < L.reworkSites.Count; w++)
+                {
+                    TownRect r = L.reworkSites[w].rect;
+                    float depth = OverlapDepth(a.x0, a.x1, a.z0, a.z1, r.minX, r.maxX, r.minZ, r.maxZ);
+                    Assert.IsTrue(depth <= SidewalkWidth + Eps, "slab " + a.street + " enters rework site " + L.reworkSites[w].id + " deeper than the curb band (" + depth + " m)");
+                    if (depth > 0f) curbs++;
+                }
+            }
+            Assert.AreEqual(6, curbs, "exactly the 6 street-front curb strips clip the rework sites");
+            // Old Town North south sidewalk (z 58..60) is the curb in front of row_a (fronts at z=58)
+            Assert.IsTrue(HasSlab(slabs, "Old Town North", 8f, 112f, 58f, 60f));
+            Assert.IsTrue(OverlapDepth(8f, 112f, 58f, 60f, Site(L, "row_a").rect.minX, Site(L, "row_a").rect.maxX, Site(L, "row_a").rect.minZ, Site(L, "row_a").rect.maxZ) > 0f,
+                "Old Town North south sidewalk overlaps row_a z 58..59.5 (shop front curb)");
+            // Main St south sidewalk clips the car wash and kiosk strips; north sidewalk clips row_a
+            Assert.IsTrue(OverlapDepth(8f, 112f, 22f, 24f, Site(L, "carwash").rect.minX, Site(L, "carwash").rect.maxX, Site(L, "carwash").rect.minZ, Site(L, "carwash").rect.maxZ) > 0f, "Main St south curb at carwash");
+            Assert.IsTrue(OverlapDepth(8f, 112f, 22f, 24f, Site(L, "kiosks").rect.minX, Site(L, "kiosks").rect.maxX, Site(L, "kiosks").rect.minZ, Site(L, "kiosks").rect.maxZ) > 0f, "Main St south curb at kiosks");
+            Assert.IsTrue(OverlapDepth(8f, 112f, 36f, 38f, Site(L, "row_a").rect.minX, Site(L, "row_a").rect.maxX, Site(L, "row_a").rect.minZ, Site(L, "row_a").rect.maxZ) > 0f, "Main St north curb at row_a");
+            // Old Town South north sidewalk clips motel; Old Town North north sidewalk clips shroom
+            Assert.IsTrue(OverlapDepth(8f, 112f, -9f, -7f, Site(L, "motel").rect.minX, Site(L, "motel").rect.maxX, Site(L, "motel").rect.minZ, Site(L, "motel").rect.maxZ) > 0f, "Old Town South north curb at motel");
+            Assert.IsTrue(OverlapDepth(8f, 112f, 70f, 72f, Site(L, "shroom").rect.minX, Site(L, "shroom").rect.maxX, Site(L, "shroom").rect.minZ, Site(L, "shroom").rect.maxZ) > 0f, "Old Town North north curb at shroom");
         }
 
         [Test]
@@ -536,7 +822,8 @@ namespace Underlord.Core.Tests
                 else if (p.kind == PlaceKind.Water) { waters++; water = p; }
                 else if (p.kind == PlaceKind.Pier) { piers++; pier = p; }
                 Assert.IsTrue(p.districtIndex >= 0, p.id + " inside a district");
-                Assert.IsFalse(p.rect.Overlaps(L.authoredBlock, 0f), p.id + " outside authored block");
+                for (int w = 0; w < L.reworkSites.Count; w++)
+                    Assert.IsFalse(p.rect.Overlaps(L.reworkSites[w].rect, 0f), p.id + " outside rework site " + L.reworkSites[w].id);
             }
             Assert.AreEqual(4, plazas);
             Assert.AreEqual(1, parks);
@@ -606,7 +893,7 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
-        public void BuilderSource_OpensMainStreet_AndNeverBuildsInsideAuthoredBlock()
+        public void BuilderSource_OpensMainStreet_AndBuildsOneFullWorldGround()
         {
             string b = ReadSource(BuilderPath);
             string[] boundaryNames = { "Boundary_West_RoadBarrier", "Boundary_East_RoadBarrier", "Boundary_North", "Boundary_South",
@@ -615,14 +902,56 @@ namespace Underlord.Core.Tests
                 Assert.IsTrue(Has(b, "\"" + boundaryNames[i] + "\""), boundaryNames[i] + " removed");
             Assert.AreEqual(1, CountOf(b, "GameObject.Find("), "one lookup call iterating AuthoredBoundaryObjects");
             Assert.IsTrue(Has(b, "for (int i = 0; i < AuthoredBoundaryObjects.Length; i++)"), "all eight authored boundary walls removed");
-            Assert.IsTrue(Has(b, "public const float AuthoredGroundMinX = -4f;"));
-            Assert.IsTrue(Has(b, "public const float AuthoredGroundMaxX = 124f;"));
-            Assert.IsTrue(Has(b, "public const float AuthoredGroundMinZ = -4f;"));
-            Assert.IsTrue(Has(b, "public const float AuthoredGroundMaxZ = 64f;"));
-            Assert.IsTrue(Has(b, "Grand_ground_south") && Has(b, "Grand_ground_north") && Has(b, "Grand_ground_west") && Has(b, "Grand_ground_east"),
-                "ground is a 4-piece frame around the authored ground slab, not one slab under the block");
-            Assert.IsFalse(Has(b, "\"Grand_ground\""), "old single ground slab under the authored block is gone");
-            Assert.IsTrue(Has(b, "if (w <= 0f || d <= 0f) return;"), "empty frame pieces skipped");
+            // ONE full-world ground slab covering worldBounds + 14 m margin, top exactly GroundTopY, collider kept
+            Assert.IsTrue(Has(b, "TownRect wb = _layout.worldBounds;"), "ground sized from plan worldBounds");
+            Assert.IsTrue(Has(b, "const float margin = 14f;"), "14 m ground margin");
+            Assert.IsTrue(Has(b, "float x0 = wb.minX - margin, x1 = wb.maxX + margin;"), "ground spans worldBounds X + margin");
+            Assert.IsTrue(Has(b, "float z0 = wb.minZ - margin, z1 = wb.maxZ + margin;"), "ground spans worldBounds Z + margin");
+            Assert.IsTrue(Has(b, "float cy = GroundTopY - h * 0.5f;"), "ground top exactly GroundTopY");
+            Assert.AreEqual(1, CountOf(b, "Box(_root, \"Grand_ground\","), "exactly one Grand_ground slab");
+            Assert.IsTrue(Has(b, "Box(_root, \"Grand_ground\", new Vector3((x0 + x1) * 0.5f, cy, (z0 + z1) * 0.5f),"), "full-world slab centred on the world bounds");
+            Assert.IsTrue(Has(b, "new Vector3(x1 - x0, h, z1 - z0), _ground, true);"), "full-world slab keeps its collider");
+            // the old 4-piece frame around the authored ground rect (-4..124, -4..64) is gone
+            Assert.IsFalse(Has(b, "AuthoredGroundMinX"), "no AuthoredGroundMinX constant leftover");
+            Assert.IsFalse(Has(b, "AuthoredGroundMaxX"), "no AuthoredGroundMaxX constant leftover");
+            Assert.IsFalse(Has(b, "AuthoredGroundMinZ"), "no AuthoredGroundMinZ constant leftover");
+            Assert.IsFalse(Has(b, "AuthoredGroundMaxZ"), "no AuthoredGroundMaxZ constant leftover");
+            Assert.IsFalse(Has(b, "Grand_ground_south") || Has(b, "Grand_ground_north") || Has(b, "Grand_ground_west") || Has(b, "Grand_ground_east"),
+                "4-piece ground frame removed");
+            Assert.IsFalse(Has(b, "GroundBox("), "GroundBox helper removed");
+            Assert.IsFalse(Has(b, "authoredBlock"), "the builder never special-cases the dissolved authored block");
+        }
+
+        [Test]
+        public void BuilderSource_IteratesTheWholePlan_NoHardcodedOldCore()
+        {
+            string b = ReadSource(BuilderPath);
+            // the builder contains no literal street names / old counts of the dissolved block
+            Assert.IsFalse(Has(b, "\"Main St\""), "no hardcoded Main St string");
+            Assert.IsFalse(Has(b, "\"Main St East\""), "no hardcoded Main St East string");
+            Assert.IsFalse(Has(b, "\"Old Town South\"") || Has(b, "\"Old Town North\"") || Has(b, "\"Old Town West\"") || Has(b, "\"East Street\""), "no hardcoded Old Town street names");
+            Assert.IsFalse(Has(b, "137"), "old 137-building comment/count gone");
+            // every list is driven by the layout
+            Assert.IsTrue(Has(b, "for (int i = 0; i < streets.Count; i++)"), "asphalt/dash/lamp/sign loop over all plan streets");
+            Assert.IsTrue(Has(b, "for (int i = 0; i < streets.Count; i++) BuildSidewalkStrips(streets[i], streets);"), "sidewalk strips built for every plan street");
+            Assert.IsTrue(Has(b, "for (int i = 0; i < _layout.districts.Count; i++)"), "gates loop over all districts");
+            Assert.IsTrue(Has(b, "for (int i = 0; i < _layout.buildings.Count; i++)"), "buildings loop over all plan buildings");
+            Assert.IsTrue(Has(b, "for (int i = 0; i < _layout.places.Count; i++)"), "places loop over all plan places");
+            Assert.IsTrue(Has(b, "List<StreetSpec> streets = _layout.streets;"), "street list comes from the plan");
+            Assert.IsTrue(Has(b, "_layout = GrandTownPlan.Build(\"ashford\", TownSeed);"), "layout built from the shared seed");
+            // InOtherStreetZone is generic over every street, so the new Old Town West / East Street /
+            // Old Town South / Old Town North crossings are handled without a special case.
+            string zone = Between(b, "private static bool InOtherStreetZone", "private void BuildDashes");
+            Assert.IsTrue(Has(zone, "for (int i = 0; i < streets.Count; i++)"), "zone test scans every street");
+            Assert.IsTrue(Has(zone, "if (ReferenceEquals(o, self)) continue;"), "skips itself");
+            Assert.IsTrue(Has(zone, "float w = SidewalkWidth + pad;"), "zone = asphalt + sidewalk bands + pad");
+            Assert.IsTrue(Has(zone, "x > o.rect.minX - w && x < o.rect.maxX + w && z > o.rect.minZ - w && z < o.rect.maxZ + w"), "generic rect-zone test for both axes");
+            Assert.IsTrue(Has(b, "if (InOtherStreetZone(s, x, z, 0.6f, _layout.streets)) continue;"), "lamps skip every other street's zone (asphalt + sidewalk bands + 0.6 pad)");
+            Assert.IsTrue(Has(b, "if (InOtherStreetZone(s, x, z, 0.8f, _layout.streets)) continue;"), "street signs skip every other street's zone (0.8 pad)");
+            // sidewalk cut: the crossing street's FULL zone (asphalt + both sidewalk bands) is subtracted
+            Assert.IsTrue(Has(b, "if (s.eastWest) { oa0 = o.rect.minX - SidewalkWidth; oa1 = o.rect.maxX + SidewalkWidth; }"), "EW street cut by crossing NS zone incl. sidewalk bands");
+            Assert.IsTrue(Has(b, "else { oa0 = o.rect.minZ - SidewalkWidth; oa1 = o.rect.maxZ + SidewalkWidth; }"), "NS street cut by crossing EW zone incl. sidewalk bands");
+            Assert.IsTrue(Has(b, "if (o.eastWest == s.eastWest) continue; // parallel streets never cross"), "only perpendicular crossings cut");
         }
 
         [Test]
@@ -638,7 +967,7 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(b, "new Vector3(0f, sy, halfDepth + 0.04f)"), "window strip on the front face");
             Assert.IsTrue(Has(b, "new Vector3(frontW * 0.32f, Mathf.Min(h - 1.2f, 4.4f), halfDepth + 0.09f)"), "neon sign on the front face");
             Assert.IsTrue(Has(b, "w.transform.localRotation = rot;") && Has(b, "n.transform.localRotation = rot;"), "strips rotated by yaw");
-            Assert.IsTrue(Has(b, "new Vector3(r.Width, h - GroundTopY, r.Depth), facade, true);"), "137 building bodies with colliders, grounded");
+            Assert.IsTrue(Has(b, "new Vector3(r.Width, h - GroundTopY, r.Depth), facade, true);"), "126 building bodies with colliders, grounded");
             Assert.IsTrue(Has(b, "if (b.hasNeon)"), "neon only where the plan asks for it");
             // every district theme in the plan has a facade palette in the builder
             GrandTownLayout L = Make();

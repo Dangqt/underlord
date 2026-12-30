@@ -247,9 +247,12 @@ namespace Underlord.UI
 
         /// <summary>
         /// Ashford's expanded Grand Town layout (GrandTownPlan.Build("ashford", 1234)): 640 x 460 m world with
-        /// the authored old-town streets / water bay / places / 7 scheme lots / 137 buildings, the same 9
-        /// Ashford landmarks first (legend order for the old town unchanged), then the 7 scheme lots and the
-        /// 6 non-water places. Used by the player-centred HUD view (MinimapFormat.ResolveView); the legacy
+        /// the plan's 34 streets (incl. Main St, Old Town South/North, Old Town West, East Street) / water bay /
+        /// places / 7 scheme lots / 126 filler buildings, the same 9 Ashford landmarks first (legend order for
+        /// the old town unchanged, coordinates relocated into the GrandTownLayout.reworkSites footprints by the
+        /// Ashford base-town rework translation table: C1 motel +58,-45; C2 row_a +2,+36; C3 carwash -54,0;
+        /// C4 kiosks -51,0; diner at the relocated diner gap 62,57.5), then the 7 scheme lots and the 6
+        /// non-water places. Used by the player-centred HUD view (MinimapFormat.ResolveView); the legacy
         /// whole-map Minimaps.Ashford stays untouched.
         /// </summary>
         public static MinimapLayout GrandAshford
@@ -351,6 +354,26 @@ namespace Underlord.UI
             l.Landmarks.Add(new MinimapLandmark("ashford_chop_shop", "Chop Shop", "Chop Shop", "garage", "parts", 97.0f, 19.0f, true, MinimapFormat.CatRetail));
         }
 
+        /// <summary>
+        /// The same 9 Ashford landmarks (identical order, ids, labels, kinds, icons and categories as the legacy
+        /// AddAshfordLandmarks) at their relocated base-town rework positions: old world coords + cluster
+        /// translation (C1 motel/grow +58,-45; C2 row_a Spur/Hardware/PackShop +2,+36; C3 carwash -54,0;
+        /// C4 vape/chop kiosks -51,0), with the diner moved from the old Main St to the relocated diner gap
+        /// (old board 60,21.46 + C2 -> 62,57.5, just south of Old Town North's sidewalk on row_a).
+        /// </summary>
+        private static void AddGrandAshfordLandmarks(MinimapLayout l)
+        {
+            l.Landmarks.Add(new MinimapLandmark("ashford_motel_hq", "Motel HQ", "Motel HQ", "motel_hq", "home", 99.6f, 7.0f, false, MinimapFormat.CatMotel));
+            l.Landmarks.Add(new MinimapLandmark("ashford_spur", "Rusty Spur", "The Rusty Spur", "bar", "bourbon", 23.0f, 52.3f, true, MinimapFormat.CatBar));
+            l.Landmarks.Add(new MinimapLandmark("ashford_diner", "Diner", "Diner", "diner", "donuts", 62.0f, 57.5f, true, MinimapFormat.CatFood));
+            l.Landmarks.Add(new MinimapLandmark("ashford_hardware", "Hardware", "Corner Store", "store", "crate", 48.0f, 46.55f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_carwash", "Car Wash", "Car Wash", "carwash", "gasoline", 22.0f, 23.4f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_grow", "Grow Op", "Back-Room Grow", "grow", "grow_tent", 104.3f, 10.3f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_pack_shop", "Pack Shop", "Pack & Card Shop", "shop", "packs", 62.0f, 53.6f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_vape_kiosk", "Vape Kiosk", "Vape Kiosk", "shop", "pods", 42.2f, 19.2f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_chop_shop", "Chop Shop", "Chop Shop", "garage", "parts", 46.0f, 19.0f, true, MinimapFormat.CatRetail));
+        }
+
         // ------------------------------------------------------------------ Ashford Grand Town (GrandTownPlan)
 
         private static MinimapLayout BuildGrandAshford()
@@ -429,8 +452,8 @@ namespace Underlord.UI
                 MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, b.rect.minX, b.rect.minZ, b.rect.maxX, b.rect.maxZ, "");
             }
 
-            // ---- landmarks: the 9 Ashford landmarks first (legend order unchanged), then the 7 scheme lots, then the 6 non-water places ----
-            AddAshfordLandmarks(l);
+            // ---- landmarks: the 9 relocated Ashford landmarks first (legend order unchanged), then the 7 scheme lots, then the 6 non-water places ----
+            AddGrandAshfordLandmarks(l);
             for (int i = 0; i < g.schemeLots.Count; i++)
             {
                 SchemeLotSpec lot = g.schemeLots[i];

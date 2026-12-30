@@ -3,9 +3,11 @@ using System.Collections.Generic;
 
 namespace Underlord.Core
 {
-    // Pure, deterministic layout contract for the expanded home town. The authored block
-    // (x0..120, z0..60, Main St z24..36) is RESERVED: nothing generated ever overlaps it.
-    // Conventions: world X/Z metres, yaw in degrees where 0 = facing +Z, 90 = +X, 180 = -Z, 270 = -X.
+    // Pure, deterministic layout contract for the base town. The old 120x60 authored block
+    // (x0..120, z0..60) is DISSOLVED: the street grid (Main St, Old Town North/South, Old Town
+    // West, East Street) crosses it and the relocated authored landmarks live in the reserved
+    // reworkSites (see BaseTownRework). Conventions: world X/Z metres, yaw in degrees where
+    // 0 = facing +Z, 90 = +X, 180 = -Z, 270 = -X.
 
     public enum StreetKind { Avenue, Street, Alley, Boulevard, Highway, Waterfront }
 
@@ -82,6 +84,15 @@ namespace Underlord.Core
         public float f1Value;
     }
 
+    /// <summary>Footprint reserved for a relocated authored base-town landmark (BaseTownRework moves the
+    /// authored buildings here at runtime: motel+grow, Rusty Spur+alley+Hardware row, Car Wash, kiosk strip,
+    /// Shroom Cellar). Plan filler buildings never spawn inside these rectangles.</summary>
+    public sealed class TownReworkSite
+    {
+        public string id;
+        public TownRect rect;
+    }
+
     public sealed class TownPlaceSpec
     {
         public string id;
@@ -110,6 +121,7 @@ namespace Underlord.Core
         public readonly List<DistrictSpec> districts = new List<DistrictSpec>();
         public readonly List<SchemeLotSpec> schemeLots = new List<SchemeLotSpec>();
         public readonly List<TownBuildingLot> buildings = new List<TownBuildingLot>();
+        public readonly List<TownReworkSite> reworkSites = new List<TownReworkSite>();
         public readonly List<TownPlaceSpec> places = new List<TownPlaceSpec>();
         public readonly List<TownLandmark> landmarks = new List<TownLandmark>();
 
@@ -217,6 +229,7 @@ namespace Underlord.Core
             BuildStreets(L);
             BuildPlaces(L);
             BuildSchemeLots(L);
+            BuildReworkSites(L);
             BuildFillers(L, mix);
             BuildLandmarks(L);
             return L;
@@ -247,7 +260,7 @@ namespace Underlord.Core
             // 0 Old Town (authored block + a margin ring), 1 Downtown, 2 Motel Row, 3 Cannery Row, 4 Foundry, 5 Hillside, 6 Skyline
             AddDistrict(L, "old_town", "Old Town Main St", "oldtown", 1, new TownRect(0f, -60f, 120f, 110f), 60f, 30f, 90f, 12f, true);
             AddDistrict(L, "downtown", "Downtown Commercial", "downtown", 1, new TownRect(-100f, -60f, 0f, 110f), -3f, 30f, 270f, 12f, true);
-            AddDistrict(L, "motel_row", "Motel Row", "motel", 2, new TownRect(120f, -60f, 250f, 110f), 123f, 30f, 90f, 12f, true);
+            AddDistrict(L, "motel_row", "Motel Row", "motel", 2, new TownRect(120f, -60f, 250f, 110f), 140f, 30f, 90f, 12f, true);
             AddDistrict(L, "cannery", "Cannery Row Waterfront", "waterfront", 3, new TownRect(-260f, -200f, 250f, -60f), -100f, -62f, 180f, 14f, false);
             AddDistrict(L, "foundry", "Industrial Foundry", "industrial", 4, new TownRect(250f, -200f, 380f, 110f), 252f, 30f, 90f, 12f, true);
             AddDistrict(L, "hillside", "Hillside Suburbs", "suburb", 5, new TownRect(-260f, -60f, -100f, 260f), -102f, 30f, 270f, 12f, true);
@@ -278,7 +291,10 @@ namespace Underlord.Core
         {
             // East-west
             AddStreet(L, "Main St West", StreetKind.Avenue, 1, true, 30f, -100f, 0f, 12f);
+            AddStreet(L, "Main St", StreetKind.Avenue, 1, true, 30f, 0f, 120f, 12f);
             AddStreet(L, "Main St East", StreetKind.Avenue, 2, true, 30f, 120f, 250f, 12f);
+            AddStreet(L, "Old Town South", StreetKind.Street, 1, true, -14f, -100f, 170f, 10f);
+            AddStreet(L, "Old Town North", StreetKind.Street, 1, true, 65f, -50f, 170f, 10f);
             AddStreet(L, "Hillside Road", StreetKind.Street, 5, true, 30f, -260f, -100f, 12f);
             AddStreet(L, "Foundry Road", StreetKind.Highway, 4, true, 30f, 250f, 380f, 12f);
             AddStreet(L, "Lane A West", StreetKind.Alley, 1, true, 10f, -100f, 0f, 6f);
@@ -300,6 +316,8 @@ namespace Underlord.Core
             AddStreet(L, "Downtown Avenue", StreetKind.Avenue, 1, false, -100f, -60f, 110f, 14f);
             AddStreet(L, "Hillside Spine", StreetKind.Street, 5, false, -100f, 110f, 260f, 14f);
             AddStreet(L, "Founders Spur Ave", StreetKind.Street, 1, false, -50f, -60f, 110f, 10f);
+            AddStreet(L, "Old Town West", StreetKind.Avenue, 1, false, 0f, -60f, 110f, 12f);
+            AddStreet(L, "East Street", StreetKind.Avenue, 1, false, 120f, -60f, 110f, 12f);
             AddStreet(L, "Cannery Road", StreetKind.Street, 3, false, 170f, -200f, -60f, 12f);
             AddStreet(L, "Motel Row Avenue", StreetKind.Avenue, 2, false, 170f, -60f, 110f, 12f);
             AddStreet(L, "Tower Avenue", StreetKind.Avenue, 6, false, 170f, 110f, 260f, 12f);
@@ -374,10 +392,41 @@ namespace Underlord.Core
             }
         }
 
+        private static void AddReworkSite(GrandTownLayout L, string id, float minX, float minZ, float maxX, float maxZ)
+        {
+            TownReworkSite site = new TownReworkSite();
+            site.id = id;
+            site.rect = new TownRect(minX, minZ, maxX, maxZ);
+            L.reworkSites.Add(site);
+        }
+
+        // Reserved footprints for the relocated authored base-town landmarks (translation-only, see BaseTownRework):
+        //   motel   : old (4..52, 38..57.6) + (+58, -45)  -> 62..110, -7..12.6   (motel + grow room, north of Old Town South)
+        //   row_a   : old (6..62, 2..22)  + (+2, +36)     -> 8..64, 38..58      (Spur + alley still + Hardware + diner gap, south of Old Town North)
+        //   carwash : old (62..90, 8..22) + (-54, 0)      -> 8..36, 8..22       (south of Main St)
+        //   kiosks  : old (91..115, 15..21.4) + (-51, 0)  -> 40..64, 15..21.4   (vape / chop / kitchen / press / warehouse strip, south of Main St)
+        //   shroom  : old (32.4..37.6, 50.2..55.4) + (+38, +21.8) -> 70.4..75.6, 72..77.2 (north of Old Town North)
+        private static void BuildReworkSites(GrandTownLayout L)
+        {
+            AddReworkSite(L, "motel", 60f, -7.5f, 112f, 13.5f);
+            AddReworkSite(L, "row_a", 8f, 37f, 65f, 59.5f);
+            AddReworkSite(L, "carwash", 8f, 6f, 37f, 23f);
+            AddReworkSite(L, "kiosks", 39f, 14f, 65f, 23f);
+            AddReworkSite(L, "shroom", 69f, 71f, 77f, 78f);
+        }
+
+        private static bool OverlapsAnyReworkSite(GrandTownLayout L, TownRect r, float margin)
+        {
+            for (int i = 0; i < L.reworkSites.Count; i++)
+            {
+                if (r.Overlaps(L.reworkSites[i].rect, margin)) return true;
+            }
+            return false;
+        }
+
         private static void BuildFillers(GrandTownLayout L, int mix)
         {
             const float cell = 24f;
-            TownRect blockGuard = new TownRect(-6f, -6f, 126f, 66f);
             for (float cx = L.worldBounds.minX; cx + cell <= L.worldBounds.maxX; cx += cell)
             {
                 for (float cz = L.worldBounds.minZ; cz + cell <= L.worldBounds.maxZ; cz += cell)
@@ -389,8 +438,8 @@ namespace Underlord.Core
                     float x0 = cx + 2f + (cell - 4f - w) * 0.5f;
                     float z0 = cz + 2f + (cell - 4f - d) * 0.5f;
                     TownRect r = new TownRect(x0, z0, x0 + w, z0 + d);
-                    if (r.Overlaps(blockGuard, 0f)) continue;
                     if (OverlapsAnyStreet(L, r, 3f)) continue;
+                    if (OverlapsAnyReworkSite(L, r, 1f)) continue;
                     if (OverlapsAnyPlace(L, r, 2f)) continue;
                     bool hit = false;
                     for (int i = 0; i < L.schemeLots.Count && !hit; i++) hit = r.Overlaps(L.schemeLots[i].rect, 3f);

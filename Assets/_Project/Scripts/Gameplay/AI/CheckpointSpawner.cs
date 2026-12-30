@@ -466,6 +466,12 @@ namespace Underlord.Gameplay
             {
                 position = new Vector3(35.5f, position.y, 30.2f);
             }
+            // Reworked base town: the Hardware Store front door now sits on the Old Town North south sidewalk
+            // (relocated row_a, fronts x 36..61 at z 58). Shift any checkpoint there into the middle of Old Town North.
+            if (position.x >= 34f && position.x <= 62f && position.z >= 56f && position.z <= 61.5f)
+            {
+                position = new Vector3(48.5f, position.y, 65.0f);
+            }
         }
 
         // ------------------------------------------------------------------ helpers

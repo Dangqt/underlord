@@ -8,22 +8,24 @@ using UnityEngine.SceneManagement;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Runtime builder for the expanded Ashford Grand Town (GrandTownPlan): the authored Old Town block
-    /// (x 0..120, z 0..60, Main St z 24..36) is left untouched and the town continues out of both Main
-    /// Street ends into a multi-street, district-gated city (Downtown, Motel Row, Cannery Row, Industrial
-    /// Foundry, Hillside Suburbs, Financial Skyline).
+    /// Runtime builder for the expanded Ashford Grand Town (GrandTownPlan). The old authored 120x60 block
+    /// is dissolved: the plan's level-1 core (Main St between Old Town West x=0 and East Street x=120,
+    /// Old Town South z=-14, Old Town North z=65) crosses it and the authored buildings are relocated into
+    /// the reserved reworkSites by BaseTownRework. The authored ground (Ground_Dust) is hidden by
+    /// BaseTownRework, so the town is built over the whole district-gated city (Downtown, Motel Row,
+    /// Cannery Row, Industrial Foundry, Hillside Suburbs, Financial Skyline).
     ///
     /// Built entirely at runtime from the deterministic GrandTownPlan.Build("ashford", TownSeed) contract:
-    ///   - the two authored road barriers at the Main Street ends are removed so Main Street runs through;
-    ///   - a ground frame that wraps AROUND the authored ground slab (so no generated cube, collider or
-    ///     prop ever lies inside the authored block), asphalt streets with top exactly RoadTopY (0.03,
-    ///     matching Road_Asphalt), raised sidewalks with top exactly SidewalkTopY (0.10, matching SlabTop)
-    ///     whose strips are cut at every crossing street's full zone, and dashed centre lines;
-    ///   - 137 F1-noise filler buildings (facade palette per district theme, emissive window strips, neon
+    ///   - the eight authored boundary walls at the old block edge are removed so Main Street and the
+    ///     Old Town ring are open;
+    ///   - ONE full-world ground slab covering worldBounds + 14 m margin with its top at GroundTopY (-0.02),
+    ///     asphalt streets with top exactly RoadTopY (0.03), raised sidewalks with top exactly SidewalkTopY
+    ///     (0.10) whose strips are cut at every crossing street's full zone, and dashed centre lines;
+    ///   - 126 F1-noise filler buildings (facade palette per district theme, emissive window strips, neon
     ///     signs on the street-facing face given by b.yaw), one per TownBuildingLot, all with colliders;
     ///   - the seven TownPlaces (Founders Square, Neon Plaza, Cannery Boardwalk, Skyline Plaza, Hillside
     ///     Park, Cannery Bay water, Main Pier);
-    ///   - six level-gated district checkpoint arches (every district with unlockLevel > 1) whose barrier
+    ///   - five level-gated district checkpoint arches (every district with unlockLevel > 1) whose barrier
     ///     collider spans the full road + sidewalk corridor and opens at player.level >= unlockLevel;
     ///   - street lamps along every street (skipping crossing corners) and TextMesh street-name signs on posts.
     ///
@@ -47,14 +49,6 @@ namespace Underlord.Gameplay
         public const float ParkTopY = 0.06f;
         public const float WaterTopY = 0.01f;
         public const float PierTopY = 0.16f;
-
-        // Authored Old Town ground slab footprint (AshfordGreyboxBuilder "Ground_Dust": block 0..120 x 0..60
-        // grown by 4 m, top y = 0). The grand ground is a frame around this rect, so nothing generated here
-        // (geometry or collider) lies inside the authored block.
-        public const float AuthoredGroundMinX = -4f;
-        public const float AuthoredGroundMaxX = 124f;
-        public const float AuthoredGroundMinZ = -4f;
-        public const float AuthoredGroundMaxZ = 64f;
 
         public static GrandTownBuilder Instance { get; private set; }
 
@@ -287,20 +281,11 @@ namespace Underlord.Gameplay
             float z0 = wb.minZ - margin, z1 = wb.maxZ + margin;
             const float h = 0.5f;
             float cy = GroundTopY - h * 0.5f;
-            // Frame around the authored ground slab (-4..124, -4..64): no generated cube or collider
-            // exists inside the authored block (x 0..120, z 0..60).
-            GroundBox("Grand_ground_south", (x0 + x1) * 0.5f, (z0 + AuthoredGroundMinZ) * 0.5f, x1 - x0, AuthoredGroundMinZ - z0, cy, h);
-            GroundBox("Grand_ground_north", (x0 + x1) * 0.5f, (AuthoredGroundMaxZ + z1) * 0.5f, x1 - x0, z1 - AuthoredGroundMaxZ, cy, h);
-            GroundBox("Grand_ground_west", (x0 + AuthoredGroundMinX) * 0.5f, (AuthoredGroundMinZ + AuthoredGroundMaxZ) * 0.5f,
-                AuthoredGroundMinX - x0, AuthoredGroundMaxZ - AuthoredGroundMinZ, cy, h);
-            GroundBox("Grand_ground_east", (AuthoredGroundMaxX + x1) * 0.5f, (AuthoredGroundMinZ + AuthoredGroundMaxZ) * 0.5f,
-                x1 - AuthoredGroundMaxX, AuthoredGroundMaxZ - AuthoredGroundMinZ, cy, h);
-        }
-
-        private void GroundBox(string name, float cx, float cz, float w, float d, float cy, float h)
-        {
-            if (w <= 0f || d <= 0f) return;
-            Box(_root, name, new Vector3(cx, cy, cz), new Vector3(w, h, d), _ground, true);
+            // ONE full-world ground slab: worldBounds grown by 14 m, top exactly GroundTopY. The old
+            // authored ground (Ground_Dust) is hidden by BaseTownRework and the dissolved old block is now
+            // ordinary town (Main St, Old Town West/East Street, rework sites), so the ground spans it all.
+            Box(_root, "Grand_ground", new Vector3((x0 + x1) * 0.5f, cy, (z0 + z1) * 0.5f),
+                new Vector3(x1 - x0, h, z1 - z0), _ground, true);
         }
 
         private Transform _streetsRoot, _propsRoot, _buildingsRoot, _placesRoot, _gatesRoot;
@@ -565,7 +550,7 @@ namespace Underlord.Gameplay
             Sph(_propsRoot, "TreeCrown_" + idx + "_" + pos.x.ToString("0", CultureInfo.InvariantCulture), pos + new Vector3(0f, h + 0.9f, 0f), new Vector3(2.6f, 2.2f, 2.6f), _foliageMat);
         }
 
-        // ------------------------------------------------------------------ buildings (137 F1-noise filler buildings)
+        // ------------------------------------------------------------------ buildings (126 F1-noise filler buildings)
 
         private void BuildBuildings()
         {
@@ -726,13 +711,21 @@ namespace Underlord.Gameplay
             return new string(buf, 0, n).TrimEnd('_');
         }
 
+        /// <summary>Play mode Destroy / edit mode DestroyImmediate (lets editor probes call Build()).</summary>
+        private static void DestroyOrImmediate(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) Destroy(obj);
+            else DestroyImmediate(obj);
+        }
+
         private static GameObject Box(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat, bool keepCollider)
         {
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             if (!keepCollider)
             {
                 Collider c = go.GetComponent<Collider>();
-                if (c != null) Destroy(c);
+                if (c != null) DestroyOrImmediate(c);
             }
             go.name = name;
             go.transform.SetParent(parent, false);
@@ -747,7 +740,7 @@ namespace Underlord.Gameplay
         {
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             Collider c = go.GetComponent<Collider>();
-            if (c != null) Destroy(c);
+            if (c != null) DestroyOrImmediate(c);
             go.name = name;
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
@@ -760,7 +753,7 @@ namespace Underlord.Gameplay
         {
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Collider c = go.GetComponent<Collider>();
-            if (c != null) Destroy(c);
+            if (c != null) DestroyOrImmediate(c);
             go.name = name;
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;

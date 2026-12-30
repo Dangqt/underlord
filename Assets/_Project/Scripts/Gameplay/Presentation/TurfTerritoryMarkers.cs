@@ -44,14 +44,17 @@ namespace Underlord.Gameplay
         private const string EmissiveShaderName = "Underlord/EmissiveGlow";
         private const string LitShaderName = "Universal Render Pipeline/Lit";
 
-        // 5 grounded street-corner placements along City_Ashford's sidewalks (clear of buildings & lanes)
+        // 5 grounded street-corner placements along City_Ashford's sidewalks (clear of buildings & lanes).
+        // ASHFORD BASE-TOWN REWORK (2026-12-30): the old 120x60 block is dissolved; these are sidewalk corners
+        // of the NEW GrandTownPlan level-1 core. Main St asphalt is z 24..36 (sidewalks z 22..24 and 36..38),
+        // Old Town North asphalt is z 60..70 (south sidewalk z 58..60); totem footprint is 1.06 x 1.06 m.
         private static readonly Vector3[] AshfordCornerPositions =
         {
-            new Vector3(4.0f, 0f, 23.4f),   // District 1: West Main / Rusty Spur corner
-            new Vector3(38.0f, 0f, 23.4f),  // District 2: Midtown / Hardware corner
-            new Vector3(41.0f, 0f, 36.8f),  // District 3: North Alley / Market corner
-            new Vector3(68.0f, 0f, 23.4f),  // District 4: Commercial Strip / Pack & Card corner
-            new Vector3(86.0f, 0f, 23.4f)   // District 5: Industrial East / Vault Strip corner
+            new Vector3(8.5f, 0f, 23.4f),    // District 1: Main St south sidewalk at Old Town West (West asphalt x -6..6, south of carwash site)
+            new Vector3(111.5f, 0f, 23.4f),  // District 2: Main St south sidewalk west of East Street (East asphalt x 114..126, east of motel site)
+            new Vector3(30.0f, 0f, 59.0f),   // District 3: Old Town North south sidewalk (z 58..60, asphalt 60..70) in front of relocated row_a
+            new Vector3(80.0f, 0f, 36.8f),   // District 4: Main St north sidewalk (z 36..38) mid-block between row_a (x <= 65) and East Street
+            new Vector3(33.0f, 0f, 36.8f)    // District 5: Main St north sidewalk in front of relocated row_a (building fronts start at z = 38)
         };
 
         private static readonly float[] AshfordCornerYaws = { 0f, 0f, 180f, 0f, 0f };

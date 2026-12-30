@@ -56,10 +56,14 @@ namespace Underlord.UI
         // docs/playtest/agent-run.md (AgentPlaythroughPlayModeTests): stand + look that makes the real
         // PlayerInteractor 3 m raycast hit the station collider on the Interactable layer.
 
-        private static readonly Vector3 CounterAnchor = new Vector3(46f, 0.10f, 12.1f);   // yaw 180.0 pitch +14 → HardwareCounter 1.86 m
-        private static readonly Vector3 StillAnchor = new Vector3(32.2f, 0.10f, 12.0f);    // yaw 92.9  pitch 0   → Still_Interactable 0.55 m
-        private static readonly Vector3 TillAnchor = new Vector3(21f, 0.13f, 16.3f);       // yaw 180.0 pitch +16 → SaleCounter 1.56 m
-        private static readonly Vector3 BedAnchor = new Vector3(42.4f, 0.13f, 54.6f);      // yaw 265.6 pitch +18 → Bed 2.94 m
+        // ASHFORD BASE-TOWN REWORK (2026-12-30): measured anchors translated by their cluster delta (translation-only
+        // relocation, see BaseTownRework / docs/team/ashford-rework-spec.md):
+        //   C2 row_a (+2, +36):  HardwareCounter, Still_Interactable, SaleCounter (old Spur)
+        //   C1 motel (+58, -45): Bed (motel room)
+        private static readonly Vector3 CounterAnchor = new Vector3(48f, 0.10f, 48.1f);    // C2 (+2,+36) · yaw 180.0 pitch +14 → HardwareCounter 1.86 m
+        private static readonly Vector3 StillAnchor = new Vector3(34.2f, 0.10f, 48.0f);    // C2 (+2,+36) · yaw 92.9  pitch 0   → Still_Interactable 0.55 m
+        private static readonly Vector3 TillAnchor = new Vector3(23f, 0.13f, 52.3f);       // C2 (+2,+36) · yaw 180.0 pitch +16 → SaleCounter 1.56 m
+        private static readonly Vector3 BedAnchor = new Vector3(100.4f, 0.13f, 9.6f);      // C1 (+58,-45) · yaw 265.6 pitch +18 → Bed 2.94 m
 
         private const float CounterYaw = 180.0f, CounterPitch = 14.0f;
         private const float StillYaw = 92.9f, StillPitch = 0.0f;

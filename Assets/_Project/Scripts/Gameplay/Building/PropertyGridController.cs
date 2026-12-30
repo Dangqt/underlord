@@ -153,29 +153,33 @@ namespace Underlord.Gameplay
             }
 
             // Default: City_Ashford walkable interiors (matching AshfordGreyboxBuilder + GrowRoomBuilder).
+            // ASHFORD BASE-TOWN REWORK (2026-12-30): the old authored block is dissolved and its clusters are
+            // relocated translation-only (see BaseTownRework / docs/team/ashford-rework-spec.md), so every interior
+            // zone origin is translated by its cluster delta (Motel Room + Grow Room: C1 +58/-45; Rusty Spur +
+            // Hardware Store: C2 +2/+36). Grid sizes / floor heights are unchanged.
             _zones.Add(new BuildZone
             {
                 siteId = FurnitureCatalog.MotelRoomSiteId,
                 displayName = "Motel Room",
-                originX = 39.4f, originZ = 50.6f, floorY = 0.10f, gridW = 4, gridD = 5
+                originX = 97.4f, originZ = 5.6f, floorY = 0.10f, gridW = 4, gridD = 5   // C1: 39.4 + 58, 50.6 - 45
             });
             _zones.Add(new BuildZone
             {
                 siteId = "ashford_spur",
                 displayName = "The Rusty Spur",
-                originX = 8.0f, originZ = 12.0f, floorY = 0.10f, gridW = 20, gridD = 9
+                originX = 10.0f, originZ = 48.0f, floorY = 0.10f, gridW = 20, gridD = 9   // C2: 8.0 + 2, 12.0 + 36
             });
             _zones.Add(new BuildZone
             {
                 siteId = "ashford_grow",
                 displayName = "Grow Room",
-                originX = 44.8f, originZ = 53.2f, floorY = 0.02f, gridW = 3, gridD = 4
+                originX = 102.8f, originZ = 8.2f, floorY = 0.02f, gridW = 3, gridD = 4   // C1: 44.8 + 58, 53.2 - 45
             });
             _zones.Add(new BuildZone
             {
                 siteId = "ashford_hardware",
                 displayName = "Hardware Store",
-                originX = 36.0f, originZ = 6.0f, floorY = 0.10f, gridW = 20, gridD = 14
+                originX = 38.0f, originZ = 42.0f, floorY = 0.10f, gridW = 20, gridD = 14   // C2: 36.0 + 2, 6.0 + 36
             });
         }
 

@@ -58,10 +58,11 @@ namespace Underlord.Tests.PlayMode
         private const float NaturalPitchStepDeg = 2f;
 
         // Documented standing anchors (docs/art/ashford-greybox.md section 7, docs/art/scene-wiring.md).
-        private static readonly Vector3 HardwareAnchor = new Vector3(46f, 0.10f, 12.1f); // 1.1 m in front of HardwareCounter box z 10.1..11.0
-        private static readonly Vector3 StillAnchor = new Vector3(32.2f, 0.10f, 12.0f);   // Alley_Still, 0.55 m in front of the still proxy box
-        private static readonly Vector3 TillAnchor = new Vector3(21.0f, 0.10f, 16.3f);   // Spur_SaleCounter, 0.9 m in front of the till box z 14.6..15.4
-        private static readonly Vector3 BedAnchor = new Vector3(42.4f, 0.10f, 54.6f);    // motel room floor, ~2.5 m from the bed box (x 39.25..40.35)
+        // Reworked base town: row_a (Spur + alley + Hardware) +(+2,+36), motel cluster +(+58,-45).
+        private static readonly Vector3 HardwareAnchor = new Vector3(48f, 0.10f, 48.1f); // 1.1 m in front of relocated HardwareCounter box z 46.1..47.0
+        private static readonly Vector3 StillAnchor = new Vector3(34.2f, 0.10f, 48.0f);   // relocated Alley_Still, 0.55 m in front of the still proxy box
+        private static readonly Vector3 TillAnchor = new Vector3(23.0f, 0.10f, 52.3f);   // relocated Spur_SaleCounter, 0.9 m in front of the till box z 50.6..51.4
+        private static readonly Vector3 BedAnchor = new Vector3(100.4f, 0.10f, 9.6f);    // relocated motel room floor, ~2.5 m from the bed box (x 97.25..98.35)
 
         private sealed class SaleRecord
         {

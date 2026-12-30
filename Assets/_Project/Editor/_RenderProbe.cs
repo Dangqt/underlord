@@ -677,5 +677,69 @@ namespace Underlord.EditorTools
 
             Debug.Log("[RenderProbe] dressing tour: " + ok + "/" + total + " views into " + outDir);
         }
+
+        // ---- Reworked base town (Ashford rework probe): applies BaseTownRework + GrandTownBuilder in edit mode
+        //      (never saved) and renders the new street grid + relocated landmark clusters to $UL_PROBE_DIR/rework.
+        [MenuItem("Underlord/Render Reworked Base Town")]
+        public static void CaptureReworkedTown()
+        {
+            string dir = Environment.GetEnvironmentVariable("UL_PROBE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
+            string outDir = Path.Combine(dir, "rework"); Directory.CreateDirectory(outDir);
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/City_Ashford.unity", OpenSceneMode.Single);
+
+            GameObject reworkGo = new GameObject("Probe_BaseTownRework");
+            Underlord.Gameplay.BaseTownRework rework = reworkGo.AddComponent<Underlord.Gameplay.BaseTownRework>();
+            rework.Apply();
+            GameObject builderGo = new GameObject("Probe_GrandTownBuilder");
+            Underlord.Gameplay.GrandTownBuilder builder = builderGo.AddComponent<Underlord.Gameplay.GrandTownBuilder>();
+            System.Reflection.MethodInfo build = typeof(Underlord.Gameplay.GrandTownBuilder).GetMethod("Build",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (build != null) build.Invoke(builder, null);
+            Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.52f);
+
+            string[] names = { "top_core", "top_wide", "aerial_sw", "aerial_se", "main_st_east", "oldtown_north", "motel_court", "kiosk_strip" };
+            Vector3[] pos = {
+                new Vector3(60f, 90f, 34f), new Vector3(35f, 220f, 35f),
+                new Vector3(-30f, 55f, -70f), new Vector3(150f, 60f, -75f),
+                new Vector3(12f, 1.75f, 30f), new Vector3(16f, 1.75f, 65f),
+                new Vector3(66f, 1.9f, -10f), new Vector3(24f, 1.7f, 26f) };
+            Vector3[] look = {
+                new Vector3(60f, 0f, 34f), new Vector3(35f, 0f, 35f),
+                new Vector3(60f, 0f, 35f), new Vector3(65f, 0f, 30f),
+                new Vector3(100f, 2.5f, 30f), new Vector3(72f, 2.5f, 57f),
+                new Vector3(96f, 2.6f, 8f), new Vector3(52f, 2.2f, 18f) };
+            float[] fov = { 40f, 40f, 55f, 55f, 62f, 66f, 64f, 64f };
+            bool[] ortho = { true, true, false, false, false, false, false, false };
+            float[] orthoSize = { 46f, 125f, 0f, 0f, 0f, 0f, 0f, 0f };
+
+            GameObject camGo = new GameObject("ProbeCameraRework");
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.1f; cam.farClipPlane = 900f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.10f, 0.11f, 0.13f, 1f); cam.depth = 0;
+            UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = true; data.renderShadows = true; data.requiresColorOption = CameraOverrideOption.On; data.requiresDepthOption = CameraOverrideOption.On;
+            const int w = 1280, h = 720;
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create(); cam.targetTexture = rt;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            int ok = 0;
+            try
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    if (ortho[i]) { cam.orthographic = true; cam.orthographicSize = orthoSize[i]; }
+                    else { cam.orthographic = false; cam.fieldOfView = fov[i]; }
+                    cam.transform.position = pos[i];
+                    Vector3 d = look[i] - pos[i];
+                    cam.transform.rotation = ortho[i] ? Quaternion.LookRotation(Vector3.down, Vector3.forward) : Quaternion.LookRotation(d.normalized, Vector3.up);
+                    cam.Render();
+                    RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                    File.WriteAllBytes(Path.Combine(outDir, "rework_" + names[i] + ".png"), tex.EncodeToPNG()); ok++;
+                }
+            }
+            catch (Exception e) { Debug.LogError("[RenderProbe] rework failed: " + e); }
+            cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();
+            Debug.Log("[RenderProbe] rework: " + ok + "/" + names.Length + " views into " + outDir);
+        }
     }
 }

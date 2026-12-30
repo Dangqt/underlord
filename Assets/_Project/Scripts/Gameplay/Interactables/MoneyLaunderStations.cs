@@ -7,12 +7,19 @@ using UnityEngine.SceneManagement;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Auto-bootstraps 4 distinct, grounded physical Money Laundering Stations across City_Ashford:
-    ///   1. Car Wash Receipt Washer       (75.5, 0.10, 22.8) — site ashford_carwash, 12% fee (0% owned), max $600, 0 heat
-    ///   2. Diner Back-Office Ledger      (60.0, 0.10, 28.8) — site ashford_diner,   15% fee (4% owned), max $500, 0 heat
-    ///   3. The Rusty Spur Bar Ledger     (22.8, 0.10, 14.5) — site ashford_spur,    10% fee (0% owned), max $750, 0 heat
-    ///   4. Main Street Cash-Drop Crypto ATM (46.0, 0.10, 22.8) — public terminal,   20% fee, max $1000, +2 heat
-    /// Every station sits on Layer 8 (Interactable) with a solid BoxCollider and zero floating geometry.
+    /// Auto-bootstraps 4 distinct, grounded physical Money Laundering Stations across City_Ashford.
+    /// ASHFORD BASE-TOWN REWORK (2026-12-30): the old 120x60 block is dissolved (see BaseTownRework /
+    /// docs/team/ashford-rework-spec.md), so the 4 stations sit on the NEW GrandTownPlan public sidewalks:
+    ///   1. Car Wash Receipt Washer       (22.0, 0.10, 22.9) — site ashford_carwash, 12% fee (0% owned), max $600, 0 heat
+    ///      Main St south sidewalk (z 22..24) in front of the relocated Car Wash (8..36, 8..22).
+    ///   2. Diner Back-Office Ledger      (48.0, 0.10, 22.9) — site ashford_diner,   15% fee (4% owned), max $500, 0 heat
+    ///      Main St south sidewalk in front of the relocated kiosk strip (39..65, 14..23; building fronts z <= 21.4).
+    ///   3. The Rusty Spur Bar Ledger     (70.0, 0.10, 22.9) — site ashford_spur,    10% fee (0% owned), max $750, 0 heat
+    ///      Main St south sidewalk in front of the plan filler block west of the relocated Motel site.
+    ///   4. Main Street Cash-Drop Crypto ATM (30.0, 0.10, 37.1) — public terminal,   20% fee, max $1000, +2 heat
+    ///      Main St north sidewalk (z 36..38) in front of the relocated row_a cluster (buildings front at z = 38).
+    /// Every station footprint (1.24 x 0.70 m) stays inside its 2 m sidewalk band, clear of the Main St asphalt
+    /// (z 24..36) and of every rework building footprint. Layer 8 (Interactable) + solid BoxCollider, zero floating geometry.
     /// </summary>
     public sealed class MoneyLaunderStations : MonoBehaviour
     {
@@ -99,7 +106,7 @@ namespace Underlord.Gameplay
             // 1. Car Wash Receipt Washer
             BuildReceiptWasherStation(
                 "Launder_CarWash_ReceiptWasher",
-                new Vector3(75.5f, 0.10f, 22.8f),
+                new Vector3(22.0f, 0.10f, 22.9f),
                 "Car Wash Receipt Washer",
                 "ashford_carwash",
                 12, 0, 600, 0);
@@ -107,7 +114,7 @@ namespace Underlord.Gameplay
             // 2. Diner Back-Office Ledger
             BuildDinerLedgerStation(
                 "Launder_Diner_BackOfficeLedger",
-                new Vector3(60.0f, 0.10f, 28.8f),
+                new Vector3(48.0f, 0.10f, 22.9f),
                 "Diner Back-Office Ledger",
                 "ashford_diner",
                 15, 4, 500, 0);
@@ -115,7 +122,7 @@ namespace Underlord.Gameplay
             // 3. The Rusty Spur Bar Ledger
             BuildSpurBarLedgerStation(
                 "Launder_Spur_BarLedger",
-                new Vector3(22.8f, 0.10f, 14.5f),
+                new Vector3(70.0f, 0.10f, 22.9f),
                 "The Rusty Spur Bar Ledger",
                 "ashford_spur",
                 10, 0, 750, 0);
@@ -123,7 +130,7 @@ namespace Underlord.Gameplay
             // 4. Main Street Cash-Drop Crypto ATM
             BuildCryptoAtmStation(
                 "Launder_MainSt_CryptoATM",
-                new Vector3(46.0f, 0.10f, 22.8f),
+                new Vector3(30.0f, 0.10f, 37.1f),
                 "Main Street Cash-Drop Crypto ATM",
                 "",
                 20, 20, 1000, 2);

@@ -36,9 +36,27 @@ namespace Underlord.Gameplay
     ///      4-wall reinforced dark-steel industrial warehouse vault with steel roll-up bay framing (2.2m wide),
     ///      armored windows, amber roof beacons &amp; blade sign, ceiling girders &amp; cage pendants, towering
     ///      hydraulic press gantry, stacked brick pallets, steel shelving, Store Counter &amp; Press Bench.
+    ///
+    /// All coordinates in this file are OLD Ashford block coordinates. ASHFORD BASE-TOWN REWORK (2026-12-30):
+    /// after each building is built, its Dressing_* group root is translated ONCE by its cluster delta
+    /// (GrowRoom C1 +58/-45, PackShop C2 +2/+36, Vape/Chop/Kitchen/Press C4 -51/0, ShroomCellar C5 +38/+21.8).
     /// </summary>
     public sealed class BusinessInteriorsDressing : MonoBehaviour
     {
+        // ASHFORD BASE-TOWN REWORK (2026-12-30) — cluster relocation deltas (translation-only, see
+        // BaseTownRework / docs/team/ashford-rework-spec.md). Each Dressing_* group is built at the origin with
+        // its children at OLD-block absolute world coords, then rigidly translated ONCE after the building is
+        // fully built, so every child (walls, counters, benches, neon plaques, point lights, props) moves together.
+        private const float MotelDx = 58f, MotelDz = -45f;     // C1: Grow Room (44.7..47.9, 53..57.6 -> 102.7..105.9, 8..12.6)
+        private const float RowADx = 2f, RowADz = 36f;         // C2: PackShop / diner gap (58.05..61.95, 15.2..21.2 -> 60.05..63.95, 51.2..57.2)
+        private const float KiosksDx = -51f, KiosksDz = 0f;    // C4: Vape / Chop / Kitchen / Press strip (91..110 -> 40..59)
+        private const float ShroomDx = 38f, ShroomDz = 21.8f;  // C5: Shroom Cellar (32.4..37.6, 50.2..55.4 -> 70.4..75.6, 72..77.2)
+
+        private static void TranslateGroup(Transform root, float dx, float dz)
+        {
+            root.position = new Vector3(dx, 0f, dz);
+        }
+
         private readonly List<Material> _ownedMaterials = new List<Material>();
 
         // Architectural & structural materials
@@ -341,6 +359,8 @@ namespace Underlord.Gameplay
             // Dedicated Weed Dispensary Store Counter + Trim & Infuse Process Bench (clear of walk aisle)
             BuildSchemeStoreCounter(root, "Grow_StoreCounter", new Vector3(45.28f, floorY, 54.85f), "Grow Op Dispensary", "herb", "ashford_grow", _woodDark, _glowGreen);
             BuildSchemeProcessBench(root, "Grow_ProcessBench", new Vector3(46.45f, floorY, 56.10f), "Weed Trim & Infuse Bench", "herb", _obsidian, _glowPurple);
+
+            TranslateGroup(root, MotelDx, MotelDz);
         }
 
         private void BuildPottedHerbPlant(Transform parent, string name, Vector3 basePos, float scale)
@@ -660,6 +680,8 @@ namespace Underlord.Gameplay
             // Dedicated Pack Shop Supply/Trade Counter + Heat-Seal Process Bench (flanking center aisle, clear of SchemeStation_Packs)
             BuildSchemeStoreCounter(root, "PackShop_StoreCounter", new Vector3(minX + 0.68f, deckTopY, 17.55f), "Pack & Card Counter", "packs", "ashford_pack_shop", _woodWarm, _glowGold, 90f);
             BuildSchemeProcessBench(root, "PackShop_ProcessBench", new Vector3(maxX - 0.68f, deckTopY, 17.55f), "Pack Seal & Holo Bench", "packs", _crimson, _glowCyan, -90f);
+
+            TranslateGroup(root, RowADx, RowADz);
         }
 
         // ------------------------------------------------------------------ 3. VAPE LOUNGE (VAPES)
@@ -779,6 +801,8 @@ namespace Underlord.Gameplay
             // Dedicated Vape Lounge Counter + Syringe Fill & Steep Bench (flanking center aisle, clear of SchemeStation_Vape)
             BuildSchemeStoreCounter(root, "Vape_StoreCounter", new Vector3(minX + 0.68f, deckTopY, 18.00f), "Cloud Lounge Counter", "pods", "ashford_vape_kiosk", _obsidian, _glowCyan, 90f);
             BuildSchemeProcessBench(root, "Vape_ProcessBench", new Vector3(maxX - 0.68f, deckTopY, 18.00f), "Vape Pod Fill Bench", "pods", _obsidian, _glowMagenta, -90f);
+
+            TranslateGroup(root, KiosksDx, KiosksDz);
         }
 
         private void BuildNeonCloudLogo(Transform parent, string name, Vector3 pos)
@@ -921,6 +945,8 @@ namespace Underlord.Gameplay
             // Dedicated Chop Shop Parts Fence + Torch & Strip Bench (flanking center aisle, clear of SchemeStation_Chop)
             BuildSchemeStoreCounter(root, "Chop_StoreCounter", new Vector3(minX + 0.72f, deckTopY, 17.85f), "Chop Shop Parts Fence", "parts", "ashford_chop_shop", _crimson, _glowGold, 90f);
             BuildSchemeProcessBench(root, "Chop_ProcessBench", new Vector3(maxX - 0.72f, deckTopY, 17.85f), "Torch & Strip Bench", "parts", _obsidian, _glowGold, -90f);
+
+            TranslateGroup(root, KiosksDx, KiosksDz);
         }
 
         private void BuildToolChest(Transform parent, string name, Vector3 floorPos)
@@ -1069,6 +1095,8 @@ namespace Underlord.Gameplay
             // Dedicated Shroom Cellar Counter & Fruiting Bench (flanking wide center aisle)
             BuildSchemeStoreCounter(root, "Shroom_StoreCounter", new Vector3(minX + 0.72f, deckTopY, 52.05f), "Shroom Cellar Counter", "caps", "ashford_shroom_cellar", _woodDark, _glowCyan, 90f);
             BuildSchemeProcessBench(root, "Shroom_ProcessBench", new Vector3(maxX - 0.72f, deckTopY, 52.05f), "Mycology Fruiting Bench", "caps", _obsidian, _glowViolet, -90f);
+
+            TranslateGroup(root, ShroomDx, ShroomDz);
         }
 
         private void BuildShroomMistingRack(Transform parent, string name, Vector3 floorPos, bool cyanFirst, float yaw = 0f)
@@ -1236,6 +1264,8 @@ namespace Underlord.Gameplay
             // Dedicated Kitchen Lab Reagent Counter + Elixir Distill & Boil Bench (flanking center aisle)
             BuildSchemeStoreCounter(root, "Lab_StoreCounter", new Vector3(minX + 0.72f, deckTopY, 18.45f), "Kitchen Lab Reagent Counter", "elixir", "ashford_kitchen_lab", _obsidian, _glowCyan, 90f);
             BuildSchemeProcessBench(root, "Lab_ProcessBench", new Vector3(maxX - 0.72f, deckTopY, 18.45f), "Elixir Distill & Boil Bench", "elixir", _chrome, _glowGold, -90f);
+
+            TranslateGroup(root, KiosksDx, KiosksDz);
         }
 
         // ------------------------------------------------------------------ 7. BRICK PRESS ROOM (BLOCKS)
@@ -1327,6 +1357,8 @@ namespace Underlord.Gameplay
             // Dedicated Press Room Wholesale Counter + Hydraulic Brick Press Bench (flanking center aisle)
             BuildSchemeStoreCounter(root, "Press_StoreCounter", new Vector3(minX + 0.74f, deckTopY, 18.70f), "Press Room Wholesale Counter", "blocks", "ashford_press_room", _woodDark, _glowGold, 90f);
             BuildSchemeProcessBench(root, "Press_ProcessBench", new Vector3(maxX - 0.74f, deckTopY, 18.70f), "Hydraulic Brick Press Bench", "blocks", _obsidian, _glowWarm, -90f);
+
+            TranslateGroup(root, KiosksDx, KiosksDz);
         }
 
         private void BuildHydraulicPressGantry(Transform parent, string name, Vector3 floorPos)

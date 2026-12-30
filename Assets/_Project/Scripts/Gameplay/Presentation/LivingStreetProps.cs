@@ -6,9 +6,12 @@ using UnityEngine.SceneManagement;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Handcrafted indie-AAA street storytelling props for City_Ashford
-    /// (self-bootstrapping on City_Ashford, zero walkway colliders, zero floating props,
-    /// clean OnDestroy() disposal of all runtime Materials and Texture2Ds):
+    /// Handcrafted indie-AAA street storytelling props for the legacy City_Ashford street layout
+    /// (self-bootstrapping on legacy Ashford scenes, zero walkway colliders, zero floating props,
+    /// clean OnDestroy() disposal of all runtime Materials and Texture2Ds).
+    /// NOTE (2026-12-30 Ashford base-town rework): the old 120x60 city block is dissolved at runtime by
+    /// BaseTownRework and City_Ashford is rebuilt on the GrandTownPlan street grid, so this component
+    /// skips building entirely in City_Ashford (its 141 fixed old-street coordinates no longer exist).
     ///   1. Four cast-iron Main Street manhole steam vents (z = 26..30) with soft rising
     ///      white-amber ParticleSystem steam wisps and subtle subterranean glow.
     ///   2. Three glowing vintage mid-century payphone booths on Main Street sidewalks with
@@ -99,13 +102,28 @@ namespace Underlord.Gameplay
         {
             string sceneName = SceneManager.GetActiveScene().name ?? "";
             if (sceneName.IndexOf("Ashford", StringComparison.OrdinalIgnoreCase) < 0) return;
+            // ASHFORD BASE-TOWN REWORK (2026-12-30): the old 120x60 street layout of City_Ashford is dissolved
+            // (see BaseTownRework / docs/team/ashford-rework-spec.md), so these 141 fixed old-street props would
+            // float in the new Grand Town blocks. Skip the Ashford street props entirely; other scenes untouched.
+            if (IsReworkedAshfordScene(sceneName)) return;
             if (FindAnyObjectByType<LivingStreetProps>() != null) return;
             GameObject go = new GameObject("Ashford_LivingStreetProps");
             go.AddComponent<LivingStreetProps>();
         }
 
+        private static bool IsReworkedAshfordScene(string sceneName)
+        {
+            return string.Equals(sceneName, "City_Ashford", StringComparison.OrdinalIgnoreCase);
+        }
+
         private void Start()
         {
+            // Defensive: an already-placed LivingStreetProps in the reworked City_Ashford builds nothing.
+            if (IsReworkedAshfordScene(SceneManager.GetActiveScene().name ?? ""))
+            {
+                enabled = false;
+                return;
+            }
             _rig = FindAnyObjectByType<DayNightLightingRig>();
             BuildMaterials();
             BuildManholeSteamVents();

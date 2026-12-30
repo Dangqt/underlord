@@ -184,6 +184,13 @@ namespace Underlord.Core.Tests
             }
         }
 
+        private static void AssertNearRect(MinimapLandmark m, float minX, float minZ, float maxX, float maxZ, float margin, string note)
+        {
+            Assert.IsNotNull(m, note + " missing landmark");
+            Assert.IsTrue(m.WorldX >= minX - margin && m.WorldX <= maxX + margin, note + " X " + m.WorldX + " within " + minX + ".." + maxX + " (+-" + margin + ")");
+            Assert.IsTrue(m.WorldZ >= minZ - margin && m.WorldZ <= maxZ + margin, note + " Z " + m.WorldZ + " within " + minZ + ".." + maxZ + " (+-" + margin + ")");
+        }
+
         private static void AssertLandmark(MinimapLayout l, string id, string label, string fullName, string icon, float x, float z, bool isStore, string category)
         {
             MinimapLandmark m = l.Find(id);
@@ -1370,7 +1377,7 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(sidewalk >= plan.streets.Count * 2, "2 m sidewalk strips each side of every street");
             Assert.AreEqual(7, kiosk, "7 scheme lots -> 7 kiosk blocks");
             Assert.AreEqual(plan.buildings.Count, building, "one building block per TownBuildingLot");
-            Assert.AreEqual(137, building, "137 filler buildings on seed 1234");
+            Assert.AreEqual(126, building, "126 filler buildings on seed 1234");
             Assert.IsTrue(lot >= 1, "pier -> lot block");
             // old town geometry is still in there
             Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST W" && Math.Abs(b.Z0 - 24f) < 0.001f && Math.Abs(b.Z1 - 36f) < 0.001f), "Main St West road block");
@@ -1388,9 +1395,33 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(waterIdx > 0 && waterIdx < firstRoadIdx, "water painted after ground and before the streets");
             Assert.IsTrue(lastNonBuilding < firstBuilding, "buildings painted last");
 
-            // landmarks: 9 Ashford first (same ids/labels/icons/coords), then 7 scheme lots, then 6 non-water places
+            // new plan shape: 34 streets (incl. the 5 level-1 core streets), 126 filler buildings, 7 lots, 7 places, 5 rework sites
+            Assert.AreEqual(34, plan.streets.Count, "34 plan streets");
+            Assert.AreEqual(126, plan.buildings.Count, "126 filler buildings");
+            Assert.AreEqual(7, plan.schemeLots.Count, "7 scheme lots");
+            Assert.AreEqual(7, plan.places.Count, "7 places (6 + water bay)");
+            Assert.AreEqual(5, plan.reworkSites.Count, "5 reserved rework sites");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST" && b.X0 == 0f && b.X1 == 120f && b.Z0 == 24f && b.Z1 == 36f), "new Main St (z=30, x 0..120) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "OLD TOWN S" && b.X0 == -100f && b.X1 == 170f && b.Z0 == -19f && b.Z1 == -9f), "new Old Town South (z=-14, x -100..170) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "OLD TOWN N" && b.X0 == -50f && b.X1 == 170f && b.Z0 == 60f && b.Z1 == 70f), "new Old Town North (z=65, x -50..170) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "OLD TOWN W" && b.X0 == -6f && b.X1 == 6f && b.Z0 == -60f && b.Z1 == 110f), "new Old Town West (x=0, z -60..110) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "E ST" && b.X0 == 114f && b.X1 == 126f && b.Z0 == -60f && b.Z1 == 110f), "new East Street (x=120, z -60..110) road block");
+
+            // landmarks: 9 relocated Ashford first (same ids/labels/icons/categories, rework positions), then 7 scheme lots, then 6 non-water places
             Assert.IsTrue(g.Landmarks.Count >= 9 + 7 + 6, "9 + 7 + 6 landmarks");
             Assert.AreEqual(22, g.Landmarks.Count, "9 Ashford + 7 scheme lots + 6 places");
+            float[,] relocated =
+            {
+                { 99.6f, 7.0f },    // ashford_motel_hq   C1 motel   +58, -45
+                { 23.0f, 52.3f },   // ashford_spur       C2 row_a   +2, +36
+                { 62.0f, 57.5f },   // ashford_diner      diner gap (old 60,21.46 + C2)
+                { 48.0f, 46.55f },  // ashford_hardware   C2 row_a   +2, +36
+                { 22.0f, 23.4f },   // ashford_carwash    C3 carwash -54, 0
+                { 104.3f, 10.3f },  // ashford_grow       C1 motel   +58, -45
+                { 62.0f, 53.6f },   // ashford_pack_shop  C2 row_a   +2, +36
+                { 42.2f, 19.2f },   // ashford_vape_kiosk C4 kiosks  -51, 0
+                { 46.0f, 19.0f }    // ashford_chop_shop  C4 kiosks  -51, 0
+            };
             for (int i = 0; i < 9; i++)
             {
                 MinimapLandmark a = Minimaps.Ashford.Landmarks[i];
@@ -1402,10 +1433,35 @@ namespace Underlord.Core.Tests
                 Assert.AreEqual(a.IconId, m.IconId, a.Id + " icon");
                 Assert.AreEqual(a.Category, m.Category, a.Id + " category");
                 Assert.AreEqual(a.IsStore, m.IsStore, a.Id + " isStore");
-                Assert.AreEqual(a.WorldX, m.WorldX, 0.001f, a.Id + " worldX");
-                Assert.AreEqual(a.WorldZ, m.WorldZ, 0.001f, a.Id + " worldZ");
+                Assert.AreEqual(relocated[i, 0], m.WorldX, 0.001f, a.Id + " relocated worldX");
+                Assert.AreEqual(relocated[i, 1], m.WorldZ, 0.001f, a.Id + " relocated worldZ");
                 Assert.AreNotSame(a, m, "Grand Town owns its landmark instances");
             }
+            // legacy Ashford keeps the old Main St layout coordinates (only Grand Ashford is relocated)
+            Assert.AreEqual(41.6f, Minimaps.Ashford.Find("ashford_motel_hq").WorldX, 0.001f, "legacy motel HQ X untouched");
+            Assert.AreEqual(52.0f, Minimaps.Ashford.Find("ashford_motel_hq").WorldZ, 0.001f, "legacy motel HQ Z untouched");
+            Assert.AreEqual(60.0f, Minimaps.Ashford.Find("ashford_diner").WorldX, 0.001f, "legacy diner on the old Main St X");
+            Assert.AreEqual(30.0f, Minimaps.Ashford.Find("ashford_diner").WorldZ, 0.001f, "legacy diner on the old Main St Z");
+            // each relocated landmark sits inside (carwash: adjacent, on the Main St sidewalk) its new rework footprint
+            TownReworkSite rsM = plan.reworkSites.Find(x => x.id == "motel");
+            TownReworkSite rsR = plan.reworkSites.Find(x => x.id == "row_a");
+            TownReworkSite rsC = plan.reworkSites.Find(x => x.id == "carwash");
+            TownReworkSite rsK = plan.reworkSites.Find(x => x.id == "kiosks");
+            Assert.IsNotNull(rsM, "rework site motel"); Assert.IsTrue(rsM.rect.minX == 60f && rsM.rect.minZ == -7.5f && rsM.rect.maxX == 112f && rsM.rect.maxZ == 13.5f, "motel rect (60,-7.5)-(112,13.5)");
+            Assert.IsNotNull(rsR, "rework site row_a"); Assert.IsTrue(rsR.rect.minX == 8f && rsR.rect.minZ == 37f && rsR.rect.maxX == 65f && rsR.rect.maxZ == 59.5f, "row_a rect (8,37)-(65,59.5)");
+            Assert.IsNotNull(rsC, "rework site carwash"); Assert.IsTrue(rsC.rect.minX == 8f && rsC.rect.minZ == 6f && rsC.rect.maxX == 37f && rsC.rect.maxZ == 23f, "carwash rect (8,6)-(37,23)");
+            Assert.IsNotNull(rsK, "rework site kiosks"); Assert.IsTrue(rsK.rect.minX == 39f && rsK.rect.minZ == 14f && rsK.rect.maxX == 65f && rsK.rect.maxZ == 23f, "kiosks rect (39,14)-(65,23)");
+            AssertNearRect(g.Find("ashford_motel_hq"), 60f, -7.5f, 112f, 13.5f, 0f, "motel HQ inside rework site motel");
+            AssertNearRect(g.Find("ashford_grow"), 60f, -7.5f, 112f, 13.5f, 0f, "grow op inside rework site motel");
+            AssertNearRect(g.Find("ashford_spur"), 8f, 37f, 65f, 59.5f, 0f, "Rusty Spur inside rework site row_a");
+            AssertNearRect(g.Find("ashford_hardware"), 8f, 37f, 65f, 59.5f, 0f, "Hardware inside rework site row_a");
+            AssertNearRect(g.Find("ashford_pack_shop"), 8f, 37f, 65f, 59.5f, 0f, "Pack Shop inside rework site row_a");
+            AssertNearRect(g.Find("ashford_diner"), 8f, 37f, 65f, 59.5f, 0f, "Diner at the relocated diner gap inside rework site row_a");
+            AssertNearRect(g.Find("ashford_carwash"), 8f, 6f, 37f, 23f, 1.5f, "Car Wash adjacent to rework site carwash (on the Main St sidewalk)");
+            AssertNearRect(g.Find("ashford_vape_kiosk"), 39f, 14f, 65f, 23f, 0f, "Vape Kiosk inside rework site kiosks");
+            AssertNearRect(g.Find("ashford_chop_shop"), 39f, 14f, 65f, 23f, 0f, "Chop Shop inside rework site kiosks");
+            // the diner is on row_a south of the Old Town North asphalt (z 60..70), not on the road itself
+            Assert.IsTrue(g.Find("ashford_diner").WorldZ < 60f, "diner stays south of the Old Town North asphalt");
             string[] lotIds = { "lot_pack", "lot_vapes", "lot_chopshop", "lot_shroomcellar", "lot_kitchenelixir", "lot_brickpress", "lot_front" };
             string[] lotLabels = { "Pack Shop", "Vapes", "Chop Shop", "Shroom Cellar", "Elixir Lab", "Brick Press", "Front" };
             string[] lotIcons = { "packs", "pods", "parts", "caps", "elixir", "blocks", "envelopes" };
