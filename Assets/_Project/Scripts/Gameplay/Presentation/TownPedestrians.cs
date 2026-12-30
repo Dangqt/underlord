@@ -9,37 +9,39 @@ namespace Underlord.Gameplay
 {
     /// <summary>
     /// Ambient town life on City_Ashford: 30 procedural pedestrians (CharacterAssembler.SpawnCustomer,
-    /// seeds 9000..9029) that walk the sidewalks of the level-1 GrandTownPlan streets (v3 regular grid).
+    /// seeds 9000..9029) that walk the sidewalks of the level-1 GrandTownPlan streets (compact layout v4).
     ///
     /// PLAN SOURCE: GrandTownPlan.Build("ashford", 1234) at Start. Level-1 streets (unlockLevel &lt;= 1,
-    /// StreetKind.Alley skipped) on the v3 grid: Main St West + Main St (merged, z = 30), South Street
-    /// (z = -20), North Street (z = 80), Commerce Row (z = 110), Downtown Avenue (x = -100),
-    /// Founders Avenue (x = -28), Center Street (x = 44), East Avenue (x = 116). The v2 dead-end core
-    /// street names were removed from the plan in v3; Main St East, Motel Strip and every outer street
-    /// are unlockLevel &gt; 1 and excluded (if a plan ever opens one, it is clipped 2 m before every
-    /// locked-district gate arch).
-    /// Each street gives two sidewalk lines: EW street -&gt; z = centerCoord +- (width/2 + 1.0) m,
-    /// x in [from..to]; NS street -&gt; x = centerCoord +- (width/2 + 1.0) m, z in [from..to] (the 2 m
-    /// sidewalk band; walkers are never on asphalt except when crossing a junction on their own line).
-    /// Collinear touching lines are merged (Main St West z=23/37 joins Main St z=23/37 at x=0 into
-    /// z=23/37, x=-100..120): 9 level-1 streets -&gt; 16 merged sidewalk lines.
+    /// StreetKind.Alley skipped) on the v4 grid: Main St West + Main St (merged, z = 30, width 8), South
+    /// Street (z = -20, w 8), North Street (z = 80, w 8), Commerce Row (z = 110, w 9), Downtown Avenue
+    /// (x = -100, w 9), Founders Avenue (x = -28, w 8), Center Street (x = 44, w 8), East Avenue
+    /// (x = 116, w 8). Main St East, Motel Strip and every outer street are unlockLevel &gt; 1 and excluded
+    /// (if a plan ever opens one, it is clipped 2 m before every locked-district gate arch).
+    /// Each street gives two sidewalk lines: EW street -&gt; z = centerCoord +- (width/2 + SidewalkInset) m,
+    /// x in [from..to]; NS street -&gt; x = centerCoord +- (width/2 + SidewalkInset) m, z in [from..to].
+    /// Compact v4: SidewalkInset = 0.75 m = the mid-line of the 1.5 m sidewalk band; walkers are never on
+    /// asphalt except when crossing a junction on their own line.
+    /// Collinear touching lines are merged (Main St West z=25.25/34.75 joins Main St z=25.25/34.75 at x=0
+    /// into z=25.25/34.75, x=-100..120): 9 level-1 streets -&gt; 16 merged sidewalk lines.
     ///
-    /// SAFETY CLAMPS (build time, deterministic; verified against the v3 plan):
+    /// SAFETY CLAMPS (build time, deterministic; verified offline against the v4 plan):
     ///   * Rework sites: a line that runs through (or along the boundary of) a layout.reworkSites rect
     ///     is nudged ReworkClearance (0.35 m) off the rect toward the street so no walker touches the
-    ///     reserved authored footprints (Main St south line z=23 -&gt; 23.35 beside row_a/carwash/kiosks,
-    ///     north line z=37 -&gt; 36.65 beside motel; North Street north line z=86 -&gt; 85.65 beside shroom;
-    ///     Center Street west line x=38 -&gt; 38.35 beside row_a; all other lines already clear every rect).
+    ///     reserved authored footprints (Main St south line z=25.25 -&gt; 25.85 beside row_a/carwash,
+    ///     north line z=34.75 -&gt; 34.15 beside motel; North Street north line z=84.75 -&gt; 84.15 beside
+    ///     shroom; the kiosk rect ends at z=25 so the south line is already clear; Center Street west
+    ///     line x=39.25 is already 1.25 m clear of row_a (maxX 38); all other lines clear every rect).
     ///   * Gate barriers: every district with unlockLevel &gt; 1 puts a gate arch on its border; lines
     ///     that run through it are cut GateClearance (2 m) on both sides and the piece that has no
-    ///     crossing with the remaining sidewalk network is dropped (no routing past the gate). In v3 no
+    ///     crossing with the remaining sidewalk network is dropped (no routing past the gate). In v4 no
     ///     level-1 sidewalk line passes through a gate, so all 16 lines survive the clip.
     ///   * World bounds: lines outside layout.worldBounds are dropped (all 16 are in bounds).
     ///   * Line ends: an end that stops inside another street's asphalt is trimmed back to the
     ///     sidewalk corner (kept crossing line, else the cross street's kerb-side sidewalk band), so
-    ///     nobody reverses in the middle of a junction (Main St -100..120 -&gt; -92..110,
-    ///     South/North Street -100..250 -&gt; -92..242, Commerce Row -100..120 -&gt; -92..110,
-    ///     NS lines -60..110 -&gt; -52..102). All 16 lines remain (every level-1 street keeps both lines).
+    ///     nobody reverses in the middle of a junction (EW lines: x -100 -&gt; -94.75 at Downtown Ave,
+    ///     South/North Street max 250 -&gt; 245.25 at Foundry Ave; Commerce Row 104.75 and East Ave etc.
+    ///     end on z=104.75; NS lines z -60 -&gt; -54.75 at Bayfront Blvd, z 110 -&gt; 104.75 at Commerce
+    ///     Row). All 16 lines remain (every level-1 street keeps both lines).
     ///
     /// ROUTING (deterministic, zero per-frame allocations): each line carries the sorted list of its
     /// event points = both line ends + every intersection with a perpendicular level-1 sidewalk line
@@ -50,7 +52,7 @@ namespace Underlord.Gameplay
     /// the shared line point, so there are NO teleports.
     ///
     /// CROSSINGS: every perpendicular street of the plan (locked streets and alleys included) whose span
-    /// covers the line contributes a crossing zone = the interval its asphalt plus the 1 m sidewalk inset
+    /// covers the line contributes a crossing zone = the interval its asphalt plus the 0.75 m sidewalk inset
     /// covers along the line (zoneLo/zoneHi). Walkers never stop inside a crossing zone (no shop spot is
     /// placed there and pauses only trigger at shop spots) and cross it CrossSpeedBoost (1.18x) faster.
     /// Line ends that would stop inside another street's asphalt (South / North Street on Downtown or
@@ -93,8 +95,8 @@ namespace Underlord.Gameplay
 
         /// <summary>Sidewalk top height (metres). Authoring convention for the reworked town.</summary>
         public const float SidewalkY = 0.10f;
-        /// <summary>Sidewalk line distance beyond the asphalt edge: line = width/2 + 1.0 from the centreline.</summary>
-        public const float SidewalkInset = 1.0f;
+        /// <summary>Sidewalk line distance beyond the asphalt edge: line = width/2 + 0.75 from the centreline (mid-line of the 1.5 m sidewalk band, compact layout v4).</summary>
+        public const float SidewalkInset = 0.75f;
         public const float MinSpeed = 1.0f;
         public const float MaxSpeed = 1.8f;
         public const float TurnRate = 10f;
@@ -575,7 +577,7 @@ namespace Underlord.Gameplay
 
         /// <summary>
         /// Road-mouth crossing zones of line i, straight from the plan: every perpendicular street whose
-        /// span covers this line's fixed coordinate contributes the interval its asphalt (plus the 1 m
+        /// span covers this line's fixed coordinate contributes the interval its asphalt (plus the 0.75 m
         /// sidewalk inset on both sides) covers along this line. Includes locked streets and alleys, so a
         /// walker never stops inside any carriageway (even where the cross street has no kept walker line).
         /// </summary>

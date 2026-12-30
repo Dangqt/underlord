@@ -63,7 +63,7 @@ namespace Underlord.Gameplay
         public const float GroundTopY = -0.02f;
         public const float RoadTopY = 0.03f;         // matches authored Road_Asphalt top (AshfordGreyboxBuilder)
         public const float SidewalkTopY = 0.10f;     // matches authored SlabTop
-        public const float SidewalkWidth = 2f;
+        public const float SidewalkWidth = 1.5f;     // v4 compact layout: 1.5 m sidewalk bands (was 2 m)
         public const float GateBarrierHeight = 2.6f;
         public const float GateArchHeight = 5.4f;
         public const float PlazaTopY = 0.04f;

@@ -702,12 +702,12 @@ namespace Underlord.EditorTools
                 new Vector3(35f, 90f, 30f), new Vector3(35f, 220f, 35f),
                 new Vector3(-50f, 55f, -70f), new Vector3(150f, 60f, -75f),
                 new Vector3(2f, 1.75f, 31.5f), new Vector3(-46f, 1.75f, 32f),
-                new Vector3(30f, 1.9f, 44f), new Vector3(46f, 1.7f, 29.5f) };
+                new Vector3(30f, 1.9f, 42f), new Vector3(46f, 1.7f, 29.5f) };
             Vector3[] look = {
                 new Vector3(35f, 0f, 30f), new Vector3(35f, 0f, 35f),
                 new Vector3(40f, 0f, 30f), new Vector3(50f, 0f, 30f),
                 new Vector3(90f, 2.4f, 30f), new Vector3(24f, 2.3f, 26.5f),
-                new Vector3(4f, 2.6f, 52f), new Vector3(86f, 2.2f, 17f) };
+                new Vector3(4f, 2.6f, 49.5f), new Vector3(86f, 2.2f, 17f) };
             float[] fov = { 40f, 40f, 55f, 55f, 62f, 66f, 64f, 64f };
             bool[] ortho = { true, true, false, false, false, false, false, false };
             float[] orthoSize = { 46f, 125f, 0f, 0f, 0f, 0f, 0f, 0f };

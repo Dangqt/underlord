@@ -3,12 +3,15 @@ using System.Collections.Generic;
 
 namespace Underlord.Core
 {
-    // Pure, deterministic layout contract for the base town, v3 regular street grid
-    // (v3 layout spec in docs/team): the old 120x60 authored block (x0..120, z0..60) is
-    // DISSOLVED; its gameplay buildings sit in the reserved reworkSites along Main St and North
-    // Street (see BaseTownRework). Level-1 core grid: north-south Founders Avenue (x=-28),
-    // Center Street (x=44), East Avenue (x=116) every 72 m, crossed by South Street (z=-20),
-    // Main St (z=30) and North Street (z=80) every 50 m; Commerce Row closes the core at z=110.
+    // Pure, deterministic layout contract for the base town, v4 compact regular street grid
+    // (v3 layout spec + compact v4 pass in docs/team): the old 120x60 authored block
+    // (x0..120, z0..60) is DISSOLVED; its gameplay buildings sit in the reserved reworkSites along
+    // Main St and North Street (see BaseTownRework). Level-1 core grid: north-south Founders
+    // Avenue (x=-28), Center Street (x=44), East Avenue (x=116) every 72 m, crossed by South
+    // Street (z=-20), Main St (z=30) and North Street (z=80) every 50 m; Commerce Row closes the
+    // core at z=110. v4 compact: centre lines unchanged, asphalt widths 8 m (9 m for the eight
+    // wide avenues/boulevards), lot clearance 1.6 m (front wall 0.1 m behind the 1.5 m sidewalk),
+    // corner clearance 1.6 m, up to MaxRows 5 rows, pockets capped at PocketReserveCap 6.
     // Conventions: world X/Z metres, yaw in degrees where 0 = facing +Z, 90 = +X, 180 = -Z, 270 = -X.
     // Filler buildings come from a regular block-filling lot generator: a frontage row on the
     // street sides of every block (north-south rows anchor the block corners, east-west rows fill
@@ -296,11 +299,11 @@ namespace Underlord.Core
             // 0 Old Town (authored block + a margin ring), 1 Downtown, 2 Motel Row, 3 Cannery Row, 4 Foundry, 5 Hillside, 6 Skyline
             AddDistrict(L, "old_town", "Old Town Main St", "oldtown", 1, new TownRect(0f, -60f, 120f, 110f), 60f, 30f, 90f, 12f, true);
             AddDistrict(L, "downtown", "Downtown Commercial", "downtown", 1, new TownRect(-100f, -60f, 0f, 110f), -3f, 30f, 270f, 12f, true);
-            AddDistrict(L, "motel_row", "Motel Row", "motel", 2, new TownRect(120f, -60f, 250f, 110f), 140f, 30f, 90f, 12f, true);
-            AddDistrict(L, "cannery", "Cannery Row Waterfront", "waterfront", 3, new TownRect(-260f, -200f, 250f, -60f), -100f, -62f, 180f, 14f, false);
-            AddDistrict(L, "foundry", "Industrial Foundry", "industrial", 4, new TownRect(250f, -200f, 380f, 110f), 252f, 30f, 90f, 12f, true);
-            AddDistrict(L, "hillside", "Hillside Suburbs", "suburb", 5, new TownRect(-260f, -60f, -100f, 260f), -102f, 30f, 270f, 12f, true);
-            AddDistrict(L, "skyline", "Financial Skyline", "financial", 6, new TownRect(-100f, 110f, 380f, 260f), 170f, 120f, 0f, 12f, false);
+            AddDistrict(L, "motel_row", "Motel Row", "motel", 2, new TownRect(120f, -60f, 250f, 110f), 140f, 30f, 90f, 8f, true);
+            AddDistrict(L, "cannery", "Cannery Row Waterfront", "waterfront", 3, new TownRect(-260f, -200f, 250f, -60f), -100f, -62f, 180f, 9f, false);
+            AddDistrict(L, "foundry", "Industrial Foundry", "industrial", 4, new TownRect(250f, -200f, 380f, 110f), 252f, 30f, 90f, 8f, true);
+            AddDistrict(L, "hillside", "Hillside Suburbs", "suburb", 5, new TownRect(-260f, -60f, -100f, 260f), -102f, 30f, 270f, 8f, true);
+            AddDistrict(L, "skyline", "Financial Skyline", "financial", 6, new TownRect(-100f, 110f, 380f, 260f), 170f, 120f, 0f, 8f, false);
         }
 
         private static void AddStreet(GrandTownLayout L, string name, StreetKind kind, int lvl, bool ew, float c, float a, float b, float w)
@@ -327,37 +330,37 @@ namespace Underlord.Core
         {
             // East-west (v3: the 9 old core streets are gone; South Street / North Street join the
             // level-1 grid at z = -20 / 80, 50 m either side of Main St).
-            AddStreet(L, "Main St West", StreetKind.Avenue, 1, true, 30f, -100f, 0f, 12f);
-            AddStreet(L, "Main St", StreetKind.Avenue, 1, true, 30f, 0f, 120f, 12f);
-            AddStreet(L, "Main St East", StreetKind.Avenue, 2, true, 30f, 120f, 250f, 12f);
-            AddStreet(L, "South Street", StreetKind.Street, 1, true, -20f, -100f, 250f, 10f);
-            AddStreet(L, "North Street", StreetKind.Street, 1, true, 80f, -100f, 250f, 10f);
-            AddStreet(L, "Hillside Road", StreetKind.Street, 5, true, 30f, -260f, -100f, 12f);
-            AddStreet(L, "Foundry Road", StreetKind.Highway, 4, true, 30f, 250f, 380f, 12f);
-            AddStreet(L, "Bayfront Boulevard", StreetKind.Boulevard, 3, true, -60f, -260f, 250f, 14f);
-            AddStreet(L, "Waterfront Drive", StreetKind.Waterfront, 3, true, -150f, -260f, 380f, 12f);
-            AddStreet(L, "Foundry Spine", StreetKind.Street, 4, true, -100f, 250f, 380f, 12f);
-            AddStreet(L, "Commerce Row", StreetKind.Avenue, 1, true, 110f, -100f, 120f, 14f);
-            AddStreet(L, "Motel Strip", StreetKind.Street, 2, true, 110f, 120f, 250f, 14f);
-            AddStreet(L, "Foundry Crossing", StreetKind.Street, 4, true, 110f, 250f, 380f, 14f);
-            AddStreet(L, "Hillside Crescent", StreetKind.Street, 5, true, 110f, -260f, -100f, 14f);
-            AddStreet(L, "Skyline Avenue", StreetKind.Avenue, 6, true, 190f, -100f, 380f, 12f);
+            AddStreet(L, "Main St West", StreetKind.Avenue, 1, true, 30f, -100f, 0f, 8f);
+            AddStreet(L, "Main St", StreetKind.Avenue, 1, true, 30f, 0f, 120f, 8f);
+            AddStreet(L, "Main St East", StreetKind.Avenue, 2, true, 30f, 120f, 250f, 8f);
+            AddStreet(L, "South Street", StreetKind.Street, 1, true, -20f, -100f, 250f, 8f);
+            AddStreet(L, "North Street", StreetKind.Street, 1, true, 80f, -100f, 250f, 8f);
+            AddStreet(L, "Hillside Road", StreetKind.Street, 5, true, 30f, -260f, -100f, 8f);
+            AddStreet(L, "Foundry Road", StreetKind.Highway, 4, true, 30f, 250f, 380f, 8f);
+            AddStreet(L, "Bayfront Boulevard", StreetKind.Boulevard, 3, true, -60f, -260f, 250f, 9f);
+            AddStreet(L, "Waterfront Drive", StreetKind.Waterfront, 3, true, -150f, -260f, 380f, 8f);
+            AddStreet(L, "Foundry Spine", StreetKind.Street, 4, true, -100f, 250f, 380f, 8f);
+            AddStreet(L, "Commerce Row", StreetKind.Avenue, 1, true, 110f, -100f, 120f, 9f);
+            AddStreet(L, "Motel Strip", StreetKind.Street, 2, true, 110f, 120f, 250f, 9f);
+            AddStreet(L, "Foundry Crossing", StreetKind.Street, 4, true, 110f, 250f, 380f, 9f);
+            AddStreet(L, "Hillside Crescent", StreetKind.Street, 5, true, 110f, -260f, -100f, 9f);
+            AddStreet(L, "Skyline Avenue", StreetKind.Avenue, 6, true, 190f, -100f, 380f, 8f);
             // North-south
-            AddStreet(L, "Pier Road", StreetKind.Street, 3, false, -200f, -200f, -60f, 12f);
-            AddStreet(L, "Hillside Way", StreetKind.Street, 5, false, -200f, -60f, 260f, 12f);
-            AddStreet(L, "Dock Avenue", StreetKind.Avenue, 3, false, -100f, -200f, -60f, 14f);
-            AddStreet(L, "Downtown Avenue", StreetKind.Avenue, 1, false, -100f, -60f, 110f, 14f);
-            AddStreet(L, "Hillside Spine", StreetKind.Street, 5, false, -100f, 110f, 260f, 14f);
-            AddStreet(L, "Founders Avenue", StreetKind.Street, 1, false, -28f, -60f, 110f, 10f);
-            AddStreet(L, "Center Street", StreetKind.Street, 1, false, 44f, -60f, 110f, 10f);
-            AddStreet(L, "East Avenue", StreetKind.Street, 1, false, 116f, -60f, 110f, 10f);
-            AddStreet(L, "Cannery Road", StreetKind.Street, 3, false, 170f, -200f, -60f, 12f);
-            AddStreet(L, "Motel Row Avenue", StreetKind.Avenue, 2, false, 170f, -60f, 110f, 12f);
-            AddStreet(L, "Tower Avenue", StreetKind.Avenue, 6, false, 170f, 110f, 260f, 12f);
-            AddStreet(L, "Foundry Avenue", StreetKind.Avenue, 4, false, 250f, -200f, 110f, 14f);
-            AddStreet(L, "Skyline East Avenue", StreetKind.Avenue, 6, false, 250f, 110f, 260f, 14f);
-            AddStreet(L, "Smelter Street", StreetKind.Street, 4, false, 330f, -200f, 110f, 12f);
-            AddStreet(L, "Exchange Street", StreetKind.Street, 6, false, 330f, 110f, 260f, 12f);
+            AddStreet(L, "Pier Road", StreetKind.Street, 3, false, -200f, -200f, -60f, 8f);
+            AddStreet(L, "Hillside Way", StreetKind.Street, 5, false, -200f, -60f, 260f, 8f);
+            AddStreet(L, "Dock Avenue", StreetKind.Avenue, 3, false, -100f, -200f, -60f, 9f);
+            AddStreet(L, "Downtown Avenue", StreetKind.Avenue, 1, false, -100f, -60f, 110f, 9f);
+            AddStreet(L, "Hillside Spine", StreetKind.Street, 5, false, -100f, 110f, 260f, 9f);
+            AddStreet(L, "Founders Avenue", StreetKind.Street, 1, false, -28f, -60f, 110f, 8f);
+            AddStreet(L, "Center Street", StreetKind.Street, 1, false, 44f, -60f, 110f, 8f);
+            AddStreet(L, "East Avenue", StreetKind.Street, 1, false, 116f, -60f, 110f, 8f);
+            AddStreet(L, "Cannery Road", StreetKind.Street, 3, false, 170f, -200f, -60f, 8f);
+            AddStreet(L, "Motel Row Avenue", StreetKind.Avenue, 2, false, 170f, -60f, 110f, 8f);
+            AddStreet(L, "Tower Avenue", StreetKind.Avenue, 6, false, 170f, 110f, 260f, 8f);
+            AddStreet(L, "Foundry Avenue", StreetKind.Avenue, 4, false, 250f, -200f, 110f, 8f);
+            AddStreet(L, "Skyline East Avenue", StreetKind.Avenue, 6, false, 250f, 110f, 260f, 8f);
+            AddStreet(L, "Smelter Street", StreetKind.Street, 4, false, 330f, -200f, 110f, 8f);
+            AddStreet(L, "Exchange Street", StreetKind.Street, 6, false, 330f, 110f, 260f, 8f);
         }
 
         private static void AddPlace(GrandTownLayout L, string id, string name, PlaceKind kind, TownRect r)
@@ -435,18 +438,18 @@ namespace Underlord.Core
 
         // Reserved footprints for the relocated authored base-town landmarks, v3 grid
         // (v3 layout spec in docs/team; translation-only, see BaseTownRework):
-        //   row_a   : x -20..38,  z 1..23     (Spur + alley still + Hardware + diner gap, south side of Main St, front z=22)
-        //   carwash : x 53..84,   z 5.5..23   (Car Wash, south side of Main St, front z=22)
-        //   kiosks  : x 83..109,  z 13.5..23  (vape / chop / kitchen / press / warehouse strip, south side of Main St)
-        //   motel   : x -21..31,  z 37..59.5  (motel court + grow room, north side of Main St, court fronts z=38)
-        //   shroom  : x 27..34.5, z 86..93.5  (Shroom Cellar, north side of North Street, front z=87)
+        //   row_a   : x -20..38,  z 3.5..25.5 (Spur + alley still + Hardware + diner gap, south side of Main St)
+        //   carwash : x 53..84,   z 8..25.5   (Car Wash, south side of Main St)
+        //   kiosks  : x 83..109,  z 16..25    (vape / chop / kitchen / press / warehouse strip, south side of Main St)
+        //   motel   : x -21..31,  z 34.5..57  (motel court + grow room, north side of Main St)
+        //   shroom  : x 27..34.5, z 84.5..92  (Shroom Cellar, north side of North Street)
         private static void BuildReworkSites(GrandTownLayout L)
         {
-            AddReworkSite(L, "row_a", -20f, 1f, 38f, 23f);
-            AddReworkSite(L, "carwash", 53f, 5.5f, 84f, 23f);
-            AddReworkSite(L, "kiosks", 83f, 13.5f, 109f, 23f);
-            AddReworkSite(L, "motel", -21f, 37f, 31f, 59.5f);
-            AddReworkSite(L, "shroom", 27f, 86f, 34.5f, 93.5f);
+            AddReworkSite(L, "row_a", -20f, 3.5f, 38f, 25.5f);
+            AddReworkSite(L, "carwash", 53f, 8f, 84f, 25.5f);
+            AddReworkSite(L, "kiosks", 83f, 16f, 109f, 25f);
+            AddReworkSite(L, "motel", -21f, 34.5f, 31f, 57f);
+            AddReworkSite(L, "shroom", 27f, 84.5f, 34.5f, 92f);
         }
 
         private static bool OverlapsAnyReworkSite(GrandTownLayout L, TownRect r, float margin)
@@ -460,8 +463,8 @@ namespace Underlord.Core
 
         // ---- Dense deterministic lot generator ----------------------------------------------
         // Every street side gets a frontage row along its usable length (corner clearance at both
-        // ends, 3 m clearance from the asphalt), split into archetype lots; every frontage lot then
-        // spawns back-fill rows behind it (at most 3 back rows) until the block interior runs out
+        // ends, StreetClearance from the asphalt), split into archetype lots; every frontage lot then
+        // spawns back-fill rows behind it (up to MaxRows - 1 back rows) until the block interior runs out
         // or every obstacle (street, place, scheme lot, rework site, world/district edge) is
         // reached. Neighbouring lots in a row share party walls: BuildingGap and BackGap are 0 and
         // every lot's far end is refined to the exact blocking edge, so two building rects are
@@ -471,8 +474,12 @@ namespace Underlord.Core
         // east-west rows fill the frontage left between them. All randomness comes from Hash01
         // keyed by (along bucket / tenths, street/side/row, mix) so the layout is identical for the
         // same (cityId, seed).
-        private const float StreetClearance = 3.1f;  // lot near edge from the asphalt edge
-        private const float CornerClearance = 3f;    // gap kept clear at both street ends / corners
+        private const float StreetClearance = 1.6f;  // lot near edge from the asphalt edge (0.1 m behind the 1.5 m sidewalk)
+        // Clearance used by the overlap tests: 1 mm less than StreetClearance so a frontage lot whose
+        // near edge is computed as center -/+ width/2 -/+ clearance still passes its own street after
+        // float rounding (e.g. -28 - 4 - 1.6 + 1.6 = -31.999998 > -32).
+        private const float StreetFitsMargin = StreetClearance - 1e-3f;
+        private const float CornerClearance = 1.6f;  // gap kept clear at both street ends / corners
         private const float ProbeStep = 0.02f;        // fine retry step along the frontage when a lot does not fit
         private const float BackGap = 0f;             // back-fill rows attach to their frontage row (shared party wall)
         private const float BuildingGap = 0f;         // adjacent lots attach (shared party wall, no sliver)
@@ -481,7 +488,7 @@ namespace Underlord.Core
         private const float PlaceMargin = 0.5f;
         private const float ReworkMargin = 1f;
         private const float SchemeMargin = 1.0f;
-        private const int MaxRows = 4;               // frontage row + up to 3 back-fill rows
+        private const int MaxRows = 5;               // frontage row + up to 4 back-fill rows
         private const float MinLotWidth = 7f;
         private const float NeonChance = 0.35f;
         private const float FloorHeight = 3.2f;
@@ -653,12 +660,12 @@ namespace Underlord.Core
         {
             switch (kind)
             {
-                case TownLotKind.RowShop: width = 10f + hW * 6f; depth = 9f + hD * 11f; minWidth = 10f; maxWidth = 16f; break;
-                case TownLotKind.Townhouse: width = 9f + hW * 4f; depth = 9f + hD * 7f; minWidth = 9f; maxWidth = 14f; break;
+                case TownLotKind.RowShop: width = 11f + hW * 6f; depth = 9f + hD * 11f; minWidth = 11f; maxWidth = 17f; break;
+                case TownLotKind.Townhouse: width = 10f + hW * 4f; depth = 9f + hD * 7f; minWidth = 10f; maxWidth = 15f; break;
                 case TownLotKind.Apartment: width = 13f + hW * 8f; depth = 10f + hD * 14f; minWidth = 13f; maxWidth = 22f; break;
                 case TownLotKind.Tower: width = 20f + hW * 8f; depth = 12f + hD * 14f; minWidth = 20f; maxWidth = 30f; break;
                 case TownLotKind.Warehouse: width = 16f + hW * 12f; depth = 10f + hD * 14f; minWidth = 16f; maxWidth = 30f; break;
-                default: width = 10f + hW * 3.5f; depth = 8f + hD * 6f; minWidth = 10f; maxWidth = 13.5f; break;
+                default: width = 11f + hW * 4.5f; depth = 8f + hD * 6f; minWidth = 11f; maxWidth = 15.5f; break;
             }
         }
 
@@ -705,7 +712,7 @@ namespace Underlord.Core
         }
 
         // Free depth available to a lot whose near edge is `near`, spanning along0..along1 along
-        // the street, before it hits the next street margin (3 m, same as Fits), the district or
+        // the street, before it hits the next street margin (StreetClearance, same as Fits), the district or
         // world edge, a place, a scheme lot or a rework site.
         private static float AvailableDepth(GrandTownLayout L, LotGrid grid, int di, StreetSpec s, bool sideHigh,
             float along0, float along1, float near, float maxReach)
@@ -727,7 +734,7 @@ namespace Underlord.Core
                 float aLo = ew ? r.minX : r.minZ, aHi = ew ? r.maxX : r.maxZ;
                 if (aHi <= along0 + 1e-3f || aLo >= along1 - 1e-3f) continue;
                 float pLo = ew ? r.minZ : r.minX, pHi = ew ? r.maxZ : r.maxX;
-                float lim = PerpLimit(near, sideHigh, pLo, pHi, 3f);
+                float lim = PerpLimit(near, sideHigh, pLo, pHi, StreetClearance);
                 if (lim < best) best = lim;
             }
             for (int i = 0; i < L.places.Count; i++)
@@ -837,7 +844,7 @@ namespace Underlord.Core
             districtIndex = -1;
             if (r.minX < L.worldBounds.minX || r.maxX > L.worldBounds.maxX
                 || r.minZ < L.worldBounds.minZ || r.maxZ > L.worldBounds.maxZ) return false;
-            if (OverlapsAnyStreet(L, r, 3f)) return false;
+            if (OverlapsAnyStreet(L, r, StreetFitsMargin)) return false;
             if (OverlapsAnyPlace(L, r, PlaceMargin)) return false;
             if (OverlapsAnyReworkSite(L, r, ReworkMargin)) return false;
             for (int i = 0; i < L.schemeLots.Count; i++)
@@ -847,11 +854,19 @@ namespace Underlord.Core
             if (grid.Overlaps(r, BuildingGap)) return false;
             int di = L.DistrictAtPoint(r.CenterX, r.CenterZ);
             if (di < 0) return false;
-            // The whole footprint must sit inside one district.
-            if (L.DistrictAtPoint(r.minX, r.minZ) != di || L.DistrictAtPoint(r.maxX, r.maxZ) != di
-                || L.DistrictAtPoint(r.minX, r.maxZ) != di || L.DistrictAtPoint(r.maxX, r.minZ) != di) return false;
+            // The whole footprint must sit inside one district (a lot may touch its district edge so
+            // that lots on both sides of a shared district boundary meet at a party wall).
+            if (!InsideDistrict(L, di, r)) return false;
             districtIndex = di;
             return true;
+        }
+
+        private static bool InsideDistrict(GrandTownLayout L, int di, TownRect r)
+        {
+            if (di < 0 || di >= L.districts.Count) return false;
+            TownRect b = L.districts[di].bounds;
+            const float e = 1e-3f;
+            return r.minX >= b.minX - e && r.maxX <= b.maxX + e && r.minZ >= b.minZ - e && r.maxZ <= b.maxZ + e;
         }
 
         private static TownBuildingLot PlaceLot(GrandTownLayout L, LotGrid grid, ref int houseCounter, StreetSpec s, int si,
@@ -1058,14 +1073,14 @@ namespace Underlord.Core
         private struct SnapLine
         {
             public float line, from, to;
-            public byte kind;      // 0 = perpendicular row far line (full street span), 1 = footprint edge (behind-zone only)
+            public byte kind;      // 0 = perpendicular row far line (full street span), 1 = footprint edge (behind-zone only), 2 = district edge (hard)
         }
 
         // Party-line lattice: all lot boundaries snap to 3 + 2.5 k (k integer), the street-start
         // grid every street shares (all street starts are multiples of 10 m). Two lot boundaries
         // on the lattice are therefore either identical (attached) or >= 2.5 m apart (a passage).
         private const float LatticeStep = 2.5f;
-        private const float LatticeOrigin = 3f;
+        private const float LatticeOrigin = CornerClearance;
 
         private static float LatticeFloor(float v)
         {
@@ -1116,20 +1131,37 @@ namespace Underlord.Core
             if (snapLines != null)
             {
                 float zoneLo = sideHigh ? perpLo : perpLo - BackMaxDepth;
-            float zoneHi = sideHigh ? perpHi + BackMaxDepth : perpHi;
-            for (int k = 0; k < snapLines.Length; k++)
+                float zoneHi = sideHigh ? perpHi + BackMaxDepth : perpHi;
+                // A lot end that already sits on a hard district edge is attached to it: never snap
+                // it back to a softer alignment line (that would open a 0.1-2.4 m sliver).
+                for (int k = 0; k < snapLines.Length; k++)
                 {
-                    float sLo = snapLines[k].kind == 1 ? zoneLo : perpLo;
-                    float sHi = snapLines[k].kind == 1 ? zoneHi : perpHi;
-                    if (snapLines[k].to <= sLo + 0.05f || snapLines[k].from >= sHi - 0.05f) continue;
-                    float line = snapLines[k].line;
-                    float dist = Math.Abs(line - e);
-                    if (dist >= bestDist || dist <= 0.05f) continue;
-                    if (line <= p + 0.05f) continue;
-                    float res;
-                    if (TrySnapToLine(L, grid, sampleDi, s, sideHigh, p, near, d, useW, growMax, minW, alongLimit, line, out res))
+                    if (snapLines[k].kind != 2) continue;
+                    if (snapLines[k].to <= perpLo + 0.05f || snapLines[k].from >= perpHi - 0.05f) continue;
+                    float dEdge = Math.Abs(snapLines[k].line - e);
+                    if (dEdge <= 0.05f && snapLines[k].line >= p + 0.05f) return useW;
+                }
+                // Hard district edges first: attach to the district boundary when the lot end is
+                // within the forbidden band of it, so no softer alignment line can leave a gap.
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    for (int k = 0; k < snapLines.Length; k++)
                     {
-                        best = res; bestDist = dist; found = true;
+                        bool hard = snapLines[k].kind == 2;
+                        if ((pass == 0) != hard) continue;
+                        float sLo = snapLines[k].kind == 1 ? zoneLo : perpLo;
+                        float sHi = snapLines[k].kind == 1 ? zoneHi : perpHi;
+                        if (snapLines[k].to <= sLo + 0.05f || snapLines[k].from >= sHi - 0.05f) continue;
+                        float line = snapLines[k].line;
+                        float dist = Math.Abs(line - e);
+                        if (dist >= bestDist || dist <= 0.05f) continue;
+                        if (line <= p + 0.05f) continue;
+                        float res;
+                        if (TrySnapToLine(L, grid, sampleDi, s, sideHigh, p, near, d, useW, growMax, minW, alongLimit, line, out res))
+                        {
+                            best = res; bestDist = dist; found = true;
+                            if (hard) return best;
+                        }
                     }
                 }
             }
@@ -1486,6 +1518,18 @@ namespace Underlord.Core
             for (int i = 0; i < L.places.Count; i++) AddRectEdgeLines(nsLineList, ewLineList, L.places[i].rect.minX, L.places[i].rect.minZ, L.places[i].rect.maxX, L.places[i].rect.maxZ);
             for (int i = 0; i < L.schemeLots.Count; i++) AddRectEdgeLines(nsLineList, ewLineList, L.schemeLots[i].rect.minX, L.schemeLots[i].rect.minZ, L.schemeLots[i].rect.maxX, L.schemeLots[i].rect.maxZ);
             for (int i = 0; i < L.reworkSites.Count; i++) AddRectEdgeLines(nsLineList, ewLineList, L.reworkSites[i].rect.minX, L.reworkSites[i].rect.minZ, L.reworkSites[i].rect.maxX, L.reworkSites[i].rect.maxZ);
+            // District edges (kind 2, hard): a lot may touch but never cross its district boundary,
+            // so a lot end near one attaches to the edge before any softer alignment line (pocket
+            // court edge, perpendicular row) can pull it back and leave a sliver between districts.
+            for (int i = 0; i < L.districts.Count; i++)
+            {
+                TownRect b = L.districts[i].bounds;
+                SnapLine sx0, sx1, sz0, sz1;
+                sx0.line = b.minX; sx0.from = b.minZ; sx0.to = b.maxZ; sx0.kind = 2; nsLineList.Add(sx0);
+                sx1.line = b.maxX; sx1.from = b.minZ; sx1.to = b.maxZ; sx1.kind = 2; nsLineList.Add(sx1);
+                sz0.line = b.minZ; sz0.from = b.minX; sz0.to = b.maxX; sz0.kind = 2; ewLineList.Add(sz0);
+                sz1.line = b.maxZ; sz1.from = b.minX; sz1.to = b.maxX; sz1.kind = 2; ewLineList.Add(sz1);
+            }
             SnapLine[] ewLines = SortedLines(ewLineList);
             SnapLine[] nsLines = SortedLines(nsLineList);
             // Frontage lots per street side (index streetIndex * 2 + side), kept as back-fill parents.
@@ -1564,7 +1608,7 @@ namespace Underlord.Core
             if (!KindFitsDims(b.kind, facesZ ? nr.Width : nr.Depth, facesZ ? nr.Depth : nr.Width)) return false;
             if (nr.minX < L.worldBounds.minX || nr.maxX > L.worldBounds.maxX
                 || nr.minZ < L.worldBounds.minZ || nr.maxZ > L.worldBounds.maxZ) return false;
-            if (OverlapsAnyStreet(L, nr, 3f)) return false;
+            if (OverlapsAnyStreet(L, nr, StreetFitsMargin)) return false;
             if (OverlapsAnyPlace(L, nr, PlaceMargin)) return false;
             if (OverlapsAnyReworkSite(L, nr, ReworkMargin)) return false;
             for (int k = 0; k < L.schemeLots.Count; k++)
@@ -1572,8 +1616,7 @@ namespace Underlord.Core
             for (int k = 0; k < L.pocketLots.Count; k++)
                 if (nr.Overlaps(L.pocketLots[k].rect, PocketBuildingMargin)) return false;
             int di = b.districtIndex;
-            if (L.DistrictAtPoint(nr.minX, nr.minZ) != di || L.DistrictAtPoint(nr.maxX, nr.maxZ) != di
-                || L.DistrictAtPoint(nr.minX, nr.maxZ) != di || L.DistrictAtPoint(nr.maxX, nr.minZ) != di) return false;
+            if (!InsideDistrict(L, di, nr)) return false;
             for (int k = 0; k < L.buildings.Count; k++)
             {
                 if (k == idx) continue;
@@ -1699,7 +1742,7 @@ namespace Underlord.Core
         // at most PocketReserveCap of them before any building lot, kept FrontageRoom away from
         // every level 1-2 street asphalt rect so a full frontage lot still fits on all frontage
         // streets; the remaining block interiors are built out by the back-fill rows.
-        private const int PocketReserveCap = 10;
+        private const int PocketReserveCap = 6;
         private const int PocketCourtDim = 12;
         private const float PocketStreetMargin = 2.5f;
         private const float PocketPlaceMargin = 1f;
@@ -1729,7 +1772,7 @@ namespace Underlord.Core
             return true;
         }
 
-        private const float FrontageRoom = 12.6f;   // 3.1 clearance + 9 m shallowest frontage lot + slack
+        private const float FrontageRoom = 11.1f;   // 1.6 clearance + 9 m shallowest frontage lot + slack
         private const float BadSideMin = 0.6f;
         private const float BadSideMax = 8.6f;
 
@@ -1800,7 +1843,7 @@ namespace Underlord.Core
                 float rAlo = perpIsX ? r.minZ : r.minX, rAhi = perpIsX ? r.maxZ : r.maxX;
                 if (rAhi <= aLo + 1e-3f || rAlo >= aHi - 1e-3f) continue;
                 float pLo = perpIsX ? r.minX : r.minZ, pHi = perpIsX ? r.maxX : r.maxZ;
-                float lim = PerpLimit(near, positive, pLo, pHi, 3f);
+                float lim = PerpLimit(near, positive, pLo, pHi, StreetClearance);
                 if (lim < best) best = lim;
             }
             for (int i = 0; i < L.places.Count; i++)

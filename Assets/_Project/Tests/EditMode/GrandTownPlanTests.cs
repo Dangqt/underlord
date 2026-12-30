@@ -4,21 +4,28 @@ using Underlord.Core;
 
 namespace Underlord.Core.Tests
 {
-    // v3 contract tests for the Ashford Grand Town plan (docs/team/ashford-layout-v3.md), tightened
-    // for the clean-look pass (docs/team/town-clean-highpoly-blueprint.md §3): regular 30-street
-    // grid, Main St gameplay clusters reserved as reworkSites, re-placed places and scheme lots,
-    // frontage + back-fill filler rows only (no infill pass), party-wall rows with no 0.1-2.4 m
-    // gaps, a handful of large (12 x 12 m) core pocket courts, calm archetype runs per frontage.
+    // v4 contract tests for the Ashford Grand Town plan (docs/team/ashford-layout-v3.md plus the
+    // compact v4 pass in docs/team/ashford-compact-v4.md): regular 30-street grid with compact
+    // asphalt widths (8 m, 9 m for the eight wide avenues/boulevards) and unchanged centre lines,
+    // 1.6 m lot / corner clearance, Main St gameplay clusters reserved as reworkSites (v4 rects),
+    // re-placed places and scheme lots, frontage + back-fill filler rows only (no infill pass),
+    // party-wall rows with no 0.1-2.4 m gaps, a handful of large (12 x 12 m) core pocket courts
+    // (4..8), calm archetype runs per frontage, dense v4 counts (560..720 lots).
     [TestFixture]
     public class GrandTownPlanTests
     {
         private static GrandTownLayout Make() { return GrandTownPlan.Build("ashford", 1234); }
 
-        private const int MinBuildings = 480;
-        private const int MaxBuildings = 640;
+        // v4 compact layout constants (docs/team/ashford-compact-v4.md): lot front wall 1.6 m from
+        // the asphalt edge (0.1 m behind the 1.5 m sidewalk), corner clearance 1.6 m.
+        private const float StreetClearance = 1.6f;
+        private const float CornerClearance = 1.6f;
+
+        private const int MinBuildings = 560;
+        private const int MaxBuildings = 720;
         private const int MinHouses = 140;
-        private const int MinPockets = 6;
-        private const int MaxPockets = 12;
+        private const int MinPockets = 4;
+        private const int MaxPockets = 8;
 
         private static readonly string[] RemovedStreets =
         {
@@ -71,8 +78,8 @@ namespace Underlord.Core.Tests
             }
             // pocket lots are deterministic too (core block courts)
             Assert.AreEqual(a.pocketLots.Count, b.pocketLots.Count);
-            Assert.GreaterOrEqual(a.pocketLots.Count, MinPockets, "at least 6 pocket lots (target 8..10)");
-            Assert.LessOrEqual(a.pocketLots.Count, MaxPockets, "at most 12 pocket lots");
+            Assert.GreaterOrEqual(a.pocketLots.Count, MinPockets, "at least 4 pocket lots (v4 target 4..8, cap 6)");
+            Assert.LessOrEqual(a.pocketLots.Count, MaxPockets, "at most 8 pocket lots (v4 cap 6)");
             for (int i = 0; i < a.pocketLots.Count; i++)
             {
                 TownPocketSpec x = a.pocketLots[i], y = b.pocketLots[i];
@@ -150,7 +157,7 @@ namespace Underlord.Core.Tests
                 TownRect r = L.buildings[i].rect;
                 Assert.IsTrue(r.minX >= L.worldBounds.minX && r.maxX <= L.worldBounds.maxX && r.minZ >= L.worldBounds.minZ && r.maxZ <= L.worldBounds.maxZ,
                     "building " + i + " inside world bounds");
-                for (int s = 0; s < L.streets.Count; s++) Assert.IsFalse(r.Overlaps(L.streets[s].rect, 3f), "building " + i + " on street " + L.streets[s].name + " (3 m clearance)");
+                for (int s = 0; s < L.streets.Count; s++) Assert.IsFalse(r.Overlaps(L.streets[s].rect, StreetClearance - 0.01f), "building " + i + " on street " + L.streets[s].name + " (1.6 m clearance)");
                 for (int p = 0; p < L.places.Count; p++) Assert.IsFalse(r.Overlaps(L.places[p].rect, 0f), "building " + i + " on place " + L.places[p].id);
                 for (int k = 0; k < L.schemeLots.Count; k++) Assert.IsFalse(r.Overlaps(L.schemeLots[k].rect, 0f), "building " + i + " on scheme lot " + L.schemeLots[k].id);
                 for (int w = 0; w < L.reworkSites.Count; w++) Assert.IsFalse(r.Overlaps(L.reworkSites[w].rect, 1f), "building inside rework site " + L.reworkSites[w].id);
@@ -173,12 +180,16 @@ namespace Underlord.Core.Tests
                 // (the spec rects let the carwash and kiosk strips touch/overlap by 1 m at x 83..84; both
                 // stay clear of the streets, and plan lots keep the 1 m rework margin around both)
             }
-            // the five reserved footprints (v3 spec: docs/team/ashford-layout-v3.md "Rework sites")
-            AssertRect(Site(L, "row_a"), -20f, 1f, 38f, 23f, "row_a");
-            AssertRect(Site(L, "carwash"), 53f, 5.5f, 84f, 23f, "carwash");
-            AssertRect(Site(L, "kiosks"), 83f, 13.5f, 109f, 23f, "kiosks");
-            AssertRect(Site(L, "motel"), -21f, 37f, 31f, 59.5f, "motel");
-            AssertRect(Site(L, "shroom"), 27f, 86f, 34.5f, 93.5f, "shroom");
+            // the five reserved footprints (v4 spec: docs/team/ashford-compact-v4.md §3)
+            AssertRect(Site(L, "row_a"), -20f, 3.5f, 38f, 25.5f, "row_a");
+            AssertRect(Site(L, "carwash"), 53f, 8f, 84f, 25.5f, "carwash");
+            AssertRect(Site(L, "kiosks"), 83f, 16f, 109f, 25f, "kiosks");
+            AssertRect(Site(L, "motel"), -21f, 34.5f, 31f, 57f, "motel");
+            AssertRect(Site(L, "shroom"), 27f, 84.5f, 34.5f, 92f, "shroom");
+            // v4: every rework rect keeps at least 0.5 m clear of every street rect.
+            for (int w = 0; w < L.reworkSites.Count; w++)
+                for (int s = 0; s < L.streets.Count; s++)
+                    Assert.IsFalse(L.reworkSites[w].rect.Overlaps(L.streets[s].rect, 0.49f), L.reworkSites[w].id + " within 0.5 m of " + L.streets[s].name);
             // every rework site sits in Old Town (district 0)
             for (int w = 0; w < L.reworkSites.Count; w++)
                 Assert.AreEqual(0, L.DistrictAtPoint(L.reworkSites[w].rect.CenterX, L.reworkSites[w].rect.CenterZ), L.reworkSites[w].id + " in Old Town");
@@ -224,13 +235,14 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(30f, mainCentre.centerCoord, 1e-3f);
             Assert.AreEqual(0f, mainCentre.rect.minX, 1e-3f);
             Assert.AreEqual(120f, mainCentre.rect.maxX, 1e-3f);
-            Assert.AreEqual(12f, mainCentre.width, 1e-3f);
+            Assert.AreEqual(8f, mainCentre.width, 1e-3f);
+            AssertRect(mainCentre.rect, 0f, 26f, 120f, 34f, "Main St");
             Assert.AreEqual(1, mainCentre.unlockLevel);
             Assert.AreEqual(L.StreetByName("Main St West").rect.maxX, mainCentre.rect.minX, 1e-3f, "Main St abuts Main St West at x=0");
             Assert.AreEqual(L.StreetByName("Main St East").rect.minX, mainCentre.rect.maxX, 1e-3f, "Main St abuts Main St East at x=120");
-            AssertStreet(L, "Main St West", true, 30f, -100f, 0f, 12f, 1);
-            AssertStreet(L, "Main St", true, 30f, 0f, 120f, 12f, 1);
-            AssertStreet(L, "Main St East", true, 30f, 120f, 250f, 12f, 2);
+            AssertStreet(L, "Main St West", true, 30f, -100f, 0f, 8f, 1);
+            AssertStreet(L, "Main St", true, 30f, 0f, 120f, 8f, 1);
+            AssertStreet(L, "Main St East", true, 30f, 120f, 250f, 8f, 2);
 
             // the 9 old core streets are gone
             for (int i = 0; i < RemovedStreets.Length; i++)
@@ -240,16 +252,53 @@ namespace Underlord.Core.Tests
             for (int i = 0; i < KeptStreets.Length; i++)
                 Assert.IsNotNull(L.StreetByName(KeptStreets[i]), "kept street missing: " + KeptStreets[i]);
 
-            // the 5 new level-1 streets (exact v3 spec rows/columns)
-            AssertStreet(L, "South Street", true, -20f, -100f, 250f, 10f, 1);
-            AssertStreet(L, "North Street", true, 80f, -100f, 250f, 10f, 1);
-            AssertStreet(L, "Founders Avenue", false, -28f, -60f, 110f, 10f, 1);
-            AssertStreet(L, "Center Street", false, 44f, -60f, 110f, 10f, 1);
-            AssertStreet(L, "East Avenue", false, 116f, -60f, 110f, 10f, 1);
+            // the 5 new level-1 streets (v3 spec rows/columns, v4 compact asphalt width 8 m)
+            AssertStreet(L, "South Street", true, -20f, -100f, 250f, 8f, 1);
+            AssertStreet(L, "North Street", true, 80f, -100f, 250f, 8f, 1);
+            AssertStreet(L, "Founders Avenue", false, -28f, -60f, 110f, 8f, 1);
+            AssertStreet(L, "Center Street", false, 44f, -60f, 110f, 8f, 1);
+            AssertStreet(L, "East Avenue", false, 116f, -60f, 110f, 8f, 1);
+            // v4 street rects (centres unchanged, widths 8 m / 9 m)
+            AssertRect(L.StreetByName("Main St").rect, 0f, 26f, 120f, 34f, "Main St");
+            AssertRect(L.StreetByName("South Street").rect, -100f, -24f, 250f, -16f, "South Street");
+            AssertRect(L.StreetByName("North Street").rect, -100f, 76f, 250f, 84f, "North Street");
+            AssertRect(L.StreetByName("Founders Avenue").rect, -32f, -60f, -24f, 110f, "Founders Avenue");
+            AssertRect(L.StreetByName("Center Street").rect, 40f, -60f, 48f, 110f, "Center Street");
+            AssertRect(L.StreetByName("East Avenue").rect, 112f, -60f, 120f, 110f, "East Avenue");
+            AssertRect(L.StreetByName("Downtown Avenue").rect, -104.5f, -60f, -95.5f, 110f, "Downtown Avenue");
+            AssertRect(L.StreetByName("Commerce Row").rect, -100f, 105.5f, 120f, 114.5f, "Commerce Row");
+            AssertRect(L.StreetByName("Bayfront Boulevard").rect, -260f, -64.5f, 250f, -55.5f, "Bayfront Boulevard");
+
+            // v4 width table (docs/team/ashford-compact-v4.md §1): 8 m for the Main St family, the
+            // old 10 m core streets and every 12 m street; 9 m for the eight wide avenues/boulevards;
+            // centres, spans, kinds and levels unchanged; 30 streets in total.
+            string[] wide9 =
+            {
+                "Bayfront Boulevard", "Commerce Row", "Motel Strip", "Foundry Crossing", "Hillside Crescent",
+                "Hillside Spine", "Dock Avenue", "Downtown Avenue"
+            };
+            string[] eight =
+            {
+                "Main St West", "Main St", "Main St East", "South Street", "North Street", "Hillside Road",
+                "Foundry Road", "Waterfront Drive", "Foundry Spine", "Skyline Avenue", "Pier Road", "Hillside Way",
+                "Founders Avenue", "Center Street", "East Avenue", "Cannery Road", "Motel Row Avenue", "Tower Avenue",
+                "Foundry Avenue", "Skyline East Avenue", "Smelter Street", "Exchange Street"
+            };
+            for (int i = 0; i < L.streets.Count; i++)
+            {
+                StreetSpec st = L.streets[i];
+                bool isWide = System.Array.IndexOf(wide9, st.name) >= 0;
+                bool isEight = System.Array.IndexOf(eight, st.name) >= 0;
+                Assert.IsTrue(isWide || isEight, "v4 width table covers street " + st.name);
+                Assert.AreEqual(isWide ? 9f : 8f, st.width, 1e-3f, st.name + " v4 width");
+                Assert.IsTrue(st.width >= 8f - 1e-3f, st.name + " keeps an 8 m minimum asphalt width (traffic loops + parked cars)");
+            }
+            Assert.AreEqual(8, wide9.Length, "eight 14 m streets become 9 m");
+            Assert.AreEqual(22, eight.Length, "twenty-two streets become 8 m");
             for (int i = 0; i < AddedStreets.Length; i++)
                 Assert.AreEqual(1, L.StreetByName(AddedStreets[i]).unlockLevel, AddedStreets[i] + " unlocks at level 1");
 
-            Assert.AreEqual(30, L.streets.Count, "v3 total street count (34 - 9 removed + 5 added)");
+            Assert.AreEqual(30, L.streets.Count, "street count unchanged by the v4 width pass (34 - 9 removed + 5 added)");
 
             // every new north-south street crosses South Street, Main St / Main St West and North Street
             string[] nsNew = { "Founders Avenue", "Center Street", "East Avenue" };
@@ -286,6 +335,18 @@ namespace Underlord.Core.Tests
             Assert.AreEqual("motel_row", motel.id);
             Assert.AreEqual(140f, motel.gateX, 1e-3f);
             Assert.AreEqual(30f, motel.gateZ, 1e-3f);
+            // v4 gate spans follow the narrower roads (old_town / downtown keep 12: level 1, no gate)
+            Assert.AreEqual(12f, L.districts[0].gateSpan, 1e-3f, "old_town gate span");
+            Assert.AreEqual(12f, L.districts[1].gateSpan, 1e-3f, "downtown gate span");
+            Assert.AreEqual(8f, L.districts[2].gateSpan, 1e-3f, "motel_row gate span");
+            Assert.AreEqual(9f, L.districts[3].gateSpan, 1e-3f, "cannery gate span");
+            Assert.AreEqual(8f, L.districts[4].gateSpan, 1e-3f, "foundry gate span");
+            Assert.AreEqual(8f, L.districts[5].gateSpan, 1e-3f, "hillside gate span");
+            Assert.AreEqual(8f, L.districts[6].gateSpan, 1e-3f, "skyline gate span");
+            Assert.AreEqual("cannery", L.districts[3].id);
+            Assert.AreEqual("foundry", L.districts[4].id);
+            Assert.AreEqual("hillside", L.districts[5].id);
+            Assert.AreEqual("skyline", L.districts[6].id);
             Assert.AreEqual(30f, L.StreetByName("Main St East").centerCoord, 1e-3f);
             int gates = 0;
             for (int i = 0; i < L.landmarks.Count; i++)
@@ -322,7 +383,7 @@ namespace Underlord.Core.Tests
             SchemeLotSpec pack = L.LotById("lot_pack");
             Assert.IsNotNull(pack);
             Assert.AreEqual("Main St West", pack.streetName);
-            AssertRect(pack.rect, -91f, 38f, -69f, 56f, "lot_pack");
+            AssertRect(pack.rect, -91f, 36f, -69f, 54f, "lot_pack");
             Assert.AreEqual(180f, pack.yaw, 1e-3f);
             Assert.AreEqual(1, pack.unlockLevel);
             Assert.AreEqual(1, pack.districtIndex, "lot_pack in Downtown");
@@ -330,17 +391,17 @@ namespace Underlord.Core.Tests
             SchemeLotSpec vapes = L.LotById("lot_vapes");
             Assert.IsNotNull(vapes);
             Assert.AreEqual("Main St", vapes.streetName);
-            AssertRect(vapes.rect, 70f, 38f, 92f, 56f, "lot_vapes");
+            AssertRect(vapes.rect, 70f, 36f, 92f, 54f, "lot_vapes");
             Assert.AreEqual(180f, vapes.yaw, 1e-3f);
             Assert.AreEqual(2, vapes.unlockLevel);
             Assert.AreEqual(0, vapes.districtIndex, "lot_vapes in Old Town");
 
-            // the other 5 lots are unchanged
-            AssertRect(L.LotById("lot_shroomcellar").rect, 20f, -142f, 42f, -124f, "lot_shroomcellar");
-            AssertRect(L.LotById("lot_brickpress").rect, 304f, -40f, 322f, -18f, "lot_brickpress");
-            AssertRect(L.LotById("lot_chopshop").rect, 259f, -90f, 277f, -68f, "lot_chopshop");
-            AssertRect(L.LotById("lot_kitchenelixir").rect, -226f, 60f, -208f, 82f, "lot_kitchenelixir");
-            AssertRect(L.LotById("lot_front").rect, -192f, 120f, -174f, 142f, "lot_front");
+            // the other 5 lots moved with the v4 street widths (setback 2 m from the narrower asphalt)
+            AssertRect(L.LotById("lot_shroomcellar").rect, 20f, -144f, 42f, -126f, "lot_shroomcellar");
+            AssertRect(L.LotById("lot_brickpress").rect, 306f, -40f, 324f, -18f, "lot_brickpress");
+            AssertRect(L.LotById("lot_chopshop").rect, 256f, -90f, 274f, -68f, "lot_chopshop");
+            AssertRect(L.LotById("lot_kitchenelixir").rect, -224f, 60f, -206f, 82f, "lot_kitchenelixir");
+            AssertRect(L.LotById("lot_front").rect, -194f, 120f, -176f, 142f, "lot_front");
             Assert.AreEqual(180f, L.LotById("lot_shroomcellar").yaw, 1e-3f);
             Assert.AreEqual(90f, L.LotById("lot_brickpress").yaw, 1e-3f);
             Assert.AreEqual(270f, L.LotById("lot_chopshop").yaw, 1e-3f);
@@ -488,8 +549,8 @@ namespace Underlord.Core.Tests
                 Assert.IsTrue(depth >= minD - 1e-3f && depth <= maxD + 1e-2f, b.kind + " depth " + depth + " outside " + minD + ".." + maxD);
             }
 
-            Assert.GreaterOrEqual(L.buildings.Count, MinBuildings, "v3 dense plan total");
-            Assert.LessOrEqual(L.buildings.Count, MaxBuildings, "v3 plan stays within the 480..640 lot target");
+            Assert.GreaterOrEqual(L.buildings.Count, MinBuildings, "v4 dense plan total (>= 560)");
+            Assert.LessOrEqual(L.buildings.Count, MaxBuildings, "v4 plan stays within the 560..720 lot target");
             Assert.GreaterOrEqual(houses, MinHouses, "real-house lots (houseKey 1..64)");
             for (int i = 0; i < L.districts.Count; i++)
                 Assert.Greater(perDistrict[i], 0, "district " + L.districts[i].id + " has buildings");
@@ -572,7 +633,7 @@ namespace Underlord.Core.Tests
                 // It is the street the lot fronts or a back-fill row behind such a lot: never far away.
                 Assert.IsTrue(dist < 200f, "building " + i + " first street hit is " + dist + " m ahead");
                 if (dist > maxDist) maxDist = dist;
-                // Frontage lots sit 3.1 m off the asphalt, so their centre is < 16 m from the street edge.
+                // Frontage lots sit 1.6 m off the asphalt, so their centre is < 16 m from the street edge.
                 float edgeGap = dist - ((facesZ ? b.rect.Depth : b.rect.Width) * 0.5f);
                 if (edgeGap < 4.5f) nearFront++;
             }
@@ -665,17 +726,17 @@ namespace Underlord.Core.Tests
             }
             Assert.Greater(meLow, 0, "Main St East has frontage on its south side");
             Assert.Greater(meHigh, 0, "Main St East has frontage on its north side");
-            // Main St's old-town frontage is the reserved gameplay row itself (v3 rule 2): the Spur /
-            // Hardware row, the Car Wash and the kiosk strip front the south side (maxZ = 23, 1 m off
-            // the asphalt edge at z = 24); the Motel court fronts the north side (minZ = 37, 1 m off
-            // the asphalt edge at z = 36). Plan filler never enters those reserved footprints.
-            TownRect main = L.StreetByName("Main St").rect;
-            Assert.AreEqual(23f, Site(L, "row_a").maxZ, 1e-3f, "row_a fronts Main St south side");
-            Assert.AreEqual(23f, Site(L, "carwash").maxZ, 1e-3f, "carwash fronts Main St south side");
-            Assert.AreEqual(23f, Site(L, "kiosks").maxZ, 1e-3f, "kiosks front Main St south side");
-            Assert.AreEqual(37f, Site(L, "motel").minZ, 1e-3f, "motel fronts Main St north side");
-            Assert.AreEqual(1f, L.StreetByName("Main St").rect.minZ - Site(L, "row_a").maxZ, 1e-3f, "1 m gap row_a to Main St asphalt");
-            Assert.AreEqual(1f, Site(L, "motel").minZ - L.StreetByName("Main St").rect.maxZ, 1e-3f, "1 m gap Main St asphalt to motel");
+            // Main St's old-town frontage is the reserved gameplay row itself (v3 rule 2, v4 rects):
+            // the Spur / Hardware row and the Car Wash reach the Main St south sidewalk back edge
+            // (z = 25.5, 0.5 m off the asphalt edge at z = 26), the kiosk strip reaches z = 25, and
+            // the Motel court fronts the north side (minZ = 34.5, 0.5 m off the asphalt edge at
+            // z = 34). Plan filler never enters those reserved footprints.
+            Assert.AreEqual(25.5f, Site(L, "row_a").maxZ, 1e-3f, "row_a fronts Main St south side");
+            Assert.AreEqual(25.5f, Site(L, "carwash").maxZ, 1e-3f, "carwash fronts Main St south side");
+            Assert.AreEqual(25f, Site(L, "kiosks").maxZ, 1e-3f, "kiosks front Main St south side");
+            Assert.AreEqual(34.5f, Site(L, "motel").minZ, 1e-3f, "motel fronts Main St north side");
+            Assert.AreEqual(0.5f, L.StreetByName("Main St").rect.minZ - Site(L, "row_a").maxZ, 1e-3f, "0.5 m gap row_a to Main St asphalt");
+            Assert.AreEqual(0.5f, Site(L, "motel").minZ - L.StreetByName("Main St").rect.maxZ, 1e-3f, "0.5 m gap Main St asphalt to motel");
             // ...and the Main St gameplay row itself is reserved (no plan lot inside a rework site).
             for (int w = 0; w < L.reworkSites.Count; w++)
                 for (int i = 0; i < L.buildings.Count; i++)
@@ -686,10 +747,10 @@ namespace Underlord.Core.Tests
         public void PocketLots_Valid_NonOverlapping_AndBounded()
         {
             GrandTownLayout L = Make();
-            // Clean-look plan: a handful of large pocket courts (<= 12), each at least 12 x 12 m,
+            // Clean-look plan: a handful of large pocket courts (v4: 4..8, cap 6), each at least 12 x 12 m,
             // alternating "parking" / "park" by placement order (deterministic 50/50 split).
-            Assert.GreaterOrEqual(L.pocketLots.Count, MinPockets, "at least 6 pocket lots (core block courts)");
-            Assert.LessOrEqual(L.pocketLots.Count, MaxPockets, "at most 12 pocket lots (core block courts)");
+            Assert.GreaterOrEqual(L.pocketLots.Count, MinPockets, "at least 4 pocket lots (core block courts)");
+            Assert.LessOrEqual(L.pocketLots.Count, MaxPockets, "at most 8 pocket lots (v4 cap 6, core block courts)");
             int parks = 0, parking = 0;
             for (int i = 0; i < L.pocketLots.Count; i++)
             {
@@ -753,15 +814,19 @@ namespace Underlord.Core.Tests
             Assert.Greater(passages, 0, "real passages exist");
         }
 
-        // Level-1 core street frontages: sample every 10 m on both sides, 1.5 m behind the 3.1 m
-        // lot frontage line (i.e. inside a frontage lot). Intersection zones (any street asphalt
-        // rect + 3.1 m) are skipped because no building may stand there. Every remaining sample
-        // must be covered by a building lot, a pocket lot, a place, a rework site or a scheme lot.
+        // Level-1 core street frontages: sample every 10 m on both sides, 1.5 m behind the 1.6 m
+        // lot frontage line (i.e. inside a frontage lot, 3.1 m off the asphalt edge). Intersection
+        // zones (any street asphalt rect + 2.6 m = the 1.6 m corner clearance band plus 1 m) are
+        // skipped because no building may stand there; the sample's own street sits 3.1 m away, so
+        // it never skips its own frontage. Every remaining sample must be covered by a building
+        // lot, a pocket lot, a place, a rework site or a scheme lot.
         [Test]
         public void Core_Level1Frontages_AreBuiltOrCovered()
         {
             GrandTownLayout L = Make();
             int samples = 0, covered = 0;
+            const float sampleInset = 1.5f;
+            float skipBand = StreetClearance + 1.0f;      // 2.6 m < 1.6 + 1.5 = 3.1 m (own street never skipped)
             for (int si = 0; si < L.streets.Count; si++)
             {
                 StreetSpec s = L.streets[si];
@@ -769,16 +834,16 @@ namespace Underlord.Core.Tests
                 for (int side = 0; side < 2; side++)
                 {
                     bool high = side == 1;
-                    float near = high ? s.centerCoord + s.width * 0.5f + 3.1f : s.centerCoord - s.width * 0.5f - 3.1f;
+                    float near = high ? s.centerCoord + s.width * 0.5f + StreetClearance : s.centerCoord - s.width * 0.5f - StreetClearance;
                     for (float along = s.from + 5f; along <= s.to - 5f; along += 10f)
                     {
-                        float x = s.eastWest ? along : near + (high ? 1.5f : -1.5f);
-                        float z = s.eastWest ? near + (high ? 1.5f : -1.5f) : along;
+                        float x = s.eastWest ? along : near + (high ? sampleInset : -sampleInset);
+                        float z = s.eastWest ? near + (high ? sampleInset : -sampleInset) : along;
                         bool inIntersection = false;
                         for (int o = 0; o < L.streets.Count && !inIntersection; o++)
                         {
                             TownRect r = L.streets[o].rect;
-                            if (x >= r.minX - 3.1f && x <= r.maxX + 3.1f && z >= r.minZ - 3.1f && z <= r.maxZ + 3.1f) inIntersection = true;
+                            if (x >= r.minX - skipBand && x <= r.maxX + skipBand && z >= r.minZ - skipBand && z <= r.maxZ + skipBand) inIntersection = true;
                         }
                         if (inIntersection) continue;
                         samples++;
@@ -793,7 +858,7 @@ namespace Underlord.Core.Tests
                 }
             }
             Assert.Greater(samples, 200, "level-1 core frontage samples");
-            Assert.GreaterOrEqual(covered * 100, samples * 90, "core frontages built or covered: " + covered + "/" + samples);
+            Assert.GreaterOrEqual(covered * 100, samples * 90, "core frontages built or covered (>= 90%): " + covered + "/" + samples);
         }
 
         // Core street-grid blocks: districts 0..2, x strips between north-south street centre lines,
@@ -855,8 +920,8 @@ namespace Underlord.Core.Tests
                                 float px = x0 + ix + 0.5f, pz = z0 + iz + 0.5f;
                                 bool blocked = false;
                                 for (int s = 0; s < L.streets.Count && !blocked; s++)
-                                    if (px >= L.streets[s].rect.minX - 3f && px <= L.streets[s].rect.maxX + 3f
-                                        && pz >= L.streets[s].rect.minZ - 3f && pz <= L.streets[s].rect.maxZ + 3f) blocked = true;
+                                    if (px >= L.streets[s].rect.minX - StreetClearance && px <= L.streets[s].rect.maxX + StreetClearance
+                                        && pz >= L.streets[s].rect.minZ - StreetClearance && pz <= L.streets[s].rect.maxZ + StreetClearance) blocked = true;
                                 for (int q = 0; q < L.places.Count && !blocked; q++)
                                     if (px >= L.places[q].rect.minX && px <= L.places[q].rect.maxX && pz >= L.places[q].rect.minZ && pz <= L.places[q].rect.maxZ) blocked = true;
                                 for (int q = 0; q < L.schemeLots.Count && !blocked; q++)

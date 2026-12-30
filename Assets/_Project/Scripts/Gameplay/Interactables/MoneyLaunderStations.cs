@@ -8,19 +8,19 @@ namespace Underlord.Gameplay
 {
     /// <summary>
     /// Auto-bootstraps 4 distinct, grounded physical Money Laundering Stations across City_Ashford.
-    /// ASHFORD BASE-TOWN REWORK v3 (2026-12-30, docs/team/ashford-layout-v3.md): the 4 stations sit on Main St /
+    /// ASHFORD COMPACT LAYOUT v4 (2026-12-30, docs/team/ashford-compact-v4.md §4): the 4 stations sit on Main St /
     /// Main St West public sidewalks, clear of the crossing streets, the rework sites and the authored shop doors
     /// (Spur door x 1.6..2.7, Hardware door x 19.75..22.25 on the Main St south sidewalk):
-    ///   1. Car Wash Receipt Washer       (-45.0, 0.10, 22.9) — site ashford_carwash, 12% fee (0% owned), max $600, 0 heat
-    ///      Main St West south sidewalk (z 22..24), between Founders Ave (x -35..-21) and Downtown Ave (x -109..-91).
-    ///   2. Diner Back-Office Ledger      (-60.0, 0.10, 37.1) — site ashford_diner,   15% fee (4% owned), max $500, 0 heat
-    ///      Main St West north sidewalk (z 36..38), south-east of the lot_pack scheme lot (-91..-69, 38..56).
-    ///   3. The Rusty Spur Bar Ledger     (60.0, 0.10, 37.1) — site ashford_spur,    10% fee (0% owned), max $750, 0 heat
-    ///      Main St north sidewalk (z 36..38) in the C3 block, east of Center St (x 37..51).
-    ///   4. Main Street Cash-Drop Crypto ATM (95.0, 0.10, 37.1) — public terminal, 20% fee, max $1000, +2 heat
-    ///      Main St north sidewalk (z 36..38) in the C3 block, west of East Avenue (x 109..123) and east of lot_vapes (70..92).
-    /// Every station footprint (max 1.30 x 0.70 m) stays inside its 2 m sidewalk band, clear of the Main St asphalt
-    /// (z 24..36) and of every rework building footprint. Layer 8 (Interactable) + solid BoxCollider, zero floating geometry.
+    ///   1. Car Wash Receipt Washer       (-45.0, 0.10, 25.2) — site ashford_carwash, 12% fee (0% owned), max $600, 0 heat
+    ///      Main St West south sidewalk (z 24.5..26), between Founders Ave (x -32..-24) and Downtown Ave (x -104.5..-95.5).
+    ///   2. Diner Back-Office Ledger      (-60.0, 0.10, 34.8) — site ashford_diner,   15% fee (4% owned), max $500, 0 heat
+    ///      Main St West north sidewalk (z 34..35.5).
+    ///   3. The Rusty Spur Bar Ledger     (60.0, 0.10, 34.8) — site ashford_spur,    10% fee (0% owned), max $750, 0 heat
+    ///      Main St north sidewalk (z 34..35.5) in the C3 block, east of Center St (x 38.5..49.5).
+    ///   4. Main Street Cash-Drop Crypto ATM (95.0, 0.10, 34.8) — public terminal, 20% fee, max $1000, +2 heat
+    ///      Main St north sidewalk (z 34..35.5) in the C3 block, west of East Avenue (x 110.5..121.5).
+    /// Every station footprint (max 1.30 x 0.70 m) stays inside its 1.5 m sidewalk band, clear of the Main St asphalt
+    /// (z 26..34) and of every rework building footprint. Layer 8 (Interactable) + solid BoxCollider, zero floating geometry.
     /// High-poly rebuild: parts come from TownMeshKit (BeveledBox / SmoothCylinder); clean muted palette with steady
     /// warm #F0C878 accent lights (no neon, no flashing).
     /// </summary>
@@ -113,7 +113,7 @@ namespace Underlord.Gameplay
             // 1. Car Wash Receipt Washer
             BuildReceiptWasherStation(
                 "Launder_CarWash_ReceiptWasher",
-                new Vector3(-45.0f, 0.10f, 22.9f),
+                new Vector3(-45.0f, 0.10f, 25.2f),
                 "Car Wash Receipt Washer",
                 "ashford_carwash",
                 12, 0, 600, 0);
@@ -121,7 +121,7 @@ namespace Underlord.Gameplay
             // 2. Diner Back-Office Ledger
             BuildDinerLedgerStation(
                 "Launder_Diner_BackOfficeLedger",
-                new Vector3(-60.0f, 0.10f, 37.1f),
+                new Vector3(-60.0f, 0.10f, 34.8f),
                 "Diner Back-Office Ledger",
                 "ashford_diner",
                 15, 4, 500, 0);
@@ -129,7 +129,7 @@ namespace Underlord.Gameplay
             // 3. The Rusty Spur Bar Ledger
             BuildSpurBarLedgerStation(
                 "Launder_Spur_BarLedger",
-                new Vector3(60.0f, 0.10f, 37.1f),
+                new Vector3(60.0f, 0.10f, 34.8f),
                 "The Rusty Spur Bar Ledger",
                 "ashford_spur",
                 10, 0, 750, 0);
@@ -137,7 +137,7 @@ namespace Underlord.Gameplay
             // 4. Main Street Cash-Drop Crypto ATM
             BuildCryptoAtmStation(
                 "Launder_MainSt_CryptoATM",
-                new Vector3(95.0f, 0.10f, 37.1f),
+                new Vector3(95.0f, 0.10f, 34.8f),
                 "Main Street Cash-Drop Crypto ATM",
                 "",
                 20, 20, 1000, 2);

@@ -479,12 +479,13 @@ namespace Underlord.Gameplay
                 yaw = checkpointSpots[best].eulerAngles.y;
             }
 
-            // Reworked base town v3 (docs/team/ashford-layout-v3.md): the Hardware Store front door sits on the
-            // Main St south sidewalk (relocated row_a footprint x 9..33, front z = 22, sidewalk band z 22..24).
-            // Never trap the player right outside it (x 8..34, z 19..27.5): shift any doorway-blocking checkpoint
-            // into the middle of Main St at (10, 30.2) — inside the asphalt (z 24..36), clear of Center St 39..49
-            // and Founders Ave -33..-23 — so the player can spot the troopers and bypass them via the sidewalk.
-            if (position.x >= 8f && position.x <= 34f && position.z >= 19f && position.z <= 27.5f)
+            // Compact layout v4 (docs/team/ashford-compact-v4.md §4): the Hardware Store front sits on the
+            // Main St south sidewalk (relocated row_a footprint x 9..33, z 8.5..24.5, front z = 24.5, sidewalk
+            // band z 24.5..26). Never trap the player right outside it (guard rect x 8..34, z 21.5..29.5): shift
+            // any doorway-blocking checkpoint into the middle of Main St at (10, 30.2) — inside the asphalt
+            // (z 26..34), clear of Center St 40..48 and Founders Ave -32..-24 — so the player can spot the
+            // troopers and bypass them via the sidewalk.
+            if (position.x >= 8f && position.x <= 34f && position.z >= 21.5f && position.z <= 29.5f)
             {
                 position = new Vector3(10f, position.y, 30.2f);
             }

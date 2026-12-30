@@ -21,7 +21,7 @@ namespace Underlord.Gameplay
     ///     Center St, Main St x East Ave, Main St West x Downtown Ave), two masts each: smooth pole, beveled arm,
     ///     beveled head, three lenses — green STEADY on the east-west axis, red STEADY on the north-south axis, the
     ///     unlit lenses dark; nothing pulses, blinks or animates;
-    ///   - zebra crosswalks (every leg of every intersection of two streets with width >= 10 m, away from places)
+    ///   - zebra crosswalks (every leg of every intersection of two streets with width >= 8 m, away from places)
     ///     and a stop bar across each approach lane (all on the road top, clipped to asphalt);
     ///   - clean street-name signs at major intersections: smooth post + beveled crossbar + borderless deep-green
     ///     blades (one blade per street direction: the pole's street on axis 0, the crossing street on axis 1); each
@@ -53,9 +53,41 @@ namespace Underlord.Gameplay
     {
         private const float SidewalkTopY = 0.10f;
         private const float RoadTopY = 0.03f;
-        private const float SidewalkWidth = 2.0f;
+        // Compact town v4: 1.5 m sidewalk bands everywhere (was 2.0 m); road widths 8 m (avenues / streets) and 9 m
+        // (boulevards).
+        private const float SidewalkWidth = 1.5f;
         private const float StripeTopY = 0.045f;
         private const float ReworkClearance = 3.0f;
+
+        // Intersections (crosswalks, stop bars, signals, street-name poles, STOP signs) exist wherever two non-alley
+        // streets of at least this asphalt width cross. v4: every street is 8 m or 9 m (was 10 / 12 / 14 m).
+        private const float MinIntersectionWidth = 8f;
+
+        // Signal masts: the corner pole stands this far in from the kerb on its sidewalk band (0.8 m pole base half
+        // 0.21 fits the 1.5 m band with 0.29 m to the back edge), this far along past the crossing street's sidewalk
+        // cut, and the arm reaches from the pole to the centre of the near lane (half the road half-width).
+        private const float SignalPoleInset = 1.0f;
+        private const float SignalPoleCornerGap = 0.8f;
+        private const float SignalLaneCentreFactor = 0.5f;
+
+        // Sidewalk prop band (bandPos from the kerb): props stay 0.2 m off the kerb and 0.2 m off the building line
+        // (bandPos 0.2 .. 1.3 on the 1.5 m sidewalk).
+        private const float PropBandKerbMargin = 0.2f;
+
+        // Two-way STOP sign rule: the narrower road of an unequal crossing (half-width difference above this — v4
+        // distinguishes 8 m streets, half 4.0, from 9 m boulevards, half 4.5).
+        private const float StopMinorHalfGap = 0.25f;
+
+        // Bus shelter: 1.50 m deep roof; placed so the roof back edge sits on the back edge of the 1.5 m sidewalk
+        // (front posts 0.22 m off the kerb, back posts 1.32 m in, roof 0.01 .. 1.51 m from the kerb).
+        private const float ShelterBandDepth = 0.80f;
+
+        // SpotAllowed clearance radii for trees (bandPos 0.85 -> 0.75 m from the v4 front wall at 1.6 m) and
+        // greenery (back edge bandPos 1.22 -> 0.38 m from the wall): the old 1.1 / 0.9 radii (building margin
+        // 0.99 / 0.81) rejected every frontage tree and planter once lots moved up to 1.6 m from the asphalt.
+        // Trunk radius 0.17 and planter half-depth 0.28 still clear the wall (0.58 / 0.10 m).
+        private const float TreeSpotRadius = 0.80f;
+        private const float GreenerySpotRadius = 0.38f;
 
         // Text: legacy TextMesh at fontSize 48 -> world cap height ~= characterSize * 4.8, average advance ~= 0.67 * height.
         private const int TextFontSize = 48;
@@ -456,11 +488,11 @@ namespace Underlord.Gameplay
             for (int i = 0; i < st.Count; i++)
             {
                 StreetSpec e = st[i];
-                if (!e.eastWest || e.kind == StreetKind.Alley || e.width < 10f) continue;
+                if (!e.eastWest || e.kind == StreetKind.Alley || e.width < MinIntersectionWidth) continue;
                 for (int j = 0; j < st.Count; j++)
                 {
                     StreetSpec n = st[j];
-                    if (n.eastWest || n.kind == StreetKind.Alley || n.width < 10f) continue;
+                    if (n.eastWest || n.kind == StreetKind.Alley || n.width < MinIntersectionWidth) continue;
                     if (!e.rect.Overlaps(n.rect, 0.01f)) continue;
                     float ix = n.centerCoord, iz = e.centerCoord;
                     // Collinear street pieces (e.g. Main St West + Main St) report the same crossing twice: keep one.
@@ -694,7 +726,7 @@ namespace Underlord.Gameplay
             float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
             float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
             if (along < a0 + 0.7f || along > a1 - 0.7f) return false;
-            if (bandPos < 0.25f || bandPos > SidewalkWidth - 0.18f) return false;
+            if (bandPos < PropBandKerbMargin || bandPos > SidewalkWidth - PropBandKerbMargin) return false;
             StreetPoint(s, along, side, s.width * 0.5f + bandPos, out x, out z);
             if (InCrossingCut(s, along, cutPad, c.L.streets)) { x = 0f; z = 0f; return false; }
             if (!SpotAllowed(c, x, z, radius)) { x = 0f; z = 0f; return false; }
@@ -829,7 +861,7 @@ namespace Underlord.Gameplay
         private static bool SignalSpotFree(Ctx c, float x, float z, out int si, out int side, out float along)
         {
             if (!OnSidewalk(x, z, 0.35f, c.L.streets, out si, out side, out along, out float bandPos)) return false;
-            if (bandPos < 0.5f || bandPos > 1.5f) return false;
+            if (bandPos < 0.5f || bandPos > SidewalkWidth - 0.15f) return false;
             if (!SpotAllowed(c, x, z, 0.35f)) return false;
             if (!OccFree(c, si, side, along, 0.45f, 0.2f)) return false;
             return true;
@@ -872,8 +904,8 @@ namespace Underlord.Gameplay
             int sx, int sz, bool ewStreet)
         {
             float px, pz;
-            if (ewStreet) { px = ix + sx * (hN + SidewalkWidth + 0.8f); pz = iz + sz * (hE + 1.0f); }
-            else { px = ix + sx * (hN + 1.0f); pz = iz + sz * (hE + SidewalkWidth + 0.8f); }
+            if (ewStreet) { px = ix + sx * (hN + SidewalkWidth + SignalPoleCornerGap); pz = iz + sz * (hE + SignalPoleInset); }
+            else { px = ix + sx * (hN + SignalPoleInset); pz = iz + sz * (hE + SidewalkWidth + SignalPoleCornerGap); }
             if (!SignalSpotFree(c, px, pz, out int si, out int side, out float along)) return false;
 
             bool showGreen = ewStreet;                     // EW axis steady green, NS axis steady red
@@ -882,7 +914,10 @@ namespace Underlord.Gameplay
             AddCollider(pole);
             BoxR(c, g, "PoleBase", 0f, 0.15f, 0f, 0.42f, 0.30f, 0.42f, c.signalHead);
             float half = ewStreet ? hE : hN;              // half width of the road the arm reaches over
-            float reach = 1.0f + half * 0.78f;            // pole -> head: lands over the inner lane of the pole's side
+            // Pole -> head: pole inset (1.0 m) + half the road half-width -> the head hangs on the centre of the near
+            // lane (8 m road: pole 5.0 m from the centreline, arm 3.0 m, head centre at 2.15 m over the 2.0 m lane
+            // centre; 9 m road: pole 5.5, arm 3.25, head 2.40 vs lane centre 2.25) — over the asphalt, never the kerb.
+            float reach = SignalPoleInset + half * SignalLaneCentreFactor;
             float ax = ewStreet ? 0f : -sx;               // direction toward the road centre (X for NS streets)
             float az = ewStreet ? -sz : 0f;               // direction toward the road centre (Z for EW streets)
             float hx = ax * (reach - 0.15f), hz = az * (reach - 0.15f);
@@ -1077,7 +1112,7 @@ namespace Underlord.Gameplay
                 k++;
                 StreetPoint(s, p, side, off, out float x, out float z);
                 if (InCrossingCut(s, p, 0.45f, c.L.streets)) continue;
-                if (!SpotAllowed(c, x, z, 1.1f)) continue;
+                if (!SpotAllowed(c, x, z, TreeSpotRadius)) continue;
                 if (!OccFree(c, si, side, p, 1.0f, 0.3f)) continue;
                 float r1 = Hash01(salt + slot, 3, c.seed);
                 float r2 = Hash01(salt + slot, 4, c.seed);
@@ -1266,7 +1301,7 @@ namespace Underlord.Gameplay
             int salt = 5000 + si * 139;
             float step = 34f + Hash01(salt, 1, c.seed) * 10f;                // 34..44 m between spots, sides alternate
             float start = 12f + Hash01(salt, 2, c.seed) * (step - 6f);
-            float off = s.width * 0.5f + 1.62f;                              // back edge of the sidewalk band
+            float off = s.width * 0.5f + (SidewalkWidth - 0.28f);            // back edge of the 1.5 m sidewalk band
             float alongYaw = s.eastWest ? 0f : 90f;
             int k = 0;
             for (float p = a0 + start; p + 2.5f <= a1 && c.greenery < MaxGreenery; p += step)
@@ -1278,7 +1313,7 @@ namespace Underlord.Gameplay
                 if (InCrossingCut(s, p, 0.6f, c.L.streets)) continue;
                 float r = Hash01(salt + slot, 3, c.seed);
                 float half = r < 0.58f ? 0.55f : 0.90f;
-                if (!SpotAllowed(c, x, z, 0.9f)) continue;
+                if (!SpotAllowed(c, x, z, GreenerySpotRadius)) continue;
                 if (!OccFree(c, si, side, p, half, 0.5f)) continue;
                 if (r < 0.58f)
                 {
@@ -1304,7 +1339,8 @@ namespace Underlord.Gameplay
             for (int si = 0; si < c.L.streets.Count && built < MaxBusStops; si++)
             {
                 StreetSpec s = c.L.streets[si];
-                if (s.kind == StreetKind.Alley || s.kind == StreetKind.Highway || s.width < 14f) continue;
+                // v4: boulevards are 9 m wide (were 14 m); only the widest streets carry a shelter.
+                if (s.kind == StreetKind.Alley || s.kind == StreetKind.Highway || s.width < 9f) continue;
                 float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
                 float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
                 float len = a1 - a0;
@@ -1315,7 +1351,7 @@ namespace Underlord.Gameplay
                 for (int t = 0; t < 4; t++)
                 {
                     float along = a0 + 26f + Hash01(salt + t, 1, c.seed) * (len - 52f);
-                    if (!SidewalkSpot(c, si, side, along, 1.28f, 2.9f, 0.70f, 2.45f, 0.6f, out float x, out float z)) continue;
+                    if (!SidewalkSpot(c, si, side, along, SidewalkWidth - ShelterBandDepth, 2.9f, 0.70f, 2.45f, 0.6f, out float x, out float z)) continue;
                     Transform g = Group(root, "BusShelter_" + c.busStops, new Vector3(x, SidewalkTopY, z), FacingYaw(alongYaw, side));
                     BuildBusShelter(c, g);
                     AddOcc(c, si, side, along, 2.45f);
@@ -1363,10 +1399,11 @@ namespace Underlord.Gameplay
                 if (IsSignalIntersection(c, k)) continue;                // signalised crossings carry no STOP signs
                 float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
                 // Two-way stop for the narrower road of an unequal crossing (the wider road keeps priority; equal
-                // widths are the signalised 4-way crossings). No candidate when both halves are within 0.5 m.
+                // widths are all-way crossings). No candidate when the halves differ by StopMinorHalfGap or less
+                // (v4: 8 m street, half 4.0, vs 9 m boulevard, half 4.5 -> 0.5 m difference -> the 8 m road stops).
                 bool ewMinor;
-                if (hE < hN - 0.5f) ewMinor = true;
-                else if (hN < hE - 0.5f) ewMinor = false;
+                if (hE < hN - StopMinorHalfGap) ewMinor = true;
+                else if (hN < hE - StopMinorHalfGap) ewMinor = false;
                 else continue;
                 int si = ewMinor ? c.interEwIdx[k] : c.interNsIdx[k];
                 if (si < 0 || si >= c.L.streets.Count) continue;

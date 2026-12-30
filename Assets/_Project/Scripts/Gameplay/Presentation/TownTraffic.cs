@@ -7,11 +7,13 @@ using UnityEngine.SceneManagement;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Ashford rework town-life traffic v3 (visual only, runtime-built, no assets on disk).
+    /// Ashford compact-layout traffic v4 (visual only, runtime-built, no assets on disk).
     ///   * Self-bootstraps on Ashford scenes (active scene name contains "Ashford", case-insensitive):
     ///     root GameObject "TownTraffic", component on the same GameObject.
-    ///   * FOUR closed right-hand-traffic loops on the v3 regular street grid, lane offset 2.4 m to the
-    ///     RIGHT of the driving direction (street widths read from GrandTownPlan.Build("ashford", 1234);
+    ///   * FOUR closed right-hand-traffic loops on the v4 regular street grid, lane offset 2.4 m to the
+    ///     RIGHT of the driving direction (street widths read from GrandTownPlan.Build("ashford", 1234):
+    ///     compact v4 roads are 8 m (Main St family, South/North/Founders/Center/East) or 9 m (Downtown Ave),
+    ///     so LaneOffset 2.4 is never clamped — min(2.4, half - LaneKerbClearance 1.2) = 2.4 on both;
     ///     lane corner i = centre[i] + right(incoming leg) * off + right(outgoing leg) * off,
     ///     right(forward) = (forward.z, -forward.x)):
     ///       Loop A (block C3 x R3, 0): Main St east (44,30)->(116,30) | East Avenue south (116,30)->(116,80)
@@ -26,10 +28,14 @@ namespace Underlord.Gameplay
     ///       Loop D (block C1 x R2, 3): South Street west (-28,-20)->(-100,-20) | Downtown Avenue south (-100,-20)->(-100,30)
     ///                                  | Main St West east (-100,30)->(-28,30) | Founders Avenue north (-28,30)->(-28,-20)
     ///                                  lane corners (-30.4,-17.6) (-97.6,-17.6) (-97.6,27.6) (-30.4,27.6) = 224.8 m
-    ///     All legs stay inside the street asphalt (lane centre at least 2.6 m from the kerb, car body half
-    ///     width 0.89 m) and clear of the 5 reworkSites: closest are Loop A's Main St lane vs row_a/kiosks
-    ///     (4.6 m), Loop B's North Street lane vs shroom (3.6 m), Loop C's Main St lane vs motel (4.6 m) and
-    ///     Loop D's Founders Avenue lane vs row_a (10.4 m). Clear of every locked-district gate barrier:
+    ///     Compact v4 lane fit (checked offline): every leg is inside the asphalt — on an 8 m road the lane
+    ///     centre is 1.6 m from the kerb and the car outer edge (lane 2.4 + half body width 0.91 = 3.31 m from
+    ///     the centreline) leaves 0.69 m to the kerb at half-width 4.0 m; on Downtown Ave (9 m, half 4.5) 1.19 m.
+    ///     Clear of the 5 v4 reworkSites: the closest lanes are the Main St lanes (z 27.6 / 32.4) beside row_a
+    ///     (-20..38 x 3.5..25.5), carwash (53..84 x 8..25.5), kiosks (83..109 x 16..25) and motel (-21..31 x
+    ///     34.5..57), 2.1 m from lane centre to rect edge (car edge 1.19 m clear), and Loop B's North Street
+    ///     lane (z 82.4) beside shroom (27..34.5 x 84.5..92), also 2.1 m; Center/East lanes are >= 3.6 m clear
+    ///     of row_a/kiosks and Loop D's Founders Avenue lane (x -30.4) is 10.4 m from row_a. Clear of every locked-district gate barrier:
     ///     motel_row gate (140,30) is 21.7 m from the nearest lane corner (118.4,27.6); cannery gate
     ///     (-100,-62) is 44.4 m south of Loop D's lowest lane z = -17.6; foundry gate (252,30) is 133.6 m
     ///     east; skyline gate (170,120) is 63.8 m north-east of Loop A's corner (118.4,82.4); hillside
