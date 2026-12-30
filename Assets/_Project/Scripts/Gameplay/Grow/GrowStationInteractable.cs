@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
 using Underlord.Core;
 using Underlord.Core.Minigames;
 using UnityEngine;
@@ -252,9 +253,38 @@ namespace Underlord.Gameplay
                     Harvest();
                     return;
                 default:
+                    if (TryOpenCraftingWorkbench(productId)) return;
                     Plant();
                     return;
             }
+        }
+
+        /// <summary>
+        /// Opens the Schedule I crafting workbench (Underlord.UI.ScheduleCraftingWorkbench) when
+        /// present in a live gameplay scene; returns false in EditMode/headless tests so the
+        /// MinigameDirector care-stack fallback keeps working identically.
+        /// </summary>
+        private static bool TryOpenCraftingWorkbench(string targetProductId)
+        {
+            if (!Application.isPlaying) return false;
+            try
+            {
+                MonoBehaviour[] all = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include);
+                if (all == null) return false;
+                for (int i = 0; i < all.Length; i++)
+                {
+                    MonoBehaviour mb = all[i];
+                    if (mb == null || mb.GetType().FullName != "Underlord.UI.ScheduleCraftingWorkbench") continue;
+                    MethodInfo open = mb.GetType().GetMethod("OpenForProduct", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(string) }, null);
+                    if (open == null) continue;
+                    object result = open.Invoke(mb, new object[] { targetProductId ?? "" });
+                    if (result is bool && (bool)result) return true;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return false;
         }
 
         // ------------------------------------------------------------------ plant / care chain

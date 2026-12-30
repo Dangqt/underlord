@@ -1,73 +1,128 @@
 using System;
+using System.Globalization;
 using UnityEngine;
 
 namespace Underlord.UI
 {
     /// <summary>
-    /// 8 genuinely distinct, hands-on, mouse-and-keyboard interactive minigames matching each
-    /// product's real physical process (Phase 2 MAKE inside ScheduleCraftingWorkbench):
-    ///   1. packs   : Stash 5 collectible cards into the open foil bag, then drag the heat-sealer across the top!
-    ///   2. bourbon : Pour amber whiskey into the bottle to the neck line, then hammer the cork down 3 times!
-    ///   3. herb    : Snip 6 protruding dry sugar leaves off the emerald bud without clipping the core!
-    ///   4. pods    : Push the syringe plunger to inject juice into the pod tank, then snap the mouthpiece cap!
-    ///   5. parts   : Unbolt 4 rusted hex lug nuts off the steel engine hub with sparks!
-    ///   6. caps    : Mist the substrate tray until mushrooms sprout, then pluck 5 glowing caps!
-    ///   7. elixir  : Regulate the Bunsen burner flame to hold temp in the blue condensation zone!
-    ///   8. blocks  : Scoop 3x powder into the steel mold, then pump the hydraulic press lever 5 times!
+    /// 8 genuine, animated, mouse-driven Among Us-style crafting tasks (no Spacebar mashing):
+    ///   1. packs   : Drag 5 illustrated foil cards into the open booster pack, then drag the
+    ///                glowing Heat-Sealer Iron across the top seam left-to-right with sparks &amp; crimp teeth.
+    ///   2. bourbon : Hold &amp; tilt the copper pitcher to pour animated amber whiskey with rising
+    ///                foam &amp; bubbles up to the gold neck line, then drag the wooden cork into the neck.
+    ///   3. herb    : Click/swipe trimming shears over 6 swaying yellow-green sugar leaves around
+    ///                the central emerald bud — snipped leaves visibly drop away with leaf particles.
+    ///   4. pods    : Drag the glass syringe plunger downward to inject glowing cyan/magenta
+    ///                e-liquid to the coil line, then drag the black mouthpiece cap down until it snaps.
+    ///   5. parts   : Click &amp; hold the wrench on 4 rusted hex bolts around the steel turbo hub to
+    ///                visibly rotate/unscrew them with flying orange sparks until all 4 pop off.
+    ///   6. caps    : Drag the mist spray bottle across the substrate tray to raise humidity to 100%
+    ///                and sprout 5 glowing mushrooms, then click/drag each cap into the curing jar.
+    ///   7. elixir  : Drag the Bunsen burner heat dial slider to keep the bubbling blue flask
+    ///                temperature inside the condensation sweet-spot until distillation hits 100%.
+    ///   8. blocks  : Drag 3 scoops of white powder into the steel mold, then drag the hydraulic
+    ///                press handle downward to crush it into a dense stamped brick.
     /// </summary>
     internal sealed class ItemThemedMinigames
     {
+        private struct Particle
+        {
+            public bool active;
+            public float x;
+            public float y;
+            public float vx;
+            public float vy;
+            public float gravity;
+            public float life;
+            public float maxLife;
+            public float size;
+            public Color color;
+        }
+
+        private const int MaxParticles = 64;
+        private readonly Particle[] _particles = new Particle[MaxParticles];
+
         private string _productId = "bourbon";
         private bool _completed;
         private float _score01 = 1f;
-        private string _rating = "PERFECT PREP";
+        private string _rating = "PERFECT CRAFT";
+        private float _animTime;
+        private int _subStep;
         private float _mistakes;
 
-        // Shared sub-step counter (0 = first physical step, 1 = second physical step)
-        private int _subStep;
-        private float _progress01;
-        private bool _holdingAction;
-
-        // Packs: 5 cards -> bag -> drag heat-seal
+        // 1. Packs: 5 cards -> animated slide-in -> drag heat-sealer iron L->R
         private readonly bool[] _cardStashed = new bool[5];
+        private readonly float[] _cardSlide01 = new float[5];
         private int _draggingCard = -1;
+        private Vector2 _dragOffset;
         private float _seal01;
+        private bool _draggingIron;
+        private float _sparkCooldown;
         private static readonly string[] CardNames = { "FIRE\nDRAGON", "HOLO\nCROWN", "CYBER\nKNIGHT", "SHADOW\nWOLF", "GOLD\nACE" };
         private static readonly Color[] CardColors =
         {
-            new Color(0.86f, 0.28f, 0.20f, 1f),
-            new Color(0.96f, 0.78f, 0.24f, 1f),
-            new Color(0.22f, 0.78f, 0.94f, 1f),
-            new Color(0.56f, 0.30f, 0.86f, 1f),
-            new Color(0.94f, 0.64f, 0.18f, 1f)
+            new Color(0.86f, 0.26f, 0.18f, 1f),
+            new Color(0.95f, 0.76f, 0.22f, 1f),
+            new Color(0.18f, 0.78f, 0.94f, 1f),
+            new Color(0.56f, 0.28f, 0.88f, 1f),
+            new Color(0.92f, 0.62f, 0.16f, 1f)
         };
 
-        // Bourbon: pour level + 3 cork taps
+        // 2. Bourbon: hold & tilt copper pitcher -> drag wooden cork down
         private float _pour01;
+        private float _pitcherTilt01;
+        private bool _holdingPitcher;
         private bool _pourStarted;
-        private int _corkTaps;
+        private float _cork01;
+        private bool _draggingCork;
 
-        // Herb: 6 protruding sugar leaves around central bud
+        // 3. Herb: 6 swaying sugar leaves, snip & fall with shears
         private readonly bool[] _leafSnipped = new bool[6];
+        private readonly float[] _leafFallY = new float[6];
+        private readonly float[] _leafFallVy = new float[6];
+        private readonly float[] _leafFade = new float[6];
+        private bool _shearsSwiping;
+        private float _shearsSnapAnim;
 
-        // Pods: syringe inject + cap snap
-        private float _podFill01;
-        private bool _podStarted;
+        // 4. Pods: drag glass syringe plunger down -> drag black mouthpiece cap down
+        private float _plunger01;
+        private bool _draggingPlunger;
+        private bool _plungerMoved;
+        private float _cap01;
+        private bool _draggingCap;
 
-        // Parts: 4 rusted bolts (each needs 3 clicks)
-        private readonly int[] _boltClicks = new int[4];
+        // 5. Parts: hold wrench on 4 rusted hex bolts -> rotate with sparks -> pop off
+        private readonly float[] _boltProgress = new float[4];
+        private readonly bool[] _boltPopped = new bool[4];
+        private readonly float[] _boltPopX = new float[4];
+        private readonly float[] _boltPopY = new float[4];
+        private readonly float[] _boltPopVx = new float[4];
+        private readonly float[] _boltPopVy = new float[4];
+        private int _activeBolt = -1;
+        private float _boltSparkTimer;
 
-        // Caps: mist humidity -> 5 glowing mushrooms to pluck
-        private int _mistClicks;
-        private readonly bool[] _capPlucked = new bool[5];
+        // 6. Caps: drag mist spray bottle across tray -> 5 sprouting mushrooms -> drag/click into curing jar
+        private float _humidity01;
+        private float _bottleX01 = 0.22f;
+        private bool _draggingBottle;
+        private float _lastBottleX;
+        private float _mistTimer;
+        private readonly bool[] _capJarred = new bool[5];
+        private int _draggingCapIdx = -1;
 
-        // Elixir: burner temperature balance -> distillation 0..1
-        private float _temp01;
+        // 7. Elixir: drag Bunsen heat dial slider -> keep bubbling flask in sweet spot
+        private float _dial01 = 0.25f;
+        private bool _draggingDial;
+        private float _temp01 = 0.22f;
         private float _distill01;
+        private float _dripPhase;
 
-        // Blocks: 3 scoops -> 5 hydraulic press pumps
+        // 8. Blocks: drag 3 powder scoops into steel mold -> drag hydraulic press handle down
         private int _scoops;
-        private int _pressPumps;
+        private bool _draggingScoop;
+        private Vector2 _scoopPos;
+        private float _press01;
+        private bool _draggingPressHandle;
 
         public bool IsCompleted { get { return _completed; } }
         public float Score01 { get { return _score01; } }
@@ -78,546 +133,1617 @@ namespace Underlord.UI
             _productId = Normalize(productId);
             _completed = false;
             _score01 = 1f;
-            _rating = "PERFECT PREP";
-            _mistakes = 0f;
+            _rating = "PERFECT CRAFT";
+            _animTime = 0f;
             _subStep = 0;
-            _progress01 = 0f;
-            _holdingAction = false;
+            _mistakes = 0f;
 
-            for (int i = 0; i < _cardStashed.Length; i++) _cardStashed[i] = false;
+            for (int i = 0; i < MaxParticles; i++) _particles[i].active = false;
+
+            for (int i = 0; i < 5; i++) { _cardStashed[i] = false; _cardSlide01[i] = 0f; }
             _draggingCard = -1;
             _seal01 = 0f;
+            _draggingIron = false;
+            _sparkCooldown = 0f;
 
             _pour01 = 0f;
+            _pitcherTilt01 = 0f;
+            _holdingPitcher = false;
             _pourStarted = false;
-            _corkTaps = 0;
+            _cork01 = 0f;
+            _draggingCork = false;
 
-            for (int i = 0; i < _leafSnipped.Length; i++) _leafSnipped[i] = false;
+            for (int i = 0; i < 6; i++)
+            {
+                _leafSnipped[i] = false;
+                _leafFallY[i] = 0f;
+                _leafFallVy[i] = 0f;
+                _leafFade[i] = 1f;
+            }
+            _shearsSwiping = false;
+            _shearsSnapAnim = 0f;
 
-            _podFill01 = 0f;
-            _podStarted = false;
+            _plunger01 = 0f;
+            _draggingPlunger = false;
+            _plungerMoved = false;
+            _cap01 = 0f;
+            _draggingCap = false;
 
-            for (int i = 0; i < _boltClicks.Length; i++) _boltClicks[i] = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                _boltProgress[i] = 0f;
+                _boltPopped[i] = false;
+                _boltPopX[i] = 0f;
+                _boltPopY[i] = 0f;
+                _boltPopVx[i] = 0f;
+                _boltPopVy[i] = 0f;
+            }
+            _activeBolt = -1;
+            _boltSparkTimer = 0f;
 
-            _mistClicks = 0;
-            for (int i = 0; i < _capPlucked.Length; i++) _capPlucked[i] = false;
+            _humidity01 = 0f;
+            _bottleX01 = 0.22f;
+            _draggingBottle = false;
+            _lastBottleX = 0.22f;
+            _mistTimer = 0f;
+            for (int i = 0; i < 5; i++) _capJarred[i] = false;
+            _draggingCapIdx = -1;
 
-            _temp01 = 0.25f;
+            _dial01 = 0.24f;
+            _draggingDial = false;
+            _temp01 = 0.22f;
             _distill01 = 0f;
+            _dripPhase = 0f;
 
             _scoops = 0;
-            _pressPumps = 0;
+            _draggingScoop = false;
+            _press01 = 0f;
+            _draggingPressHandle = false;
         }
 
         public void Tick(float udt)
         {
             if (_completed) return;
+            _animTime += udt;
 
+            TickParticles(udt);
+
+            bool mouseHeld = Input.GetMouseButton(0);
+
+            // 1. Packs slide-in animation
+            if (_productId == "packs")
+            {
+                int allSlid = 0;
+                for (int i = 0; i < 5; i++)
+                {
+                    if (_cardStashed[i])
+                    {
+                        _cardSlide01[i] = Mathf.Min(1f, _cardSlide01[i] + udt * 4.5f);
+                        if (_cardSlide01[i] >= 0.99f) allSlid++;
+                    }
+                }
+                if (_subStep == 0 && allSlid >= 5) _subStep = 1;
+                if (_sparkCooldown > 0f) _sparkCooldown -= udt;
+            }
+
+            // 2. Bourbon pitcher tilt & pour physics
             if (_productId == "bourbon" && _subStep == 0)
             {
-                bool held = Input.GetKey(KeyCode.Space) || _holdingAction;
-                if (held)
+                if (!mouseHeld) _holdingPitcher = false;
+                float targetTilt = _holdingPitcher ? 1f : 0f;
+                _pitcherTilt01 = Mathf.MoveTowards(_pitcherTilt01, targetTilt, udt * 5.5f);
+
+                if (_holdingPitcher && _pitcherTilt01 > 0.35f)
                 {
                     _pourStarted = true;
-                    _pour01 = Mathf.Min(1f, _pour01 + 0.52f * udt);
+                    _pour01 = Mathf.Min(1f, _pour01 + 0.42f * udt);
                     if (_pour01 >= 1f) FinishBourbonPour();
                 }
-                else if (_pourStarted)
+                else if (!_holdingPitcher && _pourStarted && _pour01 >= 0.20f)
                 {
                     FinishBourbonPour();
                 }
             }
-            else if (_productId == "pods" && _subStep == 0)
+
+            // 3. Herb falling snipped leaves & shears snap animation
+            if (_productId == "herb")
             {
-                bool held = Input.GetKey(KeyCode.Space) || _holdingAction;
-                if (held)
+                if (_shearsSnapAnim > 0f) _shearsSnapAnim = Mathf.Max(0f, _shearsSnapAnim - udt * 6f);
+                if (!mouseHeld) _shearsSwiping = false;
+                for (int i = 0; i < 6; i++)
                 {
-                    _podStarted = true;
-                    _podFill01 = Mathf.Min(1f, _podFill01 + 0.52f * udt);
-                    if (_podFill01 >= 1f) FinishPodInject();
+                    if (_leafSnipped[i] && _leafFade[i] > 0f)
+                    {
+                        _leafFallVy[i] += 360f * udt;
+                        _leafFallY[i] += _leafFallVy[i] * udt;
+                        _leafFade[i] = Mathf.Max(0f, _leafFade[i] - udt * 1.15f);
+                    }
                 }
-                else if (_podStarted)
-                {
-                    FinishPodInject();
-                }
-            }
-            else if (_productId == "packs" && _subStep == 1)
-            {
-                if (Input.GetKey(KeyCode.Space) || _holdingAction)
-                {
-                    _seal01 = Mathf.Min(1f, _seal01 + 0.85f * udt);
-                    if (_seal01 >= 1f) Complete(1.0f, "AIRTIGHT HOLO SEAL");
-                }
-            }
-            else if (_productId == "elixir")
-            {
-                bool heating = Input.GetKey(KeyCode.Space) || _holdingAction;
-                _temp01 += (heating ? 0.58f : -0.34f) * udt;
-                _temp01 = Mathf.Clamp01(_temp01);
-                if (_temp01 >= 0.48f && _temp01 <= 0.78f)
-                {
-                    _distill01 += 0.36f * udt;
-                    if (_distill01 >= 1f) Complete(Mathf.Clamp01(1f - _mistakes * 0.12f), "PURE CONDENSATION");
-                }
-                else if (_temp01 > 0.90f)
-                {
-                    _mistakes += udt * 0.5f;
-                }
-            }
-            else if (_productId == "blocks" && _subStep == 1 && Input.GetKeyDown(KeyCode.Space))
-            {
-                PumpHydraulicPress();
-            }
-            else if (_productId == "bourbon" && _subStep == 1 && Input.GetKeyDown(KeyCode.Space))
-            {
-                TapCork();
-            }
-            else if (_productId == "caps" && _subStep == 0 && Input.GetKeyDown(KeyCode.Space))
-            {
-                MistTray();
             }
 
-            if (!Input.GetMouseButton(0))
+            // 5. Parts wrench unscrewing & popped bolt physics
+            if (_productId == "parts")
             {
-                _holdingAction = false;
+                if (!mouseHeld) _activeBolt = -1;
+                if (_activeBolt >= 0 && _activeBolt < 4 && !_boltPopped[_activeBolt])
+                {
+                    _boltProgress[_activeBolt] += udt * 1.45f;
+                    _boltSparkTimer -= udt;
+                    if (_boltProgress[_activeBolt] >= 1f)
+                    {
+                        _boltProgress[_activeBolt] = 1f;
+                        _boltPopped[_activeBolt] = true;
+                        int bi = _activeBolt;
+                        _boltPopVx[bi] = (bi % 2 == 0 ? -1f : 1f) * UnityEngine.Random.Range(95f, 150f);
+                        _boltPopVy[bi] = -UnityEngine.Random.Range(110f, 175f);
+                        _activeBolt = -1;
+
+                        int popped = 0;
+                        for (int k = 0; k < 4; k++) if (_boltPopped[k]) popped++;
+                        if (popped >= 4) Complete(1.0f, "CLEAN STRIP");
+                    }
+                }
+                for (int i = 0; i < 4; i++)
+                {
+                    if (_boltPopped[i])
+                    {
+                        _boltPopVy[i] += 460f * udt;
+                        _boltPopX[i] += _boltPopVx[i] * udt;
+                        _boltPopY[i] += _boltPopVy[i] * udt;
+                    }
+                }
+            }
+
+            // 6. Caps mist cooldown
+            if (_productId == "caps")
+            {
+                if (_mistTimer > 0f) _mistTimer -= udt;
+            }
+
+            // 7. Elixir thermal simulation driven by Bunsen heat dial slider
+            if (_productId == "elixir")
+            {
+                float drift = Mathf.Sin(_animTime * 1.9f) * 0.055f + Mathf.Cos(_animTime * 0.85f) * 0.035f;
+                float targetTemp = Mathf.Clamp01(_dial01 * 1.04f + drift);
+                _temp01 = Mathf.MoveTowards(_temp01, targetTemp, udt * 0.55f);
+
+                if (_temp01 >= 0.46f && _temp01 <= 0.76f)
+                {
+                    _distill01 = Mathf.Min(1f, _distill01 + 0.30f * udt);
+                    _dripPhase += udt * 2.8f;
+                    if (_distill01 >= 1f)
+                    {
+                        Complete(Mathf.Clamp01(1f - _mistakes * 0.14f), _mistakes < 0.3f ? "PURE CONDENSATION" : "DISTILLED BATCH");
+                    }
+                }
+                else if (_temp01 > 0.86f)
+                {
+                    _mistakes += udt * 0.55f;
+                }
+            }
+
+            if (!mouseHeld)
+            {
                 _draggingCard = -1;
+                _draggingIron = false;
+                _draggingCork = false;
+                _draggingPlunger = false;
+                _draggingCap = false;
+                _draggingBottle = false;
+                _draggingCapIdx = -1;
+                _draggingDial = false;
+                _draggingScoop = false;
+                _draggingPressHandle = false;
             }
         }
 
-        public void Draw(Rect area, Texture2D whiteTex, GUIStyle titleStyle, GUIStyle bodyStyle, GUIStyle centerBold, GUIStyle smallStyle)
+        public void Draw(Rect area, Texture2D whiteTex, Texture2D circleTex, GUIStyle titleStyle, GUIStyle bodyStyle, GUIStyle centerBold, GUIStyle smallStyle)
         {
             switch (_productId)
             {
-                case "packs": DrawPacks(area, whiteTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
-                case "bourbon": DrawBourbon(area, whiteTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
-                case "herb": DrawHerb(area, whiteTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
-                case "pods": DrawPods(area, whiteTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
-                case "parts": DrawParts(area, whiteTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
-                case "caps": DrawCaps(area, whiteTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
-                case "elixir": DrawElixir(area, whiteTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
-                case "blocks": DrawBlocks(area, whiteTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
-                default: DrawBourbon(area, whiteTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
+                case "packs": DrawPacks(area, whiteTex, circleTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
+                case "bourbon": DrawBourbon(area, whiteTex, circleTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
+                case "herb": DrawHerb(area, whiteTex, circleTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
+                case "pods": DrawPods(area, whiteTex, circleTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
+                case "parts": DrawParts(area, whiteTex, circleTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
+                case "caps": DrawCaps(area, whiteTex, circleTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
+                case "elixir": DrawElixir(area, whiteTex, circleTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
+                case "blocks": DrawBlocks(area, whiteTex, circleTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
+                default: DrawBourbon(area, whiteTex, circleTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
             }
+
+            DrawParticles(whiteTex, circleTex);
         }
 
-        // ------------------------------------------------------------------ 1. PACKS: STASH CARDS INTO BAG & SEAL
-
-        private void DrawPacks(Rect area, Texture2D tex, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
+        // ================================================================== 1. PACKS
+        // Drag 5 illustrated foil cards into open booster pack -> drag Heat-Sealer Iron across top seam L->R
+        private void DrawPacks(Rect area, Texture2D tex, Texture2D circ, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
         {
             int stashedCount = 0;
             for (int i = 0; i < 5; i++) if (_cardStashed[i]) stashedCount++;
 
-            GUI.Label(new Rect(area.x, area.y + 4f, area.width, 28f), "PACK BUNDLES · STASH CARDS INTO BAG & HEAT-SEAL", title);
+            GUI.Label(new Rect(area.x, area.y + 2f, area.width, 28f), "PACK BUNDLES · STUFF FOIL PACK & HEAT-SEAL", title);
             string instr = _subStep == 0
-                ? "Step 1: Click or Drag all 5 cards into the open Foil Booster Bag (" + stashedCount + " / 5)"
-                : "Step 2: Drag across the top crimp bar (or hold [SPACE]) to heat-seal the foil bag!";
-            GUI.Label(new Rect(area.x, area.y + 34f, area.width, 22f), instr, body);
+                ? "Step 1: Drag all 5 collectible cards into the open metallic booster pack (" + stashedCount + " / 5)"
+                : "Step 2: Drag the glowing Heat-Sealer Iron left-to-right across the top seam! (" + Mathf.RoundToInt(_seal01 * 100f) + "%)";
+            GUI.Label(new Rect(area.x, area.y + 30f, area.width, 22f), instr, body);
 
-            // Right side: Open Foil Booster Bag
-            Rect bagRect = new Rect(area.x + area.width - 250f, area.y + 82f, 210f, 250f);
-            Box(tex, new Rect(bagRect.x - 3f, bagRect.y - 3f, bagRect.width + 6f, bagRect.height + 6f), new Color(0.95f, 0.78f, 0.30f, 0.90f));
-            Box(tex, bagRect, new Color(0.14f, 0.16f, 0.22f, 0.98f));
-            // Foil top lip
-            Rect lipRect = new Rect(bagRect.x, bagRect.y, bagRect.width, 28f);
-            Box(tex, lipRect, _subStep == 1 ? new Color(0.88f, 0.72f, 0.24f, 0.95f) : new Color(0.28f, 0.32f, 0.40f, 0.95f));
-            GUI.Label(lipRect, _subStep == 1 ? "HEAT-SEAL LIP (" + Mathf.RoundToInt(_seal01 * 100f) + "%)" : "OPEN FOIL BAG", centerBold);
+            Rect stage = new Rect(area.x, area.y + 56f, area.width, area.height - 60f);
+            VGrad(tex, stage, new Color(0.06f, 0.08f, 0.13f, 1f), new Color(0.04f, 0.05f, 0.08f, 1f), 8);
+            Outline(tex, stage, new Color(0.28f, 0.88f, 0.96f, 0.45f), 2f);
 
-            // Cards visibly stacked inside the bag
-            for (int i = 0; i < stashedCount; i++)
+            Event e = Event.current;
+            Vector2 mp = e != null ? e.mousePosition : Vector2.zero;
+
+            // Right side: Open Metallic Foil Booster Pack
+            Rect packRect = new Rect(stage.xMax - 270f, stage.y + 62f, 224f, 276f);
+            Rect dropZone = new Rect(packRect.x - 24f, packRect.y - 36f, packRect.width + 48f, packRect.height + 52f);
+            bool hoverPack = _draggingCard >= 0 && dropZone.Contains(mp);
+
+            // Outer metallic shimmer border
+            Color borderCol = hoverPack
+                ? new Color(0.32f, 1f, 0.56f, 1f)
+                : (_subStep == 1 ? new Color(1f, 0.62f, 0.20f, 0.95f) : new Color(0.84f, 0.72f, 0.34f, 0.92f));
+            Box(tex, new Rect(packRect.x - 3f, packRect.y - 3f, packRect.width + 6f, packRect.height + 6f), borderCol);
+
+            // Open inner slot pocket at top of pack
+            Rect innerSlot = new Rect(packRect.x + 12f, packRect.y + 18f, packRect.width - 24f, 44f);
+            VGrad(tex, packRect, new Color(0.18f, 0.22f, 0.32f, 1f), new Color(0.09f, 0.12f, 0.18f, 1f), 10);
+            Box(tex, innerSlot, new Color(0.03f, 0.04f, 0.07f, 0.98f));
+            Outline(tex, innerSlot, hoverPack ? new Color(0.35f, 1f, 0.58f, 1f) : new Color(0.45f, 0.52f, 0.66f, 0.7f), 1.5f);
+
+            // Cards sliding down into the inner slot!
+            for (int i = 0; i < 5; i++)
             {
-                Rect innerCard = new Rect(bagRect.x + 26f + i * 5f, bagRect.y + 44f + i * 6f, 130f, 165f);
-                Box(tex, innerCard, CardColors[i]);
-                Box(tex, new Rect(innerCard.x + 6f, innerCard.y + 6f, innerCard.width - 12f, innerCard.height - 12f), new Color(0.12f, 0.10f, 0.16f, 0.75f));
+                if (!_cardStashed[i]) continue;
+                float slide = _cardSlide01[i];
+                float cardY = Mathf.Lerp(packRect.y - 38f, packRect.y + 30f + i * 3f, slide);
+                float visH = Mathf.Lerp(95f, 34f, slide);
+                Rect sc = new Rect(packRect.x + 26f + i * 4f, cardY, packRect.width - 68f, visH);
+                Box(tex, sc, CardColors[i]);
+                Outline(tex, sc, new Color(1f, 0.95f, 0.72f, 0.85f), 1f);
             }
-            GUI.Label(new Rect(bagRect.x, bagRect.y + bagRect.height - 28f, bagRect.width, 24f), "CARDS IN BAG: " + stashedCount + " / 5", centerBold);
 
-            if (_subStep == 0)
+            // Front foil flap covering lower pack body
+            Rect frontFlap = new Rect(packRect.x, packRect.y + 56f, packRect.width, packRect.height - 56f);
+            VGrad(tex, frontFlap, new Color(0.22f, 0.28f, 0.40f, 0.98f), new Color(0.12f, 0.16f, 0.24f, 0.98f), 10);
+            // Animated holographic sheen sweeping across pack front
+            float packShimY = frontFlap.y + ((_animTime * 68f) % (frontFlap.height - 18f));
+            Box(tex, new Rect(frontFlap.x, packShimY, frontFlap.width, 16f), new Color(0.35f, 0.95f, 1f, 0.16f));
+
+            // Center collector emblem on pack front
+            float pcx = frontFlap.x + frontFlap.width * 0.5f;
+            float pcy = frontFlap.y + frontFlap.height * 0.48f;
+            Circle(circ, pcx, pcy, 44f, new Color(0.07f, 0.09f, 0.14f, 0.90f));
+            Circle(circ, pcx, pcy, 34f, new Color(0.96f, 0.78f, 0.26f, 0.92f));
+            Circle(circ, pcx, pcy, 22f, new Color(0.20f, 0.88f, 0.98f, 0.90f));
+            GUI.Label(new Rect(frontFlap.x, pcy - 12f, frontFlap.width, 24f), "HOLO", centerBold);
+
+            // Bottom foil crimp teeth
+            for (float rx = packRect.x + 4f; rx < packRect.xMax - 5f; rx += 8f)
+                Box(tex, new Rect(rx, packRect.yMax - 12f, 4f, 12f), new Color(0.10f, 0.12f, 0.16f, 0.75f));
+
+            // Top seam crimp teeth behind the heat-sealer iron
+            Rect topSeam = new Rect(packRect.x, packRect.y, packRect.width, 18f);
+            Box(tex, topSeam, _subStep == 1 ? new Color(0.30f, 0.34f, 0.42f, 0.98f) : new Color(0.24f, 0.28f, 0.36f, 0.90f));
+            if (_seal01 > 0.01f)
             {
-                // Left side: 5 loose collectible cards on the table
-                Event e = Event.current;
-                for (int i = 0; i < 5; i++)
+                float sealedW = topSeam.width * _seal01;
+                Box(tex, new Rect(topSeam.x, topSeam.y, sealedW, topSeam.height), new Color(0.98f, 0.72f, 0.22f, 0.95f));
+                for (float rx = topSeam.x + 3f; rx < topSeam.x + sealedW - 3f; rx += 7f)
+                    Box(tex, new Rect(rx, topSeam.y + 2f, 3.5f, topSeam.height - 4f), new Color(0.45f, 0.24f, 0.06f, 0.75f));
+            }
+
+            // Card-stack counter pill
+            Rect counterRect = new Rect(packRect.x + 22f, packRect.yMax - 46f, packRect.width - 44f, 26f);
+            Box(tex, counterRect, new Color(0.06f, 0.07f, 0.10f, 0.92f));
+            GUI.Label(counterRect, "CARDS: " + stashedCount + " / 5", centerBold);
+
+            if (hoverPack)
+            {
+                GUI.Label(new Rect(packRect.x, packRect.y - 26f, packRect.width, 22f), "▼ DROP INTO PACK ▼", centerBold);
+            }
+
+            // Left side: 5 illustrated collectible cards (drawn before dragged card so dragged is on top)
+            for (int i = 0; i < 5; i++)
+            {
+                if (_cardStashed[i] || _draggingCard == i) continue;
+                Rect baseCard = PackCardRect(stage, i);
+                bool hovered = _subStep == 0 && _draggingCard < 0 && baseCard.Contains(mp);
+                Rect drawRect = hovered ? new Rect(baseCard.x, baseCard.y - 9f, baseCard.width, baseCard.height) : baseCard;
+                DrawCollectibleCard(tex, circ, drawRect, i, hovered, centerBold);
+
+                if (_subStep == 0 && e != null && e.type == EventType.MouseDown && e.button == 0 && drawRect.Contains(mp))
                 {
-                    if (_cardStashed[i]) continue;
-                    int col = i % 3;
-                    int row = i / 3;
-                    Rect cr = new Rect(area.x + 24f + col * 142f, area.y + 78f + row * 142f, 122f, 128f);
-                    if (_draggingCard == i)
-                    {
-                        cr = new Rect(e.mousePosition.x - 61f, e.mousePosition.y - 64f, 122f, 128f);
-                    }
+                    _draggingCard = i;
+                    _dragOffset = mp - new Vector2(drawRect.x, drawRect.y);
+                    e.Use();
+                }
+            }
 
-                    Box(tex, new Rect(cr.x - 2f, cr.y - 2f, cr.width + 4f, cr.height + 4f), new Color(1f, 0.92f, 0.60f, 0.9f));
-                    Box(tex, cr, CardColors[i]);
-                    Box(tex, new Rect(cr.x + 8f, cr.y + 8f, cr.width - 16f, cr.height - 16f), new Color(0.08f, 0.08f, 0.12f, 0.72f));
-                    GUI.Label(cr, CardNames[i] + "\n[Click/Drag]", centerBold);
+            // Draw actively dragged card on top
+            if (_draggingCard >= 0)
+            {
+                Rect dragRect = new Rect(mp.x - _dragOffset.x, mp.y - _dragOffset.y, 126f, 152f);
+                Box(tex, new Rect(dragRect.x + 6f, dragRect.y + 8f, dragRect.width, dragRect.height), new Color(0f, 0f, 0f, 0.45f));
+                DrawCollectibleCard(tex, circ, dragRect, _draggingCard, true, centerBold);
 
-                    if (e.type == EventType.MouseDown && e.button == 0 && cr.Contains(e.mousePosition))
+                if (e != null && e.type == EventType.MouseUp && e.button == 0)
+                {
+                    if (dropZone.Contains(mp) || dropZone.Overlaps(dragRect))
                     {
-                        _draggingCard = i;
-                        e.Use();
+                        _cardStashed[_draggingCard] = true;
+                        _cardSlide01[_draggingCard] = 0f;
+                        SpawnBurst(packRect.x + packRect.width * 0.5f, packRect.y + 24f, 8, CardColors[_draggingCard], 90f, 140f);
                     }
-                    else if (e.type == EventType.MouseUp && e.button == 0 && _draggingCard == i)
-                    {
-                        // Dropping onto the bag OR quick-clicking stashes the card cleanly into the bag!
-                        _cardStashed[i] = true;
-                        _draggingCard = -1;
-                        e.Use();
-                    }
+                    _draggingCard = -1;
+                    e.Use();
+                }
+            }
+
+            // Step 2: Glowing Heat-Sealer Iron on left lip of pack — drag left-to-right!
+            if (_subStep == 1)
+            {
+                // Left helper instruction banner
+                Rect hintBox = new Rect(stage.x + 36f, stage.y + 135f, stage.width - 350f, 96f);
+                Box(tex, hintBox, new Color(0.12f, 0.09f, 0.07f, 0.92f));
+                Outline(tex, hintBox, new Color(1f, 0.56f, 0.16f, 0.90f), 2f);
+                GUI.Label(new Rect(hintBox.x + 12f, hintBox.y + 16f, hintBox.width - 24f, 28f), "ALL 5 CARDS PACKED!", centerBold);
+                GUI.Label(new Rect(hintBox.x + 12f, hintBox.y + 48f, hintBox.width - 24f, 36f),
+                    "Grab the glowing orange Heat-Sealer Iron on the pack lip and drag it left → right to zip-seal!", small);
+
+                float ironX = Mathf.Lerp(topSeam.x - 16f, topSeam.xMax - 12f, _seal01);
+                float ironY = topSeam.y - 34f;
+                Rect ironHit = new Rect(ironX - 18f, ironY - 12f, 70f, 78f);
+
+                // Guide arrow across top seam
+                if (_seal01 < 0.85f)
+                {
+                    float pulse = 0.65f + 0.35f * Mathf.Sin(_animTime * 9f);
+                    GUI.color = new Color(1f, 0.72f, 0.24f, pulse);
+                    GUI.Label(new Rect(topSeam.x + 20f, topSeam.y - 26f, topSeam.width - 20f, 22f), "DRAG IRON  →  →  →", centerBold);
+                    GUI.color = Color.white;
                 }
 
-                // Recompute count
-                int nowCount = 0;
-                for (int i = 0; i < 5; i++) if (_cardStashed[i]) nowCount++;
-                if (nowCount >= 5) _subStep = 1;
-            }
-            else
-            {
-                // Step 2: Heat-sealer bar across the bag lip
-                Rect sealTrack = new Rect(area.x + 30f, area.y + 150f, area.width - 310f, 54f);
-                Box(tex, sealTrack, new Color(0.16f, 0.14f, 0.14f, 1f));
-                Box(tex, new Rect(sealTrack.x, sealTrack.y, sealTrack.width * _seal01, sealTrack.height), new Color(1f, 0.56f, 0.18f, 0.92f));
-                // Glowing crimp head on the bag lip too
-                Box(tex, new Rect(lipRect.x, lipRect.y + 24f, lipRect.width * _seal01, 6f), new Color(1f, 0.44f, 0.12f, 1f));
+                // Heat-Sealer Iron graphic (insulated grip + steel body + glowing hot tip)
+                Box(tex, new Rect(ironX + 2f, ironY - 10f, 28f, 24f), new Color(0.20f, 0.22f, 0.26f, 1f));
+                Box(tex, new Rect(ironX - 2f, ironY + 12f, 36f, 18f), new Color(0.68f, 0.72f, 0.78f, 1f));
+                float glow = 0.80f + 0.20f * Mathf.Sin(_animTime * 18f);
+                Box(tex, new Rect(ironX, ironY + 30f, 32f, 14f), new Color(1f, 0.42f, 0.10f, glow));
+                Circle(circ, ironX + 16f, ironY + 42f, _draggingIron ? 12f : 7f, new Color(1f, 0.78f, 0.24f, 0.65f));
 
-                if (GUI.RepeatButton(sealTrack, "HOLD CLICK OR DRAG HERE / [SPACE] TO HEAT-SEAL (" + Mathf.RoundToInt(_seal01 * 100f) + "%)", centerBold))
+                if (e != null)
                 {
-                    _holdingAction = true;
-                }
-                Event e = Event.current;
-                if ((e.type == EventType.MouseDrag || e.type == EventType.MouseDown) && sealTrack.Contains(e.mousePosition))
-                {
-                    float dragPct = Mathf.Clamp01((e.mousePosition.x - sealTrack.x) / sealTrack.width);
-                    if (dragPct > _seal01) _seal01 = dragPct;
-                    if (_seal01 >= 0.96f) Complete(1.0f, "AIRTIGHT HOLO SEAL");
+                    if (e.type == EventType.MouseDown && e.button == 0 && ironHit.Contains(mp))
+                    {
+                        _draggingIron = true;
+                        e.Use();
+                    }
+                    else if (_draggingIron && (e.type == EventType.MouseDrag || e.type == EventType.MouseMove))
+                    {
+                        float nextSeal = Mathf.Clamp01((mp.x - topSeam.x) / topSeam.width);
+                        if (nextSeal > _seal01)
+                        {
+                            _seal01 = nextSeal;
+                            if (_sparkCooldown <= 0f)
+                            {
+                                _sparkCooldown = 0.03f;
+                                SpawnBurst(topSeam.x + topSeam.width * _seal01, topSeam.y + 8f, 3, new Color(1f, 0.68f, 0.18f, 1f), 110f, 240f);
+                            }
+                            if (_seal01 >= 0.96f)
+                            {
+                                SpawnBurst(topSeam.xMax, topSeam.y + 8f, 14, new Color(1f, 0.82f, 0.28f, 1f), 150f, 260f);
+                                Complete(1.0f, "AIRTIGHT HOLO SEAL");
+                            }
+                        }
+                        e.Use();
+                    }
+                    else if (e.type == EventType.MouseUp && e.button == 0)
+                    {
+                        _draggingIron = false;
+                    }
                 }
             }
         }
 
-        // ------------------------------------------------------------------ 2. BOURBON: POUR TO NECK & HAMMER CORK 3x
-
-        private void DrawBourbon(Rect area, Texture2D tex, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
+        private static Rect PackCardRect(Rect stage, int idx)
         {
-            GUI.Label(new Rect(area.x, area.y + 4f, area.width, 28f), "BOURBON · POUR WHISKEY TO NECK LINE & CORK BOTTLE", title);
+            int col = idx % 3;
+            int row = idx / 3;
+            float xOff = row == 1 ? 66f : 0f;
+            return new Rect(stage.x + 34f + xOff + col * 144f, stage.y + 34f + row * 168f, 126f, 152f);
+        }
+
+        private void DrawCollectibleCard(Texture2D tex, Texture2D circ, Rect r, int idx, bool lifted, GUIStyle centerBold)
+        {
+            Color col = CardColors[idx];
+            Box(tex, new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), lifted ? Color.white : new Color(1f, 0.90f, 0.56f, 0.90f));
+            VGrad(tex, r, col, new Color(col.r * 0.45f, col.g * 0.45f, col.b * 0.50f, 1f), 6);
+
+            // Inner artwork window
+            Rect art = new Rect(r.x + 9f, r.y + 10f, r.width - 18f, 74f);
+            Box(tex, art, new Color(0.08f, 0.08f, 0.12f, 0.88f));
+            float acx = art.x + art.width * 0.5f;
+            float acy = art.y + art.height * 0.5f;
+
+            // Distinct mini-illustration per card
+            switch (idx)
+            {
+                case 0: // Fire Dragon
+                    Circle(circ, acx, acy + 4f, 22f, new Color(1f, 0.36f, 0.12f, 0.90f));
+                    Circle(circ, acx, acy - 6f, 14f, new Color(1f, 0.78f, 0.22f, 0.95f));
+                    Circle(circ, acx, acy - 12f, 7f, new Color(1f, 0.96f, 0.78f, 1f));
+                    break;
+                case 1: // Holo Crown
+                    Box(tex, new Rect(acx - 22f, acy + 2f, 44f, 14f), new Color(1f, 0.82f, 0.22f, 1f));
+                    Box(tex, new Rect(acx - 20f, acy - 14f, 10f, 18f), new Color(1f, 0.86f, 0.30f, 1f));
+                    Box(tex, new Rect(acx - 5f, acy - 20f, 10f, 24f), new Color(1f, 0.92f, 0.45f, 1f));
+                    Box(tex, new Rect(acx + 10f, acy - 14f, 10f, 18f), new Color(1f, 0.86f, 0.30f, 1f));
+                    Circle(circ, acx, acy + 8f, 4f, new Color(0.24f, 0.92f, 1f, 1f));
+                    break;
+                case 2: // Cyber Knight
+                    Circle(circ, acx, acy, 21f, new Color(0.24f, 0.32f, 0.44f, 1f));
+                    Box(tex, new Rect(acx - 16f, acy - 6f, 32f, 8f), new Color(0.20f, 0.96f, 1f, 1f));
+                    Box(tex, new Rect(acx - 4f, acy - 22f, 8f, 12f), new Color(0.20f, 0.88f, 0.98f, 1f));
+                    break;
+                case 3: // Shadow Wolf
+                    Circle(circ, acx, acy + 4f, 19f, new Color(0.36f, 0.20f, 0.56f, 1f));
+                    Box(tex, new Rect(acx - 16f, acy - 20f, 9f, 16f), new Color(0.46f, 0.26f, 0.68f, 1f));
+                    Box(tex, new Rect(acx + 7f, acy - 20f, 9f, 16f), new Color(0.46f, 0.26f, 0.68f, 1f));
+                    Circle(circ, acx - 7f, acy, 3.5f, new Color(0.95f, 0.35f, 1f, 1f));
+                    Circle(circ, acx + 7f, acy, 3.5f, new Color(0.95f, 0.35f, 1f, 1f));
+                    break;
+                default: // Gold Ace
+                    Circle(circ, acx, acy, 20f, new Color(1f, 0.78f, 0.20f, 0.95f));
+                    Circle(circ, acx, acy, 11f, new Color(0.14f, 0.10f, 0.06f, 0.90f));
+                    Circle(circ, acx, acy, 5f, new Color(1f, 0.94f, 0.65f, 1f));
+                    break;
+            }
+
+            // Animated foil shimmer band across card
+            float shimY = r.y + ((_animTime * 80f + idx * 27f) % (r.height - 14f));
+            Box(tex, new Rect(r.x + 2f, shimY, r.width - 4f, 10f), new Color(1f, 1f, 1f, lifted ? 0.32f : 0.16f));
+
+            GUI.Label(new Rect(r.x + 4f, r.y + 88f, r.width - 8f, 54f), CardNames[idx], centerBold);
+        }
+
+        // ================================================================== 2. BOURBON
+        // Hold & tilt copper pitcher to pour amber whiskey with foam & bubbles -> drag wooden cork down
+        private void DrawBourbon(Rect area, Texture2D tex, Texture2D circ, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
+        {
+            GUI.Label(new Rect(area.x, area.y + 2f, area.width, 28f), "BOURBON · TILT COPPER PITCHER & CORK BOTTLE", title);
             string instr = _subStep == 0
-                ? "Step 1: Hold [SPACE] or the Pour button to fill amber whiskey into the green neck line!"
-                : "Step 2: Click the wooden cork (or tap [SPACE]) 3 times to seal the bottle tight! (" + _corkTaps + "/3)";
-            GUI.Label(new Rect(area.x, area.y + 34f, area.width, 22f), instr, body);
+                ? "Step 1: Click & HOLD the Copper Pitcher to tilt & pour amber whiskey up to the gold neck line!"
+                : "Step 2: Drag the Wooden Cork straight down into the bottle neck to seal it!";
+            GUI.Label(new Rect(area.x, area.y + 30f, area.width, 22f), instr, body);
 
-            float cx = area.x + area.width * 0.5f;
-            // Bottle glass outline
-            Rect bottle = new Rect(cx - 75f, area.y + 110f, 150f, 215f);
-            Rect neck = new Rect(cx - 28f, area.y + 72f, 56f, 40f);
-            Box(tex, new Rect(bottle.x - 4f, bottle.y - 4f, bottle.width + 8f, bottle.height + 8f), new Color(0.75f, 0.68f, 0.56f, 0.85f));
-            Box(tex, bottle, new Color(0.11f, 0.09f, 0.08f, 0.98f));
-            Box(tex, neck, new Color(0.18f, 0.15f, 0.13f, 0.95f));
+            Rect stage = new Rect(area.x, area.y + 56f, area.width, area.height - 60f);
+            VGrad(tex, stage, new Color(0.11f, 0.07f, 0.04f, 1f), new Color(0.05f, 0.03f, 0.02f, 1f), 8);
+            Outline(tex, stage, new Color(0.95f, 0.72f, 0.26f, 0.45f), 2f);
 
-            // Green target fill band
-            float bandTop = bottle.y + bottle.height * (1f - 0.84f);
-            float bandH = bottle.height * (0.84f - 0.62f);
-            Box(tex, new Rect(bottle.x, bandTop, bottle.width, bandH), new Color(0.24f, 0.78f, 0.44f, 0.38f));
+            // Oak bar counter
+            float counterY = stage.yMax - 36f;
+            Box(tex, new Rect(stage.x, counterY, stage.width, 36f), new Color(0.24f, 0.14f, 0.07f, 1f));
+            Box(tex, new Rect(stage.x, counterY, stage.width, 4f), new Color(0.52f, 0.32f, 0.15f, 1f));
 
-            // Amber whiskey fill
-            float fillH = bottle.height * Mathf.Clamp01(_pour01);
-            Color liqCol = _pour01 > 0.86f ? new Color(0.92f, 0.28f, 0.22f, 0.92f) : new Color(0.84f, 0.46f, 0.12f, 0.92f);
-            Box(tex, new Rect(bottle.x + 3f, bottle.y + bottle.height - fillH, bottle.width - 6f, fillH), liqCol);
+            Event e = Event.current;
+            Vector2 mp = e != null ? e.mousePosition : Vector2.zero;
 
+            float cx = stage.x + stage.width * 0.52f;
+
+            // Glass Bottle
+            float bw = 148f;
+            float bh = 186f;
+            float bx = cx - bw * 0.5f;
+            float by = counterY - bh;
+            Rect neck = new Rect(cx - 28f, by - 56f, 56f, 58f);
+            Rect bottleInner = new Rect(bx + 8f, by + 8f, bw - 16f, bh - 18f);
+
+            Box(tex, new Rect(bx, by, bw, bh), new Color(0.75f, 0.82f, 0.90f, 0.14f));
+            Box(tex, neck, new Color(0.75f, 0.82f, 0.90f, 0.16f));
+
+            // Gold target neck line band (0.68..0.86)
+            float zBot = bottleInner.yMax - bottleInner.height * 0.68f;
+            float zTop = bottleInner.yMax - bottleInner.height * 0.86f;
+            Rect goldBand = new Rect(bx - 8f, zTop, bw + 16f, zBot - zTop);
+            Box(tex, goldBand, new Color(0.98f, 0.80f, 0.24f, 0.26f));
+            Outline(tex, goldBand, new Color(1f, 0.84f, 0.30f, 0.96f), 2f);
+            GUI.Label(new Rect(bx + bw + 18f, zTop + 2f, 170f, 24f), "◄ GOLD NECK LINE", small);
+
+            // Animated Amber Whiskey Liquid + Rising Foam + Bubbles
+            float liqH = bottleInner.height * Mathf.Clamp01(_pour01);
+            if (liqH > 1f)
+            {
+                Rect liq = new Rect(bottleInner.x, bottleInner.yMax - liqH, bottleInner.width, liqH);
+                Color topC = _pour01 > 0.88f ? new Color(0.94f, 0.28f, 0.18f, 0.94f) : new Color(0.96f, 0.64f, 0.16f, 0.94f);
+                Color botC = _pour01 > 0.88f ? new Color(0.56f, 0.10f, 0.08f, 0.96f) : new Color(0.54f, 0.22f, 0.05f, 0.96f);
+                VGrad(tex, liq, topC, botC, 10);
+
+                // Foam collar
+                Box(tex, new Rect(liq.x, liq.y, liq.width, 6f), new Color(1f, 0.94f, 0.76f, 0.88f));
+                for (int b = 0; b < 7; b++)
+                {
+                    float bubX = liq.x + 12f + b * ((liq.width - 24f) / 6f) + Mathf.Sin(_animTime * 5f + b) * 3f;
+                    float bubY = liq.yMax - ((_animTime * 48f + b * 23f) % Mathf.Max(10f, liqH));
+                    Circle(circ, bubX, bubY, 3.5f, new Color(1f, 0.92f, 0.68f, 0.62f));
+                }
+            }
+
+            // Glass rim & specular shine
+            Outline(tex, new Rect(bx, by, bw, bh), new Color(0.88f, 0.92f, 0.96f, 0.72f), 3f);
+            Outline(tex, neck, new Color(0.88f, 0.92f, 0.96f, 0.72f), 2.5f);
+            Box(tex, new Rect(bx + 12f, by + 12f, 7f, bh - 34f), new Color(1f, 1f, 1f, 0.20f));
+
+            // Pouring amber stream from tilted copper pitcher spout
+            if (_subStep == 0 && _holdingPitcher && _pitcherTilt01 > 0.35f)
+            {
+                float streamTop = neck.y - 24f;
+                float streamBot = bottleInner.yMax - liqH;
+                float wobble = Mathf.Sin(_animTime * 26f) * 2f;
+                Box(tex, new Rect(cx - 5f + wobble, streamTop, 10f, Mathf.Max(8f, streamBot - streamTop)), new Color(0.98f, 0.68f, 0.18f, 0.94f));
+                Circle(circ, cx + wobble, streamBot, 8f, new Color(1f, 0.90f, 0.56f, 0.80f));
+            }
+
+            // Step 1: Interactive Copper Pitcher (hold mouse on pitcher to tilt & pour)
             if (_subStep == 0)
             {
-                if (_holdingAction || Input.GetKey(KeyCode.Space))
-                    Box(tex, new Rect(cx - 5f, area.y + 56f, 10f, bottle.y + bottle.height - fillH - (area.y + 56f)), new Color(0.94f, 0.60f, 0.18f, 0.95f));
+                float pitchX = cx - 220f + _pitcherTilt01 * 48f;
+                float pitchY = neck.y - 72f + _pitcherTilt01 * 18f;
+                Rect pitcherHit = new Rect(pitchX - 18f, pitchY - 14f, 170f, 134f);
+                bool hoverPitcher = pitcherHit.Contains(mp);
 
-                Rect pourBtn = new Rect(cx - 140f, area.y + 338f, 280f, 44f);
-                Box(tex, pourBtn, new Color(0.86f, 0.52f, 0.16f, 0.95f));
-                if (GUI.RepeatButton(pourBtn, "HOLD CLICK OR [SPACE] TO POUR (" + Mathf.RoundToInt(_pour01 * 100f) + "%)", centerBold))
-                    _holdingAction = true;
+                // Pitcher rotated visually via GUIUtility.RotateAroundPivot
+                Matrix4x4 prevMat = GUI.matrix;
+                Vector2 pivot = new Vector2(pitchX + 110f, pitchY + 46f);
+                GUIUtility.RotateAroundPivot(_pitcherTilt01 * 38f, pivot);
+
+                // Handle
+                Outline(tex, new Rect(pitchX - 16f, pitchY + 20f, 26f, 56f), new Color(0.86f, 0.50f, 0.22f, 1f), 5f);
+                // Copper pot body
+                HGrad(tex, new Rect(pitchX + 8f, pitchY + 8f, 100f, 88f), new Color(0.54f, 0.24f, 0.10f, 1f), new Color(0.94f, 0.58f, 0.28f, 1f), 10);
+                // Spout
+                Box(tex, new Rect(pitchX + 102f, pitchY + 14f, 34f, 18f), new Color(0.88f, 0.52f, 0.24f, 1f));
+                // Rivet band
+                Box(tex, new Rect(pitchX + 8f, pitchY + 48f, 100f, 8f), new Color(0.36f, 0.16f, 0.06f, 1f));
+                Outline(tex, new Rect(pitchX + 8f, pitchY + 8f, 100f, 88f), hoverPitcher || _holdingPitcher ? new Color(1f, 0.90f, 0.50f, 1f) : new Color(0.45f, 0.22f, 0.10f, 0.9f), 2f);
+                GUI.Label(new Rect(pitchX + 8f, pitchY + 20f, 100f, 28f), _holdingPitcher ? "POURING!" : "HOLD\nPITCHER", centerBold);
+
+                GUI.matrix = prevMat;
+
+                // Level readout on right
+                Rect readBox = new Rect(bx + bw + 18f, by + 72f, 168f, 70f);
+                Box(tex, readBox, new Color(0.09f, 0.07f, 0.05f, 0.92f));
+                Outline(tex, readBox, new Color(0.90f, 0.62f, 0.24f, 0.80f), 1.5f);
+                string lvlText = _pour01 > 0.88f ? "OVERFILLED!" : (_pour01 >= 0.68f ? "GOLD LINE!" : "FILLING...");
+                GUI.Label(new Rect(readBox.x, readBox.y + 8f, readBox.width, 24f), lvlText, centerBold);
+                GUI.Label(new Rect(readBox.x, readBox.y + 36f, readBox.width, 22f), Mathf.RoundToInt(_pour01 * 100f) + "%  ·  90 PROOF", centerBold);
+
+                if (e != null)
+                {
+                    if (e.type == EventType.MouseDown && e.button == 0 && pitcherHit.Contains(mp))
+                    {
+                        _holdingPitcher = true;
+                        e.Use();
+                    }
+                    else if (e.type == EventType.MouseUp && e.button == 0 && _holdingPitcher)
+                    {
+                        _holdingPitcher = false;
+                        e.Use();
+                    }
+                }
             }
             else
             {
-                float corkY = area.y + 38f + _corkTaps * 11f;
-                Rect cork = new Rect(cx - 24f, corkY, 48f, 32f);
-                Box(tex, cork, new Color(0.76f, 0.54f, 0.30f, 1f));
-                if (GUI.Button(new Rect(cx - 140f, area.y + 338f, 280f, 44f), "HAMMER CORK IN! (" + _corkTaps + " / 3) [SPACE]", centerBold)
-                    || GUI.Button(cork, "", GUIStyle.none))
+                // Step 2: Drag Wooden Cork down into the bottle neck!
+                float corkTopY = neck.y - 76f;
+                float corkBotY = neck.y + 6f;
+                float corkY = Mathf.Lerp(corkTopY, corkBotY, _cork01);
+                Rect corkRect = new Rect(cx - 26f, corkY, 52f, 38f);
+                Rect corkHit = new Rect(corkRect.x - 16f, corkRect.y - 12f, corkRect.width + 32f, corkRect.height + 24f);
+
+                // Downward guide arrow
+                float pulse = 0.6f + 0.4f * Mathf.Sin(_animTime * 8f);
+                GUI.color = new Color(1f, 0.86f, 0.40f, pulse);
+                GUI.Label(new Rect(cx - 110f, corkTopY - 26f, 220f, 24f), "▼ DRAG CORK DOWN ▼", centerBold);
+                GUI.color = Color.white;
+
+                // Wooden cork with wood grain
+                HGrad(tex, corkRect, new Color(0.58f, 0.38f, 0.18f, 1f), new Color(0.84f, 0.62f, 0.34f, 1f), 6);
+                Box(tex, new Rect(corkRect.x + 8f, corkRect.y + 6f, 4f, corkRect.height - 12f), new Color(0.45f, 0.28f, 0.12f, 0.6f));
+                Box(tex, new Rect(corkRect.x + 28f, corkRect.y + 10f, 3f, corkRect.height - 16f), new Color(0.45f, 0.28f, 0.12f, 0.6f));
+                Outline(tex, corkRect, _draggingCork || corkHit.Contains(mp) ? Color.white : new Color(0.42f, 0.24f, 0.10f, 1f), 2f);
+                GUI.Label(corkRect, "CORK", centerBold);
+
+                if (e != null)
                 {
-                    TapCork();
+                    if (e.type == EventType.MouseDown && e.button == 0 && corkHit.Contains(mp))
+                    {
+                        _draggingCork = true;
+                        e.Use();
+                    }
+                    else if (_draggingCork && (e.type == EventType.MouseDrag || e.type == EventType.MouseMove))
+                    {
+                        _cork01 = Mathf.Clamp01((mp.y - corkTopY - 16f) / (corkBotY - corkTopY));
+                        if (_cork01 >= 0.94f)
+                        {
+                            SpawnBurst(cx, neck.y + 10f, 14, new Color(1f, 0.84f, 0.34f, 1f), 130f, 220f);
+                            Complete(_score01, _score01 >= 0.95f ? "PERFECT POUR & CORK" : "CLEAN BOTTLE");
+                        }
+                        e.Use();
+                    }
+                    else if (e.type == EventType.MouseUp && e.button == 0)
+                    {
+                        _draggingCork = false;
+                    }
                 }
             }
         }
 
         private void FinishBourbonPour()
         {
-            if (_pour01 >= 0.62f && _pour01 <= 0.84f) _score01 = 1.0f;
-            else if (_pour01 >= 0.48f && _pour01 <= 0.92f) _score01 = 0.78f;
-            else _score01 = 0.42f;
-            _holdingAction = false;
+            if (_pour01 >= 0.68f && _pour01 <= 0.86f) _score01 = 1.0f;
+            else if (_pour01 >= 0.54f && _pour01 <= 0.93f) _score01 = 0.80f;
+            else _score01 = 0.50f;
+            _holdingPitcher = false;
             _subStep = 1;
         }
 
-        private void TapCork()
-        {
-            _corkTaps++;
-            if (_corkTaps >= 3) Complete(_score01, _score01 >= 0.95f ? "PERFECT POUR & CORK" : "CLEAN BOTTLE");
-        }
-
-        // ------------------------------------------------------------------ 3. HERB: SNIP 6 SUGAR LEAVES OFF THE BUD
-
-        private void DrawHerb(Rect area, Texture2D tex, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
+        // ================================================================== 3. HERB
+        // Central emerald bud + 6 animated swaying yellow-green sugar leaves; click/swipe shears to drop leaves!
+        private void DrawHerb(Rect area, Texture2D tex, Texture2D circ, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
         {
             int snipped = 0;
             for (int i = 0; i < 6; i++) if (_leafSnipped[i]) snipped++;
 
-            GUI.Label(new Rect(area.x, area.y + 4f, area.width, 28f), "HEARTLAND GREEN · MANICURE & SNIP SUGAR LEAVES", title);
-            GUI.Label(new Rect(area.x, area.y + 34f, area.width, 22f),
-                "Click all 6 protruding yellow-green sugar leaves to snip them off the emerald bud! (" + snipped + " / 6)", body);
+            GUI.Label(new Rect(area.x, area.y + 2f, area.width, 28f), "HEARTLAND GREEN · TRIM SWAYING SUGAR LEAVES", title);
+            GUI.Label(new Rect(area.x, area.y + 30f, area.width, 22f),
+                "Click or swipe the Trimming Shears across all 6 swaying yellow-green sugar leaves! (" + snipped + " / 6)", body);
 
-            float cx = area.x + area.width * 0.5f;
-            float cy = area.y + 215f;
+            Rect stage = new Rect(area.x, area.y + 56f, area.width, area.height - 60f);
+            VGrad(tex, stage, new Color(0.05f, 0.11f, 0.06f, 1f), new Color(0.03f, 0.06f, 0.04f, 1f), 8);
+            Outline(tex, stage, new Color(0.34f, 0.90f, 0.44f, 0.45f), 2f);
 
-            // Central emerald cannabis bud (avoid clipping!)
-            Rect bud = new Rect(cx - 72f, cy - 84f, 144f, 168f);
-            Box(tex, bud, new Color(0.16f, 0.54f, 0.22f, 1f));
-            Box(tex, new Rect(cx - 52f, cy - 64f, 104f, 128f), new Color(0.24f, 0.68f, 0.28f, 1f));
-            Box(tex, new Rect(cx - 26f, cy - 34f, 52f, 68f), new Color(0.76f, 0.80f, 0.28f, 0.85f));
-            GUI.Label(bud, "PRIME\nBUD", centerBold);
+            // Subtle kief-screen mesh lines
+            for (float my = stage.y + 24f; my < stage.yMax - 12f; my += 22f)
+                Box(tex, new Rect(stage.x + 12f, my, stage.width - 24f, 1f), new Color(0.30f, 0.65f, 0.34f, 0.10f));
 
-            // 6 protruding sugar leaves around the bud
+            Event e = Event.current;
+            Vector2 mp = e != null ? e.mousePosition : Vector2.zero;
+            if (e != null)
+            {
+                if (e.type == EventType.MouseDown && e.button == 0 && stage.Contains(mp))
+                {
+                    _shearsSwiping = true;
+                    _shearsSnapAnim = 1f;
+                }
+                else if (e.type == EventType.MouseUp && e.button == 0)
+                {
+                    _shearsSwiping = false;
+                }
+            }
+
+            float cx = stage.x + stage.width * 0.5f;
+            float cy = stage.y + stage.height * 0.52f;
+
+            // Stem
+            Box(tex, new Rect(cx - 7f, cy + 72f, 14f, 52f), new Color(0.34f, 0.44f, 0.20f, 1f));
+
+            // 6 animated swaying yellow-green sugar leaves around edges
             Vector2[] offsets =
             {
-                new Vector2(-132f, -72f), new Vector2(74f, -72f),
-                new Vector2(-148f, -14f), new Vector2(90f, -14f),
-                new Vector2(-128f,  46f), new Vector2(70f,  46f)
+                new Vector2(-134f, -72f), new Vector2(68f, -72f),
+                new Vector2(-156f, -10f), new Vector2(90f, -10f),
+                new Vector2(-128f,  52f), new Vector2(64f,  52f)
             };
+
             for (int i = 0; i < 6; i++)
             {
-                if (_leafSnipped[i]) continue;
-                Rect lr = new Rect(cx + offsets[i].x, cy + offsets[i].y, 62f, 36f);
-                Box(tex, new Rect(lr.x - 2f, lr.y - 2f, lr.width + 4f, lr.height + 4f), new Color(1f, 0.86f, 0.34f, 0.9f));
-                Box(tex, lr, new Color(0.66f, 0.74f, 0.22f, 1f));
-                if (GUI.Button(lr, "SNIP", centerBold))
+                float sway = Mathf.Sin(_animTime * 2.8f + i * 1.15f) * 7f;
+                float lx = cx + offsets[i].x + (_leafSnipped[i] ? 0f : sway * 0.5f);
+                float ly = cy + offsets[i].y + (_leafSnipped[i] ? _leafFallY[i] : sway);
+                Rect lr = new Rect(lx, ly, 68f, 36f);
+
+                if (_leafSnipped[i])
+                {
+                    if (_leafFade[i] > 0.02f)
+                    {
+                        Color fCol = new Color(0.68f, 0.78f, 0.24f, _leafFade[i]);
+                        Box(tex, lr, fCol);
+                        Box(tex, new Rect(lr.x + 8f, lr.y + 15f, lr.width - 16f, 4f), new Color(0.45f, 0.55f, 0.14f, _leafFade[i]));
+                    }
+                    continue;
+                }
+
+                bool hovered = lr.Contains(mp);
+                Color leafFill = hovered ? new Color(0.84f, 0.94f, 0.30f, 1f) : new Color(0.66f, 0.76f, 0.22f, 1f);
+                Box(tex, new Rect(lr.x - 2f, lr.y - 2f, lr.width + 4f, lr.height + 4f), hovered ? Color.white : new Color(0.95f, 0.88f, 0.36f, 0.85f));
+                Box(tex, lr, leafFill);
+                // Leaf central vein
+                Box(tex, new Rect(lr.x + 8f, lr.y + 16f, lr.width - 16f, 3f), new Color(0.44f, 0.54f, 0.14f, 0.90f));
+                GUI.Label(lr, "SNIP", centerBold);
+
+                if (_shearsSwiping && hovered)
                 {
                     _leafSnipped[i] = true;
+                    _leafFallVy[i] = -55f;
+                    _shearsSnapAnim = 1f;
+                    SpawnBurst(lr.x + lr.width * 0.5f, lr.y + lr.height * 0.5f, 10, new Color(0.55f, 0.88f, 0.28f, 1f), 115f, 260f);
+
                     int done = 0;
                     for (int k = 0; k < 6; k++) if (_leafSnipped[k]) done++;
-                    if (done >= 6) Complete(Mathf.Clamp01(1f - _mistakes * 0.15f), "CLEAN MANICURE");
+                    if (done >= 6) Complete(1.0f, "CLEAN MANICURE");
                 }
+            }
+
+            // Detailed Central Emerald Bud (layered organic cola lobes, pistils, frosty trichomes)
+            Color deep = new Color(0.11f, 0.44f, 0.16f, 1f);
+            Color mid = new Color(0.20f, 0.64f, 0.25f, 1f);
+            Color bright = new Color(0.42f, 0.88f, 0.38f, 1f);
+            Circle(circ, cx, cy + 32f, 52f, deep);
+            Circle(circ, cx - 36f, cy + 12f, 38f, mid);
+            Circle(circ, cx + 36f, cy + 12f, 38f, mid);
+            Circle(circ, cx, cy - 8f, 48f, mid);
+            Circle(circ, cx - 24f, cy - 36f, 32f, bright);
+            Circle(circ, cx + 24f, cy - 36f, 32f, bright);
+            Circle(circ, cx, cy - 58f, 26f, bright);
+
+            // Orange pistils & frosty trichome glints
+            Color pistil = new Color(0.96f, 0.54f, 0.16f, 0.95f);
+            Box(tex, new Rect(cx - 28f, cy - 22f, 14f, 3f), pistil);
+            Box(tex, new Rect(cx + 14f, cy + 6f, 14f, 3f), pistil);
+            Box(tex, new Rect(cx - 8f, cy - 50f, 12f, 3f), pistil);
+            Box(tex, new Rect(cx - 22f, cy + 28f, 13f, 3f), pistil);
+            for (int g = 0; g < 6; g++)
+            {
+                float gx = cx + Mathf.Sin(g * 1.9f) * 32f;
+                float gy = cy - 10f + Mathf.Cos(g * 2.3f) * 38f;
+                float ga = 0.55f + 0.45f * Mathf.Sin(_animTime * 6f + g);
+                Circle(circ, gx, gy, 3f, new Color(0.95f, 1f, 0.95f, ga));
+            }
+            GUI.Label(new Rect(cx - 50f, cy - 18f, 100f, 36f), "PRIME\nBUD", centerBold);
+
+            // Animated Trimming Shears following the mouse inside the tray
+            if (stage.Contains(mp))
+            {
+                float openAngle = Mathf.Lerp(20f, 3f, _shearsSnapAnim);
+                Matrix4x4 prevMat = GUI.matrix;
+                GUIUtility.RotateAroundPivot(-openAngle, mp);
+                Box(tex, new Rect(mp.x - 2f, mp.y - 28f, 5f, 32f), new Color(0.88f, 0.94f, 0.98f, 0.96f));
+                GUI.matrix = prevMat;
+                GUIUtility.RotateAroundPivot(openAngle, mp);
+                Box(tex, new Rect(mp.x - 2f, mp.y - 28f, 5f, 32f), new Color(0.76f, 0.84f, 0.90f, 0.96f));
+                GUI.matrix = prevMat;
+                Circle(circ, mp.x - 9f, mp.y + 12f, 7f, new Color(0.24f, 0.76f, 0.36f, 0.95f));
+                Circle(circ, mp.x + 9f, mp.y + 12f, 7f, new Color(0.24f, 0.76f, 0.36f, 0.95f));
+                Circle(circ, mp.x, mp.y, 4f, Color.white);
             }
         }
 
-        // ------------------------------------------------------------------ 4. PODS: SYRINGE INJECT & SNAP CAP
-
-        private void DrawPods(Rect area, Texture2D tex, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
+        // ================================================================== 4. PODS
+        // Drag glass syringe plunger downward to coil line -> drag black mouthpiece cap down until it snaps
+        private void DrawPods(Rect area, Texture2D tex, Texture2D circ, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
         {
-            GUI.Label(new Rect(area.x, area.y + 4f, area.width, 28f), "VAPE PODS · SYRINGE FILL & SNAP MOUTHPIECE", title);
+            GUI.Label(new Rect(area.x, area.y + 2f, area.width, 28f), "VAPE PODS · SYRINGE PLUNGER & SNAP MOUTHPIECE", title);
             string instr = _subStep == 0
-                ? "Step 1: Hold [SPACE] or press the Syringe Plunger to inject e-liquid to the coil line!"
-                : "Step 2: Click the Black Mouthpiece Cap to snap it shut onto the filled pod!";
-            GUI.Label(new Rect(area.x, area.y + 34f, area.width, 22f), instr, body);
+                ? "Step 1: Drag the Glass Syringe Plunger downward to inject e-liquid to the green coil line!"
+                : "Step 2: Drag the Black Mouthpiece Cap down onto the filled pod until it snaps shut!";
+            GUI.Label(new Rect(area.x, area.y + 30f, area.width, 22f), instr, body);
 
-            float cx = area.x + area.width * 0.5f;
-            Rect tank = new Rect(cx - 56f, area.y + 135f, 112f, 180f);
-            Box(tex, new Rect(tank.x - 4f, tank.y - 4f, tank.width + 8f, tank.height + 8f), new Color(0.75f, 0.82f, 0.88f, 0.9f));
-            Box(tex, tank, new Color(0.08f, 0.10f, 0.14f, 0.98f));
+            Rect stage = new Rect(area.x, area.y + 56f, area.width, area.height - 60f);
+            VGrad(tex, stage, new Color(0.05f, 0.06f, 0.12f, 1f), new Color(0.08f, 0.04f, 0.10f, 1f), 8);
+            Outline(tex, stage, new Color(0.22f, 0.92f, 0.98f, 0.45f), 2f);
 
-            // Green fill zone + center coil chimney
-            Box(tex, new Rect(tank.x, tank.y + tank.height * 0.16f, tank.width, tank.height * 0.22f), new Color(0.24f, 0.82f, 0.48f, 0.38f));
-            float jh = tank.height * Mathf.Clamp01(_podFill01);
-            Box(tex, new Rect(tank.x + 3f, tank.y + tank.height - jh, tank.width - 6f, jh), new Color(0.20f, 0.86f, 0.98f, 0.90f));
-            Box(tex, new Rect(cx - 10f, tank.y + 10f, 20f, tank.height - 14f), new Color(0.72f, 0.76f, 0.82f, 0.95f));
+            Event e = Event.current;
+            Vector2 mp = e != null ? e.mousePosition : Vector2.zero;
+            float cx = stage.x + stage.width * 0.46f;
+
+            // Clear Vape Pod Chamber (bottom)
+            float podW = 140f;
+            float podH = 186f;
+            float podX = cx - podW * 0.5f;
+            float podY = stage.yMax - podH - 18f;
+            Rect chamber = new Rect(podX + 8f, podY + 8f, podW - 16f, podH - 30f);
+
+            Box(tex, new Rect(podX, podY, podW, podH - 18f), new Color(0.72f, 0.88f, 1f, 0.12f));
+
+            // Glowing Cyan/Magenta E-Liquid rising in pod chamber
+            float juiceH = chamber.height * Mathf.Clamp01(_plunger01);
+            if (juiceH > 1f)
+            {
+                Rect jRect = new Rect(chamber.x, chamber.yMax - juiceH, chamber.width, juiceH);
+                Color topC = _plunger01 > 0.86f ? new Color(1f, 0.24f, 0.34f, 0.94f) : new Color(0.16f, 0.94f, 0.98f, 0.92f);
+                Color botC = _plunger01 > 0.86f ? new Color(0.64f, 0.10f, 0.22f, 0.96f) : new Color(0.90f, 0.22f, 0.84f, 0.94f);
+                VGrad(tex, jRect, topC, botC, 10);
+
+                for (int b = 0; b < 5; b++)
+                {
+                    float bx = chamber.x + 14f + (b % 2 == 0 ? 10f : chamber.width - 36f) + Mathf.Sin(_animTime * 4f + b) * 4f;
+                    float by = jRect.yMax - ((_animTime * 40f + b * 22f) % Mathf.Max(12f, juiceH));
+                    Circle(circ, bx, by, 3.2f, new Color(0.88f, 1f, 1f, 0.70f));
+                }
+            }
+
+            // Central Atomizer Chimney & Cotton Coil
+            Box(tex, new Rect(cx - 11f, chamber.y, 22f, chamber.height), new Color(0.46f, 0.52f, 0.60f, 0.88f));
+            Box(tex, new Rect(cx - 7f, chamber.yMax - 48f, 14f, 34f), new Color(0.92f, 0.90f, 0.86f, 0.92f));
+            Box(tex, new Rect(cx - 14f, chamber.yMax - 52f, 28f, 6f), new Color(0.76f, 0.82f, 0.90f, 0.95f));
+
+            // Green Coil Target Band (0.64..0.84)
+            float zBot = chamber.yMax - chamber.height * 0.64f;
+            float zTop = chamber.yMax - chamber.height * 0.84f;
+            Rect zRect = new Rect(podX - 8f, zTop, podW + 16f, zBot - zTop);
+            Box(tex, zRect, new Color(0.20f, 0.86f, 0.48f, 0.25f));
+            Outline(tex, zRect, new Color(0.32f, 1f, 0.56f, 0.96f), 2f);
+
+            // Acrylic outer frame + gold base contacts
+            Outline(tex, new Rect(podX, podY, podW, podH - 18f), new Color(0.72f, 0.90f, 1f, 0.78f), 2.5f);
+            Box(tex, new Rect(podX + 4f, podY + podH - 18f, podW - 8f, 18f), new Color(0.14f, 0.15f, 0.19f, 1f));
+            Circle(circ, cx - 26f, podY + podH - 9f, 5f, new Color(0.95f, 0.78f, 0.26f, 1f));
+            Circle(circ, cx + 26f, podY + podH - 9f, 5f, new Color(0.95f, 0.78f, 0.26f, 1f));
+
+            // Right readout panel
+            float rx = podX + podW + 30f;
+            GUI.Label(new Rect(rx, zTop - 2f, 200f, 22f), "◄ COIL TARGET LINE", small);
+            Rect rBox = new Rect(rx, podY + 64f, 190f, 70f);
+            Box(tex, rBox, new Color(0.08f, 0.09f, 0.14f, 0.94f));
+            Outline(tex, rBox, new Color(0.22f, 0.90f, 0.98f, 0.80f), 1.5f);
+            GUI.Label(new Rect(rBox.x, rBox.y + 8f, rBox.width, 24f),
+                (_plunger01 * 2.0f).ToString("0.00", CultureInfo.InvariantCulture) + " / 2.00 mL", centerBold);
+            string podSt = _plunger01 > 0.86f ? "FLOODED!" : (_plunger01 >= 0.64f ? "COIL LINE!" : "0.8Ω MESH COIL");
+            GUI.Label(new Rect(rBox.x, rBox.y + 36f, rBox.width, 22f), podSt, centerBold);
 
             if (_subStep == 0)
             {
-                Rect plunger = new Rect(cx - 135f, area.y + 332f, 270f, 44f);
-                Box(tex, plunger, new Color(0.20f, 0.76f, 0.94f, 0.95f));
-                if (GUI.RepeatButton(plunger, "HOLD SYRINGE / [SPACE] TO INJECT (" + Mathf.RoundToInt(_podFill01 * 100f) + "%)", centerBold))
-                    _holdingAction = true;
+                // Glass Syringe above pod with draggable Plunger
+                float syrW = 54f;
+                float syrH = 92f;
+                float syrX = cx - syrW * 0.5f;
+                float syrY = podY - syrH - 28f;
+                float remain = Mathf.Clamp01(1f - _plunger01);
+
+                // Barrel & remaining liquid
+                Box(tex, new Rect(syrX, syrY, syrW, syrH), new Color(0.80f, 0.92f, 1f, 0.18f));
+                float syrLiqH = (syrH - 8f) * remain;
+                VGrad(tex, new Rect(syrX + 4f, syrY + syrH - 4f - syrLiqH, syrW - 8f, syrLiqH),
+                    new Color(0.16f, 0.94f, 0.98f, 0.90f), new Color(0.90f, 0.24f, 0.84f, 0.90f), 6);
+                Outline(tex, new Rect(syrX, syrY, syrW, syrH), new Color(0.78f, 0.90f, 1f, 0.78f), 2f);
+                // Needle
+                Box(tex, new Rect(cx - 2f, syrY + syrH, 4f, 32f), new Color(0.86f, 0.92f, 0.96f, 0.95f));
+                if (_draggingPlunger)
+                {
+                    Box(tex, new Rect(cx - 2.5f, syrY + syrH + 26f, 5f, Mathf.Max(6f, chamber.yMax - juiceH - (syrY + syrH + 26f))),
+                        new Color(0.24f, 0.96f, 1f, 0.95f));
+                }
+
+                // Plunger handle (drag downward!)
+                float handleTop = syrY - 34f;
+                float handleBot = syrY + syrH - 28f;
+                float handleY = Mathf.Lerp(handleTop, handleBot, _plunger01);
+                // Plunger rubber stopper + rod
+                float stopperY = syrY + 4f + _plunger01 * (syrH - 14f);
+                Box(tex, new Rect(cx - 5f, handleY + 12f, 10f, Mathf.Max(4f, stopperY - (handleY + 12f))), new Color(0.78f, 0.84f, 0.90f, 0.92f));
+                Box(tex, new Rect(syrX + 5f, stopperY, syrW - 10f, 8f), new Color(0.18f, 0.20f, 0.24f, 1f));
+
+                Rect handleRect = new Rect(cx - 34f, handleY, 68f, 18f);
+                Rect handleHit = new Rect(handleRect.x - 18f, handleRect.y - 16f, handleRect.width + 36f, handleRect.height + 34f);
+                Box(tex, handleRect, _draggingPlunger || handleHit.Contains(mp) ? new Color(0.32f, 0.96f, 1f, 1f) : new Color(0.76f, 0.84f, 0.92f, 1f));
+                Outline(tex, handleRect, Color.white, 1.5f);
+
+                GUI.Label(new Rect(cx + 46f, handleY - 2f, 190f, 24f), "◄ DRAG PLUNGER DOWN", small);
+
+                if (e != null)
+                {
+                    if (e.type == EventType.MouseDown && e.button == 0 && handleHit.Contains(mp))
+                    {
+                        _draggingPlunger = true;
+                        e.Use();
+                    }
+                    else if (_draggingPlunger && (e.type == EventType.MouseDrag || e.type == EventType.MouseMove))
+                    {
+                        float nextP = Mathf.Clamp01((mp.y - handleTop) / (handleBot - handleTop));
+                        if (nextP > _plunger01)
+                        {
+                            _plunger01 = nextP;
+                            _plungerMoved = true;
+                        }
+                        if (_plunger01 >= 0.99f) FinishPodInject();
+                        e.Use();
+                    }
+                    else if (e.type == EventType.MouseUp && e.button == 0 && _draggingPlunger)
+                    {
+                        _draggingPlunger = false;
+                        if (_plungerMoved && _plunger01 >= 0.25f) FinishPodInject();
+                        e.Use();
+                    }
+                }
             }
             else
             {
-                Rect cap = new Rect(cx - 60f, area.y + 72f, 120f, 44f);
-                Box(tex, cap, new Color(0.14f, 0.14f, 0.18f, 1f));
-                if (GUI.Button(cap, "SNAP CAP", centerBold)
-                    || GUI.Button(new Rect(cx - 135f, area.y + 332f, 270f, 44f), "CLICK TO SNAP MOUTHPIECE!", centerBold))
+                // Step 2: Drag Black Mouthpiece Cap downward onto the pod until it snaps!
+                float capTopY = podY - 96f;
+                float capBotY = podY - 28f;
+                float capY = Mathf.Lerp(capTopY, capBotY, _cap01);
+                Rect capRect = new Rect(podX - 2f, capY, podW + 4f, 34f);
+                Rect capHit = new Rect(capRect.x - 16f, capRect.y - 14f, capRect.width + 32f, capRect.height + 28f);
+
+                float pulse = 0.6f + 0.4f * Mathf.Sin(_animTime * 9f);
+                GUI.color = new Color(0.32f, 0.96f, 1f, pulse);
+                GUI.Label(new Rect(cx - 120f, capTopY - 26f, 240f, 24f), "▼ DRAG CAP DOWN TO SNAP ▼", centerBold);
+                GUI.color = Color.white;
+
+                VGrad(tex, capRect, new Color(0.22f, 0.24f, 0.28f, 1f), new Color(0.08f, 0.09f, 0.12f, 1f), 6);
+                // Ergonomic mouthpiece lip
+                Box(tex, new Rect(cx - 34f, capRect.y - 12f, 68f, 14f), new Color(0.14f, 0.15f, 0.19f, 1f));
+                Outline(tex, capRect, _draggingCap || capHit.Contains(mp) ? new Color(0.32f, 0.96f, 1f, 1f) : new Color(0.45f, 0.50f, 0.58f, 0.9f), 2f);
+                GUI.Label(capRect, "MOUTHPIECE CAP", centerBold);
+
+                if (e != null)
                 {
-                    Complete(_score01, _score01 >= 0.95f ? "PERFECT POD FILL" : "FILLED POD");
+                    if (e.type == EventType.MouseDown && e.button == 0 && capHit.Contains(mp))
+                    {
+                        _draggingCap = true;
+                        e.Use();
+                    }
+                    else if (_draggingCap && (e.type == EventType.MouseDrag || e.type == EventType.MouseMove))
+                    {
+                        _cap01 = Mathf.Clamp01((mp.y - capTopY - 14f) / (capBotY - capTopY));
+                        if (_cap01 >= 0.94f)
+                        {
+                            SpawnBurst(cx, podY, 14, new Color(0.28f, 0.96f, 1f, 1f), 140f, 220f);
+                            Complete(_score01, _score01 >= 0.95f ? "PERFECT POD FILL" : "FILLED POD");
+                        }
+                        e.Use();
+                    }
+                    else if (e.type == EventType.MouseUp && e.button == 0)
+                    {
+                        _draggingCap = false;
+                    }
                 }
             }
         }
 
         private void FinishPodInject()
         {
-            if (_podFill01 >= 0.62f && _podFill01 <= 0.84f) _score01 = 1.0f;
-            else if (_podFill01 >= 0.48f && _podFill01 <= 0.92f) _score01 = 0.78f;
-            else _score01 = 0.45f;
-            _holdingAction = false;
+            if (_plunger01 >= 0.64f && _plunger01 <= 0.84f) _score01 = 1.0f;
+            else if (_plunger01 >= 0.50f && _plunger01 <= 0.92f) _score01 = 0.80f;
+            else _score01 = 0.50f;
+            _draggingPlunger = false;
             _subStep = 1;
         }
 
-        // ------------------------------------------------------------------ 5. PARTS: UNBOLT 4 RUSTED LUG NUTS
-
-        private void DrawParts(Rect area, Texture2D tex, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
+        // ================================================================== 5. PARTS
+        // Steel turbo hub held by 4 rusted hex bolts — click & hold wrench on each bolt to rotate/unscrew with sparks!
+        private void DrawParts(Rect area, Texture2D tex, Texture2D circ, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
         {
             int doneBolts = 0;
-            for (int i = 0; i < 4; i++) if (_boltClicks[i] >= 3) doneBolts++;
+            for (int i = 0; i < 4; i++) if (_boltPopped[i]) doneBolts++;
 
-            GUI.Label(new Rect(area.x, area.y + 4f, area.width, 28f), "CHOP SHOP · UNBOLT 4 RUSTED LUG NUTS", title);
-            GUI.Label(new Rect(area.x, area.y + 34f, area.width, 22f),
-                "Click each rusted bolt 3 times to wrench it loose and strip the engine part! (" + doneBolts + " / 4 Bolts)", body);
+            GUI.Label(new Rect(area.x, area.y + 2f, area.width, 28f), "CHOP SHOP · WRENCH 4 RUSTED HEX BOLTS", title);
+            GUI.Label(new Rect(area.x, area.y + 30f, area.width, 22f),
+                "Click & HOLD the Wrench on each rusted hex bolt to rotate & unscrew it off the turbo hub! (" + doneBolts + " / 4 Bolts)", body);
 
-            float cx = area.x + area.width * 0.5f;
-            float cy = area.y + 215f;
-            Rect hub = new Rect(cx - 140f, cy - 115f, 280f, 230f);
-            Box(tex, hub, new Color(0.28f, 0.30f, 0.34f, 1f));
-            Box(tex, new Rect(cx - 56f, cy - 56f, 112f, 112f), new Color(0.16f, 0.17f, 0.20f, 1f));
-            GUI.Label(hub, "TURBO HUB", centerBold);
+            Rect stage = new Rect(area.x, area.y + 56f, area.width, area.height - 60f);
+            VGrad(tex, stage, new Color(0.09f, 0.08f, 0.07f, 1f), new Color(0.05f, 0.04f, 0.04f, 1f), 8);
+            Outline(tex, stage, new Color(0.98f, 0.58f, 0.22f, 0.45f), 2f);
 
-            Vector2[] bpos =
+            Event e = Event.current;
+            Vector2 mp = e != null ? e.mousePosition : Vector2.zero;
+
+            float cx = stage.x + stage.width * 0.5f;
+            float cy = stage.y + stage.height * 0.52f;
+
+            // Steel Turbo Hub Housing
+            Rect hub = new Rect(cx - 175f, cy - 130f, 350f, 260f);
+            VGrad(tex, hub, new Color(0.34f, 0.36f, 0.40f, 1f), new Color(0.20f, 0.22f, 0.25f, 1f), 10);
+            Outline(tex, hub, new Color(0.56f, 0.60f, 0.66f, 0.90f), 3f);
+
+            // Central Compressor Turbine Impeller
+            Circle(circ, cx, cy, 76f, new Color(0.14f, 0.15f, 0.18f, 1f));
+            Circle(circ, cx, cy, 62f, new Color(0.26f, 0.28f, 0.32f, 1f));
+            Matrix4x4 prevMat = GUI.matrix;
+            GUIUtility.RotateAroundPivot(_animTime * (doneBolts * 35f + 18f), new Vector2(cx, cy));
+            for (int b = 0; b < 6; b++)
             {
-                new Vector2(-106f, -84f), new Vector2(46f, -84f),
-                new Vector2(-106f,  26f), new Vector2(46f,  26f)
+                GUIUtility.RotateAroundPivot(60f, new Vector2(cx, cy));
+                Box(tex, new Rect(cx - 5f, cy - 54f, 10f, 44f), new Color(0.68f, 0.72f, 0.78f, 0.90f));
+            }
+            GUI.matrix = prevMat;
+            Circle(circ, cx, cy, 18f, new Color(0.42f, 0.46f, 0.52f, 1f));
+            GUI.Label(new Rect(cx - 60f, cy + 84f, 120f, 22f), "TURBO HUB", centerBold);
+
+            // 4 Rusted Hex Bolts at corners
+            Vector2[] bOffsets =
+            {
+                new Vector2(-128f, -86f), new Vector2(128f, -86f),
+                new Vector2(-128f,  86f), new Vector2(128f,  86f)
             };
+
             for (int i = 0; i < 4; i++)
             {
-                if (_boltClicks[i] >= 3) continue;
-                Rect br = new Rect(cx + bpos[i].x, cy + bpos[i].y, 64f, 60f);
-                Color rust = Color.Lerp(new Color(0.54f, 0.26f, 0.14f, 1f), new Color(1f, 0.68f, 0.20f, 1f), _boltClicks[i] / 2f);
-                Box(tex, br, rust);
-                if (GUI.Button(br, "BOLT\n" + _boltClicks[i] + "/3", centerBold))
+                float bx = cx + bOffsets[i].x;
+                float by = cy + bOffsets[i].y;
+
+                // Empty threaded bolt hole underneath
+                Circle(circ, bx, by, 18f, new Color(0.08f, 0.08f, 0.10f, 1f));
+
+                if (_boltPopped[i])
                 {
-                    _boltClicks[i]++;
-                    int total = 0;
-                    for (int k = 0; k < 4; k++) if (_boltClicks[k] >= 3) total++;
-                    if (total >= 4) Complete(1.0f, "CLEAN STRIP");
+                    // Flying popped bolt
+                    float px = bx + _boltPopX[i];
+                    float py = by + _boltPopY[i];
+                    if (stage.Contains(new Vector2(px, py)))
+                    {
+                        Circle(circ, px, py, 16f, new Color(0.76f, 0.48f, 0.24f, 0.85f));
+                        Circle(circ, px, py, 7f, new Color(0.28f, 0.24f, 0.20f, 0.85f));
+                    }
+                    continue;
+                }
+
+                float prog = _boltProgress[i];
+                Rect hit = new Rect(bx - 36f, by - 36f, 72f, 72f);
+                bool hovered = hit.Contains(mp);
+                bool active = _activeBolt == i;
+
+                // Spawn flying orange sparks while wrenching
+                if (active && _boltSparkTimer <= 0f)
+                {
+                    _boltSparkTimer = 0.045f;
+                    SpawnBurst(bx, by, 3, new Color(1f, 0.64f, 0.16f, 1f), 145f, 260f);
+                }
+
+                // Rotating rusted hex bolt graphic
+                float angle = prog * 540f;
+                float backingOut = prog * 6f;
+                Color rustCol = Color.Lerp(new Color(0.56f, 0.26f, 0.12f, 1f), new Color(1f, 0.72f, 0.24f, 1f), prog);
+                Matrix4x4 bm = GUI.matrix;
+                GUIUtility.RotateAroundPivot(angle, new Vector2(bx, by - backingOut));
+                Box(tex, new Rect(bx - 20f, by - backingOut - 20f, 40f, 40f), rustCol);
+                GUIUtility.RotateAroundPivot(45f, new Vector2(bx, by - backingOut));
+                Box(tex, new Rect(bx - 20f, by - backingOut - 20f, 40f, 40f), rustCol);
+                GUI.matrix = bm;
+                Circle(circ, bx, by - backingOut, 9f, new Color(0.18f, 0.14f, 0.12f, 1f));
+
+                // Progress bar under bolt
+                Box(tex, new Rect(bx - 28f, by + 26f, 56f, 7f), new Color(0.12f, 0.12f, 0.14f, 1f));
+                Box(tex, new Rect(bx - 28f, by + 26f, 56f * prog, 7f), new Color(1f, 0.68f, 0.20f, 1f));
+
+                // Steel Wrench gripping bolt when hovered or actively unscrewing
+                if (hovered || active)
+                {
+                    Matrix4x4 wm = GUI.matrix;
+                    float wAng = active ? (angle * 0.45f) : (i % 2 == 0 ? -35f : 215f);
+                    GUIUtility.RotateAroundPivot(wAng, new Vector2(bx, by));
+                    Box(tex, new Rect(bx + 12f, by - 7f, 66f, 14f), new Color(0.80f, 0.84f, 0.90f, 0.96f));
+                    Circle(circ, bx + 78f, by, 10f, new Color(0.76f, 0.80f, 0.86f, 0.96f));
+                    Outline(tex, new Rect(bx - 22f, by - 16f, 36f, 32f), new Color(0.88f, 0.92f, 0.96f, 0.96f), 4f);
+                    GUI.matrix = wm;
+                }
+
+                if (e != null && e.type == EventType.MouseDown && e.button == 0 && hit.Contains(mp))
+                {
+                    _activeBolt = i;
+                    e.Use();
+                }
+                else if (e != null && e.type == EventType.MouseUp && e.button == 0 && _activeBolt == i)
+                {
+                    _activeBolt = -1;
+                    e.Use();
                 }
             }
         }
 
-        // ------------------------------------------------------------------ 6. CAPS: MIST TRAY & PLUCK 5 GLOWING CAPS
-
-        private void DrawCaps(Rect area, Texture2D tex, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
+        // ================================================================== 6. CAPS
+        // Drag mist spray bottle across substrate tray (0->100% humidity, 5 glowing mushrooms sprout) -> click/drag each cap into curing jar
+        private void DrawCaps(Rect area, Texture2D tex, Texture2D circ, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
         {
-            int plucked = 0;
-            for (int i = 0; i < 5; i++) if (_capPlucked[i]) plucked++;
+            int jarred = 0;
+            for (int i = 0; i < 5; i++) if (_capJarred[i]) jarred++;
 
-            GUI.Label(new Rect(area.x, area.y + 4f, area.width, 28f), "SHROOM CAPS · MIST SUBSTRATE & PLUCK GLOWING CAPS", title);
+            GUI.Label(new Rect(area.x, area.y + 2f, area.width, 28f), "SHROOM CAPS · MIST SUBSTRATE & HARVEST TO CURING JAR", title);
             string instr = _subStep == 0
-                ? "Step 1: Click MIST TRAY (or [SPACE]) 4 times to reach 100% humidity & fruit the caps! (" + (_mistClicks * 25) + "%)"
-                : "Step 2: Click all 5 glowing cyan/violet mushrooms to pluck them into the jar! (" + plucked + " / 5)";
-            GUI.Label(new Rect(area.x, area.y + 34f, area.width, 22f), instr, body);
+                ? "Step 1: Drag the Mist Spray Bottle across the substrate tray to raise humidity to 100%! (" + Mathf.RoundToInt(_humidity01 * 100f) + "%)"
+                : "Step 2: Drag (or click) all 5 glowing mushroom caps into the glass Curing Jar! (" + jarred + " / 5)";
+            GUI.Label(new Rect(area.x, area.y + 30f, area.width, 22f), instr, body);
 
-            Rect tray = new Rect(area.x + 50f, area.y + 160f, area.width - 100f, 130f);
-            Box(tex, tray, new Color(0.14f, 0.11f, 0.10f, 1f));
+            Rect stage = new Rect(area.x, area.y + 56f, area.width, area.height - 60f);
+            VGrad(tex, stage, new Color(0.05f, 0.04f, 0.12f, 1f), new Color(0.03f, 0.06f, 0.09f, 1f), 8);
+            Outline(tex, stage, new Color(0.58f, 0.44f, 1f, 0.45f), 2f);
 
+            Event e = Event.current;
+            Vector2 mp = e != null ? e.mousePosition : Vector2.zero;
+
+            // Substrate tray on bottom-left
+            Rect tray = new Rect(stage.x + 36f, stage.yMax - 96f, stage.width - 250f, 76f);
+            VGrad(tex, tray, new Color(0.18f, 0.12f, 0.10f, 1f), new Color(0.10f, 0.07f, 0.06f, 1f), 6);
+            Outline(tex, tray, new Color(0.45f, 0.36f, 0.65f, 0.80f), 2f);
+            // Mycelium flecks
+            for (int m = 0; m < 12; m++)
+                Circle(circ, tray.x + 22f + m * ((tray.width - 44f) / 11f), tray.y + 22f + (m % 3) * 14f, 3.5f, new Color(0.84f, 0.90f, 1f, 0.28f));
+
+            // Humidity bar along bottom of tray
+            Box(tex, new Rect(tray.x + 10f, tray.yMax - 16f, tray.width - 20f, 10f), new Color(0.08f, 0.08f, 0.12f, 1f));
+            Box(tex, new Rect(tray.x + 10f, tray.yMax - 16f, (tray.width - 20f) * _humidity01, 10f), new Color(0.24f, 0.92f, 1f, 0.92f));
+
+            // Curing Jar on right side
+            Rect jar = new Rect(stage.xMax - 186f, stage.y + 104f, 152f, 224f);
+            Rect jarDrop = new Rect(jar.x - 24f, jar.y - 28f, jar.width + 48f, jar.height + 40f);
+            bool hoverJar = _draggingCapIdx >= 0 && jarDrop.Contains(mp);
+
+            Box(tex, new Rect(jar.x + 20f, jar.y - 18f, jar.width - 40f, 20f), new Color(0.80f, 0.64f, 0.26f, 1f)); // Brass lid ring
+            Box(tex, jar, new Color(0.75f, 0.88f, 1f, 0.14f));
+            Outline(tex, jar, hoverJar ? new Color(0.36f, 1f, 0.58f, 1f) : new Color(0.70f, 0.86f, 1f, 0.72f), hoverJar ? 3f : 2f);
+            // Jarred glowing caps stacked inside
+            for (int j = 0; j < jarred; j++)
+            {
+                float jx = jar.x + 38f + (j % 2) * 52f;
+                float jy = jar.yMax - 28f - (j / 2) * 34f;
+                Color cCol = j % 2 == 0 ? new Color(0.24f, 0.94f, 0.98f, 1f) : new Color(0.72f, 0.36f, 1f, 1f);
+                Circle(circ, jx, jy, 18f, cCol);
+                Circle(circ, jx - 5f, jy - 5f, 4f, Color.white);
+            }
+            GUI.Label(new Rect(jar.x, jar.yMax - 28f, jar.width, 24f), "JAR: " + jarred + " / 5", centerBold);
+            GUI.Label(new Rect(jar.x, jar.y - 42f, jar.width, 22f), hoverJar ? "▼ DROP CAP ▼" : "CURING JAR", centerBold);
+
+            // 5 Glowing Cyan/Violet Mushrooms sprouting upward as humidity rises!
+            float spacing = (tray.width - 60f) / 5f;
+            for (int i = 0; i < 5; i++)
+            {
+                if (_capJarred[i] || _draggingCapIdx == i) continue;
+                float grow01 = Mathf.Clamp01((_humidity01 - (0.12f + i * 0.10f)) / 0.45f);
+                if (grow01 <= 0.02f) continue;
+
+                float mx = tray.x + 30f + i * spacing + spacing * 0.5f;
+                float stemH = Mathf.Lerp(10f, 78f + (i % 2) * 20f, grow01);
+                float capR = Mathf.Lerp(8f, 28f, grow01);
+                Color capCol = i % 2 == 0 ? new Color(0.22f, 0.94f, 0.98f, 1f) : new Color(0.72f, 0.36f, 1f, 1f);
+
+                DrawGlowingMushroom(tex, circ, mx, tray.y + 6f, stemH, capR, capCol, _subStep == 1);
+
+                if (_subStep == 1)
+                {
+                    Rect capHit = new Rect(mx - capR - 8f, tray.y + 6f - stemH - capR - 8f, (capR + 8f) * 2f, (capR + 8f) * 2f);
+                    if (e != null && e.type == EventType.MouseDown && e.button == 0 && capHit.Contains(mp))
+                    {
+                        _draggingCapIdx = i;
+                        e.Use();
+                    }
+                }
+            }
+
+            // Actively dragged mushroom cap
+            if (_draggingCapIdx >= 0)
+            {
+                Color cCol = _draggingCapIdx % 2 == 0 ? new Color(0.22f, 0.94f, 0.98f, 1f) : new Color(0.72f, 0.36f, 1f, 1f);
+                Circle(circ, mp.x, mp.y, 34f, new Color(cCol.r, cCol.g, cCol.b, 0.25f));
+                Circle(circ, mp.x, mp.y, 24f, cCol);
+                Circle(circ, mp.x - 7f, mp.y - 6f, 5f, Color.white);
+
+                if (e != null && e.type == EventType.MouseUp && e.button == 0)
+                {
+                    // Drop in jar OR quick-click plucks into jar cleanly
+                    _capJarred[_draggingCapIdx] = true;
+                    SpawnBurst(jar.x + jar.width * 0.5f, jar.y + 40f, 10, cCol, 100f, 180f);
+                    _draggingCapIdx = -1;
+                    int nowJarred = 0;
+                    for (int k = 0; k < 5; k++) if (_capJarred[k]) nowJarred++;
+                    if (nowJarred >= 5) Complete(1.0f, "PRIME FLUSH");
+                    e.Use();
+                }
+            }
+
+            // Step 1: Draggable Mist Spray Bottle across the top of the tray
             if (_subStep == 0)
             {
-                Box(tex, new Rect(tray.x, tray.y, tray.width * (_mistClicks / 4f), 14f), new Color(0.28f, 0.88f, 0.96f, 0.85f));
-                Rect mistBtn = new Rect(area.x + area.width * 0.5f - 135f, area.y + 318f, 270f, 44f);
-                Box(tex, mistBtn, new Color(0.24f, 0.72f, 0.88f, 0.95f));
-                if (GUI.Button(mistBtn, "MIST SUBSTRATE (" + _mistClicks + " / 4) [SPACE]", centerBold))
-                    MistTray();
-            }
-            else
-            {
-                float spacing = (tray.width - 80f) / 5f;
-                for (int i = 0; i < 5; i++)
+                float bx = Mathf.Lerp(tray.x + 28f, tray.xMax - 28f, _bottleX01);
+                float by = stage.y + 38f;
+                Rect bottleRect = new Rect(bx - 28f, by, 56f, 76f);
+                Rect bottleHit = new Rect(bottleRect.x - 22f, bottleRect.y - 16f, bottleRect.width + 44f, bottleRect.height + 32f);
+
+                // Guide text
+                GUI.Label(new Rect(tray.x, stage.y + 10f, tray.width, 22f), "◄  DRAG MIST SPRAY BOTTLE ACROSS TRAY  ►", centerBold);
+
+                // Bottle trigger nozzle + body
+                Box(tex, new Rect(bx - 12f, by - 14f, 24f, 16f), new Color(0.84f, 0.88f, 0.94f, 1f));
+                Box(tex, new Rect(bx - 26f, by - 12f, 16f, 8f), new Color(0.24f, 0.90f, 0.98f, 1f));
+                VGrad(tex, bottleRect, new Color(0.24f, 0.78f, 0.94f, 0.95f), new Color(0.14f, 0.44f, 0.72f, 0.95f), 6);
+                Outline(tex, bottleRect, _draggingBottle || bottleHit.Contains(mp) ? Color.white : new Color(0.45f, 0.92f, 1f, 0.9f), 2f);
+                GUI.Label(bottleRect, "MIST", centerBold);
+
+                if (e != null)
                 {
-                    if (_capPlucked[i]) continue;
-                    float mx = tray.x + 40f + i * spacing;
-                    Rect capRect = new Rect(mx, tray.y - 34f, 74f, 84f);
-                    Box(tex, new Rect(mx + 28f, tray.y + 8f, 18f, 42f), new Color(0.86f, 0.84f, 0.80f, 1f));
-                    Box(tex, new Rect(mx + 6f, tray.y - 24f, 62f, 36f), (i % 2 == 0) ? new Color(0.24f, 0.90f, 0.98f, 1f) : new Color(0.76f, 0.36f, 1f, 1f));
-                    if (GUI.Button(capRect, "PLUCK", centerBold))
+                    if (e.type == EventType.MouseDown && e.button == 0 && bottleHit.Contains(mp))
                     {
-                        _capPlucked[i] = true;
-                        int done = 0;
-                        for (int k = 0; k < 5; k++) if (_capPlucked[k]) done++;
-                        if (done >= 5) Complete(1.0f, "PRIME FLUSH");
+                        _draggingBottle = true;
+                        _lastBottleX = _bottleX01;
+                        e.Use();
+                    }
+                    else if (_draggingBottle && (e.type == EventType.MouseDrag || e.type == EventType.MouseMove))
+                    {
+                        _bottleX01 = Mathf.Clamp01((mp.x - (tray.x + 28f)) / Mathf.Max(10f, tray.width - 56f));
+                        float delta = Mathf.Abs(_bottleX01 - _lastBottleX);
+                        if (delta > 0.004f)
+                        {
+                            _humidity01 = Mathf.Min(1f, _humidity01 + delta * 0.58f);
+                            _lastBottleX = _bottleX01;
+                            if (_mistTimer <= 0f)
+                            {
+                                _mistTimer = 0.035f;
+                                SpawnBurst(bx, by + 76f, 3, new Color(0.42f, 0.94f, 1f, 0.85f), 65f, 180f);
+                            }
+                            if (_humidity01 >= 1f)
+                            {
+                                _draggingBottle = false;
+                                _subStep = 1;
+                            }
+                        }
+                        e.Use();
+                    }
+                    else if (e.type == EventType.MouseUp && e.button == 0)
+                    {
+                        _draggingBottle = false;
                     }
                 }
             }
         }
 
-        private void MistTray()
+        private void DrawGlowingMushroom(Texture2D tex, Texture2D circ, float cx, float baseY, float stemH, float capR, Color capCol, bool ready)
         {
-            _mistClicks++;
-            if (_mistClicks >= 4) _subStep = 1;
+            Box(tex, new Rect(cx - 6f, baseY - stemH, 12f, stemH), new Color(0.88f, 0.90f, 0.96f, 0.95f));
+            float pulse = ready ? (0.28f + 0.14f * Mathf.Sin(_animTime * 7f)) : 0.16f;
+            Circle(circ, cx, baseY - stemH, capR * 1.45f, new Color(capCol.r, capCol.g, capCol.b, pulse));
+            Circle(circ, cx, baseY - stemH, capR, capCol);
+            Circle(circ, cx - capR * 0.32f, baseY - stemH - capR * 0.22f, capR * 0.18f, new Color(0.95f, 1f, 1f, 0.90f));
+            Circle(circ, cx + capR * 0.28f, baseY - stemH - capR * 0.12f, capR * 0.14f, new Color(0.95f, 1f, 1f, 0.85f));
         }
 
-        // ------------------------------------------------------------------ 7. ELIXIR: REGULATE BUNSEN BURNER FLAME
-
-        private void DrawElixir(Rect area, Texture2D tex, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
+        // ================================================================== 7. ELIXIR
+        // Drag Bunsen burner heat dial slider to keep bubbling blue flask temp in condensation sweet-spot -> 100%
+        private void DrawElixir(Rect area, Texture2D tex, Texture2D circ, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
         {
-            GUI.Label(new Rect(area.x, area.y + 4f, area.width, 28f), "LAB ELIXIR · REGULATE BUNSEN BURNER TEMPERATURE", title);
-            GUI.Label(new Rect(area.x, area.y + 34f, area.width, 22f),
-                "Pulse [SPACE] or HOLD BURNER to keep the temp inside the BLUE condensation zone until distillation hits 100%!", body);
+            GUI.Label(new Rect(area.x, area.y + 2f, area.width, 28f), "LAB ELIXIR · REGULATE BUNSEN HEAT DIAL", title);
+            GUI.Label(new Rect(area.x, area.y + 30f, area.width, 22f),
+                "Drag the Bunsen Burner Heat Dial Slider to hold the bubbling flask inside the BLUE sweet-spot until 100%!", body);
 
-            // Temp gauge
-            Rect tempTrack = new Rect(area.x + 60f, area.y + 115f, area.width - 120f, 46f);
-            Box(tex, tempTrack, new Color(0.14f, 0.14f, 0.18f, 1f));
-            Box(tex, new Rect(tempTrack.x + tempTrack.width * 0.48f, tempTrack.y, tempTrack.width * 0.30f, tempTrack.height), new Color(0.20f, 0.72f, 1f, 0.45f));
-            float tx = tempTrack.x + tempTrack.width * _temp01 - 5f;
-            Box(tex, new Rect(tx, tempTrack.y - 6f, 10f, tempTrack.height + 12f), _temp01 > 0.80f ? Color.red : Color.white);
+            Rect stage = new Rect(area.x, area.y + 56f, area.width, area.height - 60f);
+            VGrad(tex, stage, new Color(0.04f, 0.07f, 0.13f, 1f), new Color(0.02f, 0.04f, 0.08f, 1f), 8);
+            Outline(tex, stage, new Color(0.24f, 0.78f, 1f, 0.45f), 2f);
 
-            // Distillation progress bar
-            Rect distTrack = new Rect(area.x + 60f, area.y + 195f, area.width - 120f, 34f);
-            Box(tex, distTrack, new Color(0.12f, 0.12f, 0.14f, 1f));
-            Box(tex, new Rect(distTrack.x, distTrack.y, distTrack.width * Mathf.Clamp01(_distill01), distTrack.height), new Color(0.24f, 0.88f, 0.56f, 0.92f));
-            GUI.Label(distTrack, "CONDENSATION: " + Mathf.RoundToInt(_distill01 * 100f) + "%", centerBold);
+            Event e = Event.current;
+            Vector2 mp = e != null ? e.mousePosition : Vector2.zero;
 
-            Rect burnBtn = new Rect(area.x + area.width * 0.5f - 140f, area.y + 270f, 280f, 50f);
-            Box(tex, burnBtn, new Color(0.94f, 0.48f, 0.16f, 0.95f));
-            if (GUI.RepeatButton(burnBtn, "HOLD FLAME / [SPACE] TO HEAT", centerBold))
-                _holdingAction = true;
-        }
+            // Left-center: Bubbling Blue Condenser Flask + Bunsen Burner
+            float cx = stage.x + stage.width * 0.30f;
+            float baseY = stage.yMax - 88f;
 
-        // ------------------------------------------------------------------ 8. BLOCKS: SCOOP 3x & PUMP HYDRAULIC PRESS 5x
+            // Bunsen burner + dynamic flame scaled by _dial01
+            Box(tex, new Rect(cx - 28f, baseY, 56f, 10f), new Color(0.34f, 0.38f, 0.44f, 1f));
+            Box(tex, new Rect(cx - 8f, baseY - 22f, 16f, 22f), new Color(0.50f, 0.54f, 0.60f, 1f));
+            float flameH = Mathf.Lerp(8f, 38f, _dial01) + Mathf.Sin(_animTime * 24f) * 3f;
+            Color outerFlame = _dial01 > 0.78f ? new Color(1f, 0.42f, 0.16f, 0.90f) : new Color(0.20f, 0.72f, 1f, 0.88f);
+            Circle(circ, cx, baseY - 24f - flameH * 0.35f, flameH * 0.48f, outerFlame);
+            Circle(circ, cx, baseY - 24f - flameH * 0.18f, flameH * 0.25f, new Color(0.90f, 0.98f, 1f, 0.95f));
 
-        private void DrawBlocks(Rect area, Texture2D tex, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
-        {
-            GUI.Label(new Rect(area.x, area.y + 4f, area.width, 28f), "PRESSED BLOCKS · SCOOP MOLD & CRANK HYDRAULIC PRESS", title);
-            string instr = _subStep == 0
-                ? "Step 1: Click SCOOP POWDER 3 times to pack the steel press mold! (" + _scoops + " / 3)"
-                : "Step 2: Click PUMP PRESS (or tap [SPACE]) 5 times to crush it into a dense brick! (" + _pressPumps + " / 5)";
-            GUI.Label(new Rect(area.x, area.y + 34f, area.width, 22f), instr, body);
+            // Round-bottom flask
+            float bulbR = 66f;
+            float bulbCy = baseY - 94f;
+            float neckW = 48f;
+            float neckH = 74f;
+            float neckY = bulbCy - bulbR - neckH + 14f;
 
-            float cx = area.x + area.width * 0.5f;
-            Rect mold = new Rect(cx - 110f, area.y + 185f, 220f, 110f);
-            Box(tex, new Rect(mold.x - 6f, mold.y - 6f, mold.width + 12f, mold.height + 12f), new Color(0.45f, 0.48f, 0.52f, 1f));
-            Box(tex, mold, new Color(0.12f, 0.12f, 0.14f, 1f));
-
-            // Powder / compressed brick height
-            float fillFrac = _subStep == 0 ? (_scoops / 3f) : Mathf.Lerp(1f, 0.48f, _pressPumps / 5f);
-            float bh = mold.height * fillFrac;
-            Box(tex, new Rect(mold.x + 6f, mold.y + mold.height - bh, mold.width - 12f, bh), new Color(0.94f, 0.92f, 0.86f, 1f));
-
-            // Steel hydraulic piston descending from top
-            float ramBottom = mold.y + mold.height - bh;
-            if (_subStep == 1)
+            // Side condenser tube dripping purified droplets
+            Box(tex, new Rect(cx + neckW * 0.5f, neckY + 20f, 76f, 9f), new Color(0.70f, 0.90f, 1f, 0.45f));
+            Box(tex, new Rect(cx + neckW * 0.5f + 67f, neckY + 20f, 9f, 72f), new Color(0.70f, 0.90f, 1f, 0.45f));
+            if (_temp01 >= 0.46f && _temp01 <= 0.76f)
             {
-                Box(tex, new Rect(cx - 16f, area.y + 72f, 32f, ramBottom - (area.y + 72f)), new Color(0.68f, 0.72f, 0.78f, 1f));
-                Box(tex, new Rect(mold.x + 4f, ramBottom - 18f, mold.width - 8f, 18f), new Color(0.92f, 0.70f, 0.22f, 1f));
+                float dripY = neckY + 92f + ((_dripPhase % 1f) * 60f);
+                Circle(circ, cx + neckW * 0.5f + 71f, dripY, 4.5f, new Color(0.24f, 0.96f, 1f, 0.95f));
             }
 
-            Rect actBtn = new Rect(cx - 140f, area.y + 322f, 280f, 46f);
-            Box(tex, actBtn, _subStep == 0 ? new Color(0.32f, 0.66f, 0.88f, 0.95f) : new Color(0.92f, 0.64f, 0.18f, 0.95f));
+            // Glass flask silhouette + bubbling electric-blue liquid
+            Circle(circ, cx, bulbCy, bulbR + 3f, new Color(0.72f, 0.90f, 1f, 0.26f));
+            Circle(circ, cx, bulbCy, bulbR, new Color(0.06f, 0.10f, 0.16f, 0.95f));
+            Box(tex, new Rect(cx - neckW * 0.5f, neckY, neckW, neckH + 16f), new Color(0.06f, 0.10f, 0.16f, 0.95f));
+
+            bool inSweet = _temp01 >= 0.46f && _temp01 <= 0.76f;
+            bool tooHot = _temp01 > 0.84f;
+            Color liqCol = tooHot ? new Color(1f, 0.28f, 0.44f, 0.92f) : (inSweet ? new Color(0.20f, 0.92f, 1f, 0.94f) : new Color(0.14f, 0.48f, 0.92f, 0.90f));
+            Circle(circ, cx, bulbCy + 8f, bulbR - 8f, liqCol);
+
+            // Animated boiling bubbles
+            float bubSpeed = Mathf.Lerp(20f, 95f, _temp01);
+            for (int b = 0; b < 8; b++)
+            {
+                float bx = cx + Mathf.Sin(_animTime * 4f + b * 1.3f) * 34f;
+                float by = bulbCy + bulbR - 14f - ((_animTime * bubSpeed + b * 19f) % (bulbR * 1.4f));
+                Circle(circ, bx, by, 4f, new Color(0.88f, 0.98f, 1f, 0.82f));
+            }
+            Outline(tex, new Rect(cx - neckW * 0.5f, neckY, neckW, neckH), new Color(0.72f, 0.92f, 1f, 0.72f), 2f);
+
+            // Right side: Thermometer Gauge + Distillation Progress
+            float rx = stage.x + stage.width * 0.52f;
+            float rw = stage.width * 0.43f;
+
+            GUI.Label(new Rect(rx, stage.y + 24f, rw, 22f), "FLASK TEMPERATURE (" + Mathf.RoundToInt(Mathf.Lerp(25f, 145f, _temp01)) + "°C)", centerBold);
+            Rect tempBar = new Rect(rx, stage.y + 52f, rw, 42f);
+            Box(tex, tempBar, new Color(0.12f, 0.12f, 0.16f, 1f));
+            // Condensation sweet-spot band (0.46..0.76)
+            Box(tex, new Rect(tempBar.x + tempBar.width * 0.46f, tempBar.y, tempBar.width * 0.30f, tempBar.height), new Color(0.20f, 0.82f, 1f, 0.42f));
+            Outline(tex, new Rect(tempBar.x + tempBar.width * 0.46f, tempBar.y, tempBar.width * 0.30f, tempBar.height), new Color(0.35f, 0.95f, 1f, 0.95f), 2f);
+            // Red danger zone (> 0.84)
+            Box(tex, new Rect(tempBar.x + tempBar.width * 0.84f, tempBar.y, tempBar.width * 0.16f, tempBar.height), new Color(0.95f, 0.22f, 0.24f, 0.38f));
+            // Needle
+            float nx = tempBar.x + tempBar.width * _temp01 - 4f;
+            Box(tex, new Rect(nx, tempBar.y - 6f, 8f, tempBar.height + 12f), tooHot ? Color.red : (inSweet ? new Color(0.36f, 1f, 0.58f, 1f) : Color.white));
+
+            string statusTxt = tooHot ? "OVERHEATING! LOWER DIAL" : (inSweet ? "CONDENSING PERFECTLY!" : "ADJUST HEAT DIAL INTO BLUE ZONE");
+            GUI.Label(new Rect(rx, tempBar.yMax + 8f, rw, 22f), statusTxt, centerBold);
+
+            // Distillation progress bar
+            Rect distBar = new Rect(rx, stage.y + 146f, rw, 36f);
+            Box(tex, distBar, new Color(0.10f, 0.11f, 0.15f, 1f));
+            Box(tex, new Rect(distBar.x, distBar.y, distBar.width * _distill01, distBar.height), new Color(0.22f, 0.88f, 0.56f, 0.94f));
+            Outline(tex, distBar, new Color(0.34f, 0.96f, 0.62f, 0.80f), 1.5f);
+            GUI.Label(distBar, "DISTILLATION: " + Mathf.RoundToInt(_distill01 * 100f) + "%", centerBold);
+
+            // Tactile Bunsen Burner Heat Dial Slider at bottom
+            Rect sliderTrack = new Rect(stage.x + 72f, stage.yMax - 52f, stage.width - 144f, 20f);
+            HGrad(tex, sliderTrack, new Color(0.16f, 0.36f, 0.72f, 1f), new Color(0.98f, 0.38f, 0.14f, 1f), 12);
+            Outline(tex, sliderTrack, new Color(0.80f, 0.86f, 0.92f, 0.75f), 1.5f);
+
+            float knobX = sliderTrack.x + sliderTrack.width * _dial01;
+            Rect knob = new Rect(knobX - 22f, sliderTrack.y - 11f, 44f, 42f);
+            Rect sliderHit = new Rect(sliderTrack.x - 20f, sliderTrack.y - 18f, sliderTrack.width + 40f, 56f);
+
+            Box(tex, knob, _draggingDial || knob.Contains(mp) ? new Color(1f, 0.84f, 0.34f, 1f) : new Color(0.86f, 0.88f, 0.92f, 1f));
+            Outline(tex, knob, Color.white, 2f);
+            GUI.Label(new Rect(stage.x, sliderTrack.y - 30f, stage.width, 22f),
+                "BUNSEN HEAT DIAL: " + Mathf.RoundToInt(_dial01 * 100f) + "%   (DRAG SLIDER LEFT / RIGHT)", centerBold);
+
+            if (e != null)
+            {
+                if (e.type == EventType.MouseDown && e.button == 0 && sliderHit.Contains(mp))
+                {
+                    _draggingDial = true;
+                    _dial01 = Mathf.Clamp01((mp.x - sliderTrack.x) / sliderTrack.width);
+                    e.Use();
+                }
+                else if (_draggingDial && (e.type == EventType.MouseDrag || e.type == EventType.MouseMove))
+                {
+                    _dial01 = Mathf.Clamp01((mp.x - sliderTrack.x) / sliderTrack.width);
+                    e.Use();
+                }
+                else if (e.type == EventType.MouseUp && e.button == 0)
+                {
+                    _draggingDial = false;
+                }
+            }
+        }
+
+        // ================================================================== 8. BLOCKS
+        // Drag 3 scoops of white powder into steel mold -> drag hydraulic press handle downward to crush into stamped brick
+        private void DrawBlocks(Rect area, Texture2D tex, Texture2D circ, GUIStyle title, GUIStyle body, GUIStyle centerBold, GUIStyle small)
+        {
+            GUI.Label(new Rect(area.x, area.y + 2f, area.width, 28f), "PRESSED BLOCKS · SCOOP MOLD & PULL HYDRAULIC PRESS", title);
+            string instr = _subStep == 0
+                ? "Step 1: Drag 3 scoops of white powder from the bin into the Steel Mold! (" + _scoops + " / 3 Scoops)"
+                : "Step 2: Drag the Hydraulic Press Handle straight downward to crush it into a stamped brick! (" + Mathf.RoundToInt(_press01 * 100f) + "%)";
+            GUI.Label(new Rect(area.x, area.y + 30f, area.width, 22f), instr, body);
+
+            Rect stage = new Rect(area.x, area.y + 56f, area.width, area.height - 60f);
+            VGrad(tex, stage, new Color(0.08f, 0.08f, 0.10f, 1f), new Color(0.04f, 0.04f, 0.05f, 1f), 8);
+            Outline(tex, stage, new Color(0.90f, 0.86f, 0.74f, 0.45f), 2f);
+
+            Event e = Event.current;
+            Vector2 mp = e != null ? e.mousePosition : Vector2.zero;
+
+            // Center: Heavy Steel H-Frame Hydraulic Press + Steel Mold
+            float cx = stage.x + stage.width * 0.52f;
+            float frameW = 248f;
+            float frameX = cx - frameW * 0.5f;
+            float frameTop = stage.y + 24f;
+            float frameBot = stage.yMax - 22f;
+
+            // H-Frame Pillars, Top Beam, Anvil
+            Box(tex, new Rect(frameX, frameTop, 22f, frameBot - frameTop), new Color(0.28f, 0.30f, 0.34f, 1f));
+            Box(tex, new Rect(frameX + frameW - 22f, frameTop, 22f, frameBot - frameTop), new Color(0.28f, 0.30f, 0.34f, 1f));
+            Box(tex, new Rect(frameX - 8f, frameTop, frameW + 16f, 26f), new Color(0.36f, 0.38f, 0.42f, 1f));
+            Box(tex, new Rect(frameX - 8f, frameTop + 22f, frameW + 16f, 5f), new Color(0.96f, 0.72f, 0.16f, 1f));
+            Box(tex, new Rect(frameX - 8f, frameBot - 22f, frameW + 16f, 22f), new Color(0.24f, 0.26f, 0.30f, 1f));
+
+            // Steel Mold sitting on anvil
+            float moldW = 160f;
+            float moldH = 112f;
+            Rect mold = new Rect(cx - moldW * 0.5f, frameBot - 22f - moldH, moldW, moldH);
+            Rect moldDrop = new Rect(mold.x - 28f, mold.y - 44f, mold.width + 56f, mold.height + 54f);
+            bool hoverMold = _draggingScoop && moldDrop.Contains(mp);
+
+            Box(tex, mold, new Color(0.11f, 0.11f, 0.13f, 1f));
+            Outline(tex, mold, hoverMold ? new Color(0.36f, 1f, 0.58f, 1f) : new Color(0.54f, 0.58f, 0.64f, 1f), hoverMold ? 3f : 2.5f);
+
+            // Powder / Compressed Brick height inside mold
+            float fillFrac = _subStep == 0 ? (_scoops / 3f) : Mathf.Lerp(1.0f, 0.44f, _press01);
+            float brickH = (mold.height - 8f) * fillFrac;
+            if (brickH > 1f)
+            {
+                Rect brickRect = new Rect(mold.x + 5f, mold.yMax - 4f - brickH, mold.width - 10f, brickH);
+                Color bCol = Color.Lerp(new Color(0.96f, 0.95f, 0.92f, 1f), new Color(0.88f, 0.86f, 0.80f, 1f), _press01);
+                Box(tex, brickRect, bCol);
+                if (_subStep == 1 && _press01 > 0.65f)
+                {
+                    GUI.color = new Color(0.32f, 0.28f, 0.20f, Mathf.InverseLerp(0.65f, 0.95f, _press01));
+                    GUI.Label(brickRect, "★ STAMPED ★", centerBold);
+                    GUI.color = Color.white;
+                }
+            }
+
+            // Heavy Steel Hydraulic Piston Ram descending as handle is dragged down
+            float ramRestY = frameTop + 62f;
+            float ramCrushY = mold.yMax - 4f - (mold.height - 8f) * 0.44f;
+            float ramY = _subStep == 0 ? ramRestY : Mathf.Lerp(ramRestY, ramCrushY, _press01);
+            HGrad(tex, new Rect(cx - 18f, frameTop + 26f, 36f, Mathf.Max(8f, ramY - (frameTop + 42f))),
+                new Color(0.52f, 0.56f, 0.62f, 1f), new Color(0.84f, 0.88f, 0.94f, 1f), 6);
+            Rect ramPlate = new Rect(mold.x + 2f, ramY - 18f, mold.width - 4f, 18f);
+            Box(tex, ramPlate, new Color(0.92f, 0.70f, 0.20f, 1f));
+            Outline(tex, ramPlate, Color.white, 1.5f);
+
             if (_subStep == 0)
             {
-                if (GUI.Button(actBtn, "SCOOP INTO MOLD (" + _scoops + " / 3)", centerBold))
+                // Left side: White Powder Bin + Draggable Metal Scoop
+                Rect bin = new Rect(stage.x + 36f, frameBot - 134f, 170f, 112f);
+                Box(tex, bin, new Color(0.18f, 0.20f, 0.24f, 1f));
+                Outline(tex, bin, new Color(0.54f, 0.58f, 0.64f, 0.9f), 2f);
+                // White powder mound
+                Circle(circ, bin.x + bin.width * 0.5f, bin.y + 52f, 56f, new Color(0.96f, 0.96f, 0.94f, 0.96f));
+                Box(tex, new Rect(bin.x + 6f, bin.y + 46f, bin.width - 12f, bin.height - 52f), new Color(0.94f, 0.94f, 0.92f, 1f));
+                GUI.Label(new Rect(bin.x, bin.y - 26f, bin.width, 22f), "POWDER BIN (" + _scoops + "/3)", centerBold);
+
+                if (hoverMold)
                 {
-                    _scoops++;
-                    if (_scoops >= 3) _subStep = 1;
+                    GUI.Label(new Rect(mold.x, mold.y - 28f, mold.width, 22f), "▼ DROP SCOOP ▼", centerBold);
+                }
+
+                // Scoop graphic (either resting in bin or following cursor)
+                Vector2 scoopCenter = _draggingScoop ? _scoopPos : new Vector2(bin.x + bin.width * 0.5f, bin.y + 42f);
+                Rect scoopHit = new Rect(scoopCenter.x - 42f, scoopCenter.y - 32f, 84f, 64f);
+                Box(tex, new Rect(scoopCenter.x - 36f, scoopCenter.y - 6f, 44f, 12f), new Color(0.62f, 0.66f, 0.72f, 1f)); // Handle
+                Circle(circ, scoopCenter.x + 16f, scoopCenter.y, 20f, new Color(0.80f, 0.84f, 0.88f, 1f)); // Scoop bowl
+                Circle(circ, scoopCenter.x + 16f, scoopCenter.y - 4f, 14f, Color.white); // Heaping white powder
+                if (!_draggingScoop)
+                {
+                    GUI.Label(new Rect(bin.x, bin.y + 66f, bin.width, 24f), "DRAG SCOOP →", centerBold);
+                }
+
+                if (e != null)
+                {
+                    if (e.type == EventType.MouseDown && e.button == 0 && (scoopHit.Contains(mp) || bin.Contains(mp)))
+                    {
+                        _draggingScoop = true;
+                        _scoopPos = mp;
+                        e.Use();
+                    }
+                    else if (_draggingScoop && (e.type == EventType.MouseDrag || e.type == EventType.MouseMove))
+                    {
+                        _scoopPos = mp;
+                        e.Use();
+                    }
+                    else if (e.type == EventType.MouseUp && e.button == 0 && _draggingScoop)
+                    {
+                        if (moldDrop.Contains(mp))
+                        {
+                            _scoops++;
+                            SpawnBurst(cx, mold.y + 20f, 12, Color.white, 90f, 180f);
+                            if (_scoops >= 3) _subStep = 1;
+                        }
+                        _draggingScoop = false;
+                        e.Use();
+                    }
                 }
             }
             else
             {
-                if (GUI.Button(actBtn, "PUMP HYDRAULIC PRESS (" + _pressPumps + " / 5) [SPACE]", centerBold))
-                    PumpHydraulicPress();
+                // Step 2: Vertical Hydraulic Press Handle on right side — drag downward!
+                float trackX = frameX + frameW + 74f;
+                float trackTop = frameTop + 34f;
+                float trackH = frameBot - frameTop - 92f;
+                Rect track = new Rect(trackX - 8f, trackTop, 16f, trackH);
+                Box(tex, track, new Color(0.16f, 0.17f, 0.20f, 1f));
+                Box(tex, new Rect(track.x, track.y, track.width, track.height * _press01), new Color(0.95f, 0.68f, 0.18f, 0.92f));
+                Outline(tex, track, new Color(0.60f, 0.64f, 0.70f, 0.85f), 1.5f);
+
+                float handleY = trackTop + trackH * _press01;
+                Rect handle = new Rect(trackX - 44f, handleY - 18f, 88f, 36f);
+                Rect handleHit = new Rect(handle.x - 16f, handle.y - 16f, handle.width + 32f, handle.height + 32f);
+
+                Box(tex, handle, _draggingPressHandle || handleHit.Contains(mp) ? new Color(1f, 0.36f, 0.24f, 1f) : new Color(0.86f, 0.24f, 0.18f, 1f));
+                Outline(tex, handle, new Color(1f, 0.86f, 0.34f, 1f), 2f);
+                GUI.Label(handle, "PRESS ▼", centerBold);
+
+                // PSI Readout on left side
+                Rect psiBox = new Rect(stage.x + 36f, frameTop + 90f, 170f, 76f);
+                Box(tex, psiBox, new Color(0.10f, 0.11f, 0.13f, 0.95f));
+                Outline(tex, psiBox, new Color(0.95f, 0.72f, 0.20f, 0.85f), 1.5f);
+                GUI.Label(new Rect(psiBox.x, psiBox.y + 10f, psiBox.width, 26f), Mathf.RoundToInt(_press01 * 4500f) + " PSI", centerBold);
+                GUI.Label(new Rect(psiBox.x, psiBox.y + 42f, psiBox.width, 22f), "DRAG HANDLE DOWN", small);
+
+                if (e != null)
+                {
+                    if (e.type == EventType.MouseDown && e.button == 0 && handleHit.Contains(mp))
+                    {
+                        _draggingPressHandle = true;
+                        e.Use();
+                    }
+                    else if (_draggingPressHandle && (e.type == EventType.MouseDrag || e.type == EventType.MouseMove))
+                    {
+                        float nextP = Mathf.Clamp01((mp.y - trackTop) / trackH);
+                        if (nextP > _press01) _press01 = nextP;
+                        if (_press01 >= 0.96f)
+                        {
+                            SpawnBurst(cx, ramCrushY, 16, new Color(1f, 0.96f, 0.84f, 1f), 150f, 220f);
+                            Complete(1.0f, "DENSE STAMPED BRICK");
+                        }
+                        e.Use();
+                    }
+                    else if (e.type == EventType.MouseUp && e.button == 0)
+                    {
+                        _draggingPressHandle = false;
+                    }
+                }
             }
         }
 
-        private void PumpHydraulicPress()
+        // ================================================================== Particles & Drawing Helpers
+
+        private void SpawnBurst(float x, float y, int count, Color col, float speed, float gravity)
         {
-            _pressPumps++;
-            if (_pressPumps >= 5) Complete(1.0f, "DENSE STAMPED BRICK");
+            int spawned = 0;
+            for (int i = 0; i < MaxParticles && spawned < count; i++)
+            {
+                if (_particles[i].active) continue;
+                float ang = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+                float spd = UnityEngine.Random.Range(speed * 0.4f, speed);
+                _particles[i] = new Particle
+                {
+                    active = true,
+                    x = x,
+                    y = y,
+                    vx = Mathf.Cos(ang) * spd,
+                    vy = Mathf.Sin(ang) * spd - speed * 0.35f,
+                    gravity = gravity,
+                    life = 0f,
+                    maxLife = UnityEngine.Random.Range(0.28f, 0.62f),
+                    size = UnityEngine.Random.Range(3f, 6f),
+                    color = col
+                };
+                spawned++;
+            }
+        }
+
+        private void TickParticles(float udt)
+        {
+            for (int i = 0; i < MaxParticles; i++)
+            {
+                if (!_particles[i].active) continue;
+                _particles[i].life += udt;
+                if (_particles[i].life >= _particles[i].maxLife)
+                {
+                    _particles[i].active = false;
+                    continue;
+                }
+                _particles[i].vy += _particles[i].gravity * udt;
+                _particles[i].x += _particles[i].vx * udt;
+                _particles[i].y += _particles[i].vy * udt;
+            }
+        }
+
+        private void DrawParticles(Texture2D tex, Texture2D circ)
+        {
+            for (int i = 0; i < MaxParticles; i++)
+            {
+                if (!_particles[i].active) continue;
+                float a = 1f - (_particles[i].life / _particles[i].maxLife);
+                Color c = new Color(_particles[i].color.r, _particles[i].color.g, _particles[i].color.b, _particles[i].color.a * a);
+                Circle(circ != null ? circ : tex, _particles[i].x, _particles[i].y, _particles[i].size, c);
+            }
         }
 
         private void Complete(float score, string rating)
@@ -629,9 +1755,48 @@ namespace Underlord.UI
 
         private static void Box(Texture2D tex, Rect r, Color c)
         {
+            if (r.width <= 0f || r.height <= 0f) return;
             GUI.color = c;
             GUI.DrawTexture(r, tex);
             GUI.color = Color.white;
+        }
+
+        private static void Outline(Texture2D tex, Rect r, Color c, float t)
+        {
+            Box(tex, new Rect(r.x, r.y, r.width, t), c);
+            Box(tex, new Rect(r.x, r.yMax - t, r.width, t), c);
+            Box(tex, new Rect(r.x, r.y, t, r.height), c);
+            Box(tex, new Rect(r.xMax - t, r.y, t, r.height), c);
+        }
+
+        private static void Circle(Texture2D circ, float cx, float cy, float radius, Color c)
+        {
+            if (radius <= 0f) return;
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(cx - radius, cy - radius, radius * 2f, radius * 2f), circ);
+            GUI.color = Color.white;
+        }
+
+        private static void VGrad(Texture2D tex, Rect r, Color top, Color bot, int steps)
+        {
+            if (r.width <= 0f || r.height <= 0f) return;
+            float sh = r.height / steps;
+            for (int i = 0; i < steps; i++)
+            {
+                float t = (i + 0.5f) / steps;
+                Box(tex, new Rect(r.x, r.y + i * sh, r.width, sh + 0.5f), Color.Lerp(top, bot, t));
+            }
+        }
+
+        private static void HGrad(Texture2D tex, Rect r, Color left, Color right, int steps)
+        {
+            if (r.width <= 0f || r.height <= 0f) return;
+            float sw = r.width / steps;
+            for (int i = 0; i < steps; i++)
+            {
+                float t = (i + 0.5f) / steps;
+                Box(tex, new Rect(r.x + i * sw, r.y, sw + 0.5f, r.height), Color.Lerp(left, right, t));
+            }
         }
 
         private static string Normalize(string id)

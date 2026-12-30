@@ -36,7 +36,7 @@ namespace Underlord.Gameplay
         private Color _bannerColor = new Color(1f, 0.84f, 0.42f, 1f);
         private float _bannerTimer;
         private bool _subscribed;
-        private bool _loadingAlternate;
+        private readonly List<GameObject> _suppressedAshfordNpcs = new List<GameObject>();
 
         private Texture2D _whiteTex;
         private GUIStyle _titleStyle;
@@ -55,7 +55,7 @@ namespace Underlord.Gameplay
             EnsureInActiveScene();
             if (Instance != null)
             {
-                Instance._loadingAlternate = false;
+                Instance._suppressedAshfordNpcs.Clear();
                 Instance.ApplyCurrentCityIdentity(true);
             }
         }
@@ -190,9 +190,21 @@ namespace Underlord.Gameplay
         private void ApplyCurrentCityIdentity(bool showArrivalBanner)
         {
             GameManager gm = GameManager.Instance;
-            if (gm == null || gm.State == null || gm.State.player == null || gm.Catalog == null) return;
+            if (gm == null || gm.State == null || gm.State.player == null || gm.Catalog == null)
+            {
+                string activeScene = SceneManager.GetActiveScene().name ?? "";
+                if (activeScene.StartsWith("City_", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(activeScene, "City_Ashford", StringComparison.OrdinalIgnoreCase))
+                {
+                    SyncAshfordOnlyNpcs(activeScene);
+                }
+                return;
+            }
+
             string cityId = gm.State.player.currentCityId ?? "";
             if (string.IsNullOrEmpty(cityId)) return;
+
+            SyncAshfordOnlyNpcs(cityId);
 
             CityData city = gm.Catalog.FindCity(cityId);
             if (city == null) return;
@@ -223,6 +235,86 @@ namespace Underlord.Gameplay
                     5.5f);
             }
             _lastAppliedCityId = cityId;
+        }
+
+        private void SyncAshfordOnlyNpcs(string currentCityId)
+        {
+            if (string.Equals(currentCityId, "ashford", StringComparison.OrdinalIgnoreCase))
+            {
+                for (int i = 0; i < _suppressedAshfordNpcs.Count; i++)
+                {
+                    GameObject go = _suppressedAshfordNpcs[i];
+                    if (go != null && !go.activeSelf) go.SetActive(true);
+                }
+                _suppressedAshfordNpcs.Clear();
+                return;
+            }
+
+            // Deactivate any Ashford-only NPCs (Randy, Darlene) in non-Ashford cities
+            NpcBrain[] brains = FindObjectsByType<NpcBrain>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < brains.Length; i++)
+            {
+                if (brains[i] != null && ContainsAshfordNpcToken(brains[i].gameObject.name))
+                {
+                    SuppressAshfordNpc(brains[i].gameObject);
+                }
+            }
+
+            DialogueRunner[] runners = FindObjectsByType<DialogueRunner>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < runners.Length; i++)
+            {
+                if (runners[i] != null && ContainsAshfordNpcToken(runners[i].gameObject.name))
+                {
+                    SuppressAshfordNpc(runners[i].gameObject);
+                }
+            }
+
+            Scene scene = SceneManager.GetActiveScene();
+            if (scene.IsValid())
+            {
+                GameObject[] roots = scene.GetRootGameObjects();
+                for (int r = 0; r < roots.Length; r++)
+                {
+                    if (roots[r] == null) continue;
+                    Transform[] transforms = roots[r].GetComponentsInChildren<Transform>(false);
+                    for (int t = 0; t < transforms.Length; t++)
+                    {
+                        Transform tr = transforms[t];
+                        if (tr != null && IsExplicitAshfordNpcName(tr.gameObject.name))
+                        {
+                            SuppressAshfordNpc(tr.gameObject);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void SuppressAshfordNpc(GameObject go)
+        {
+            if (go == null || !go.activeSelf) return;
+            go.SetActive(false);
+            if (!_suppressedAshfordNpcs.Contains(go))
+            {
+                _suppressedAshfordNpcs.Add(go);
+            }
+        }
+
+        private static bool ContainsAshfordNpcToken(string objectName)
+        {
+            if (string.IsNullOrEmpty(objectName)) return false;
+            return objectName.IndexOf("Randy", StringComparison.OrdinalIgnoreCase) >= 0
+                || objectName.IndexOf("Darlene", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool IsExplicitAshfordNpcName(string objectName)
+        {
+            if (string.IsNullOrEmpty(objectName)) return false;
+            return string.Equals(objectName, "NPC_Randy", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(objectName, "NPC_Darlene", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(objectName, "Randy", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(objectName, "Darlene", StringComparison.OrdinalIgnoreCase)
+                || objectName.StartsWith("NPC_Randy", StringComparison.OrdinalIgnoreCase)
+                || objectName.StartsWith("NPC_Darlene", StringComparison.OrdinalIgnoreCase);
         }
 
         private void ShowBanner(string title, string subtitle, Color accent, float seconds)
