@@ -7,8 +7,8 @@ namespace Underlord.UI
 {
     /// <summary>
     /// Live 3D title backdrop for the main menu (docs/design/title-character-select-overhaul.md
-    /// section 4.1 / 8.1): a dedicated "TitleCamera" on the City_Ashford dusk street (Old Town
-    /// North, low at y 1.7, looking east along the shopfront row) plus a cheap set of UI overlay
+    /// section 4.1 / 8.1): a dedicated "TitleCamera" on Main Street in the reworked City_Ashford
+    /// (low at y 1.7, on the east end looking west along the kiosk strip / shopfront row) plus a cheap set of UI overlay
     /// layers ("TITLE_BackdropFx": 96 px letterbox bars, left readability gradient, vignette and
     /// slow amber dust motes). Built lazily by TitleScreenUI when the title is shown; hidden and
     /// destroyed on Dismiss.
@@ -19,8 +19,8 @@ namespace Underlord.UI
     ///   excluded), FOV 46, near 0.15, far 500. NO Light components, no URP type dependency, no
     ///   post volumes, never touches Time.timeScale and never forces the time of day: the live
     ///   DayNightLightingRig keeps whatever look the scene is in.
-    ///   - Dolly: ping-pong x 12 -> 22 over 36 s (smoothstep), z drift +/-0.4 m (sin, 2 cycles per
-    ///     loop), y 1.7, always looking at (76, 2.2, 58.6).
+    ///   - Dolly: ping-pong x 104 -> 92 over 36 s (smoothstep), z drift +/-0.4 m (sin, 2 cycles per
+    ///     loop), y 1.7, always looking at (76, 2.2, 28.6) across Main St toward the kiosk strip.
     ///   - Mouse parallax: yaw +/-1.5 deg, pitch +/-0.8 deg from Input.mousePosition, damped at
     ///     ~3/s; disabled when AccessibilityState.CameraBob is false (reduced motion) and under
     ///     New-only input handling (legacy Input.mousePosition is read under ENABLE_LEGACY_INPUT_MANAGER).
@@ -70,12 +70,12 @@ namespace Underlord.UI
         public const float FarClip = 500f;
 
         public const float CameraY = 1.7f;
-        public const float DollyNearX = 12f;
-        public const float DollyFarX = 22f;
-        public const float DollyZ = 64.6f;
+        public const float DollyNearX = 104f;
+        public const float DollyFarX = 92f;
+        public const float DollyZ = 33f;
         public const float DollyZDrift = 0.4f;
         public const float DollyPeriod = 36f;
-        public static readonly Vector3 LookTarget = new Vector3(76f, 2.2f, 58.6f);
+        public static readonly Vector3 LookTarget = new Vector3(76f, 2.2f, 28.6f);
 
         public const float ParallaxYawDeg = 1.5f;
         public const float ParallaxPitchDeg = 0.8f;
@@ -158,7 +158,7 @@ namespace Underlord.UI
             return phase < 0.5f ? phase * 2f : (1f - phase) * 2f;
         }
 
-        /// <summary>Dolly camera position at <paramref name="seconds"/>: x 12 -> 22 (smoothstep ping-pong, 36 s), z 64.6 +/- 0.4, y 1.7.</summary>
+        /// <summary>Dolly camera position at <paramref name="seconds"/>: x 104 -> 92 (smoothstep ping-pong, 36 s), z 33 +/- 0.4, y 1.7.</summary>
         public static Vector3 CameraPositionAt(float seconds)
         {
             float t = seconds <= 0f ? 0f : seconds;

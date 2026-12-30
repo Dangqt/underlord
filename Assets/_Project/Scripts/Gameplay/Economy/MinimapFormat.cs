@@ -246,14 +246,14 @@ namespace Underlord.UI
         }
 
         /// <summary>
-        /// Ashford's expanded Grand Town layout (GrandTownPlan.Build("ashford", 1234)): 640 x 460 m world with
-        /// the plan's 34 streets (incl. Main St, Old Town South/North, Old Town West, East Street) / water bay /
-        /// places / 7 scheme lots / 126 filler buildings, the same 9 Ashford landmarks first (legend order for
-        /// the old town unchanged, coordinates relocated into the GrandTownLayout.reworkSites footprints by the
-        /// Ashford base-town rework translation table: C1 motel +58,-45; C2 row_a +2,+36; C3 carwash -54,0;
-        /// C4 kiosks -51,0; diner at the relocated diner gap 62,57.5), then the 7 scheme lots and the 6
-        /// non-water places. Used by the player-centred HUD view (MinimapFormat.ResolveView); the legacy
-        /// whole-map Minimaps.Ashford stays untouched.
+        /// Ashford's expanded Grand Town layout v3 (GrandTownPlan.Build("ashford", 1234)): 640 x 460 m world
+        /// with the plan's 30 streets (regular level-1 grid: Main St, Main St West, South Street, North Street,
+        /// Founders Avenue, Center Street, East Avenue, Commerce Row, Downtown Avenue + outer districts) /
+        /// water bay / places / 7 scheme lots / plan filler buildings, the same 9 Ashford landmarks first
+        /// (legend order unchanged; coordinates relocated into the v3 GrandTownLayout.reworkSites footprints:
+        /// row_a -25,0; carwash -7,0; kiosks -7,0; motel+grow -23,0; shroom -4.4,+36.8), then the 7 scheme lots
+        /// and the 6 non-water places. Used by the player-centred HUD view (MinimapFormat.ResolveView); the
+        /// legacy whole-map Minimaps.Ashford stays untouched.
         /// </summary>
         public static MinimapLayout GrandAshford
         {
@@ -356,22 +356,21 @@ namespace Underlord.UI
 
         /// <summary>
         /// The same 9 Ashford landmarks (identical order, ids, labels, kinds, icons and categories as the legacy
-        /// AddAshfordLandmarks) at their relocated base-town rework positions: old world coords + cluster
-        /// translation (C1 motel/grow +58,-45; C2 row_a Spur/Hardware/PackShop +2,+36; C3 carwash -54,0;
-        /// C4 vape/chop kiosks -51,0), with the diner moved from the old Main St to the relocated diner gap
-        /// (old board 60,21.46 + C2 -> 62,57.5, just south of Old Town North's sidewalk on row_a).
+        /// AddAshfordLandmarks) at their v3 base-town rework positions = authored base coords + cluster delta:
+        /// row_a -25,0 (Spur, Hardware, Pack Shop, diner gap); carwash -7,0; kiosks -7,0 (vape, chop);
+        /// motel+grow -23,0.
         /// </summary>
         private static void AddGrandAshfordLandmarks(MinimapLayout l)
         {
-            l.Landmarks.Add(new MinimapLandmark("ashford_motel_hq", "Motel HQ", "Motel HQ", "motel_hq", "home", 99.6f, 7.0f, false, MinimapFormat.CatMotel));
-            l.Landmarks.Add(new MinimapLandmark("ashford_spur", "Rusty Spur", "The Rusty Spur", "bar", "bourbon", 23.0f, 52.3f, true, MinimapFormat.CatBar));
-            l.Landmarks.Add(new MinimapLandmark("ashford_diner", "Diner", "Diner", "diner", "donuts", 62.0f, 57.5f, true, MinimapFormat.CatFood));
-            l.Landmarks.Add(new MinimapLandmark("ashford_hardware", "Hardware", "Corner Store", "store", "crate", 48.0f, 46.55f, true, MinimapFormat.CatRetail));
-            l.Landmarks.Add(new MinimapLandmark("ashford_carwash", "Car Wash", "Car Wash", "carwash", "gasoline", 22.0f, 23.4f, true, MinimapFormat.CatRetail));
-            l.Landmarks.Add(new MinimapLandmark("ashford_grow", "Grow Op", "Back-Room Grow", "grow", "grow_tent", 104.3f, 10.3f, true, MinimapFormat.CatRetail));
-            l.Landmarks.Add(new MinimapLandmark("ashford_pack_shop", "Pack Shop", "Pack & Card Shop", "shop", "packs", 62.0f, 53.6f, true, MinimapFormat.CatRetail));
-            l.Landmarks.Add(new MinimapLandmark("ashford_vape_kiosk", "Vape Kiosk", "Vape Kiosk", "shop", "pods", 42.2f, 19.2f, true, MinimapFormat.CatRetail));
-            l.Landmarks.Add(new MinimapLandmark("ashford_chop_shop", "Chop Shop", "Chop Shop", "garage", "parts", 46.0f, 19.0f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_motel_hq", "Motel HQ", "Motel HQ", "motel_hq", "home", 18.6f, 52.0f, false, MinimapFormat.CatMotel));
+            l.Landmarks.Add(new MinimapLandmark("ashford_spur", "Rusty Spur", "The Rusty Spur", "bar", "bourbon", -4.0f, 16.3f, true, MinimapFormat.CatBar));
+            l.Landmarks.Add(new MinimapLandmark("ashford_diner", "Diner", "Diner", "diner", "donuts", 35.0f, 21.46f, true, MinimapFormat.CatFood));
+            l.Landmarks.Add(new MinimapLandmark("ashford_hardware", "Hardware", "Corner Store", "store", "crate", 21.0f, 10.55f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_carwash", "Car Wash", "Car Wash", "carwash", "gasoline", 69.0f, 23.4f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_grow", "Grow Op", "Back-Room Grow", "grow", "grow_tent", 23.3f, 55.3f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_pack_shop", "Pack Shop", "Pack & Card Shop", "shop", "packs", 35.0f, 17.6f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_vape_kiosk", "Vape Kiosk", "Vape Kiosk", "shop", "pods", 86.2f, 19.2f, true, MinimapFormat.CatRetail));
+            l.Landmarks.Add(new MinimapLandmark("ashford_chop_shop", "Chop Shop", "Chop Shop", "garage", "parts", 90.0f, 19.0f, true, MinimapFormat.CatRetail));
         }
 
         // ------------------------------------------------------------------ Ashford Grand Town (GrandTownPlan)
@@ -436,6 +435,19 @@ namespace Underlord.UI
                 }
             }
 
+            // ---- pocket lots (GrandTownLayout.pocketLots): parking courts -> KindLot, pocket parks -> KindGrass.
+            //      Skipped when null or under 4 m on a side; drawn after the sidewalk strips and before the scheme
+            //      lots / rework blocks / buildings so buildings still paint last ----
+            for (int i = 0; i < g.pocketLots.Count; i++)
+            {
+                TownPocketSpec pk = g.pocketLots[i];
+                if (pk == null) continue;
+                TownRect pr = pk.rect;
+                if (pr.maxX - pr.minX < 4f || pr.maxZ - pr.minZ < 4f) continue;
+                string pkKind = pk.kind == "park" ? MinimapFormat.KindGrass : MinimapFormat.KindLot;
+                MinimapFormat.AddBlock(l, pkKind, pr.minX, pr.minZ, pr.maxX, pr.maxZ, "");
+            }
+
             // ---- 7 scheme lots -> kiosks ----
             for (int i = 0; i < g.schemeLots.Count; i++)
             {
@@ -483,29 +495,31 @@ namespace Underlord.UI
         /// </summary>
         private static void AddReworkBlocks(MinimapLayout l)
         {
-            // Non-building parts first (court, walkway, alley, kiosk shells) so every KindBuilding block is
-            // painted last, after all courts / walks / kiosks of the reworked core.
-            // alley still (+2, +36): 32..36 x 42..58
-            MinimapFormat.AddBlock(l, MinimapFormat.KindAlley, 32f, 42f, 36f, 58f, "");
-            // motel + grow room (+58, -45): court 62..102 z -7..2.4, walkway 2.4..5
-            MinimapFormat.AddBlock(l, MinimapFormat.KindLot, 62f, -7f, 102f, 2.4f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindSidewalk, 62f, 2.4f, 102f, 5f, "");
-            // kiosks: diner gap / PackShop 60..64 x 51..57.4; strip (-51, 0) vape 40.2..44.2, chop 44.4..48.8,
-            // kitchen 49.2..53.8, press 54.2..59, warehouse 59.4..64 (z 15..21.4); shroom 70.4..75.6 x 72..77.2
-            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 60f, 51f, 64f, 57.4f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 40.2f, 15.4f, 44.2f, 21.4f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 44.4f, 15f, 48.8f, 21.4f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 49.2f, 15f, 53.8f, 21.4f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 54.2f, 15f, 59f, 21.4f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 59.4f, 15f, 64f, 21.4f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 70.4f, 72f, 75.6f, 77.2f, "");
-            // buildings: Rusty Spur 8..32 x 38..58, Hardware 36..60 x 42..58 (row_a +2, +38), Motel rooms
-            // 62..102 x 5..11, Grow room 102.7..105.9 x 8..12.6 (motel +58, -45), Car Wash 8..36 x 8..22 (-54, 0)
-            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 8f, 38f, 32f, 58f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 36f, 42f, 60f, 58f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 62f, 5f, 102f, 11f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 102.7f, 8f, 105.9f, 12.6f, "");
-            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 8f, 8f, 36f, 22f, "");
+            // v3 footprints (docs/team/ashford-layout-v3.md). Non-building parts first (alley, motel court,
+            // walkway, kiosk shells) so every KindBuilding block is painted last, after all courts / walks /
+            // kiosks of the reworked core.
+            // alley still (-25, 0): 5..9 x 6..22
+            MinimapFormat.AddBlock(l, MinimapFormat.KindAlley, 5f, 6f, 9f, 22f, "");
+            // motel + grow room (-23, 0): court -19..21 x 38..47.4, walkway -19..21 x 47.4..50
+            MinimapFormat.AddBlock(l, MinimapFormat.KindLot, -19f, 38f, 21f, 47.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindSidewalk, -19f, 47.4f, 21f, 50f, "");
+            // kiosks: diner gap / PackShop 33..37 x 15..21.4; strip (-7, 0) vape 84.2..88.2 (z 15.4..21.4),
+            // chop 88.4..92.8, kitchen 93.2..97.8, press 98.2..103, warehouse 103.4..108 (z 15..21.4);
+            // shroom 28..33.2 x 87..92.2
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 33f, 15f, 37f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 84.2f, 15.4f, 88.2f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 88.4f, 15f, 92.8f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 93.2f, 15f, 97.8f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 98.2f, 15f, 103f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 103.4f, 15f, 108f, 21.4f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindKiosk, 28f, 87f, 33.2f, 92.2f, "");
+            // buildings: Rusty Spur -19..5 x 2..22, Hardware 9..33 x 6..22 (row_a -25, 0), Motel rooms
+            // -19..21 x 50..56, Grow room 21.7..24.9 x 53..57.6 (motel -23, 0), Car Wash 55..83 x 8..22 (-7, 0)
+            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, -19f, 2f, 5f, 22f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 9f, 6f, 33f, 22f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, -19f, 50f, 21f, 56f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 21.7f, 53f, 24.9f, 57.6f, "");
+            MinimapFormat.AddBlock(l, MinimapFormat.KindBuilding, 55f, 8f, 83f, 22f, "");
         }
 
         private static void AddPlaceBlock(MinimapLayout l, TownPlaceSpec p, string kind)
@@ -912,6 +926,49 @@ namespace Underlord.UI
                 pts.Add(lm != null ? ViewPoint(layout, lm.WorldX, lm.WorldZ, pxPerMetre) : new MinimapPoint(0f, 0f));
             }
             return pts;
+        }
+
+        /// <summary>
+        /// De-overlapped view marker chip centres (same order as layout.Landmarks) for the player-centred HUD
+        /// view: same deterministic ring-spreading as PlaceMarkers (a chip landing within
+        /// <paramref name="minSeparation"/> of an earlier chip is nudged to the nearest free spot on rings
+        /// around its true position, 16 deterministic angles per ring starting at ring * 0.19634954 rad,
+        /// radius = sep * ring * 0.75 + (ring - 1) * 2, up to 8 rings) but UNBOUNDED: no map-edge clamp,
+        /// because the world container scrolls and the RectMask2D clips. Inputs are ViewPoint view px.
+        /// Isolated landmarks stay exactly on their ViewPoint; the largest possible shift is
+        /// sep * 8 * 0.75 + 14 px (176 px at the default 27 px separation). null layout -> empty list.
+        /// </summary>
+        public static List<MinimapPoint> ViewPlaceMarkersSpread(MinimapLayout layout, float pxPerMetre = ViewPxPerMetre, float minSeparation = MarkerMinSeparation)
+        {
+            List<MinimapPoint> placed = new List<MinimapPoint>();
+            if (layout == null) return placed;
+            float sep = Math.Max(0f, minSeparation);
+            for (int i = 0; i < layout.Landmarks.Count; i++)
+            {
+                MinimapLandmark lm = layout.Landmarks[i];
+                MinimapPoint home = lm != null ? ViewPoint(layout, lm.WorldX, lm.WorldZ, pxPerMetre) : new MinimapPoint(0f, 0f);
+                MinimapPoint chosen = home;
+                if (sep > 0f && placed.Count > 0 && TooClose(placed, home, sep))
+                {
+                    bool found = false;
+                    for (int ring = 1; ring <= 8 && !found; ring++)
+                    {
+                        float r = sep * ring * 0.75f + (ring - 1) * 2f;
+                        for (int k = 0; k < 16 && !found; k++)
+                        {
+                            double ang = k * (Math.PI / 8.0) + ring * 0.19634954;   // same deterministic ring start as PlaceMarkers
+                            MinimapPoint cand = new MinimapPoint(home.X + (float)Math.Cos(ang) * r, home.Y + (float)Math.Sin(ang) * r);
+                            if (!TooClose(placed, cand, sep))
+                            {
+                                chosen = cand;
+                                found = true;
+                            }
+                        }
+                    }
+                }
+                placed.Add(chosen);
+            }
+            return placed;
         }
 
         /// <summary>

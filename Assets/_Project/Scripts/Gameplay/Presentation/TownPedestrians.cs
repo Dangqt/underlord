@@ -9,31 +9,37 @@ namespace Underlord.Gameplay
 {
     /// <summary>
     /// Ambient town life on City_Ashford: 30 procedural pedestrians (CharacterAssembler.SpawnCustomer,
-    /// seeds 9000..9029) that walk the sidewalks of the level-1 GrandTownPlan streets.
+    /// seeds 9000..9029) that walk the sidewalks of the level-1 GrandTownPlan streets (v3 regular grid).
     ///
     /// PLAN SOURCE: GrandTownPlan.Build("ashford", 1234) at Start. Level-1 streets (unlockLevel &lt;= 1,
-    /// StreetKind.Alley skipped): Main St West, Main St, Old Town South, Old Town North, Commerce Row,
-    /// Downtown Avenue, Founders Spur Ave, Old Town West, East Street (Main St East is unlockLevel 2 and
-    /// excluded; if a plan ever opens it, it is clipped 2 m before every locked-district gate arch).
+    /// StreetKind.Alley skipped) on the v3 grid: Main St West + Main St (merged, z = 30), South Street
+    /// (z = -20), North Street (z = 80), Commerce Row (z = 110), Downtown Avenue (x = -100),
+    /// Founders Avenue (x = -28), Center Street (x = 44), East Avenue (x = 116). The v2 dead-end core
+    /// street names were removed from the plan in v3; Main St East, Motel Strip and every outer street
+    /// are unlockLevel &gt; 1 and excluded (if a plan ever opens one, it is clipped 2 m before every
+    /// locked-district gate arch).
     /// Each street gives two sidewalk lines: EW street -&gt; z = centerCoord +- (width/2 + 1.0) m,
     /// x in [from..to]; NS street -&gt; x = centerCoord +- (width/2 + 1.0) m, z in [from..to] (the 2 m
     /// sidewalk band; walkers are never on asphalt except when crossing a junction on their own line).
-    /// Collinear touching lines are merged (Main St West z=23/37 joins Main St z=23/37 at x=0).
+    /// Collinear touching lines are merged (Main St West z=23/37 joins Main St z=23/37 at x=0 into
+    /// z=23/37, x=-100..120): 9 level-1 streets -&gt; 16 merged sidewalk lines.
     ///
-    /// SAFETY CLAMPS (build time, deterministic):
+    /// SAFETY CLAMPS (build time, deterministic; verified against the v3 plan):
     ///   * Rework sites: a line that runs through (or along the boundary of) a layout.reworkSites rect
     ///     is nudged ReworkClearance (0.35 m) off the rect toward the street so no walker touches the
-    ///     reserved authored footprints (Main St south line z=23 -&gt; 23.35 beside carwash/kiosks,
-    ///     north line z=37 -&gt; 36.65 beside row_a; Old Town North z=59 -&gt; 59.85 beside row_a and
-    ///     z=71 -&gt; 70.65 beside shroom; all other lines already clear every rect).
+    ///     reserved authored footprints (Main St south line z=23 -&gt; 23.35 beside row_a/carwash/kiosks,
+    ///     north line z=37 -&gt; 36.65 beside motel; North Street north line z=86 -&gt; 85.65 beside shroom;
+    ///     Center Street west line x=38 -&gt; 38.35 beside row_a; all other lines already clear every rect).
     ///   * Gate barriers: every district with unlockLevel &gt; 1 puts a gate arch on its border; lines
     ///     that run through it are cut GateClearance (2 m) on both sides and the piece that has no
-    ///     crossing with the remaining sidewalk network is dropped (no routing past the gate).
-    ///   * World bounds: lines outside layout.worldBounds are dropped.
+    ///     crossing with the remaining sidewalk network is dropped (no routing past the gate). In v3 no
+    ///     level-1 sidewalk line passes through a gate, so all 16 lines survive the clip.
+    ///   * World bounds: lines outside layout.worldBounds are dropped (all 16 are in bounds).
     ///   * Line ends: an end that stops inside another street's asphalt is trimmed back to the
     ///     sidewalk corner (kept crossing line, else the cross street's kerb-side sidewalk band), so
-    ///     nobody reverses in the middle of a junction (Main St 0..120 -&gt; -92..113, Old Town South
-    ///     -100..170 -&gt; -92..163, NS lines -60..110 -&gt; -52..102, ...). All 16 lines remain.
+    ///     nobody reverses in the middle of a junction (Main St -100..120 -&gt; -92..110,
+    ///     South/North Street -100..250 -&gt; -92..242, Commerce Row -100..120 -&gt; -92..110,
+    ///     NS lines -60..110 -&gt; -52..102). All 16 lines remain (every level-1 street keeps both lines).
     ///
     /// ROUTING (deterministic, zero per-frame allocations): each line carries the sorted list of its
     /// event points = both line ends + every intersection with a perpendicular level-1 sidewalk line
@@ -47,8 +53,9 @@ namespace Underlord.Gameplay
     /// covers the line contributes a crossing zone = the interval its asphalt plus the 1 m sidewalk inset
     /// covers along the line (zoneLo/zoneHi). Walkers never stop inside a crossing zone (no shop spot is
     /// placed there and pauses only trigger at shop spots) and cross it CrossSpeedBoost (1.18x) faster.
-    /// Line ends that would stop inside another street's asphalt (Main St on East Street's centreline,
-    /// Old Town South on Motel Row Avenue, ...) are trimmed back to the sidewalk corner at build time.
+    /// Line ends that would stop inside another street's asphalt (South / North Street on Downtown or
+    /// Foundry Avenue, the NS streets on Commerce Row / Bayfront Boulevard, ...) are trimmed back to the
+    /// sidewalk corner at build time.
     ///
     /// WINDOW-SHOPPING / RESTING (deterministic via Hash01, no UnityEngine.Random): each line gets
     /// mid-block shop spots (ShopSpacing ~22 m, kept ShopEventClear 4.5 m away from every corner and
@@ -509,7 +516,8 @@ namespace Underlord.Gameplay
 
         /// <summary>
         /// Trims any line end that stops inside another street's asphalt (e.g. Main St ending on East
-        /// Street's centreline) back to the sidewalk corner: the kept sidewalk line of the cross street
+        /// Avenue, the NS level-1 lines ending on Commerce Row / Bayfront Boulevard) back to the
+        /// sidewalk corner: the kept sidewalk line of the cross street
         /// when it lies inside this line's span, otherwise the cross street's kerb-side sidewalk band
         /// (SidewalkInset outside its asphalt). Removes the mid-junction reversals of the raw plan lines.
         /// </summary>

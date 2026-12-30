@@ -11,16 +11,17 @@ namespace Underlord.Gameplay
     ///
     /// The old authored 120x60 "one straight Main Street" block is DISSOLVED: its street-layer world (old ground,
     /// boundaries, old road dressing, old street lamps/props/houses) is switched off here and GrandTownBuilder /
-    /// GrandTownPlan build the new multi-street Grand Town grid across the whole area (Main St, Old Town North /
-    /// South, Old Town West / East Street, ...). The authored landmark clusters are relocated as rigid groups
-    /// (translation only, no rotation — every interior prop, collider, interactable, anchor, light and probe
-    /// keeps its relative place):
+    /// GrandTownPlan build the new regular town grid across the whole area (Main St, South Street, North Street,
+    /// Founders Avenue, Center Street, East Avenue, ... — docs/team/ashford-layout-v3.md). The authored landmark
+    /// clusters are relocated as rigid groups (translation only, no rotation — every interior prop, collider,
+    /// interactable, anchor, light and probe keeps its relative place) so the gameplay buildings sit naturally on
+    /// Main Street:
     ///
-    ///   motel    (motel rooms + court + walkway + Grow room cluster)   dx +58   dz -45    old 4..52, 38..57.6  -> 62..110, -7..12.6
-    ///   row_a    (Rusty Spur + alley still + Hardware + diner gap)      dx  +2   dz +36    old 6..62, 2..22    -> 8..64, 38..58
-    ///   carwash  (Car Wash facade)                                      dx -54   dz   0    old 62..90, 8..22   -> 8..36, 8..22
-    ///   kiosks   (vape / chop / kitchen / press / warehouse strip)      dx -51   dz   0    old 91..115, 15..21.4 -> 40..64, 15..21.4
-    ///   shroom   (Shroom Cellar — runtime group, moved by BusinessInteriorsDressing) dx +38 dz +21.8
+    ///   row_a    (Rusty Spur + alley still + Hardware + diner gap)      dx -25   dz  0     old 6..62, 2..22    -> -19..37, 2..22   (fronts Main St south sidewalk z=22)
+    ///   carwash  (Car Wash facade)                                      dx  -7   dz  0     old 62..90, 8..22   -> 55..83, 8..22   (fronts Main St south sidewalk z=22)
+    ///   kiosks   (vape / chop / kitchen / press / warehouse strip)      dx  -7   dz  0     old 91..115, 15..21.4 -> 84..108, 15..21.4 (fronts Main St south sidewalk)
+    ///   motel    (motel rooms + court + walkway + Grow room cluster)   dx -23   dz  0     old 4..52, 38..57.6 -> -19..29, 38..57.6 (court fronts Main St north sidewalk z=38)
+    ///   shroom   (Shroom Cellar — runtime group, moved by BusinessInteriorsDressing) dx -4.4 dz +36.8  old 32.4..37.6, 50.2..55.4 -> 28..33.2, 87..92.2 (fronts North Street south sidewalk z=87)
     ///
     /// Runs from RuntimeInitializeOnLoadMethod(AfterSceneLoad) immediately (before any Start of the scene's
     /// MonoBehaviours). Never writes WorldState, takes no input, never touches Time.timeScale. Idempotent per
@@ -32,11 +33,11 @@ namespace Underlord.Gameplay
         public const string RootName = "BaseTownRework";
 
         // Cluster deltas (shared with the runtime builders that create their groups procedurally).
-        public const float MotelDx = 58f, MotelDz = -45f;
-        public const float RowADx = 2f, RowADz = 36f;
-        public const float CarWashDx = -54f, CarWashDz = 0f;
-        public const float KiosksDx = -51f, KiosksDz = 0f;
-        public const float ShroomDx = 38f, ShroomDz = 21.8f;
+        public const float MotelDx = -23f, MotelDz = 0f;
+        public const float RowADx = -25f, RowADz = 0f;
+        public const float CarWashDx = -7f, CarWashDz = 0f;
+        public const float KiosksDx = -7f, KiosksDz = 0f;
+        public const float ShroomDx = -4.4f, ShroomDz = 36.8f;
 
         public static Vector3 Offset(float dx, float dz) { return new Vector3(dx, 0f, dz); }
 
@@ -136,7 +137,12 @@ namespace Underlord.Gameplay
             "House_District",
             // old puddles + street lamp sockets
             "Wet_Puddles",
-            "Ashford_Lighting/StreetLamps"
+            "Ashford_Lighting/StreetLamps",
+            // old 120x60 horizon skirt (Env_Ashford_HorizonTerrain.obj: flat dust plains + fake 840 m road strip
+            // at z 24..36 + mesas/plains hills up to 57 m + floating silos at z 125..154): sized for the dissolved
+            // block, it buried the new grass ground in brown dirt, z-fought the real Main St asphalt and poked
+            // 54 mesa + 70 plains vertices through plan buildings/streets of the 640x460 Grand Town (v3).
+            "Visual_HeroUpgrades/Ashford_HorizonTerrain"
         };
 
         private void HideOldStreetWorld()
@@ -180,7 +186,7 @@ namespace Underlord.Gameplay
         private static List<MoveRule> GroupRules()
         {
             List<MoveRule> r = new List<MoveRule>();
-            // ---- motel + grow room (+58, -45)
+            // ---- motel + grow room (-23, 0): old 4..52, 38..57.6 -> -19..29.3, 38..57.6
             Add(r, "Ashford_Geometry/Zone_Motel", MotelDx, MotelDz);
             Add(r, "City_Dressing/CD_Motel", MotelDx, MotelDz);
             Add(r, "Visual_HeroUpgrades/Hero_MotelInterior", MotelDx, MotelDz);
@@ -209,7 +215,7 @@ namespace Underlord.Gameplay
             Add(r, "RuntimeRoot/Npcs/Rosa", MotelDx, MotelDz);
             Add(r, "RuntimeRoot/GameRoot/BondRoster", MotelDx, MotelDz);
 
-            // ---- row_a: Rusty Spur + alley still + Hardware + diner gap/PackShop (+2, +36)
+            // ---- row_a: Rusty Spur + alley still + Hardware + diner gap/PackShop (-25, 0): old 6..62, 2..22 -> -19..37, 2..22
             Add(r, "Ashford_Geometry/Zone_RustySpur", RowADx, RowADz);
             Add(r, "Ashford_Geometry/Zone_AlleyStill", RowADx, RowADz);
             Add(r, "Ashford_Geometry/Zone_HardwareStore", RowADx, RowADz);
@@ -255,7 +261,7 @@ namespace Underlord.Gameplay
             Add(r, "RuntimeRoot/Npcs/Shopkeeper", RowADx, RowADz);
             Add(r, "RuntimeRoot/Npcs/June", RowADx, RowADz);
 
-            // ---- carwash (-54, 0)
+            // ---- carwash (-7, 0): old 62..90, 8..22 -> 55..83, 8..22
             Add(r, "Ashford_Geometry/Zone_CarWash", CarWashDx, CarWashDz);
             Add(r, "City_Dressing/CD_CarWash_Front", CarWashDx, CarWashDz);
             Add(r, "Signage/Sign_CarWash_Board", CarWashDx, CarWashDz);
@@ -263,7 +269,7 @@ namespace Underlord.Gameplay
             Add(r, "Ashford_Anchors/Storefront_Marker", CarWashDx, CarWashDz);
             Add(r, "RuntimeRoot/Sites/Site_ashford_carwash", CarWashDx, CarWashDz);
 
-            // ---- kiosk strip (-51, 0)
+            // ---- kiosk strip (-7, 0): old 91..115, 15..21.4 -> 84..108, 15..21.4
             Add(r, "RuntimeRoot/Interactables/SchemeStation_Vape", KiosksDx, KiosksDz);
             Add(r, "RuntimeRoot/Interactables/SchemeStation_Chop", KiosksDx, KiosksDz);
             Add(r, "RuntimeRoot/Interactables/PropertySign_ashford_vape_kiosk", KiosksDx, KiosksDz);
@@ -277,12 +283,12 @@ namespace Underlord.Gameplay
             Add(r, "RuntimeRoot/Hands/Hands_SoakVat", KiosksDx, KiosksDz);
             Add(r, "RuntimeRoot/Hands/Hands_WarehouseStash", KiosksDx, KiosksDz);
 
-            // ---- old Main St street furniture that was positioned against the old block footprints
-            r.Add(new MoveRule("RuntimeRoot/Hands/Hands_Sedan", 18.5f, 0.1f));              // old (5.5, 25.4) -> (24.0, 25.5) parked on Main St south lane
-            r.Add(new MoveRule("Ashford_Anchors/Customer_Spawn_A", 2f, 22f));                // old (8, 37) -> (10, 59) Old Town North south sidewalk in front of the relocated Spur
-            r.Add(new MoveRule("Ashford_Anchors/Cop_Spawn_A", -8f, 0f));                     // old (112, 37) -> (104, 37) clear of the East Street corner
-            r.Add(new MoveRule("RuntimeRoot/Spawners/Checkpoint_Spot_2_Fallback", 0f, 20.5f)); // old (93, 16.5) was in the old kiosk strip -> (93, 37) Main St north sidewalk
-            r.Add(new MoveRule("RuntimeRoot/Sites/Site_ashford_diner", 4f, 28.9f));          // old (60, 30) on the road -> (64, 58.9) Old Town North south sidewalk by the diner gap
+            // ---- authored street furniture that was positioned against the old block footprints
+            r.Add(new MoveRule("RuntimeRoot/Hands/Hands_Sedan", -10.5f, 0f));               // old (5.5, 25.4) -> (-5.0, 25.4) parked on the Main St south curb in front of the Spur
+            r.Add(new MoveRule("Ashford_Anchors/Customer_Spawn_A", -6.5f, -14.1f));          // old (8, 37) -> (1.5, 22.9) Main St south sidewalk in front of the relocated Spur door (front z=22)
+            r.Add(new MoveRule("Ashford_Anchors/Cop_Spawn_A", -8f, 0f));                     // old (112, 37) -> (104, 37) Main St north sidewalk, clear of the East Avenue corner zone (109..123)
+            r.Add(new MoveRule("RuntimeRoot/Spawners/Checkpoint_Spot_2_Fallback", 0f, 20.5f)); // old (93, 16.5) was in the old kiosk strip -> (93, 37) Main St north sidewalk (clear of Center St 37..51 and East Ave 109..123)
+            r.Add(new MoveRule("RuntimeRoot/Sites/Site_ashford_diner", -25f, -7.1f));        // old (60, 30) on the road -> (35, 22.9) Main St south sidewalk by the diner gap / PackShop kiosk (33..37)
             return r;
         }
 
@@ -323,8 +329,8 @@ namespace Underlord.Gameplay
         /// <summary>Cluster delta for an object by its OLD world position (used for the prefab doors).</summary>
         private static void DeltaForOldPosition(float x, float z, out float dx, out float dz)
         {
-            if (z >= 38f) { dx = MotelDx; dz = MotelDz; return; }                 // motel rooms (z ~ 50)
-            if (x >= 80f) { dx = CarWashDx; dz = CarWashDz; return; }            // car wash service door (x 87)
+            if (z >= 38f) { dx = MotelDx; dz = MotelDz; return; }                 // motel rooms + grow room (z ~ 50)
+            if (x >= 80f) { dx = CarWashDx; dz = CarWashDz; return; }            // car wash service door (x 87) — same -7 delta as the kiosk strip
             if (x >= 90f) { dx = KiosksDx; dz = KiosksDz; return; }              // kiosk strip
             dx = RowADx; dz = RowADz;                                            // Spur / Hardware / alley row
         }

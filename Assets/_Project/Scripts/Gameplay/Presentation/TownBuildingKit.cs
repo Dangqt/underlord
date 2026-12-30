@@ -5,19 +5,30 @@ using UnityEngine;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Procedural "studio quality" building kit for the dense Grand Town plan (GrandTownPlan filler lots).
+    /// Procedural "Schedule-I storefront grade" building kit for the dense Grand Town plan (GrandTownPlan filler lots).
     /// One call builds one non-house building for a TownBuildingLot:
-    ///   RowShop   - brick/stone shopfront (lit shop windows + dark mullions, door, striped awning, fascia + sign board),
-    ///               upper storeys with a framed window grid (emissive lit panes mixed with dark glass), cornice +
-    ///               parapet, roof AC/vents, optional neon blade sign when lot.hasNeon.
-    ///   Townhouse - narrow 2-3 storey house: stoop steps, door + fanlight + porch lamp/canopy, tall sash windows,
-    ///               optional 2-storey bay window, pitched (side-gabled) or flat roof, cornice, chimney.
-    ///   Apartment - 4-8 storey masonry block: window grid on every upper floor, entrance canopy + posts, glazed
-    ///               door, corner pilasters, belt course, cornice, roof water tank + AC + vents.
+    ///   RowShop   - brick/stone shopfront: painted bulkhead, big display windows (2-3 glazed panes, mostly bright
+    ///               warm lit, dark mullions + transom + rail), recessed door + step, contrasting fascia with a
+    ///               bordered sign board + lit panel + neon strip, two-tone striped awning (palette colour + cream)
+    ///               across the shopfront, upper storeys with a framed window grid (warm lit panes mixed with dark
+    ///               glass), cornice + parapet, roof AC/vents, optional neon blade sign when lot.hasNeon.
+    ///   Townhouse - narrow 2-3 storey house: stoop steps, door + fanlight + porch lamp/canopy, tall sash windows
+    ///               with shutters, optional 2-storey bay window with a window box, pitched (side-gabled) or flat
+    ///               roof, cornice, chimney, planters.
+    ///   Apartment - 4-8 storey masonry block: window grid on every upper floor (frames + more lit panes), entrance
+    ///               canopy + posts, glazed door, corner pilasters, belt courses, cornice, roof water tank + AC +
+    ///               vents + mechanical penthouse.
     ///   Tower     - 8-22 storey curtain-wall glass shaft with spandrel bands, mullion grid, deterministic lit-window
     ///               pattern, 1-3 setbacks, podium with lobby glazing + canopy + shop bays, crown + antenna + beacon.
-    ///   Warehouse - 1-3 storey corrugated-metal or brick shed: facade ribs, roll-up loading doors, loading dock,
-    ///               clerestory strip, sawtooth roof with glazed risers, vents, smokestack, header lamp.
+    ///   Warehouse - 1-3 storey corrugated-metal or brick shed: facade ribs, roll-up loading doors with jambs and
+    ///               hazard stripe, loading dock + step, clerestory strip, sawtooth roof with glazed risers, vents,
+    ///               smokestack, downpipes, header lamp.
+    ///
+    /// Palette (docs/team/town-quality-blueprint.md, sRGB, grounded but readable - no near-black walls or glass):
+    /// oldtown warm brick #B4553C / #A8503A / #8F4634 + cream #E8DCC0 / tan #D9C39A trim; downtown stone/tan;
+    /// motel stucco pale blue #A9C6D9 / mint #9CC5B0 / cream #EDE7D9; waterfront corrugated steel; suburb siding;
+    /// financial glass mid blue-grey (0.22, 0.28, 0.38) smooth. Awnings: green #2F6B46 / red #9E3A2F / blue #2E5C86
+    /// + cream stripes. Lit window panes are Glow (EmissiveGlow) materials; no Light components.
     ///
     /// Frame convention: parent is the caller's per-building root, ALREADY positioned at the lot centre on the
     /// ground (world y = 0) and NOT rotated (GrandTownBuilder: Group(_buildingsRoot, "Bldg_i_theme"), position =
@@ -28,13 +39,13 @@ namespace Underlord.Gameplay
     ///
     /// Materials: created from Shader.Find("Universal Render Pipeline/Lit") (fallback "Standard") and
     /// Shader.Find("Underlord/EmissiveGlow") (fallback Lit + _EMISSION), cached in a static dictionary keyed by
-    /// quantised colour + metallic/smoothness + emissive, and registered in owned exactly once at creation. The
-    /// cache resets automatically when the owning list changes (a new GrandTownBuilder) or when any cached material
-    /// was destroyed (OnDestroy / play-mode reload), so it is safe across rebuilds.
+    /// quantised colour + metallic/smoothness + emissive + surface + tiling, and registered in owned exactly once
+    /// at creation. The cache resets automatically when the owning list changes (a new GrandTownBuilder) or when
+    /// any cached material was destroyed (OnDestroy / play-mode reload), so it is safe across rebuilds.
     ///
     /// Colliders: one BoxCollider per building on the solid body (RowShop/Townhouse/Apartment/Warehouse: the main
     /// body box covering the full lot footprint; Tower: podium + shaft tiers). No colliders on decor, no Light
-    /// components, no per-frame work, primitives only (GameObject.CreatePrimitive), ~50-115 parts per building.
+    /// components, no per-frame work, primitives only (GameObject.CreatePrimitive).
     ///
     /// Surfaces: wall / roof / plinth / timber materials carry the shared procedural TownTextureLibrary textures
     /// (SurfaceForTheme picks Brick/Stone/Stucco/Siding/Corrugated/Concrete per district theme; roof = Shingle,
@@ -100,7 +111,8 @@ namespace Underlord.Gameplay
         private sealed class Palette
         {
             public Material[] Walls;
-            public Material WallAlt, Plinth, Trim, Dark, Glass, LitWarm, LitCool, LitShop, Roof, RoofMetal, Corr, Metal, MetalLight, Wood, Awning, Accent, Neon, NeonCool;
+            public Material WallAlt, Plinth, Trim, Dark, Glass, LitWarm, LitCool, LitShop, Roof, RoofMetal, Corr, Metal, MetalLight, Wood, Awning, AwningCream, Accent, Neon, NeonCool;
+            public Material[] Awnings;
         }
 
         // ------------------------------------------------------------------ surface grammar (pure helpers)
@@ -287,60 +299,62 @@ namespace Underlord.Gameplay
         private static Palette MakePalette(string theme, int variant, List<Material> owned)
         {
             Palette p = new Palette();
-            Color cGlass = new Color(0.10f, 0.14f, 0.20f);
+            // Schedule-I palette (docs/team/town-quality-blueprint.md): grounded but readable, no near-black walls.
+            // Base = oldtown warm brick #B4553C / #A8503A / #8F4634 with cream #E8DCC0 + tan #D9C39A trim.
+            Color cGlass = new Color(0.20f, 0.26f, 0.35f);
             float glassMetal = 0.25f, glassSmooth = 0.90f;
-            Color cLt = new Color(0.13f, 0.12f, 0.11f);
-            Color cRoof = new Color(0.20f, 0.18f, 0.17f);
-            Color cPl = new Color(0.32f, 0.29f, 0.27f);
-            Color cTrim = new Color(0.76f, 0.68f, 0.54f);
-            Color cAlt = new Color(0.62f, 0.52f, 0.40f);
-            Color cMetal = new Color(0.30f, 0.31f, 0.33f);
-            Color cMetalL = new Color(0.56f, 0.58f, 0.60f);
-            Color cWood = new Color(0.36f, 0.22f, 0.13f);
-            Color cAccent = new Color(0.84f, 0.70f, 0.40f);
-            Color cAwA = new Color(0.24f, 0.36f, 0.26f), cAwB = new Color(0.45f, 0.16f, 0.14f);
+            Color cLt = new Color(0.17f, 0.18f, 0.20f);       // charcoal trim (mullions, frames, lamps)
+            Color cRoof = new Color(0.227f, 0.239f, 0.259f); // charcoal roof #3A3D42
+            Color cPl = new Color(0.42f, 0.40f, 0.38f);       // concrete plinth
+            Color cTrim = new Color(0.910f, 0.863f, 0.753f); // cream #E8DCC0
+            Color cAlt = new Color(0.80f, 0.69f, 0.50f);      // tan #D9C39A
+            Color cMetal = new Color(0.38f, 0.40f, 0.43f);
+            Color cMetalL = new Color(0.62f, 0.65f, 0.68f);
+            Color cWood = new Color(0.46f, 0.29f, 0.17f);
+            Color cAccent = new Color(0.86f, 0.72f, 0.42f);
+            Color cAwA = new Color(0.184f, 0.420f, 0.275f), cAwB = new Color(0.620f, 0.227f, 0.184f), cAwC = new Color(0.180f, 0.361f, 0.525f);
             Color[] walls =
             {
-                new Color(0.50f, 0.25f, 0.19f), new Color(0.56f, 0.38f, 0.26f), new Color(0.42f, 0.24f, 0.20f) // oldtown brick
+                new Color(0.706f, 0.333f, 0.235f), new Color(0.659f, 0.314f, 0.227f), new Color(0.561f, 0.275f, 0.204f) // oldtown brick
             };
             switch (theme ?? "")
             {
                 case "downtown":
-                    walls = new[] { new Color(0.56f, 0.50f, 0.42f), new Color(0.52f, 0.28f, 0.22f), new Color(0.44f, 0.42f, 0.42f) };
-                    cAlt = new Color(0.66f, 0.58f, 0.46f); cPl = new Color(0.30f, 0.29f, 0.29f); cTrim = new Color(0.78f, 0.70f, 0.56f);
-                    cAwA = new Color(0.20f, 0.30f, 0.42f); cAwB = new Color(0.52f, 0.20f, 0.16f); cAccent = new Color(0.86f, 0.72f, 0.42f);
+                    walls = new[] { new Color(0.78f, 0.71f, 0.58f), new Color(0.706f, 0.333f, 0.235f), new Color(0.66f, 0.63f, 0.58f) };
+                    cAlt = new Color(0.84f, 0.74f, 0.56f); cPl = new Color(0.42f, 0.41f, 0.40f); cTrim = new Color(0.92f, 0.88f, 0.78f);
+                    cAwA = new Color(0.180f, 0.361f, 0.525f); cAwB = new Color(0.620f, 0.227f, 0.184f); cAccent = new Color(0.88f, 0.74f, 0.44f);
                     break;
                 case "motel":
-                    walls = new[] { new Color(0.80f, 0.66f, 0.48f), new Color(0.66f, 0.72f, 0.68f), new Color(0.78f, 0.58f, 0.52f) };
-                    cAlt = new Color(0.86f, 0.80f, 0.68f); cPl = new Color(0.48f, 0.42f, 0.36f); cTrim = new Color(0.90f, 0.86f, 0.76f);
+                    walls = new[] { new Color(0.663f, 0.776f, 0.851f), new Color(0.612f, 0.773f, 0.690f), new Color(0.929f, 0.906f, 0.851f) };
+                    cAlt = new Color(0.851f, 0.765f, 0.604f); cPl = new Color(0.54f, 0.50f, 0.44f); cTrim = new Color(0.95f, 0.93f, 0.86f);
                     cAwA = new Color(0.85f, 0.42f, 0.30f); cAwB = new Color(0.30f, 0.62f, 0.66f); cAccent = new Color(0.90f, 0.74f, 0.42f);
-                    cRoof = new Color(0.26f, 0.22f, 0.20f);
+                    cRoof = new Color(0.30f, 0.27f, 0.25f);
                     break;
                 case "waterfront":
-                    walls = new[] { new Color(0.30f, 0.38f, 0.42f), new Color(0.42f, 0.30f, 0.24f), new Color(0.36f, 0.44f, 0.48f) };
-                    cAlt = new Color(0.50f, 0.46f, 0.40f); cPl = new Color(0.24f, 0.25f, 0.27f); cTrim = new Color(0.70f, 0.64f, 0.52f);
-                    cAwA = new Color(0.20f, 0.40f, 0.46f); cAwB = new Color(0.56f, 0.34f, 0.20f);
-                    cMetal = new Color(0.26f, 0.34f, 0.38f); cMetalL = new Color(0.46f, 0.55f, 0.58f);
+                    walls = new[] { new Color(0.44f, 0.54f, 0.58f), new Color(0.62f, 0.45f, 0.34f), new Color(0.52f, 0.60f, 0.62f) };
+                    cAlt = new Color(0.68f, 0.62f, 0.52f); cPl = new Color(0.36f, 0.37f, 0.39f); cTrim = new Color(0.86f, 0.82f, 0.72f);
+                    cAwA = new Color(0.20f, 0.40f, 0.46f); cAwB = new Color(0.620f, 0.34f, 0.20f);
+                    cMetal = new Color(0.36f, 0.44f, 0.48f); cMetalL = new Color(0.56f, 0.64f, 0.67f);
                     break;
                 case "industrial":
-                    walls = new[] { new Color(0.36f, 0.26f, 0.22f), new Color(0.34f, 0.36f, 0.38f), new Color(0.44f, 0.30f, 0.22f) };
-                    cAlt = new Color(0.46f, 0.48f, 0.50f); cPl = new Color(0.22f, 0.22f, 0.23f); cTrim = new Color(0.62f, 0.56f, 0.46f);
-                    cAwA = new Color(0.60f, 0.42f, 0.16f); cAwB = new Color(0.30f, 0.32f, 0.34f); cAccent = new Color(0.70f, 0.54f, 0.24f);
-                    cMetal = new Color(0.30f, 0.31f, 0.32f); cMetalL = new Color(0.50f, 0.52f, 0.54f);
+                    walls = new[] { new Color(0.58f, 0.37f, 0.29f), new Color(0.50f, 0.52f, 0.55f), new Color(0.66f, 0.46f, 0.33f) };
+                    cAlt = new Color(0.64f, 0.65f, 0.66f); cPl = new Color(0.38f, 0.38f, 0.39f); cTrim = new Color(0.82f, 0.76f, 0.64f);
+                    cAwA = new Color(0.72f, 0.52f, 0.20f); cAwB = new Color(0.40f, 0.44f, 0.48f); cAccent = new Color(0.76f, 0.60f, 0.28f);
+                    cMetal = new Color(0.42f, 0.43f, 0.45f); cMetalL = new Color(0.62f, 0.64f, 0.66f);
                     break;
                 case "suburb":
-                    walls = new[] { new Color(0.78f, 0.80f, 0.74f), new Color(0.70f, 0.60f, 0.50f), new Color(0.80f, 0.76f, 0.64f) };
-                    cAlt = new Color(0.86f, 0.84f, 0.78f); cPl = new Color(0.44f, 0.42f, 0.40f); cTrim = new Color(0.92f, 0.90f, 0.84f);
-                    cAwA = new Color(0.34f, 0.46f, 0.58f); cAwB = new Color(0.60f, 0.30f, 0.26f);
-                    cRoof = new Color(0.24f, 0.22f, 0.22f);
+                    walls = new[] { new Color(0.74f, 0.80f, 0.74f), new Color(0.85f, 0.76f, 0.62f), new Color(0.72f, 0.80f, 0.86f) };
+                    cAlt = new Color(0.90f, 0.88f, 0.82f); cPl = new Color(0.50f, 0.48f, 0.46f); cTrim = new Color(0.95f, 0.93f, 0.88f);
+                    cAwA = new Color(0.180f, 0.361f, 0.525f); cAwB = new Color(0.620f, 0.227f, 0.184f);
+                    cRoof = new Color(0.29f, 0.27f, 0.27f);
                     break;
                 case "financial":
-                    walls = new[] { new Color(0.16f, 0.24f, 0.34f), new Color(0.20f, 0.30f, 0.42f), new Color(0.28f, 0.32f, 0.38f) };
-                    cAlt = new Color(0.36f, 0.42f, 0.48f); cPl = new Color(0.14f, 0.16f, 0.20f); cTrim = new Color(0.62f, 0.68f, 0.74f);
-                    cAwA = new Color(0.16f, 0.34f, 0.42f); cAwB = new Color(0.50f, 0.42f, 0.20f); cAccent = new Color(0.86f, 0.76f, 0.50f);
-                    cGlass = new Color(0.10f, 0.20f, 0.34f); glassMetal = 0.35f; glassSmooth = 0.93f;
-                    cMetal = new Color(0.44f, 0.50f, 0.56f); cMetalL = new Color(0.62f, 0.68f, 0.74f);
-                    cRoof = new Color(0.14f, 0.16f, 0.20f);
+                    walls = new[] { new Color(0.48f, 0.50f, 0.54f), new Color(0.64f, 0.58f, 0.48f), new Color(0.54f, 0.58f, 0.62f) };
+                    cAlt = new Color(0.70f, 0.72f, 0.76f); cPl = new Color(0.38f, 0.40f, 0.44f); cTrim = new Color(0.84f, 0.87f, 0.90f);
+                    cAwA = new Color(0.18f, 0.40f, 0.50f); cAwB = new Color(0.62f, 0.50f, 0.24f); cAccent = new Color(0.88f, 0.78f, 0.52f);
+                    cGlass = new Color(0.22f, 0.28f, 0.38f); glassMetal = 0.35f; glassSmooth = 0.93f;
+                    cMetal = new Color(0.50f, 0.55f, 0.61f); cMetalL = new Color(0.68f, 0.73f, 0.78f);
+                    cRoof = new Color(0.26f, 0.28f, 0.32f);
                     break;
                 default: // "oldtown" (and any unknown theme)
                     break;
@@ -364,6 +378,11 @@ namespace Underlord.Gameplay
             p.MetalLight = Lit(cMetalL, 0.50f, 0.45f, owned);
             p.Wood = Lit(cWood, 0.02f, 0.22f, owned, TownSurface.Wood, TilingForSurface(TownSurface.Wood));
             p.Awning = Lit((variant & 1) == 0 ? cAwA : cAwB, 0.02f, 0.22f, owned);
+            p.Awnings = new Material[3];
+            p.Awnings[0] = Lit(cAwA, 0.02f, 0.22f, owned); // awning green #2F6B46
+            p.Awnings[1] = Lit(cAwB, 0.02f, 0.22f, owned); // awning red #9E3A2F
+            p.Awnings[2] = Lit(cAwC, 0.02f, 0.22f, owned); // awning blue #2E5C86
+            p.AwningCream = Lit(new Color(0.94f, 0.90f, 0.80f), 0.02f, 0.22f, owned);
             p.Accent = Lit(cAccent, 0.10f, 0.35f, owned);
             p.LitWarm = Glow(new Color(1f, 0.84f, 0.56f), new Color(1.65f, 1.08f, 0.42f), owned);
             p.LitCool = Glow(new Color(0.70f, 0.88f, 1f), new Color(0.55f, 1.05f, 1.40f), owned);
@@ -430,69 +449,98 @@ namespace Underlord.Gameplay
             // Solid body - the building's BoxCollider covers the full footprint.
             Box(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall, true);
 
-            // Plinth + shopfront bulkhead.
-            Box(g, "Plinth", new Vector3(0f, y0 + 0.28f, zf + 0.05f), new Vector3(w + 0.08f, 0.56f, 0.14f), p.Plinth);
-            Box(g, "Bulkhead", new Vector3(0f, y0 + 0.92f, zf + 0.06f), new Vector3(w - 0.66f, 0.74f, 0.14f), p.Dark);
+            // Plinth + painted shopfront bulkhead + sill board under the display glass.
+            float sillY = y0 + 1.06f;
+            const float glassH = 1.98f;
+            float glassY = sillY + glassH * 0.5f;
+            Box(g, "Plinth", new Vector3(0f, y0 + 0.16f, zf + 0.05f), new Vector3(w + 0.08f, 0.36f, 0.16f), p.Plinth);
+            Box(g, "Bulkhead", new Vector3(0f, y0 + 0.64f, zf + 0.05f), new Vector3(w - 0.94f, 0.68f, 0.12f), p.WallAlt);
+            Box(g, "ShopSill", new Vector3(0f, sillY - 0.04f, zf + 0.09f), new Vector3(w - 0.86f, 0.10f, 0.22f), p.Trim);
 
-            // Shop windows: lit glass band with dark mullions + transom bar.
-            float glassH = 2.2f;
-            float glassY = y0 + 1.29f + glassH * 0.5f;
-            float gw = w - 0.9f;
-            Box(g, "ShopGlass", new Vector3(0f, glassY, zf + 0.045f), new Vector3(gw, glassH, 0.09f), p.LitShop);
-            int mull = Mathf.Clamp(Mathf.RoundToInt(gw / 1.7f) - 1, 2, 5);
-            for (int k = 1; k <= mull; k++)
-            {
-                float bx = -gw * 0.5f + gw * k / (mull + 1);
-                Box(g, "ShopMullion_" + k, new Vector3(bx, glassY, zf + 0.10f), new Vector3(0.11f, glassH, 0.08f), p.Dark);
-            }
-            Box(g, "ShopTransom", new Vector3(0f, y0 + 3.23f, zf + 0.10f), new Vector3(gw, 0.10f, 0.08f), p.Dark);
-
-            // Storefront piers.
+            // Storefront piers (painted pilasters either side of the shopfront).
             for (int s = -1; s <= 1; s += 2)
                 Box(g, "Pier" + (s < 0 ? "L" : "R"), new Vector3(s * (w * 0.5f - 0.22f), y0 + gh * 0.5f, zf + 0.09f), new Vector3(0.44f, gh - y0, 0.2f), p.WallAlt);
 
-            // Door (offset alternates along the frontage row).
-            float doorX = ((c.lot.rowIndex & 1) == 0 ? 1f : -1f) * Mathf.Max(0.6f, w * 0.5f - 1.45f);
-            Box(g, "DoorFrame", new Vector3(doorX, y0 + 1.3f, zf + 0.10f), new Vector3(1.42f, 2.5f, 0.14f), p.Dark);
-            Box(g, "Door", new Vector3(doorX, y0 + 1.2f, zf + 0.15f), new Vector3(1.1f, 2.24f, 0.09f), p.Wood);
-            Box(g, "DoorGlass", new Vector3(doorX, y0 + 1.72f, zf + 0.19f), new Vector3(0.72f, 1.0f, 0.04f), p.LitCool);
-            Box(g, "DoorStep", new Vector3(doorX, y0 + 0.07f, zf + 0.42f), new Vector3(1.6f, 0.18f, 0.56f), p.Plinth);
+            // Display zone: one side of the shopfront holds the recessed door, the rest is a 2-3 pane display window.
+            float side = ((c.lot.rowIndex & 1) == 0) ? 1f : -1f;
+            float doorX = side * (w * 0.5f - 1.20f);
+            float dispL = side > 0f ? -(w * 0.5f - 0.50f) : (doorX + 0.90f);
+            float dispR = side > 0f ? (doorX - 0.90f) : (w * 0.5f - 0.50f);
+            float dispW = Mathf.Max(1.6f, dispR - dispL);
+            float dispCx = (dispL + dispR) * 0.5f;
+            int panes = Mathf.Clamp(Mathf.RoundToInt(dispW / 2.3f), 2, 3);
+            float paneW = dispW / panes;
 
-            // Fascia board: dark frame, painted board, accent sign board + a small bright sign panel (lit lettering strip).
-            Box(g, "FasciaFrame", new Vector3(0f, gh - 0.1f, zf + 0.10f), new Vector3(w + 0.02f, 0.88f, 0.22f), p.Dark);
-            Box(g, "Fascia", new Vector3(0f, gh - 0.1f, zf + 0.14f), new Vector3(w - 0.12f, 0.70f, 0.22f), p.WallAlt);
-            float signW = Mathf.Min(w * 0.62f, 5.4f);
-            Box(g, "SignBoard", new Vector3(0f, gh - 0.1f, zf + 0.27f), new Vector3(signW, 0.5f, 0.06f), p.Accent);
-            Box(g, "SignPanel", new Vector3(0f, gh - 0.1f, zf + 0.305f), new Vector3(signW * 0.54f, 0.28f, 0.03f), (c.variant & 1) == 0 ? p.LitShop : p.LitCool);
-            for (int sc = -1; sc <= 1; sc += 2)
-                Box(g, "SignStay" + (sc < 0 ? "L" : "R"), new Vector3(sc * (signW * 0.5f - 0.16f), gh - 0.1f, zf + 0.305f), new Vector3(0.22f, 0.30f, 0.035f), p.Dark);
-
-            // Striped cloth awning (most shops).
-            if (c.rng.Next() < 0.82f)
+            // Big display windows: painted surround, glazed panes (mostly bright warm lit at dusk), dark mullions,
+            // transom bar and a horizontal rail; one pane stays dark glass so the shop reads as real glazing.
+            Box(g, "ShopFrame", new Vector3(dispCx, glassY, zf + 0.04f), new Vector3(dispW + 0.10f, glassH + 0.20f, 0.10f), p.Trim);
+            int darkPane = Mathf.Abs(c.variant + c.lot.rowIndex) % panes;
+            for (int k = 0; k < panes; k++)
             {
-                float aw = Mathf.Min(w * 0.78f, 6.6f);
-                Box(g, "AwningTop", new Vector3(0f, gh - 0.78f, zf + 0.62f), new Vector3(aw, 0.10f, 1.22f), p.Awning, false, Quaternion.Euler(16f, 0f, 0f));
-                Box(g, "AwningValance", new Vector3(0f, gh - 1.10f, zf + 1.20f), new Vector3(aw, 0.28f, 0.07f), p.Awning);
+                float px = dispL + paneW * (k + 0.5f);
+                float roll = c.rng.Next();
+                Material gm = k == darkPane && roll < 0.72f ? p.Glass : (roll < 0.60f ? p.LitShop : (roll < 0.82f ? p.LitCool : p.Glass));
+                Box(g, "ShopPane_" + k, new Vector3(px, glassY, zf + 0.08f), new Vector3(paneW - 0.16f, glassH, 0.07f), gm);
+                if (k > 0)
+                    Box(g, "ShopMullion_" + k, new Vector3(dispL + paneW * k, glassY, zf + 0.105f), new Vector3(0.14f, glassH + 0.04f, 0.09f), p.Dark);
+            }
+            Box(g, "ShopTransom", new Vector3(dispCx, sillY + glassH + 0.07f, zf + 0.10f), new Vector3(dispW + 0.10f, 0.10f, 0.09f), p.Dark);
+            Box(g, "ShopRail", new Vector3(dispCx, sillY + glassH * 0.68f, zf + 0.115f), new Vector3(dispW, 0.06f, 0.05f), p.Dark);
+
+            // Recessed door: painted surround, dark frame, panelled leaf with a lit pane, stone step.
+            Box(g, "DoorSurround", new Vector3(doorX, y0 + 1.42f, zf + 0.05f), new Vector3(1.50f, 2.78f, 0.14f), p.Trim);
+            Box(g, "DoorFrame", new Vector3(doorX, y0 + 1.36f, zf + 0.09f), new Vector3(1.34f, 2.56f, 0.10f), p.Dark);
+            Box(g, "Door", new Vector3(doorX, y0 + 1.22f, zf + 0.11f), new Vector3(1.12f, 2.30f, 0.08f), p.Wood);
+            Box(g, "DoorGlass", new Vector3(doorX, y0 + 1.72f, zf + 0.16f), new Vector3(0.74f, 1.04f, 0.05f), p.LitCool);
+            Box(g, "DoorStep", new Vector3(doorX, y0 + 0.07f, zf + 0.42f), new Vector3(1.56f, 0.18f, 0.62f), p.Plinth);
+
+            // Fascia: dark frame, contrasting painted board, accent sign board with border, lit sign panel + neon strip.
+            float signY = gh - 0.02f;
+            Box(g, "FasciaFrame", new Vector3(0f, signY, zf + 0.08f), new Vector3(w + 0.02f, 0.94f, 0.20f), p.Dark);
+            Box(g, "Fascia", new Vector3(0f, signY, zf + 0.12f), new Vector3(w - 0.12f, 0.76f, 0.22f), p.WallAlt);
+            float signW = Mathf.Min(w * 0.66f, 5.6f);
+            Box(g, "SignBoard", new Vector3(0f, signY, zf + 0.25f), new Vector3(signW, 0.58f, 0.08f), p.Accent);
+            Box(g, "SignBorderTop", new Vector3(0f, signY + 0.31f, zf + 0.27f), new Vector3(signW + 0.08f, 0.06f, 0.09f), p.Dark);
+            Box(g, "SignBorderBottom", new Vector3(0f, signY - 0.31f, zf + 0.27f), new Vector3(signW + 0.08f, 0.06f, 0.09f), p.Dark);
+            Box(g, "SignPanel", new Vector3(0f, signY + 0.04f, zf + 0.305f), new Vector3(signW * 0.56f, 0.27f, 0.03f), (c.variant & 1) == 0 ? p.LitShop : p.LitCool);
+            Box(g, "SignNeon", new Vector3(0f, signY - 0.21f, zf + 0.31f), new Vector3(signW * 0.84f, 0.055f, 0.04f), (c.variant & 1) == 0 ? p.Neon : p.NeonCool);
+
+            // Two-tone striped cloth awning across the shopfront: palette colour (green / red / blue) + cream stripes.
+            if (c.rng.Next() < 0.9f)
+            {
+                float aw = w - 0.92f;
+                Material awnMain = p.Awnings[((c.variant + c.lot.rowIndex) % 3 + 3) % 3];
+                int stripes = Mathf.Clamp(Mathf.RoundToInt(aw / 1.45f), 5, 8);
+                float sw = aw / stripes;
+                float ay = gh - 0.66f, az = zf + 0.62f;
+                for (int k = 0; k < stripes; k++)
+                {
+                    float ax = -aw * 0.5f + sw * (k + 0.5f);
+                    Box(g, "AwningTop_" + k, new Vector3(ax, ay, az), new Vector3(sw + 0.015f, 0.09f, 1.24f),
+                        (k & 1) == 0 ? awnMain : p.AwningCream, false, Quaternion.Euler(16f, 0f, 0f));
+                }
+                Box(g, "AwningValance", new Vector3(0f, ay - 0.30f, az + 0.60f), new Vector3(aw + 0.02f, 0.27f, 0.07f), awnMain);
+                Box(g, "AwningValanceTrim", new Vector3(0f, ay - 0.455f, az + 0.62f), new Vector3(aw + 0.02f, 0.06f, 0.09f), p.AwningCream);
             }
 
-            // Upper storeys: framed window grid (emissive lit panes mixed with dark glass) + sills + lintels.
-            int cols = Mathf.Clamp(Mathf.FloorToInt((w - 1.1f) / 2.15f), 2, 4);
+            // Upper storeys: framed window grid (warm lit panes mixed with dark glass) + sills + lintels.
+            int cols = Mathf.Clamp(Mathf.FloorToInt((w - 1.1f) / 3.1f), 2, 3);
             float span = w - 1.1f;
             float step = span / cols;
             float wh = Mathf.Max(1.0f, Mathf.Min(1.75f, upper - 1.25f));
             for (int f = 0; f < stories - 1; f++)
             {
                 float baseY = gh + f * upper;
-                float sillY = baseY + 0.62f;
-                Box(g, "Sill_" + f, new Vector3(0f, sillY, zf + 0.06f), new Vector3(w - 0.36f, 0.12f, 0.16f), p.Trim);
-                Box(g, "Lintel_" + f, new Vector3(0f, sillY + 0.06f + wh + 0.09f, zf + 0.07f), new Vector3(w - 0.36f, 0.14f, 0.18f), p.Trim);
+                float sillY2 = baseY + 0.62f;
+                Box(g, "Sill_" + f, new Vector3(0f, sillY2, zf + 0.06f), new Vector3(w - 0.36f, 0.12f, 0.16f), p.Trim);
+                Box(g, "Lintel_" + f, new Vector3(0f, sillY2 + 0.06f + wh + 0.09f, zf + 0.07f), new Vector3(w - 0.36f, 0.14f, 0.18f), p.Trim);
                 for (int k = 0; k < cols; k++)
                 {
                     float wx = -span * 0.5f + step * (k + 0.5f);
                     float ww = step - 0.5f;
-                    float wcy = sillY + 0.06f + wh * 0.5f;
-                    Material pane = PaneMat(c, 0.46f, 0.14f);
-                    // painted surround frame + meeting rail over the pane (reads as a framed sash, most panes dark glass)
+                    float wcy = sillY2 + 0.06f + wh * 0.5f;
+                    Material pane = PaneMat(c, 0.48f, 0.14f);
+                    // painted surround frame + meeting rail over the pane (reads as a framed sash)
                     Box(g, "WinFrame_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.04f), new Vector3(ww + 0.18f, wh + 0.18f, 0.08f), p.Trim);
                     Box(g, "Win_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.075f), new Vector3(ww, wh, 0.08f), pane);
                     Box(g, "WinSash_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.105f), new Vector3(ww, 0.08f, 0.04f), p.Dark);
@@ -509,13 +557,12 @@ namespace Underlord.Gameplay
             Box(g, "Parapet", new Vector3(0f, top + 0.30f, zf - 0.13f), new Vector3(w + 0.04f, 0.56f, 0.24f), wall);
             Box(g, "ParapetCap", new Vector3(0f, top + 0.60f, zf - 0.13f), new Vector3(w + 0.16f, 0.09f, 0.34f), p.Trim);
 
-            // Rooftop clutter: 2 AC units + vent stack.
+            // Rooftop clutter: 2 AC units + vent stack + roof hatch.
             for (int a = 0; a < 2; a++)
             {
                 float ax = (a == 0 ? -1f : 1f) * w * (0.18f + 0.06f * a);
                 float az = -d * 0.12f + a * d * 0.2f;
                 Box(g, "AC_" + a, new Vector3(ax, top + 0.50f, az), new Vector3(1.3f, 0.8f, 0.95f), p.MetalLight);
-                Cyl(g, "ACFan_" + a, new Vector3(ax, top + 0.93f, az), new Vector3(0.85f, 0.04f, 0.85f), p.Dark);
             }
             Cyl(g, "Vent", new Vector3(w * 0.32f, top + 0.55f, d * 0.14f), new Vector3(0.30f, 0.50f, 0.30f), p.Metal);
             Cyl(g, "VentCap", new Vector3(w * 0.32f, top + 1.08f, d * 0.14f), new Vector3(0.46f, 0.05f, 0.46f), p.Dark);
@@ -554,6 +601,9 @@ namespace Underlord.Gameplay
             Box(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall, true);
             Box(g, "WaterTable", new Vector3(0f, y0 + 0.42f, zf + 0.05f), new Vector3(w + 0.06f, 0.84f, 0.14f), p.Plinth);
 
+            // Painted belt course between the ground and first floor (brighter trim).
+            Box(g, "StringCourse", new Vector3(0f, gh - 0.12f, zf + 0.04f), new Vector3(w + 0.04f, 0.16f, 0.12f), p.Trim);
+
             // Front stoop: landing + 2 steps + cheek walls.
             float doorX = -w * 0.5f + (w < 8.2f ? 1.35f : 1.55f);
             Box(g, "StoopTop", new Vector3(doorX, (0.58f + y0) * 0.5f, zf + 0.56f), new Vector3(2.0f, 0.58f - y0, 1.0f), p.Plinth);
@@ -572,7 +622,7 @@ namespace Underlord.Gameplay
             Box(g, "DoorTransom", new Vector3(doorX, 0.58f + 2.44f, zf + 0.15f), new Vector3(1.22f, 0.10f, 0.08f), p.Trim);
             Box(g, "HouseNumber", new Vector3(doorX + 0.90f, 0.58f + 1.70f, zf + 0.10f), new Vector3(0.26f, 0.20f, 0.05f), p.Accent);
 
-            // Right of the door: optional 2-storey bay window, else ground-floor sash windows.
+            // Right of the door: optional 2-storey bay window with a window box, else ground-floor sash windows + planters.
             float bayLeft = doorX + 0.95f;
             float bayRight = w * 0.5f - 0.50f;
             float bayAvail = bayRight - bayLeft;
@@ -584,11 +634,14 @@ namespace Underlord.Gameplay
                 Box(g, "BayBase", new Vector3(bx, 0.30f, zf + 0.34f), new Vector3(bw + 0.16f, 0.64f, 0.72f), p.Plinth);
                 float bh0 = gh - 0.95f;
                 Box(g, "BayBody_0", new Vector3(bx, 0.62f + bh0 * 0.5f, zf + 0.30f), new Vector3(bw, bh0, 0.60f), p.WallAlt);
-                Box(g, "BayGlass_0", new Vector3(bx, 0.62f + bh0 * 0.52f, zf + 0.62f), new Vector3(bw - 0.44f, bh0 - 0.50f, 0.07f), PaneMat(c, 0.5f, 0.12f));
+                Box(g, "BayGlass_0", new Vector3(bx, 0.62f + bh0 * 0.52f, zf + 0.62f), new Vector3(bw - 0.44f, bh0 - 0.50f, 0.07f), PaneMat(c, 0.52f, 0.12f));
                 float bh1 = Mathf.Max(1.2f, upper - 1.05f);
                 Box(g, "BayBody_1", new Vector3(bx, gh + 0.55f + bh1 * 0.5f, zf + 0.30f), new Vector3(bw, bh1, 0.60f), p.WallAlt);
-                Box(g, "BayGlass_1", new Vector3(bx, gh + 0.55f + bh1 * 0.52f, zf + 0.62f), new Vector3(bw - 0.44f, bh1 - 0.50f, 0.07f), PaneMat(c, 0.5f, 0.12f));
+                Box(g, "BayGlass_1", new Vector3(bx, gh + 0.55f + bh1 * 0.52f, zf + 0.62f), new Vector3(bw - 0.44f, bh1 - 0.50f, 0.07f), PaneMat(c, 0.52f, 0.12f));
                 Box(g, "BayCap", new Vector3(bx, gh + 0.55f + bh1 + 0.10f, zf + 0.34f), new Vector3(bw + 0.22f, 0.18f, 0.80f), p.Trim);
+                // window box with greenery on the bay base
+                Box(g, "BayPlanter", new Vector3(bx, 0.74f, zf + 0.78f), new Vector3(bw - 0.10f, 0.22f, 0.24f), p.Plinth);
+                Box(g, "BayPlanterGreen", new Vector3(bx, 0.89f, zf + 0.78f), new Vector3(bw - 0.24f, 0.12f, 0.18f), p.Awning);
             }
             else if (bayAvail > 1.5f)
             {
@@ -599,13 +652,14 @@ namespace Underlord.Gameplay
                     float wx = bayLeft + stepx * (k + 0.5f);
                     Box(g, "GroundSill_" + k, new Vector3(wx, 0.58f, zf + 0.06f), new Vector3(1.24f, 0.12f, 0.18f), p.Trim);
                     Box(g, "GroundFrame_" + k, new Vector3(wx, 0.64f + 0.92f, zf + 0.035f), new Vector3(1.22f, 2.02f, 0.07f), p.Trim);
-                    Box(g, "GroundWin_" + k, new Vector3(wx, 0.64f + 0.92f, zf + 0.07f), new Vector3(1.04f, 1.84f, 0.08f), PaneMat(c, 0.5f, 0.12f));
+                    Box(g, "GroundWin_" + k, new Vector3(wx, 0.64f + 0.92f, zf + 0.07f), new Vector3(1.04f, 1.84f, 0.08f), PaneMat(c, 0.52f, 0.12f));
                     Box(g, "Planter_" + k, new Vector3(wx, 0.74f, zf + 0.22f), new Vector3(1.12f, 0.22f, 0.26f), p.Plinth);
                     Box(g, "PlanterGreen_" + k, new Vector3(wx, 0.89f, zf + 0.22f), new Vector3(1.00f, 0.12f, 0.20f), p.Awning);
                 }
             }
 
-            // Upper storeys: tall sash windows with sill + lintel.
+            // Upper storeys: tall sash windows with sill + lintel + optional painted shutters on the first floor.
+            bool shutters = c.rng.Next() < 0.62f;
             int cols = Mathf.Clamp(Mathf.FloorToInt((w - 1.0f) / 2.25f), 2, 3);
             float spanU = w - 1.2f;
             float stepU = spanU / cols;
@@ -620,9 +674,16 @@ namespace Underlord.Gameplay
                     float wwU = Mathf.Min(stepU - 0.66f, 1.08f);
                     Box(g, "Sill_" + f + "_" + k, new Vector3(wx, baseY + 0.72f, zf + 0.06f), new Vector3(stepU - 0.62f, 0.12f, 0.18f), p.Trim);
                     Box(g, "WinFrame_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.04f), new Vector3(wwU + 0.16f, whU + 0.16f, 0.07f), p.Trim);
-                    Box(g, "Win_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.07f), new Vector3(wwU, whU, 0.08f), PaneMat(c, 0.44f, 0.13f));
-                    Box(g, "WinSash_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.10f), new Vector3(wwU, 0.08f, 0.04f), p.Dark);
+                    Box(g, "Win_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.07f), new Vector3(wwU, whU, 0.08f), PaneMat(c, 0.46f, 0.14f));
+                    if (f == 0)
+                        Box(g, "WinSash_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.10f), new Vector3(wwU, 0.08f, 0.04f), p.Dark);
                     Box(g, "Lintel_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU + 0.12f, zf + 0.06f), new Vector3(Mathf.Min(stepU - 0.54f, 1.24f), 0.12f, 0.16f), p.Trim);
+                    if (f == 0 && shutters && (!bay || Mathf.Abs(wx - bx) > bw * 0.5f + 1.08f))
+                    {
+                        float shx = wwU * 0.5f + 0.29f;
+                        Box(g, "ShutterL_" + k, new Vector3(wx - shx, baseY + 0.78f + whU * 0.5f, zf + 0.045f), new Vector3(0.28f, whU + 0.06f, 0.06f), p.Awning);
+                        Box(g, "ShutterR_" + k, new Vector3(wx + shx, baseY + 0.78f + whU * 0.5f, zf + 0.045f), new Vector3(0.28f, whU + 0.06f, 0.06f), p.Awning);
+                    }
                 }
             }
 
@@ -711,9 +772,9 @@ namespace Underlord.Gameplay
             Box(g, "AddressLintel", new Vector3(0f, y0 + 2.74f, zf + 0.10f), new Vector3(2.3f, 0.26f, 0.14f), p.Accent);
             Box(g, "AddressPlate", new Vector3(0f, y0 + 2.74f, zf + 0.19f), new Vector3(1.1f, 0.16f, 0.04f), p.Dark);
 
-            // Ground-floor windows flanking the entrance.
+            // Ground-floor lobby windows flanking the entrance (bright lobby glass).
             float sideW = w * 0.5f - 1.35f;
-            int gcols = sideW > 5.2f ? 2 : 1;
+            int gcols = 1;
             if (sideW > 1.6f)
             {
                 for (int s = -1; s <= 1; s += 2)
@@ -725,13 +786,13 @@ namespace Underlord.Gameplay
                         if (ww < 0.5f) continue;
                         Box(g, "GroundSill_" + s + "_" + k, new Vector3(wx, y0 + 0.95f, zf + 0.06f), new Vector3(ww + 0.24f, 0.12f, 0.16f), p.Trim);
                         Box(g, "GroundFrame_" + s + "_" + k, new Vector3(wx, y0 + 1.05f + 0.72f, zf + 0.035f), new Vector3(ww + 0.16f, 1.60f, 0.07f), p.Trim);
-                        Box(g, "GroundWin_" + s + "_" + k, new Vector3(wx, y0 + 1.05f + 0.72f, zf + 0.07f), new Vector3(ww, 1.44f, 0.08f), PaneMat(c, 0.42f, 0.12f));
+                        Box(g, "GroundWin_" + s + "_" + k, new Vector3(wx, y0 + 1.05f + 0.72f, zf + 0.07f), new Vector3(ww, 1.44f, 0.08f), PaneMat(c, 0.52f, 0.14f));
                     }
                 }
             }
 
-            // Upper storeys: window grid every floor (sill band + lit/dark panes).
-            int cols = Mathf.Clamp(Mathf.FloorToInt((w - 1.2f) / 2.35f), 3, 6);
+            // Upper storeys: framed window grid every floor (sill band + trim frames + lit/dark panes).
+            const int cols = 3;
             float span = w - 1.3f;
             float step = span / cols;
             float wh = Mathf.Max(1.05f, Mathf.Min(1.65f, upper - 1.35f));
@@ -742,10 +803,10 @@ namespace Underlord.Gameplay
                 for (int k = 0; k < cols; k++)
                 {
                     float wx = -span * 0.5f + step * (k + 0.5f);
-                    float wwA = step - 0.62f;
-                    // dark trim surround behind each pane: the window grid reads as framed openings, not flat decals
+                    float wwA = Mathf.Min(step - 0.62f, 1.95f);
+                    // painted trim surround behind each pane: the window grid reads as framed openings, not flat decals
                     Box(g, "WinFrame_" + f + "_" + k, new Vector3(wx, baseY + 0.93f + wh * 0.5f, zf + 0.035f), new Vector3(wwA + 0.18f, wh + 0.18f, 0.07f), p.Trim);
-                    Box(g, "Win_" + f + "_" + k, new Vector3(wx, baseY + 0.93f + wh * 0.5f, zf + 0.07f), new Vector3(wwA, wh, 0.08f), PaneMat(c, 0.32f, 0.10f));
+                    Box(g, "Win_" + f + "_" + k, new Vector3(wx, baseY + 0.93f + wh * 0.5f, zf + 0.07f), new Vector3(wwA, wh, 0.08f), PaneMat(c, 0.46f, 0.13f));
                 }
             }
 
@@ -767,16 +828,17 @@ namespace Underlord.Gameplay
             Box(g, "ParapetBack", new Vector3(0f, top + 0.30f, -zf + 0.13f), new Vector3(w + 0.04f, 0.56f, 0.24f), wall);
             Box(g, "ParapetCapBack", new Vector3(0f, top + 0.60f, -zf + 0.13f), new Vector3(w + 0.18f, 0.09f, 0.34f), p.Trim);
 
-            // Rooftop: water tank on a stand, 2 AC units, vent.
+            // Rooftop: water tank on a stand, mechanical penthouse + louver, 2 AC units, vent.
             float tx = -w * 0.20f, tz = -d * 0.14f;
             Box(g, "TankStand", new Vector3(tx, top + 0.40f, tz), new Vector3(2.2f, 0.6f, 2.2f), p.Dark);
             Cyl(g, "Tank", new Vector3(tx, top + 1.65f, tz), new Vector3(2.0f, 0.95f, 2.0f), p.Wood);
             Cyl(g, "TankRoof", new Vector3(tx, top + 2.66f, tz), new Vector3(2.16f, 0.12f, 2.16f), p.Dark);
+            Box(g, "MechPenthouse", new Vector3(w * 0.02f, top + 0.70f, -d * 0.24f), new Vector3(1.8f, 1.3f, 1.5f), p.Metal);
+            Box(g, "MechLouver", new Vector3(w * 0.02f, top + 0.74f, -d * 0.24f + 0.78f), new Vector3(1.3f, 0.5f, 0.06f), p.Dark);
             for (int a = 0; a < 2; a++)
             {
                 float ax = w * (0.16f + 0.16f * a), az = -d * 0.10f + a * d * 0.22f;
                 Box(g, "AC_" + a, new Vector3(ax, top + 0.50f, az), new Vector3(1.5f, 0.8f, 1.05f), p.MetalLight);
-                Cyl(g, "ACFan_" + a, new Vector3(ax, top + 0.93f, az), new Vector3(0.9f, 0.04f, 0.9f), p.Dark);
             }
             Cyl(g, "VentA", new Vector3(w * 0.05f, top + 0.55f, d * 0.16f), new Vector3(0.34f, 0.50f, 0.34f), p.Metal);
             Cyl(g, "VentACap", new Vector3(w * 0.05f, top + 1.08f, d * 0.16f), new Vector3(0.50f, 0.05f, 0.50f), p.Dark);
@@ -800,11 +862,11 @@ namespace Underlord.Gameplay
             Box(g, "PodiumCornice", new Vector3(0f, podiumH - 0.12f, 0f), new Vector3(w + 0.5f, 0.36f, d + 0.5f), p.Trim);
             Box(g, "PodiumBase", new Vector3(0f, y0 + 0.35f, zf + 0.05f), new Vector3(w + 0.08f, 0.70f, 0.16f), p.Plinth);
 
-            // Lobby: lit glazing + mullions, glass door, canopy + posts, sign strip, shop bays left/right.
+            // Lobby: bright lit glazing + mullions, door, canopy + posts, sign strip, shop bays left/right.
             float lobbyW = Mathf.Min(w * 0.46f, 7.6f);
             Box(g, "LobbyGlass", new Vector3(0f, 2.05f, zf + 0.05f), new Vector3(lobbyW, 2.7f, 0.10f), p.LitShop);
-            for (int k = -1; k <= 1; k++)
-                Box(g, "LobbyMull_" + k, new Vector3(k * lobbyW * 0.26f, 2.05f, zf + 0.10f), new Vector3(0.12f, 2.7f, 0.08f), p.Dark);
+            for (int k = -1; k <= 1; k += 2)
+                Box(g, "LobbyMull_" + k, new Vector3(k * lobbyW * 0.18f, 2.05f, zf + 0.10f), new Vector3(0.12f, 2.7f, 0.08f), p.Dark);
             Box(g, "LobbyDoor", new Vector3(0f, 1.42f, zf + 0.14f), new Vector3(2.1f, 2.44f, 0.08f), p.Glass);
             Box(g, "LobbyDoorFrame", new Vector3(0f, 2.72f, zf + 0.14f), new Vector3(2.4f, 0.14f, 0.12f), p.Dark);
             float canopyW = Mathf.Min(w * 0.5f, 8.2f);
@@ -817,7 +879,7 @@ namespace Underlord.Gameplay
             {
                 float px = s * (w * 0.5f - 2.3f);
                 Box(g, "PodiumBayFrame_" + s, new Vector3(px, 2.0f, zf + 0.035f), new Vector3(3.02f, 2.5f, 0.07f), p.Dark);
-                Box(g, "PodiumBay_" + s, new Vector3(px, 2.0f, zf + 0.07f), new Vector3(2.8f, 2.3f, 0.08f), PaneMat(c, 0.55f, 0.20f));
+                Box(g, "PodiumBay_" + s, new Vector3(px, 2.0f, zf + 0.07f), new Vector3(2.8f, 2.3f, 0.08f), PaneMat(c, 0.62f, 0.20f));
                 Box(g, "PodiumBaySill_" + s, new Vector3(px, 0.76f, zf + 0.09f), new Vector3(3.0f, 0.16f, 0.16f), p.Dark);
                 Box(g, "PodiumBayAwning_" + s, new Vector3(px, 3.34f, zf + 0.38f), new Vector3(3.06f, 0.12f, 0.70f), p.Awning, false, Quaternion.Euler(14f, 0f, 0f));
             }
@@ -852,7 +914,7 @@ namespace Underlord.Gameplay
                 {
                     float fy = tierBase + f * fh;
                     Box(g, "Spandrel_" + t + "_" + f, new Vector3(0f, fy + fh - 0.32f, 0f), new Vector3(tw + 0.10f, 0.64f, td + 0.10f), p.Metal);
-                    int lit = c.rng.Next() < 0.78f ? (c.rng.Next() < 0.35f ? 2 : 1) : 0;
+                    int lit = c.rng.Next() < 0.82f ? (c.rng.Next() < 0.34f ? 2 : 1) : 0;
                     float glazing = fh - 0.72f;
                     for (int k = 0; k < lit; k++)
                     {
@@ -862,9 +924,9 @@ namespace Underlord.Gameplay
                         Box(g, "Lit_" + t + "_" + f + "_" + k, new Vector3(cx, fy + glazing * 0.5f + 0.02f, lz), new Vector3(colW * 0.78f, glazing * 0.9f, 0.06f), lm);
                     }
                 }
-                for (int k = 0; k < 4; k++)
+                for (int k = 0; k < 2; k++)
                 {
-                    float mx = -tw * 0.5f + tw * (k + 0.5f) / 4f;
+                    float mx = -tw * 0.25f + tw * 0.5f * k;
                     Box(g, "Mullion_" + t + "_" + k, new Vector3(mx, (tierBase + tierTop) * 0.5f, lz + 0.03f), new Vector3(0.14f, th, 0.14f), p.Metal);
                 }
                 Box(g, "CornerPostL_" + t, new Vector3(-tw * 0.5f - 0.01f, (tierBase + tierTop) * 0.5f, lz), new Vector3(0.34f, th, 0.20f), p.MetalLight);
@@ -904,7 +966,7 @@ namespace Underlord.Gameplay
             Box(g, "BrickBase", new Vector3(0f, y0 + 0.46f, zf + 0.08f), new Vector3(w - 0.16f, 0.76f, 0.07f), p.Walls[0]);
 
             // Facade ribs (brick pilasters / corrugated ribs).
-            int ribs = Mathf.Clamp(Mathf.RoundToInt(w / 2.8f), 4, 8);
+            int ribs = Mathf.Clamp(Mathf.RoundToInt(w / 3.6f), 4, 6);
             float rh = top - 0.95f - y0;
             for (int k = 0; k < ribs; k++)
             {
@@ -912,7 +974,7 @@ namespace Underlord.Gameplay
                 Box(g, "Rib_" + k, new Vector3(rx, y0 + 0.85f + rh * 0.5f, zf + 0.05f), new Vector3(0.18f, rh, 0.10f), rib);
             }
 
-            // Roll-up loading doors (2, or 3 on wide sheds) with header beams.
+            // Roll-up loading doors (2, or 3 on wide sheds) with header beams, jambs and a hazard stripe.
             int doors = w >= 24f ? 3 : 2;
             float doorW = 3.6f;
             float doorH = Mathf.Clamp(top - 2.9f, 2.2f, 3.9f);
@@ -924,7 +986,7 @@ namespace Underlord.Gameplay
                 if (k == 0) mainX = dx;
                 Box(g, "RollDoor_" + k, new Vector3(dx, doorBottom + doorH * 0.5f, zf + 0.08f), new Vector3(doorW, doorH, 0.12f), p.MetalLight);
                 Box(g, "RollDoorSlatA_" + k, new Vector3(dx, doorBottom + doorH * 0.36f, zf + 0.15f), new Vector3(doorW - 0.1f, 0.10f, 0.05f), p.Metal);
-                Box(g, "RollDoorSlatB_" + k, new Vector3(dx, doorBottom + doorH * 0.68f, zf + 0.15f), new Vector3(doorW - 0.1f, 0.10f, 0.05f), p.Metal);
+                Box(g, "HazardStripe_" + k, new Vector3(dx, doorBottom + 0.16f, zf + 0.15f), new Vector3(doorW - 0.1f, 0.14f, 0.05f), p.Accent);
                 Box(g, "RollDoorHeader_" + k, new Vector3(dx, doorBottom + doorH + 0.22f, zf + 0.14f), new Vector3(doorW + 0.5f, 0.42f, 0.26f), p.Dark);
                 Box(g, "RollDoorJambL_" + k, new Vector3(dx - doorW * 0.5f - 0.12f, doorBottom + doorH * 0.5f, zf + 0.10f), new Vector3(0.24f, doorH + 0.10f, 0.20f), p.Dark);
                 Box(g, "RollDoorJambR_" + k, new Vector3(dx + doorW * 0.5f + 0.12f, doorBottom + doorH * 0.5f, zf + 0.10f), new Vector3(0.24f, doorH + 0.10f, 0.20f), p.Dark);
@@ -939,16 +1001,16 @@ namespace Underlord.Gameplay
 
             // Clerestory strip windows in a dark continuous frame band.
             Box(g, "ClerestoryBand", new Vector3(0f, top - 1.05f, zf + 0.03f), new Vector3(w - 0.3f, 1.02f, 0.05f), p.Dark);
-            int nBays = Mathf.Clamp(Mathf.RoundToInt(w / 4.6f), 3, 6);
+            int nBays = Mathf.Clamp(Mathf.RoundToInt(w / 5.6f), 3, 5);
             for (int k = 0; k < nBays; k++)
             {
                 float bx = -w * 0.5f + w * (k + 0.5f) / nBays;
-                Box(g, "Clerestory_" + k, new Vector3(bx, top - 1.05f, zf + 0.05f), new Vector3(Mathf.Min(w / nBays - 1.5f, 2.4f), 0.80f, 0.10f), PaneMat(c, 0.25f, 0.45f));
+                Box(g, "Clerestory_" + k, new Vector3(bx, top - 1.05f, zf + 0.05f), new Vector3(Mathf.Min(w / nBays - 1.5f, 2.4f), 0.80f, 0.10f), PaneMat(c, 0.30f, 0.42f));
             }
 
             // Eave + sawtooth roof (each tooth: glazed riser at the front high edge + slope falling back).
             Box(g, "Eave", new Vector3(0f, top - 0.04f, 0f), new Vector3(w + 0.24f, 0.18f, d + 0.24f), p.Dark);
-            int teeth = Mathf.Clamp(Mathf.RoundToInt(w / 5.6f), 3, 5);
+            int teeth = Mathf.Clamp(Mathf.RoundToInt(w / 7.2f), 3, 4);
             float tw = w / teeth;
             const float rise = 1.9f;
             float angSaw = Mathf.Atan2(rise, d) * Mathf.Rad2Deg;
@@ -962,14 +1024,13 @@ namespace Underlord.Gameplay
                 Box(g, "SawRidge_" + k, new Vector3(tx, sawY + rise + 0.05f, zf - 0.08f), new Vector3(tw - 0.04f, 0.12f, 0.22f), p.Dark);
             }
 
-            // Roof vents + header lamp + optional neon strip.
+            // Roof vents + smokestack + header lamp + downpipes + optional neon strip.
             for (int v = 0; v < 2; v++)
             {
                 float vx = (v == 0 ? -0.28f : 0.02f) * w;
                 float vz = -d * 0.26f;
                 float vy = sawY + rise * 0.24f;
                 Cyl(g, "Vent_" + v, new Vector3(vx, vy + 0.55f, vz), new Vector3(0.36f, 0.60f, 0.36f), p.Metal);
-                Cyl(g, "VentCap_" + v, new Vector3(vx, vy + 1.24f, vz), new Vector3(0.60f, 0.08f, 0.60f), p.Dark);
             }
             float sx = w * 0.34f, sz = -d * 0.30f, sy = sawY + rise * 0.20f;
             Cyl(g, "Stack", new Vector3(sx, sy + 2.0f, sz), new Vector3(0.95f, 2.0f, 0.95f), p.Walls[0]);

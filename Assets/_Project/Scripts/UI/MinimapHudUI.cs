@@ -42,6 +42,9 @@ namespace Underlord.UI
     ///       HUD_Minimap_RoadDash_n    cream α0.32 centre-line dashes along every road (2 px thick)
     ///       HUD_Minimap_RoadLabel_n   "MAIN ST" / "LANE A" / "LANE B" 9 Bold ink #1B1713 along the road
     ///                                 when MinimapFormat.RoadLabelFits says it fits
+    ///       HUD_Minimap_MarkerAnchor_<id>  view mode only: 6 × 6 ui_disc dot (category colour, α0.9) at the
+    ///                               landmark's TRUE ViewPoint when MinimapFormat.ViewPlaceMarkersSpread moved its chip
+    ///                               by > 2 px; built under _world before the chips so the dots paint underneath
     ///       HUD_Minimap_Marker_<id>   26 × 26 chip at the landmark's de-overlapped map point:
     ///         _Halo                 ui_disc halo behind the chip (0 generic, 32 store α0.30, 36 hero α0.46) in the
     ///                               category colour — business sites and hero landmarks pop over the map
@@ -140,6 +143,10 @@ namespace Underlord.UI
         public const float MarkerBackSize = MinimapFormat.MarkerBackSize;            // 20
         public const float MarkerIconSize = MinimapFormat.MarkerIconSize;            // 15
         public const int MarkerGlyphFontSize = MinimapFormat.MarkerGlyphFontSize;   // 12
+        /// <summary>True-position anchor dot (ui_disc) under a marker chip that ViewPlaceMarkersSpread moved > MarkerAnchorMinShift px.</summary>
+        public const float MarkerAnchorSize = 6f;
+        public const float MarkerAnchorAlpha = 0.9f;
+        public const float MarkerAnchorMinShift = 2f;
         public const float PlayerRootSize = 20f;
         public const float PlayerHaloSize = 24f;
         public const float PlayerGlowSize = 20f;
@@ -182,6 +189,7 @@ namespace Underlord.UI
         public const string RoadDashPrefix = "HUD_Minimap_RoadDash_";    // + 0..n road centre-line dashes
         public const string RoadLabelPrefix = "HUD_Minimap_RoadLabel_";  // + 1..n road name labels
         public const string MarkerPrefix = "HUD_Minimap_Marker_";        // + landmark id
+        public const string MarkerAnchorPrefix = "HUD_Minimap_MarkerAnchor_"; // + landmark id (true-position dot under a displaced chip)
         public const string RingSuffix = "_Ring";
         public const string BackSuffix = "_Back";
         public const string IconSuffix = "_Icon";
@@ -935,7 +943,8 @@ namespace Underlord.UI
                 BuildBlocks(layout);
                 BuildRoadDashes(layout);
                 BuildRoadLabels(layout);
-                List<MinimapPoint> pts = MinimapFormat.ViewPlaceMarkers(layout, MinimapFormat.ViewPxPerMetre);
+                List<MinimapPoint> pts = MinimapFormat.ViewPlaceMarkersSpread(layout, MinimapFormat.ViewPxPerMetre);
+                BuildMarkerAnchors(layout, pts);
                 BuildMarkers(layout, pts);
                 BuildPlayerMarker();
                 _mapOutline = UiKit.MakeStretchedImage(_map.transform, MapOutlineName, UiKit.Outline16(), WithAlpha(UiKit.Line, OutlineAlpha));
@@ -1041,6 +1050,30 @@ namespace Underlord.UI
                     TextAnchor.MiddleCenter, 0f, 1f, 0.5f, 0.5f, cx, -cy, lw, 12f);
                 _roadLabels.Add(t);
                 n++;
+            }
+        }
+
+        /// <summary>
+        /// View mode: for every marker chip that MinimapFormat.ViewPlaceMarkersSpread displaced by more than
+        /// MarkerAnchorMinShift (2 px) from its true ViewPoint, a small ui_disc dot (6 px, category colour,
+        /// alpha 0.9) at the TRUE view px so the player still sees where the place really is. Built under
+        /// _world (via _markerParent) BEFORE BuildMarkers, so the anchor dots paint under the chips; built
+        /// once per layout in BuildContent (no per-frame work).
+        /// </summary>
+        private void BuildMarkerAnchors(MinimapLayout layout, List<MinimapPoint> pts)
+        {
+            if (layout == null || pts == null) return;
+            Transform markerParent = _markerParent != null ? _markerParent : _map.transform;
+            for (int i = 0; i < layout.Landmarks.Count && i < pts.Count; i++)
+            {
+                MinimapLandmark lm = layout.Landmarks[i];
+                if (lm == null) continue;
+                MinimapPoint raw = MinimapFormat.ViewPoint(layout, lm.WorldX, lm.WorldZ, MinimapFormat.ViewPxPerMetre);
+                if (MinimapFormat.Distance(pts[i], raw) <= MarkerAnchorMinShift) continue;
+                string category = string.IsNullOrEmpty(lm.Category) ? MinimapFormat.CategoryFor(lm.Kind) : lm.Category;
+                Color tint = HexColor(MinimapFormat.CategoryColor(category), MarkerAnchorAlpha);
+                UiKit.MakeSizedImage(markerParent, MarkerAnchorPrefix + lm.Id, UiKit.Disc(), tint,
+                    0.5f, 0.5f, 0.5f, 0.5f, raw.X, -raw.Y, MarkerAnchorSize, MarkerAnchorSize, false);
             }
         }
 

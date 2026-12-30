@@ -33,7 +33,7 @@ namespace Underlord.Gameplay
         private Material _brick, _brickDark, _stone, _cream, _walnut, _walnutLight, _parquet, _felt, _crimson, _crimsonDeep;
         private Material _brass, _chrome, _steel, _steelDark, _obsidian, _concrete, _concreteLight, _rubber, _corrug, _rust;
         private Material _hazard, _glass, _smoked, _velvet, _leather, _wreckGreen, _wreckBlue, _wreckBeige, _wreckWhite, _paint;
-        private Material _gold, _cyan, _magenta, _warm, _red, _amber, _green, _white, _violet, _tireMat, _cageMat;
+        private Material _gold, _cyan, _magenta, _warm, _red, _amber, _green, _white, _violet, _tireMat, _cageMat, _textMat;
         private Material[] _accent;
 
         private Transform _root;
@@ -128,6 +128,7 @@ namespace Underlord.Gameplay
             Shader emi = Shader.Find("Underlord/EmissiveGlow");
             if (emi == null) emi = lit;
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _textMat = TextDepthMat(_font, _owned);
 
             _brick = Lit(lit, new Color(0.50f, 0.22f, 0.16f), 0.02f, 0.18f);
             _brickDark = Lit(lit, new Color(0.30f, 0.14f, 0.11f), 0.02f, 0.16f);
@@ -297,8 +298,27 @@ namespace Underlord.Gameplay
             tm.alignment = TextAlignment.Center;
             tm.color = col;
             MeshRenderer mr = go.GetComponent<MeshRenderer>();
-            if (mr != null && _font != null) mr.sharedMaterial = _font.material;
+            if (mr != null && _font != null) mr.sharedMaterial = _textMat != null ? _textMat : _font.material;
             return tm;
+        }
+
+        /// <summary>Depth-tested label material (Underlord/TextDepth, ZTest LEqual) for every TextMesh this builder
+        /// creates: the stock font material draws through geometry. Null when the shader is missing.</summary>
+        private static Material TextDepthMat(Font font, List<Material> owned)
+        {
+            if (font == null) return null;
+            Shader sh = null;
+            try { sh = Shader.Find("Underlord/TextDepth"); } catch (Exception) { sh = null; }
+            if (sh == null) return null;
+            Material m = new Material(sh);
+            if (font.material != null)
+            {
+                m.mainTexture = font.material.mainTexture;
+                if (m.HasProperty("_TextureRgb")) m.SetFloat("_TextureRgb", 0f);
+                if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
+            }
+            if (owned != null) owned.Add(m);
+            return m;
         }
 
         /// <summary>Solid wall segment along X (thickness along Z) or along Z, with a collider.</summary>

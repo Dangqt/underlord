@@ -8,8 +8,9 @@ namespace Underlord.Gameplay
     /// Dresses The Rusty Spur interior into a warm, atmospheric movie roadhouse pub.
     /// Authored measurements are in the OLD Ashford block (x 6..30, z 11..21.8, floor y 0.10, ceiling 4.30);
     /// ASHFORD BASE-TOWN REWORK (2026-12-30): the whole runtime root "RustySpur_MoviePubDressing" is rigidly
-    /// translated by the C2 row_a delta (+2, +36) once after building (children use absolute old-block coords
-    /// while the root sits at origin), so the pub lands at the relocated Spur interior x 8..32, z 47..57.8:
+    /// translated by the C2 row_a delta (-25, 0) once after building (children use absolute old-block coords
+    /// while the root sits at origin), so the pub lands at the relocated Spur interior x -19..5, z 11..21.8
+    /// (fronting Main Street's south sidewalk at z=22, docs/team/ashford-layout-v3.md):
     ///   - 5 brass Edison pendant lamps hanging over the bar counter with warm amber pub lights
     ///   - 3-tier backlit walnut liquor display shelves + 36 colorful glass bottles + brass bar mirror
     ///   - Glowing neon wall signs ("BOURBON", "COLD BEER", "LIVE MUSIC")
@@ -50,9 +51,9 @@ namespace Underlord.Gameplay
             go.AddComponent<RustySpurPubDressing>();
         }
 
-        // C2 row_a relocation delta (docs/team/ashford-rework-spec.md): old block 6..62, 2..22 -> new 8..64, 38..58.
-        private const float RowADx = 2f;
-        private const float RowADz = 36f;
+        // C2 row_a relocation delta (docs/team/ashford-layout-v3.md): old block 6..62, 2..22 -> new -19..37, 2..22.
+        private const float RowADx = -25f;
+        private const float RowADz = 0f;
 
         private void Start()
         {

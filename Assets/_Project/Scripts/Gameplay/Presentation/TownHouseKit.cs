@@ -2,12 +2,21 @@
 //
 // Replaces the plain filler cube on House lots with one of the 64 imported single-mesh house models
 // (Resources/Buildings/Houses/House_01..64.fbx) and dresses the lot with a lived-in procedural yard:
-//   concrete walkway + sidewalk apron, [driveway + ribbed garage door], lawn slabs, picket / chain-link fence
-//   with gate posts, front hedges, flower/vegetable garden rows, 1 big + 1 small tree, mailbox, trash bins,
-//   stepping stones, porch light (emissive box, no Light component) and a house-number plate.
+//   concrete walkway + sidewalk apron, [driveway + ribbed garage door], bright green lawn slabs, white/cream
+//   picket fence (chain-link rare) with gate posts, front hedges, flower beds / vegetable garden rows with
+//   colour blooms, big round leafy trees (2-3 crown lobes) + porch shrubs, mailbox, trash bins, stepping stones,
+//   optional front stoop canopy (2 posts + slab), porch light (emissive box, no Light component) and a
+//   house-number plate.
+// Schedule-I residential paint: every house instance is re-skinned from a deterministic 12-entry exterior
+// palette (seeded by seed + houseKey): painted clapboard Siding walls, pitched Shingle roof, white/cream
+// Wood trim and a painted door. The instance's renderer slots are classified wall / roof / trim / door /
+// other from the imported material's name (M_House_Siding_*, _Brick_*, _Roof_*, _Trim_*, _Porch*, _Door_*)
+// or colour; other slots (glass, foundation, metal, asphalt) keep their imported material. The imported
+// shared FBX materials are NEVER mutated - only renderer.sharedMaterials is replaced on the instance, with
+// cloned Lit materials cached by (surface, colour, smoothness) and registered in `owned` once per creation.
 // Yard materials are cached (one per colour + surface) and textured through the lead-owned TownTextureLibrary
-// (Concrete / Asphalt / Wood / Grass / Dirt); the imported house FBX materials are never mutated. Every yard
-// geometry part goes through Yard.Part, which hard-caps the yard at MaxYardParts (42) primitives per house.
+// (Concrete / Asphalt / Wood / Grass / Dirt / Siding / Shingle); every yard geometry part goes through
+// Yard.Part, which hard-caps the yard at MaxYardParts (46) primitives per house.
 //
 // Verified import convention (Editor/HouseDistrictBuilder.cs + Houses/House_01.fbx.meta):
 //   - resource path "Buildings/Houses/House_<key:00>" (Assets/_Project/Resources/Buildings/Houses/House_01.fbx .. House_64.fbx);
@@ -38,7 +47,7 @@ namespace Underlord.Gameplay
         public const int MinHouseKey = 1;
         public const int MaxHouseKey = 64;
         /// <summary>Hard cap on yard primitives (house excluded) per lot.</summary>
-        public const int MaxYardParts = 42;
+        public const int MaxYardParts = 46;
 
         private const string ResourcePrefix = "Buildings/Houses/House_";
 
@@ -83,6 +92,60 @@ namespace Underlord.Gameplay
         private static Material _binB;
         private static Material _binLid;
         private static Material _stoneMat;
+
+        // ---------------------------------------------------------------- house paint palettes (Schedule-I residential)
+        // 12 exterior palettes: painted clapboard wall + shingle roof + white/cream trim + painted door.
+        // Colours are sRGB hex values stored as raw /255 component floats (same convention as the project materials).
+        private struct HousePalette
+        {
+            public Color Wall, Roof, Trim, Door;
+        }
+
+        private enum HouseSlot { Other, Wall, Roof, Trim, Door }
+
+        private const float SidingTiling = 2f;
+        private const float ShingleTiling = 3f;
+        private const float TrimTiling = 2f;
+        private const float DoorTiling = 1f;
+
+        private static readonly HousePalette[] Palettes = BuildPalettes();
+
+        // Cloned painted Lit materials keyed by packed (surface, colour, smoothness, metallic, tiling); fake-null after
+        // teardown -> rebuilt on the next Build. Every created material is added to `owned` exactly once (creation branch).
+        private static readonly Dictionary<long, Material> PaletteCache = new Dictionary<long, Material>(64);
+
+        private static HousePalette[] BuildPalettes()
+        {
+            HousePalette[] p = new HousePalette[12];
+            p[0] = MakePalette(0xE8DCC0, 0x3A3D42, 0xF0ECE0, 0x8E3528);  // cream / charcoal / white trim / barn red
+            p[1] = MakePalette(0xEDE7D9, 0x3A3D42, 0xEFE2C2, 0x2E4059);  // white / charcoal / cream trim / navy
+            p[2] = MakePalette(0xE4CF8F, 0x5A4636, 0xF0ECE0, 0x2F6B46);  // pale yellow / brown / white trim / green
+            p[3] = MakePalette(0xA9C6D9, 0x3A3D42, 0xF0ECE0, 0x8E3528);  // pale blue / charcoal / white trim / barn red
+            p[4] = MakePalette(0x9DB08A, 0x5A4636, 0xEFE2C2, 0x6B4A2E);  // sage / brown / cream trim / wood
+            p[5] = MakePalette(0x9CC5B0, 0x3A3D42, 0xF0ECE0, 0x8E3528);  // mint / charcoal / white trim / barn red
+            p[6] = MakePalette(0xD9B0A6, 0x3A3D42, 0xF0ECE0, 0x2F6B6B);  // soft pink / charcoal / white trim / teal
+            p[7] = MakePalette(0xC9C7C0, 0x6E3A32, 0xF0ECE0, 0x2E4059);  // light grey / dark red / white trim / navy
+            p[8] = MakePalette(0xD9C39A, 0x3F5344, 0xF0ECE0, 0x6B4A2E);  // tan / dark green / white trim / wood
+            p[9] = MakePalette(0xB7D3E0, 0x6E3A32, 0xEFE2C2, 0x8E3528);  // sky / dark red / cream trim / barn red
+            p[10] = MakePalette(0xE8DCC0, 0x3F5344, 0xF0ECE0, 0x2F6B6B); // cream / dark green / white trim / teal
+            p[11] = MakePalette(0xE4CF8F, 0x3A3D42, 0xF0ECE0, 0x2E4059); // pale yellow / charcoal / white trim / navy
+            return p;
+        }
+
+        private static HousePalette MakePalette(int wall, int roof, int trim, int door)
+        {
+            HousePalette p;
+            p.Wall = HexColor(wall);
+            p.Roof = HexColor(roof);
+            p.Trim = HexColor(trim);
+            p.Door = HexColor(door);
+            return p;
+        }
+
+        private static Color HexColor(int rgb)
+        {
+            return new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, 1f);
+        }
 
         private static string ResourceName(int houseKey)
         {
@@ -136,6 +199,10 @@ namespace Underlord.Gameplay
             ht.SetPositionAndRotation(lotCentre, lotRot);
             ht.localScale = Vector3.one;
             house.layer = 0;
+
+            // Schedule-I residential paint: re-skin the instance's renderer slots from the seeded exterior palette
+            // (shared FBX materials are never mutated; only renderer.sharedMaterials is replaced on the instance).
+            int palIdx = PaintHouse(house, key, seed, owned);
 
             Bounds bounds;
             if (!TryLocalBounds(house, out bounds))
@@ -308,8 +375,8 @@ namespace Underlord.Gameplay
             }
 
             // ---------------------------------------------------------------- fence plan
-            bool picket = (h & 3) != 0;
-            Material fenceMat = picket ? FenceMat((h >> 2) % 3, owned) : Get(ref _chainMat, new Color(0.56f, 0.58f, 0.61f), 0.70f, 0.48f, owned);
+            bool picket = (h & 7) != 0; // white/cream picket fence on 7 of 8 houses; chain-link is rare
+            Material fenceMat = picket ? FenceMat((h >> 2) % 5, owned) : Get(ref _chainMat, new Color(0.56f, 0.58f, 0.61f), 0.70f, 0.48f, owned);
             Material fencePostMat = picket ? fenceMat : postMat;
             float fenceFront = frontHalf - 0.22f;
             float fenceBack = -frontHalf + 0.22f;
@@ -434,6 +501,29 @@ namespace Underlord.Gameplay
                 }
             }
 
+            // ---------------------------------------------------------------- flower bed plan (compact bed along the walk when the row garden did not fit)
+            bool hasBed = false;
+            float bdx0 = 0f, bdx1 = 0f, bdz0 = 0f, bdz1 = 0f;
+            if (!hasGarden && (lawnL || lawnR))
+            {
+                bool bedLeft = lawnL && (!lawnR || (laL1 - laL0) >= (laR1 - laR0) - 0.05f);
+                float bxA = bedLeft ? laL0 : laR0;
+                float bxB = bedLeft ? laL1 : laR1;
+                float bedLen = Mathf.Min(1.5f, bxB - bxA - 0.02f);
+                if (bedLen >= 0.7f)
+                {
+                    float sideSign = bedLeft ? -1f : 1f;
+                    float edge = walkHalf + 0.12f;
+                    bdx0 = sideSign > 0 ? edge : -(edge + bedLen);
+                    bdx1 = sideSign > 0 ? edge + bedLen : -edge;
+                    float bedZc = lz1 - 0.22f; // near the sidewalk end of the walkway
+                    bdz0 = bedZc - 0.17f;
+                    bdz1 = bedZc + 0.17f;
+                    if (!(hasDrive && Overlap(dx0, dx1, dz0, dz1, bdx0 - 0.05f, bdx1 + 0.05f, bdz0 - 0.05f, bdz1 + 0.05f)))
+                        hasBed = true;
+                }
+            }
+
             // ---------------------------------------------------------------- trash bin plan (tucked beside the house, non-drive side)
             int binSide = hasDrive ? -driveSide : (((h >> 14) & 1) == 0 ? 1 : -1);
             float binEdge = binSide > 0 ? bx1 : -bx0;
@@ -490,6 +580,22 @@ namespace Underlord.Gameplay
                 }
             }
 
+            // ---------------------------------------------------------------- porch shrubs (round leafy spheres flanking the walk at the front wall)
+            float shrubX = walkHalf + 0.30f;
+            float shrubZ = bz1 + 0.30f;
+            bool shrubL = false, shrubR = false;
+            if (frontHalf - bz1 >= 0.85f && sideHalf >= shrubX + 0.30f)
+            {
+                shrubL = lawnL
+                    && !(hasDrive && Overlap(dx0, dx1, dz0, dz1, -shrubX - 0.26f, -shrubX + 0.26f, shrubZ - 0.26f, shrubZ + 0.26f))
+                    && !(hasGarden && Overlap(gx0 - 0.05f, gx1 + 0.05f, gz0 - 0.05f, gz1 + 0.05f, -shrubX - 0.25f, -shrubX + 0.25f, shrubZ - 0.25f, shrubZ + 0.25f))
+                    && !(hasBed && Overlap(bdx0 - 0.05f, bdx1 + 0.05f, bdz0 - 0.05f, bdz1 + 0.05f, -shrubX - 0.25f, -shrubX + 0.25f, shrubZ - 0.25f, shrubZ + 0.25f));
+                shrubR = lawnR
+                    && !(hasDrive && Overlap(dx0, dx1, dz0, dz1, shrubX - 0.26f, shrubX + 0.26f, shrubZ - 0.26f, shrubZ + 0.26f))
+                    && !(hasGarden && Overlap(gx0 - 0.05f, gx1 + 0.05f, gz0 - 0.05f, gz1 + 0.05f, shrubX - 0.25f, shrubX + 0.25f, shrubZ - 0.25f, shrubZ + 0.25f))
+                    && !(hasBed && Overlap(bdx0 - 0.05f, bdx1 + 0.05f, bdz0 - 0.05f, bdz1 + 0.05f, shrubX - 0.25f, shrubX + 0.25f, shrubZ - 0.25f, shrubZ + 0.25f));
+            }
+
             // =================================================================================================
             //  BUILD (priority order; Yard.Part refuses anything past MaxYardParts)
             // =================================================================================================
@@ -537,9 +643,9 @@ namespace Underlord.Gameplay
                 int tone = (h >> 3) % 3;
                 Material bigLeafA = LeafMat(tone, owned);
                 Material bigLeafB = LeafMat((tone + 1) % 3, owned);
-                float trunkH = 2.55f + ((h >> 9) % 4) * 0.16f;
-                float thick = 0.26f + ((h >> 12) % 3) * 0.03f;
-                float canopy = 2.25f + ((h >> 14) & 3) * 0.12f;
+                float trunkH = 2.75f + ((h >> 9) % 4) * 0.16f;
+                float thick = 0.28f + ((h >> 12) % 3) * 0.03f;
+                float canopy = 2.62f + ((h >> 14) & 3) * 0.14f;
                 float bias = ((h >> 16) & 1) == 0 ? 1f : -1f;
                 BuildTree(y, "Tree_1", candX[pick1], candZ[pick1], trunkH, thick, canopy, 3, bark, bigLeafA, bigLeafB, bias);
             }
@@ -549,9 +655,9 @@ namespace Underlord.Gameplay
                 int tone = ((h >> 3) + 2) % 3;
                 Material smallLeafA = LeafMat(tone, owned);
                 Material smallLeafB = LeafMat((tone + 1) % 3, owned);
-                float trunkH = 2.2f + ((h >> 17) & 3) * 0.12f;
+                float trunkH = 2.35f + ((h >> 17) & 3) * 0.12f;
                 float bias = ((h >> 18) & 1) == 0 ? 1f : -1f;
-                BuildTree(y, "Tree_2", candX[pick2], candZ[pick2], trunkH, 0.18f, 1.55f, 2, bark, smallLeafA, smallLeafB, bias);
+                BuildTree(y, "Tree_2", candX[pick2], candZ[pick2], trunkH, 0.19f, 1.82f, 2, bark, smallLeafA, smallLeafB, bias);
             }
 
             // ---------------------------------------------------------------- mailbox at the curb (inside lot + 1.35 m toward the street)
@@ -583,6 +689,36 @@ namespace Underlord.Gameplay
                 }
             }
 
+            // ---------------------------------------------------------------- front stoop canopy (2 posts + slab) + porch shrubs
+            // Clear of the house bounds (the slab starts at the front wall plane bz1, posts stand in the yard in front of
+            // bz1) and clear of the walkway (posts at x = +/-0.80 sit outside the 1.1 m walk). No colliders.
+            if (frontHalf - bz1 >= 1.62f && sideHalf >= 1.05f && y.HasRoom(3)
+                && !(hasDrive && Overlap(dx0, dx1, dz0, dz1, -1.0f, 1.0f, bz1 - 0.05f, bz1 + 1.30f)))
+            {
+                Material trimMat = HouseTrimMat(palIdx, owned);
+                if (trimMat != null)
+                {
+                    float slabY = HouseY + 2.58f;
+                    y.Part(PrimitiveType.Cube, "PorchCanopy_Slab", 0f, slabY, bz1 + 0.62f, new Vector3(1.90f, 0.12f, 1.24f), trimMat, false);
+                    float postTop = slabY - 0.06f;
+                    float postH = postTop - GroundTopY;
+                    float postZ = bz1 + 1.12f;
+                    y.Part(PrimitiveType.Cube, "PorchCanopy_PostL", -0.80f, GroundTopY + postH * 0.5f, postZ, new Vector3(0.12f, postH, 0.12f), trimMat, false);
+                    y.Part(PrimitiveType.Cube, "PorchCanopy_PostR", 0.80f, GroundTopY + postH * 0.5f, postZ, new Vector3(0.12f, postH, 0.12f), trimMat, false);
+                }
+            }
+            if (shrubL || shrubR)
+            {
+                Material shrubMat = LeafMat((h >> 19) & 1, owned);
+                if (shrubMat != null)
+                {
+                    if (shrubL && y.HasRoom(1))
+                        y.Part(PrimitiveType.Sphere, "Shrub_L", -shrubX, GroundTopY + 0.24f, shrubZ, new Vector3(0.50f, 0.46f, 0.50f), shrubMat, false);
+                    if (shrubR && y.HasRoom(1))
+                        y.Part(PrimitiveType.Sphere, "Shrub_R", shrubX, GroundTopY + 0.24f, shrubZ, new Vector3(0.50f, 0.46f, 0.50f), shrubMat, false);
+                }
+            }
+
             // ---------------------------------------------------------------- hedges (no colliders; skipped when the part cap is reached)
             if (hedgeL && y.HasRoom(1))
             {
@@ -610,9 +746,11 @@ namespace Underlord.Gameplay
             }
 
             // ---------------------------------------------------------------- garden rows (soil strip + 2 coloured bloom dots each)
+            Material soil = (hasGarden || hasBed)
+                ? GetTex(ref _soilMat, new Color(0.26f, 0.18f, 0.12f), 0.02f, 0.10f, TownSurface.Dirt, 1.5f, owned)
+                : null;
             if (hasGarden)
             {
-                Material soil = GetTex(ref _soilMat, new Color(0.26f, 0.18f, 0.12f), 0.02f, 0.10f, TownSurface.Dirt, 1.5f, owned);
                 int rowsBudget = (MaxYardParts - y.parts) / 3;
                 int rows = Mathf.Min(gardenRows, rowsBudget);
                 if (rows < 2) rows = 0;
@@ -633,6 +771,22 @@ namespace Underlord.Gameplay
                     y.Part(PrimitiveType.Sphere, "Garden_Bloom" + (r + 1) + "b", gcx + len * 0.22f, GroundTopY + 0.15f, zc + jitterB,
                         new Vector3(0.16f, 0.14f, 0.16f), bloomB, false);
                 }
+            }
+
+            // ---------------------------------------------------------------- flower bed (soil strip + 2 colour blooms alongside the walk)
+            if (hasBed && y.HasRoom(3))
+            {
+                float bCx = (bdx0 + bdx1) * 0.5f;
+                float bLen = bdx1 - bdx0;
+                float bZc = (bdz0 + bdz1) * 0.5f;
+                y.Part(PrimitiveType.Cube, "FlowerBed_Soil", bCx, GroundTopY + 0.075f, bZc, new Vector3(bLen, 0.06f, 0.34f), soil, false);
+                int bloomIdx = ((h >> 21) + (h & 1) + 1) & 3;
+                float jA = (((h >> 5) & 3) - 1.5f) * 0.025f;
+                float jB = (((h >> 7) & 3) - 1.5f) * 0.025f;
+                y.Part(PrimitiveType.Sphere, "FlowerBed_BloomA", bCx - bLen * 0.26f, GroundTopY + 0.155f, bZc + jA,
+                    new Vector3(0.20f, 0.16f, 0.20f), BloomMat(bloomIdx, owned), false);
+                y.Part(PrimitiveType.Sphere, "FlowerBed_BloomB", bCx + bLen * 0.26f, GroundTopY + 0.150f, bZc + jB,
+                    new Vector3(0.18f, 0.15f, 0.18f), BloomMat((bloomIdx + 1 + ((h >> 9) & 1)) & 3, owned), false);
             }
 
             // ---------------------------------------------------------------- stepping stones from the driveway to the walkway (some seeds)
@@ -719,16 +873,16 @@ namespace Underlord.Gameplay
         {
             y.Part(PrimitiveType.Cylinder, name + "_Trunk", lx, GroundTopY + trunkHeight * 0.5f, lz, new Vector3(trunkWidth, trunkHeight * 0.5f, trunkWidth), bark, false);
             y.Part(PrimitiveType.Sphere, name + "_CrownA", lx, GroundTopY + trunkHeight + canopySize * 0.20f, lz,
-                new Vector3(canopySize, canopySize * 0.82f, canopySize), leafA, false);
+                new Vector3(canopySize, canopySize * 0.86f, canopySize), leafA, false);
             if (canopyCount >= 2)
             {
-                y.Part(PrimitiveType.Sphere, name + "_CrownB", lx + sideBias * canopySize * 0.24f, GroundTopY + trunkHeight + canopySize * 0.44f, lz + canopySize * 0.14f,
-                    new Vector3(canopySize * 0.68f, canopySize * 0.56f, canopySize * 0.68f), leafB, false);
+                y.Part(PrimitiveType.Sphere, name + "_CrownB", lx + sideBias * canopySize * 0.26f, GroundTopY + trunkHeight + canopySize * 0.46f, lz + canopySize * 0.10f,
+                    new Vector3(canopySize * 0.70f, canopySize * 0.62f, canopySize * 0.70f), leafB, false);
             }
             if (canopyCount >= 3)
             {
-                y.Part(PrimitiveType.Sphere, name + "_CrownC", lx - sideBias * canopySize * 0.30f, GroundTopY + trunkHeight + canopySize * 0.12f, lz - canopySize * 0.12f,
-                    new Vector3(canopySize * 0.60f, canopySize * 0.50f, canopySize * 0.60f), leafB, false);
+                y.Part(PrimitiveType.Sphere, name + "_CrownC", lx - sideBias * canopySize * 0.30f, GroundTopY + trunkHeight + canopySize * 0.14f, lz - canopySize * 0.12f,
+                    new Vector3(canopySize * 0.64f, canopySize * 0.56f, canopySize * 0.64f), leafB, false);
             }
         }
 
@@ -860,12 +1014,12 @@ namespace Underlord.Gameplay
             return m;
         }
 
-        // Picket paints: white / cream / stained wood (all carry the Wood plank texture).
+        // Picket paints: mostly white, then cream, stained wood rare (all carry the Wood plank texture).
         private static Material FenceMat(int choice, List<Material> owned)
         {
-            int c = choice % 3;
-            if (c == 0) return GetTex(ref _fenceWhite, new Color(0.88f, 0.86f, 0.80f), 0.02f, 0.26f, TownSurface.Wood, 2f, owned);
-            if (c == 1) return GetTex(ref _fenceCream, new Color(0.90f, 0.83f, 0.64f), 0.02f, 0.26f, TownSurface.Wood, 2f, owned);
+            int c = ((choice % 5) + 5) % 5;
+            if (c <= 2) return GetTex(ref _fenceWhite, HexColor(0xEEEBE0), 0.02f, 0.26f, TownSurface.Wood, 2f, owned);
+            if (c == 3) return GetTex(ref _fenceCream, HexColor(0xEFE3C4), 0.02f, 0.26f, TownSurface.Wood, 2f, owned);
             return GetTex(ref _fenceWood, new Color(0.62f, 0.45f, 0.29f), 0.02f, 0.24f, TownSurface.Wood, 2f, owned);
         }
 
@@ -879,17 +1033,18 @@ namespace Underlord.Gameplay
 
         private static Material LawnMat(int choice, List<Material> owned)
         {
-            if ((choice & 1) == 0) return GetTex(ref _lawnA, new Color(0.34f, 0.52f, 0.26f), 0.02f, 0.12f, TownSurface.Grass, 2.6f, owned);
-            return GetTex(ref _lawnB, new Color(0.40f, 0.54f, 0.26f), 0.02f, 0.12f, TownSurface.Grass, 3.0f, owned);
+            // bright mid-green lawns: #5E8C4A / #6FA055 (Schedule-I palette)
+            if ((choice & 1) == 0) return GetTex(ref _lawnA, HexColor(0x5E8C4A), 0.02f, 0.10f, TownSurface.Grass, 2.6f, owned);
+            return GetTex(ref _lawnB, HexColor(0x6FA055), 0.02f, 0.10f, TownSurface.Grass, 3.0f, owned);
         }
 
         // Leaf tones: 0 green, 1 lime, 2 autumn gold.
         private static Material LeafMat(int choice, List<Material> owned)
         {
             int c = choice % 3;
-            if (c == 0) return Get(ref _leafA, new Color(0.18f, 0.40f, 0.20f), 0.02f, 0.16f, owned);
-            if (c == 1) return Get(ref _leafB, new Color(0.36f, 0.52f, 0.22f), 0.02f, 0.16f, owned);
-            return Get(ref _leafC, new Color(0.66f, 0.50f, 0.18f), 0.02f, 0.16f, owned);
+            if (c == 0) return Get(ref _leafA, HexColor(0x3A7A3C), 0.02f, 0.16f, owned);
+            if (c == 1) return Get(ref _leafB, HexColor(0x6E9A3E), 0.02f, 0.16f, owned);
+            return Get(ref _leafC, HexColor(0xC0902E), 0.02f, 0.16f, owned);
         }
 
         private static Material MailMat(int choice, List<Material> owned)
@@ -914,6 +1069,133 @@ namespace Underlord.Gameplay
         {
             if ((choice & 1) == 0) return GetTex(ref _binA, new Color(0.26f, 0.34f, 0.30f), 0.05f, 0.30f, TownSurface.Concrete, 1f, owned);
             return Get(ref _binB, new Color(0.24f, 0.25f, 0.28f), 0.05f, 0.32f, owned);
+        }
+
+        // =====================================================================================================
+        //  HOUSE PAINT (Schedule-I residential: painted siding walls + shingle roof + white/cream trim + door)
+        // =====================================================================================================
+
+        /// <summary>
+        /// Re-skins one instantiated house from the seeded exterior palette (deterministic from seed + houseKey).
+        /// The imported shared materials are never mutated: each renderer only gets a new sharedMaterials array whose
+        /// wall / roof / trim / door slots are cached cloned Lit materials textured through TownTextureLibrary; other
+        /// slots (glass, foundation, metal, asphalt) keep the imported material. Returns the palette index used.
+        /// </summary>
+        private static int PaintHouse(GameObject house, int houseKey, int seed, List<Material> owned)
+        {
+            int palIdx = Hash(seed, houseKey, 613) % Palettes.Length;
+            HousePalette pal = Palettes[palIdx];
+            Renderer[] renderers = house.GetComponentsInChildren<Renderer>(true);
+            if (renderers == null || renderers.Length == 0) return palIdx;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+                Material[] src = r.sharedMaterials;
+                if (src == null || src.Length == 0) continue;
+                Material[] dst = null;
+                for (int s = 0; s < src.Length; s++)
+                {
+                    Material original = src[s];
+                    Material painted = PaintedSlot(original, pal, owned);
+                    if (ReferenceEquals(painted, original)) continue;
+                    if (dst == null)
+                    {
+                        dst = new Material[src.Length];
+                        for (int k = 0; k < src.Length; k++) dst[k] = src[k];
+                    }
+                    dst[s] = painted;
+                }
+                if (dst != null) r.sharedMaterials = dst;
+            }
+            return palIdx;
+        }
+
+        private static Material PaintedSlot(Material original, HousePalette pal, List<Material> owned)
+        {
+            Material m;
+            switch (ClassifySlot(original))
+            {
+                case HouseSlot.Wall: m = PaletteMat(TownSurface.Siding, pal.Wall, 0.16f, 0f, SidingTiling, owned); break;
+                case HouseSlot.Roof: m = PaletteMat(TownSurface.Shingle, pal.Roof, 0.16f, 0f, ShingleTiling, owned); break;
+                case HouseSlot.Trim: m = PaletteMat(TownSurface.Wood, pal.Trim, 0.22f, 0f, TrimTiling, owned); break;
+                case HouseSlot.Door: m = PaletteMat(TownSurface.Wood, pal.Door, 0.30f, 0f, DoorTiling, owned); break;
+                default: return original;
+            }
+            return m != null ? m : original;
+        }
+
+        // Classifies an imported FBX material slot by name (M_House_* project materials / M_<role> raw slots) with a
+        // colour fallback for generically named slots; unknown slots return Other and keep their imported material.
+        private static HouseSlot ClassifySlot(Material m)
+        {
+            if (m == null) return HouseSlot.Other;
+            string n = m.name;
+            if (!string.IsNullOrEmpty(n))
+            {
+                n = n.ToLowerInvariant();
+                if (n.Contains("roof") || n.Contains("shingle")) return HouseSlot.Roof;
+                if (n.Contains("siding") || n.Contains("clapboard") || n.Contains("brick") || n.Contains("stucco") || n.Contains("wall")) return HouseSlot.Wall;
+                if (n.Contains("trim") || n.Contains("porch") || n.Contains("cornice") || n.Contains("fascia") || n.Contains("frame")) return HouseSlot.Trim;
+                if (n.Contains("door")) return HouseSlot.Door;
+                if (n.Contains("glass") || n.Contains("window") || n.Contains("foundation") || n.Contains("metal")
+                    || n.Contains("asphalt") || n.Contains("concrete")) return HouseSlot.Other;
+            }
+            Color c;
+            if (!TryBaseColor(m, out c)) return HouseSlot.Other;
+            float max = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+            float min = Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+            float range = max - min;
+            if (max < 0.42f) return HouseSlot.Roof;                    // dark generic slot = roof
+            if (min > 0.62f && range < 0.16f) return HouseSlot.Trim;   // near-white / cream = trim
+            if (max > 0.45f && range > 0.08f) return HouseSlot.Wall;   // tinted generic slot = painted siding
+            return HouseSlot.Other;
+        }
+
+        private static bool TryBaseColor(Material m, out Color c)
+        {
+            c = Color.white;
+            if (m.HasProperty("_BaseColor")) { c = m.GetColor("_BaseColor"); return true; }
+            if (m.HasProperty("_Color")) { c = m.GetColor("_Color"); return true; }
+            return false;
+        }
+
+        // Palette trim material (white/cream painted wood) reused by the porch canopy.
+        private static Material HouseTrimMat(int palIdx, List<Material> owned)
+        {
+            int idx = ((palIdx % Palettes.Length) + Palettes.Length) % Palettes.Length;
+            return PaletteMat(TownSurface.Wood, Palettes[idx].Trim, 0.22f, 0f, TrimTiling, owned);
+        }
+
+        private static long PaletteKey(TownSurface surface, Color color, float smoothness, float metallic, float tiling)
+        {
+            Color32 c = color;
+            long sm = Mathf.Clamp(Mathf.RoundToInt(smoothness * 100f), 0, 255);
+            long me = Mathf.Clamp(Mathf.RoundToInt(metallic * 100f), 0, 255);
+            long ti = Mathf.Clamp(Mathf.RoundToInt(tiling * 10f), 0, 255);
+            return (((long)((int)surface & 0xF)) << 56) | (((long)c.r) << 48) | (((long)c.g) << 40) | (((long)c.b) << 32)
+                | (sm << 24) | (me << 16) | (ti << 8);
+        }
+
+        // Cloned Lit material factory for house paint: cached by (surface, colour, smoothness, metallic, tiling);
+        // the texture is applied ONLY here through TownTextureLibrary; each created material joins `owned` once.
+        private static Material PaletteMat(TownSurface surface, Color color, float smoothness, float metallic, float tiling, List<Material> owned)
+        {
+            long key = PaletteKey(surface, color, smoothness, metallic, tiling);
+            Material cached;
+            if (PaletteCache.TryGetValue(key, out cached) && cached != null) return cached;
+            Shader sh = LitShader();
+            if (sh == null) return null;
+            Material m = new Material(sh);
+            m.name = "HousePaint_" + surface;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", color);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothness);
+            TownTextureLibrary.Apply(m, surface, tiling);
+            PaletteCache[key] = m;
+            if (owned != null) owned.Add(m);
+            return m;
         }
 
         // =====================================================================================================

@@ -697,18 +697,17 @@ namespace Underlord.EditorTools
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             if (build != null) build.Invoke(builder, null);
             Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.52f);
-
-            string[] names = { "top_core", "top_wide", "aerial_sw", "aerial_se", "main_st_east", "oldtown_north", "motel_court", "kiosk_strip" };
+            string[] names = { "top_core", "top_wide", "aerial_sw", "aerial_se", "main_st_east", "main_st_spur", "motel_court", "kiosk_strip" };
             Vector3[] pos = {
-                new Vector3(60f, 90f, 34f), new Vector3(35f, 220f, 35f),
-                new Vector3(-30f, 55f, -70f), new Vector3(150f, 60f, -75f),
-                new Vector3(12f, 1.75f, 30f), new Vector3(16f, 1.75f, 65f),
-                new Vector3(66f, 1.9f, -10f), new Vector3(24f, 1.7f, 26f) };
+                new Vector3(35f, 90f, 30f), new Vector3(35f, 220f, 35f),
+                new Vector3(-50f, 55f, -70f), new Vector3(150f, 60f, -75f),
+                new Vector3(2f, 1.75f, 31.5f), new Vector3(-46f, 1.75f, 32f),
+                new Vector3(30f, 1.9f, 44f), new Vector3(46f, 1.7f, 29.5f) };
             Vector3[] look = {
-                new Vector3(60f, 0f, 34f), new Vector3(35f, 0f, 35f),
-                new Vector3(60f, 0f, 35f), new Vector3(65f, 0f, 30f),
-                new Vector3(100f, 2.5f, 30f), new Vector3(72f, 2.5f, 57f),
-                new Vector3(96f, 2.6f, 8f), new Vector3(52f, 2.2f, 18f) };
+                new Vector3(35f, 0f, 30f), new Vector3(35f, 0f, 35f),
+                new Vector3(40f, 0f, 30f), new Vector3(50f, 0f, 30f),
+                new Vector3(90f, 2.4f, 30f), new Vector3(24f, 2.3f, 26.5f),
+                new Vector3(4f, 2.6f, 52f), new Vector3(86f, 2.2f, 17f) };
             float[] fov = { 40f, 40f, 55f, 55f, 62f, 66f, 64f, 64f };
             bool[] ortho = { true, true, false, false, false, false, false, false };
             float[] orthoSize = { 46f, 125f, 0f, 0f, 0f, 0f, 0f, 0f };

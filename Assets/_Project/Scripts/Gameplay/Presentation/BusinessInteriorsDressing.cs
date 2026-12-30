@@ -37,9 +37,9 @@ namespace Underlord.Gameplay
     ///      armored windows, amber roof beacons &amp; blade sign, ceiling girders &amp; cage pendants, towering
     ///      hydraulic press gantry, stacked brick pallets, steel shelving, Store Counter &amp; Press Bench.
     ///
-    /// All coordinates in this file are OLD Ashford block coordinates. ASHFORD BASE-TOWN REWORK (2026-12-30):
-    /// after each building is built, its Dressing_* group root is translated ONCE by its cluster delta
-    /// (GrowRoom C1 +58/-45, PackShop C2 +2/+36, Vape/Chop/Kitchen/Press C4 -51/0, ShroomCellar C5 +38/+21.8).
+    /// All coordinates in this file are OLD Ashford block coordinates. ASHFORD BASE-TOWN REWORK v3 (2026-12-30,
+    /// docs/team/ashford-layout-v3.md): after each building is built, its Dressing_* group root is translated ONCE
+    /// by its cluster delta (GrowRoom C1 -23/0, PackShop C2 -25/0, Vape/Chop/Kitchen/Press C4 -7/0, ShroomCellar C5 -4.4/+36.8).
     /// </summary>
     public sealed class BusinessInteriorsDressing : MonoBehaviour
     {
@@ -47,10 +47,10 @@ namespace Underlord.Gameplay
         // BaseTownRework / docs/team/ashford-rework-spec.md). Each Dressing_* group is built at the origin with
         // its children at OLD-block absolute world coords, then rigidly translated ONCE after the building is
         // fully built, so every child (walls, counters, benches, neon plaques, point lights, props) moves together.
-        private const float MotelDx = 58f, MotelDz = -45f;     // C1: Grow Room (44.7..47.9, 53..57.6 -> 102.7..105.9, 8..12.6)
-        private const float RowADx = 2f, RowADz = 36f;         // C2: PackShop / diner gap (58.05..61.95, 15.2..21.2 -> 60.05..63.95, 51.2..57.2)
-        private const float KiosksDx = -51f, KiosksDz = 0f;    // C4: Vape / Chop / Kitchen / Press strip (91..110 -> 40..59)
-        private const float ShroomDx = 38f, ShroomDz = 21.8f;  // C5: Shroom Cellar (32.4..37.6, 50.2..55.4 -> 70.4..75.6, 72..77.2)
+        private const float MotelDx = -23f, MotelDz = 0f;      // C1: Grow Room (44.7..47.9, 53..57.6 -> 21.7..24.9, 53..57.6)
+        private const float RowADx = -25f, RowADz = 0f;        // C2: PackShop / diner gap (58.05..61.95, 15.2..21.2 -> 33.05..36.95, 15.2..21.2)
+        private const float KiosksDx = -7f, KiosksDz = 0f;     // C4: Vape / Chop / Kitchen / Press strip (91..110 -> 84..103, 15..21.4)
+        private const float ShroomDx = -4.4f, ShroomDz = 36.8f; // C5: Shroom Cellar (32.4..37.6, 50.2..55.4 -> 28..33.2, 87..92.2)
 
         private static void TranslateGroup(Transform root, float dx, float dz)
         {

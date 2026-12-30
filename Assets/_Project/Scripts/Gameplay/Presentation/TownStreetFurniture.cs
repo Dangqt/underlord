@@ -14,11 +14,20 @@ namespace Underlord.Gameplay
     ///     signal box, 2 masts per major intersection) and zebra crosswalks at every intersection of two streets with
     ///     width >= 10 m, with white stop bars across the approach lanes, lane arrows on avenues / boulevards /
     ///     highways, parking lane lines, kerb paint marks and manhole covers (all on the road top, clipped to asphalt);
-    ///   - readable street-name signs (post + crossbar + green blades with TextMesh, plus the crossing street's name);
-    ///   - benches, fire hydrants, trash cans, US-style mailboxes, parking meters, bollards, bus shelters, phone booths,
-    ///     newspaper-box clusters, stop signs on the minor approach of unequal crossings and wooden utility poles with
-    ///     sagging wire runs along the back edge of residential / industrial streets;
-    ///   - primitive parked classic cars along the curb lane (body, cabin, glass band, 4 wheels, head/tail lights);
+    ///   - readable street-name signs (post + crossbar + green blades with TextMesh, plus the crossing street's name):
+    ///     each blade is a white-bordered green plate with the two TextMesh labels set proud on their own side
+    ///     (0.06-thick face, labels at +-0.035 with yaw 0 / 180 or -90 / +90 so each side's near label reads
+    ///     correctly) and the face plate rendered in the transparent queue (renderQueue 3000) so it sorts between the
+    ///     two labels and overwrites the far label's glyphs (legacy LegacyRuntime TextMesh draws through geometry);
+    ///   - benches (with a paired trash bin), fire hydrants, trash cans, US-style mailboxes, parking meters,
+    ///     bollards, bus shelters, phone booths (two-sided BUS / PHONE labels on the same two-sided scheme),
+    ///     single-colour newspaper-box rows mid-block (pedestal + body + dark window pane + masthead + coin slot),
+    ///     stop signs on the minor approach of unequal crossings and wooden utility poles with thin sagging wires
+    ///     along the back edge of residential / industrial streets;
+    ///   - compact Schedule-I parked sedans along the kerb lane, facing the adjacent lane's traffic direction:
+    ///     22 primitives each (body, hood, trunk, dark tinted cabin, sloped windshield, sloped rear glass, roof,
+    ///     4 tyres + 4 hubcaps, 2 bumpers, grille, 2 warm headlights, 2 red taillights), 8 paint colours with a
+    ///     rare two-tone roof, body collider only;
     ///   - a bounded number of low picket / iron fence runs at block corners.
     ///
     /// Everything is placed at world coordinates under the parent, deterministic from the layout and seed (local
@@ -57,11 +66,17 @@ namespace Underlord.Gameplay
         private const int MaxUtilityPoles = 26;
         private const int MaxBusStops = 4;
         private const int MaxPhoneBooths = 3;
-        private const int MaxNewsClusters = 5;
+        private const int MaxNewsClusters = 2;
         private const int MaxBollards = 24;
         private const int MaxParkingLineSides = 8;
         private const int MaxManholes = 16;
         private const int MaxNewsPerCluster = 4;
+
+        // Parked cars (Schedule-I sedans): kerb-lane slot pitch, selection chance per slot and hard cap.
+        private const int MaxParkedCars = 100;
+        private const float CarPitch = 7.5f;
+        private const float CarSlotChance = 0.070f;
+        private const float WireThickness = 0.022f;
 
         private struct GateInfo
         {
@@ -86,7 +101,8 @@ namespace Underlord.Gameplay
             public List<Vector2>[] occ;
 
             public Material bark, leafA, leafB, leafC, bush, hedge, planterStone, wood, iron, picket;
-            public Material hydrantRed, trashDark, mailBlue, white, signGreen, housing, glass, tire, paintYellow;
+            public Material hydrantRed, trashDark, mailBlue, white, housing, glass, tire, paintYellow;
+            public Material chrome, carTrim, signFace, signFaceBlue, newsRed, newsBlue, textMat;
             public Color whiteText;
             public Material[] carBody;
             public Material sigRedOn, sigRedOff, sigAmberOff, sigGreenOn, sigGreenOff, headlight, taillight;
@@ -278,8 +294,45 @@ namespace Underlord.Gameplay
             return m;
         }
 
+        /// <summary>Opaque URP Lit sign-face material parked in the transparent queue (renderQueue 3000, default
+        /// LEqual depth test) so it is drawn after the far-side TextMesh label and before the near-side one.</summary>
+        private static Material SignFaceMat(Ctx c, Color col)
+        {
+            if (c.lit == null) return null;
+            Material m = new Material(c.lit);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", col);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", col);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.05f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.30f);
+            else if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.30f);
+            m.renderQueue = 3000;
+            if (c.owned != null) c.owned.Add(m);
+            return m;
+        }
+
+        /// <summary>Depth-tested label material (Underlord/TextDepth, ZTest LEqual): the stock LegacyRuntime font
+        /// material is ZTest Always + double-sided, which let far-side / occluded labels bleed through plates, trees
+        /// and buildings. Null when the shader is missing (callers fall back to c.font.material).</summary>
+        private static Material TextDepthMat(Ctx c)
+        {
+            if (c.font == null) return null;
+            Shader sh = null;
+            try { sh = Shader.Find("Underlord/TextDepth"); } catch (Exception) { sh = null; }
+            if (sh == null) return null;
+            Material m = new Material(sh);
+            if (c.font.material != null)
+            {
+                m.mainTexture = c.font.material.mainTexture;
+                if (m.HasProperty("_TextureRgb")) m.SetFloat("_TextureRgb", 0f);
+                if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
+            }
+            if (c.owned != null) c.owned.Add(m);
+            return m;
+        }
+
         private static void InitMaterials(Ctx c)
         {
+            c.textMat = TextDepthMat(c);
             // Textured props (TownTextureLibrary): bark = tinted dirt, foliage = grass, stone / housings = concrete,
             // benches / fences / utility poles / mailbox posts / pickets = wood. Iron frames and car paint stay smooth.
             c.bark = LitMat(c, new Color(0.30f, 0.21f, 0.14f), 0.02f, 0.16f, TownSurface.Dirt, 1.5f);
@@ -297,19 +350,31 @@ namespace Underlord.Gameplay
             c.mailBlue = LitMat(c, new Color(0.10f, 0.25f, 0.58f), 0.25f, 0.48f);
             c.white = LitMat(c, new Color(0.90f, 0.90f, 0.88f), 0.00f, 0.20f);
             c.paintYellow = LitMat(c, new Color(0.92f, 0.74f, 0.16f), 0.00f, 0.25f);
-            c.signGreen = LitMat(c, new Color(0.08f, 0.33f, 0.20f), 0.05f, 0.30f);
             c.housing = LitMat(c, new Color(0.10f, 0.11f, 0.10f), 0.30f, 0.35f, TownSurface.Concrete, 1f);
-            c.glass = LitMat(c, new Color(0.10f, 0.16f, 0.20f), 0.30f, 0.90f);
+            // Dark tinted automotive glass (windscreen / cabin / booth + shelter panes): deep blue-black, glossy.
+            c.glass = LitMat(c, new Color(0.10f, 0.14f, 0.20f), 0.25f, 0.90f);
             c.tire = LitMat(c, new Color(0.06f, 0.06f, 0.07f), 0.00f, 0.15f);
+            c.chrome = LitMat(c, new Color(0.74f, 0.76f, 0.79f), 0.65f, 0.70f);
+            c.carTrim = LitMat(c, new Color(0.10f, 0.11f, 0.12f), 0.25f, 0.35f);
+            c.newsRed = LitMat(c, new Color(0.66f, 0.14f, 0.12f), 0.15f, 0.45f);
+            c.newsBlue = LitMat(c, new Color(0.10f, 0.26f, 0.56f), 0.15f, 0.45f);
             c.whiteText = new Color(0.96f, 0.94f, 0.86f, 1f);
 
-            c.carBody = new Material[6];
-            c.carBody[0] = LitMat(c, new Color(0.45f, 0.12f, 0.13f), 0.35f, 0.72f); // maroon
-            c.carBody[1] = LitMat(c, new Color(0.10f, 0.42f, 0.42f), 0.35f, 0.72f); // teal
-            c.carBody[2] = LitMat(c, new Color(0.82f, 0.76f, 0.60f), 0.30f, 0.72f); // cream
-            c.carBody[3] = LitMat(c, new Color(0.36f, 0.40f, 0.20f), 0.30f, 0.72f); // olive
-            c.carBody[4] = LitMat(c, new Color(0.12f, 0.20f, 0.42f), 0.35f, 0.72f); // navy
-            c.carBody[5] = LitMat(c, new Color(0.62f, 0.33f, 0.16f), 0.40f, 0.74f); // copper
+            // Sign faces (street-name green, BUS / PHONE blue) drawn in the transparent queue (3000) so each plate
+            // sorts between its two labels (see NameBlade).
+            c.signFace = SignFaceMat(c, new Color(0.08f, 0.33f, 0.20f));
+            c.signFaceBlue = SignFaceMat(c, new Color(0.10f, 0.25f, 0.58f));
+
+            // 8 Schedule-I paint colours: red, blue, white, silver, dark green, taxi yellow, charcoal, teal.
+            c.carBody = new Material[8];
+            c.carBody[0] = LitMat(c, new Color(0.66f, 0.13f, 0.12f), 0.35f, 0.74f); // red
+            c.carBody[1] = LitMat(c, new Color(0.13f, 0.30f, 0.58f), 0.35f, 0.74f); // blue
+            c.carBody[2] = LitMat(c, new Color(0.88f, 0.88f, 0.86f), 0.20f, 0.72f); // white
+            c.carBody[3] = LitMat(c, new Color(0.60f, 0.63f, 0.67f), 0.55f, 0.76f); // silver
+            c.carBody[4] = LitMat(c, new Color(0.10f, 0.28f, 0.16f), 0.35f, 0.74f); // dark green
+            c.carBody[5] = LitMat(c, new Color(0.93f, 0.72f, 0.10f), 0.25f, 0.74f); // taxi yellow
+            c.carBody[6] = LitMat(c, new Color(0.16f, 0.17f, 0.19f), 0.40f, 0.72f); // charcoal
+            c.carBody[7] = LitMat(c, new Color(0.08f, 0.40f, 0.42f), 0.35f, 0.74f); // teal
 
             c.sigRedOn = GlowMat(c, new Color(1.00f, 0.14f, 0.10f), 2.6f);
             c.sigRedOff = GlowMat(c, new Color(1.00f, 0.14f, 0.10f), 0.45f);
@@ -666,30 +731,40 @@ namespace Underlord.Gameplay
             tm.richText = false;
             tm.color = c.whiteText;
             MeshRenderer mr = go.GetComponent<MeshRenderer>();
-            if (mr != null) mr.sharedMaterial = c.font.material;
+            if (mr != null) mr.sharedMaterial = c.textMat != null ? c.textMat : c.font.material;
             c.textLabels++;
             return tm;
         }
 
         /// <summary>Two-sided green street-name blade (border + face + condensed TextMesh on both sides) centred
         /// on local (0, y, 0). axis = 0: plate spans local X, faces +-Z (toward the road / lots); axis = 1: spans
-        /// local Z, faces +-X (readable walking along the street).</summary>
+        /// local Z, faces +-X (readable walking along the street).
+        ///
+        /// Facing convention (same as BuildStopSign): a legacy TextMesh label is readable from its local -Z side.
+        /// Euler(0, 0, 0) reads from -Z, Euler(0, 180, 0) from +Z, Euler(0, -90, 0) from +X, Euler(0, 90, 0) from -X.
+        /// So every label sits proud on the side it is readable from: +-0.035 on the 0.06-thick face plate (5 mm
+        /// proud, border half-thickness 0.025). The face plate uses the transparent-queue material (renderQueue
+        /// 3000): a nearer TextMesh is sorted after it and the opaque face overwrites the far label's glyphs,
+        /// which legacy TextMesh would otherwise draw straight through the plate (mirrored bleed).</summary>
         private static void NameBlade(Ctx c, Transform parent, string text, float y, int axis, float plateW)
         {
             float border = plateW + 0.08f;
             float inner = plateW - 0.10f;
             float fit = FitScaleX(text, inner, NameTextCharSize);
+            Material face = c.signFace != null ? c.signFace : c.white;
             if (axis == 0)
             {
                 Box(c, parent, "PlateBorder", 0f, y, 0f, border, 0.30f, 0.05f, c.white);
-                Box(c, parent, "PlateFace", 0f, y, 0f, plateW, 0.22f, 0.06f, c.signGreen);
-                Label(c, parent, "NameText", text, 0f, y, 0.035f, 0f, NameTextCharSize, fit);
-                Label(c, parent, "NameTextBack", text, 0f, y, -0.035f, 180f, NameTextCharSize, fit);
+                Box(c, parent, "PlateFace", 0f, y, 0f, plateW, 0.22f, 0.06f, face);
+                // -Z side: proud at z = -0.035, yaw 0 (readable from -Z); +Z side: proud at z = +0.035, yaw 180.
+                Label(c, parent, "NameText", text, 0f, y, -0.035f, 0f, NameTextCharSize, fit);
+                Label(c, parent, "NameTextBack", text, 0f, y, 0.035f, 180f, NameTextCharSize, fit);
             }
             else
             {
                 Box(c, parent, "PlateBorderX", 0f, y, 0f, 0.05f, 0.30f, border, c.white);
-                Box(c, parent, "PlateFaceX", 0f, y, 0f, 0.06f, 0.22f, plateW, c.signGreen);
+                Box(c, parent, "PlateFaceX", 0f, y, 0f, 0.06f, 0.22f, plateW, face);
+                // +X side: proud at x = +0.035, yaw -90 (readable from +X); -X side: proud at x = -0.035, yaw +90.
                 Label(c, parent, "NameTextX", text, 0.035f, y, 0f, -90f, NameTextCharSize, fit);
                 Label(c, parent, "NameTextXBack", text, -0.035f, y, 0f, 90f, NameTextCharSize, fit);
             }
@@ -1184,6 +1259,19 @@ namespace Underlord.Gameplay
                     Box(c, g, "LegL", -0.82f, 0.225f, 0f, 0.10f, 0.45f, 0.50f, c.iron);
                     Box(c, g, "LegR", 0.82f, 0.225f, 0f, 0.10f, 0.45f, 0.50f, c.iron);
                     c.benches++;
+                    // Tidy pairing: a matching trash bin 1.95 m along the same sidewalk when the spot is free.
+                    if (Hash01(salt + slot, 21, c.seed) < 0.6f)
+                    {
+                        float binAlong = p + 1.95f;
+                        if (SidewalkSpot(c, si, side, binAlong, 0.92f, 0.45f, 0.35f, 0.34f, 0.35f, out float binX, out float binZ))
+                        {
+                            Transform bg = Group(root, "TrashCan_" + c.trashCans, new Vector3(binX, SidewalkTopY, binZ), alongYaw);
+                            Cyl(c, bg, "Body", 0f, 0f, 0f, 0.44f, 0.80f, c.trashDark);
+                            Cyl(c, bg, "Rim", 0f, 0.78f, 0f, 0.50f, 0.06f, c.iron);
+                            AddOcc(c, si, side, binAlong, 0.34f);
+                            c.trashCans++;
+                        }
+                    }
                 }
                 else if (type == 1)
                 {
@@ -1312,8 +1400,8 @@ namespace Underlord.Gameplay
                 Vector3 a = new Vector3(lx + off, attachY, lz);
                 Vector3 b = new Vector3(off, attachY, 0f);
                 Vector3 mid = new Vector3((a.x + b.x) * 0.5f, attachY - sag, (a.z + b.z) * 0.5f);
-                Beam(c, group, "WireA", a, mid, 0.035f, c.iron);
-                Beam(c, group, "WireB", mid, b, 0.035f, c.iron);
+                Beam(c, group, "WireA", a, mid, WireThickness, c.iron);
+                Beam(c, group, "WireB", mid, b, WireThickness, c.iron);
             }
             c.wires += 2;
         }
@@ -1440,11 +1528,12 @@ namespace Underlord.Gameplay
             // Route sign at the up-street end: plate faces along the walk (readable approaching from both sides).
             Cyl(c, g, "RoutePole", 2.05f, 0f, -0.50f, 0.07f, 2.42f, c.iron);
             Box(c, g, "RoutePlate", 2.05f, 2.16f, -0.50f, 0.06f, 0.62f, 0.72f, c.white);
-            Box(c, g, "RouteFace", 2.05f, 2.16f, -0.50f, 0.07f, 0.52f, 0.62f, c.mailBlue);
+            Box(c, g, "RouteFace", 2.05f, 2.16f, -0.50f, 0.07f, 0.52f, 0.62f, c.signFaceBlue != null ? c.signFaceBlue : c.mailBlue);
             string bus = "BUS";
             float fit = FitScaleX(bus, 0.48f, BusTextCharSize);
-            Label(c, g, "BusText", bus, 2.05f + 0.038f, 2.16f, -0.50f, -90f, BusTextCharSize, fit);
-            Label(c, g, "BusTextBack", bus, 2.05f - 0.038f, 2.16f, -0.50f, 90f, BusTextCharSize, fit);
+            // Labels 7 mm proud of the 0.07-thick face on the side each one reads from (yaw -90 -> +X, +90 -> -X).
+            Label(c, g, "BusText", bus, 2.05f + 0.042f, 2.16f, -0.50f, -90f, BusTextCharSize, fit);
+            Label(c, g, "BusTextBack", bus, 2.05f - 0.042f, 2.16f, -0.50f, 90f, BusTextCharSize, fit);
         }
 
         // ------------------------------------------------------------------ phone booths
@@ -1488,64 +1577,85 @@ namespace Underlord.Gameplay
             Box(c, g, "SideGlassL", -0.43f, 1.03f, 0f, 0.04f, 1.76f, 0.80f, c.glass);
             Box(c, g, "SideGlassR", 0.43f, 1.03f, 0f, 0.04f, 1.76f, 0.80f, c.glass);
             Box(c, g, "FrontGlass", 0f, 1.03f, 0.43f, 0.80f, 1.76f, 0.04f, c.glass);
-            Box(c, g, "SignBand", 0f, 2.04f, 0.43f, 0.90f, 0.26f, 0.10f, c.mailBlue);
-            Box(c, g, "SignBandBack", 0f, 2.04f, -0.43f, 0.90f, 0.26f, 0.10f, c.mailBlue);
+            // Sign bands use the transparent-queue blue face material so each band sorts between the two PHONE labels
+            // and overwrites the far label's glyphs (same scheme as NameBlade).
+            Material band = c.signFaceBlue != null ? c.signFaceBlue : c.mailBlue;
+            Box(c, g, "SignBand", 0f, 2.04f, 0.43f, 0.90f, 0.26f, 0.10f, band);
+            Box(c, g, "SignBandBack", 0f, 2.04f, -0.43f, 0.90f, 0.26f, 0.10f, band);
             Box(c, g, "Roof", 0f, 2.29f, 0f, 1.06f, 0.10f, 1.06f, c.housing);
             Box(c, g, "Light", 0f, 1.88f, 0f, 0.50f, 0.05f, 0.50f, c.headlight);
             string phone = "PHONE";
-            float fit = FitScaleX(phone, 0.72f, PhoneTextCharSize);
-            Label(c, g, "PhoneText", phone, 0f, 2.04f, 0.49f, 0f, PhoneTextCharSize, fit);
-            Label(c, g, "PhoneTextBack", phone, 0f, 2.04f, -0.49f, 180f, PhoneTextCharSize, fit);
+            float fit = FitScaleX(phone, 0.80f, PhoneTextCharSize);
+            // +Z (road) side label is proud at z = +0.49 and reads from +Z -> yaw 180; the -Z (lot) side label is
+            // proud at z = -0.49 and reads from -Z -> yaw 0 (TextMesh readable face = local -Z).
+            Label(c, g, "PhoneText", phone, 0f, 2.04f, 0.49f, 180f, PhoneTextCharSize, fit);
+            Label(c, g, "PhoneTextBack", phone, 0f, 2.04f, -0.49f, 0f, PhoneTextCharSize, fit);
         }
 
         // ------------------------------------------------------------------ newspaper boxes
 
         private static void BuildNewsBoxes(Ctx c, Transform root)
         {
+            // 1-2 single-colour newspaper-box rows on a mid-block sidewalk (never on a crosswalk corner): the slot
+            // starts 14..22 m past the intersection corner and must clear crossing cuts, rework frontages, lots, etc.
+            // Pass 0 prefers Main St frontage (where the player walks); pass 1 is the general fallback.
             int clusters = 0;
-            for (int k = 0; k < c.interCount && clusters < MaxNewsClusters; k++)
+            for (int pass = 0; pass < 2 && clusters < MaxNewsClusters; pass++)
             {
-                float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
-                bool placedAtIntersection = false;
-                for (int ci = 0; ci < 4 && clusters < MaxNewsClusters && !placedAtIntersection; ci++)
+                for (int k = 0; k < c.interCount && clusters < MaxNewsClusters; k++)
                 {
-                    int sx = (ci & 1) == 0 ? 1 : -1;
-                    int sz = (ci & 2) == 0 ? 1 : -1;
-                    // Try the east-west street's sidewalk near the corner, then the north-south street's.
-                    for (int opt = 0; opt < 2 && !placedAtIntersection; opt++)
+                    float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
+                    for (int ci = 0; ci < 4 && clusters < MaxNewsClusters; ci++)
                     {
-                        int si = opt == 0 ? c.interEwIdx[k] : c.interNsIdx[k];
-                        if (si < 0 || si >= c.L.streets.Count) continue;
-                        StreetSpec s = c.L.streets[si];
-                        if (s.kind == StreetKind.Alley) continue;
-                        int side = opt == 0 ? sz : sx;
-                        float halfCross = opt == 0 ? hN : hE;
-                        float sign = opt == 0 ? sx : sz;
-                        float along = (opt == 0 ? ix : iz) + sign * (halfCross + SidewalkWidth + 0.45f + 1.05f);
-                        int count = 3 + ((k + ci) & 1);
-                        if (count > MaxNewsPerCluster) count = MaxNewsPerCluster;
-                        if (!SidewalkSpot(c, si, side, along, 1.42f, 0.35f, 0.55f, 1.05f, 0.45f, out float x, out float z)) continue;
-                        float alongYaw = s.eastWest ? 0f : 90f;
-                        Transform g = Group(root, "NewsBox_" + clusters, new Vector3(x, SidewalkTopY, z), FacingYaw(alongYaw, side));
-                        Material[] palette = { c.hydrantRed, c.mailBlue, c.paintYellow, c.signGreen };
-                        float pitch = 0.46f;
-                        float x0 = -pitch * (count - 1) * 0.5f;
-                        for (int b = 0; b < count; b++)
+                        int sx = (ci & 1) == 0 ? 1 : -1;
+                        int sz = (ci & 2) == 0 ? 1 : -1;
+                        // Try the east-west street's sidewalk near the corner, then the north-south street's.
+                        for (int opt = 0; opt < 2 && clusters < MaxNewsClusters; opt++)
                         {
-                            Material body = palette[(k + ci + b) & 3];
-                            float bx = x0 + b * pitch;
-                            Box(c, g, "Leg", bx, 0.13f, 0f, 0.38f, 0.26f, 0.34f, c.iron);
-                            Box(c, g, "Body", bx, 0.65f, 0f, 0.42f, 0.78f, 0.40f, body);
-                            Box(c, g, "Window", bx, 0.86f, 0.205f, 0.30f, 0.22f, 0.03f, c.white);
-                            c.newsBoxes++;
+                            int si = opt == 0 ? c.interEwIdx[k] : c.interNsIdx[k];
+                            if (si < 0 || si >= c.L.streets.Count) continue;
+                            StreetSpec s = c.L.streets[si];
+                            if (s.kind == StreetKind.Alley) continue;
+                            if (pass == 0 && !(opt == 0 && !string.IsNullOrEmpty(s.name) && s.name.StartsWith("Main", StringComparison.Ordinal))) continue;
+                            int side = opt == 0 ? sz : sx;
+                            float halfCross = opt == 0 ? hN : hE;
+                            float sign = opt == 0 ? sx : sz;
+                            int salt = k * 31 + ci * 7 + opt * 3;
+                            float setback = 14f + Hash01(salt, 61, c.seed) * 8f;      // 14..22 m clear of the corner
+                            float along = (opt == 0 ? ix : iz) + sign * (halfCross + SidewalkWidth + setback);
+                            int count = 3 + ((k + ci + opt) & 1);
+                            if (count > MaxNewsPerCluster) count = MaxNewsPerCluster;
+                            if (!SidewalkSpot(c, si, side, along, 1.42f, 0.35f, 0.55f, 1.05f, 0.45f, out float x, out float z)) continue;
+                            BuildNewsRow(c, root, clusters, s, x, z, side, count);
+                            AddOcc(c, si, side, along, 1.05f);
+                            clusters++;
                         }
-                        AddOcc(c, si, side, along, 1.05f);
-                        clusters++;
-                        placedAtIntersection = true;
                     }
                 }
             }
             c.newsClusters = clusters;
+        }
+
+        /// <summary>One newspaper-box row, road-facing frame (local +Z toward the road, X along the street): all
+        /// boxes in the row share one colour; each box = iron pedestal, coloured body, dark glass window pane, white
+        /// masthead strip and a metal coin-slot plate (5 prims).</summary>
+        private static void BuildNewsRow(Ctx c, Transform root, int rowId, StreetSpec s, float x, float z, int side, int count)
+        {
+            float alongYaw = s.eastWest ? 0f : 90f;
+            Transform g = Group(root, "NewsBox_" + rowId, new Vector3(x, SidewalkTopY, z), FacingYaw(alongYaw, side));
+            Material body = (rowId & 1) == 0 ? c.newsRed : c.newsBlue;
+            float pitch = 0.46f;
+            float x0 = -pitch * (count - 1) * 0.5f;
+            for (int b = 0; b < count; b++)
+            {
+                float bx = x0 + b * pitch;
+                Box(c, g, "Leg", bx, 0.12f, 0f, 0.36f, 0.24f, 0.32f, c.iron);
+                Box(c, g, "Body", bx, 0.64f, 0f, 0.42f, 0.80f, 0.38f, body);
+                Box(c, g, "Window", bx, 0.83f, 0.195f, 0.31f, 0.27f, 0.03f, c.glass);
+                Box(c, g, "Masthead", bx, 1.05f, 0.17f, 0.36f, 0.07f, 0.08f, c.white);
+                Box(c, g, "CoinSlot", bx, 0.60f, 0.20f, 0.10f, 0.08f, 0.03f, c.chrome);
+                c.newsBoxes++;
+            }
         }
 
         // ------------------------------------------------------------------ stop signs
@@ -1596,7 +1706,9 @@ namespace Underlord.Gameplay
             Box(c, g, "PlateFace", 0f, 2.18f, 0f, 0.56f, 0.56f, 0.05f, c.hydrantRed);
             string stop = "STOP";
             float fit = FitScaleX(stop, 0.50f, SmallTextCharSize);
-            Label(c, g, "StopText", stop, 0f, 2.18f, 0.03f, 0f, SmallTextCharSize, fit);
+            // Proud at z = -0.03 on the traffic-facing side of the 0.05-thick PlateFace (-0.025); yaw 0 reads from
+            // local -Z (= the oncoming lane, see BuildStopSigns).
+            Label(c, g, "StopText", stop, 0f, 2.18f, -0.03f, 0f, SmallTextCharSize, fit);
         }
 
         // ------------------------------------------------------------------ bollards
@@ -1661,44 +1773,85 @@ namespace Underlord.Gameplay
         private static void BuildCars(Ctx c, Transform root, int si)
         {
             StreetSpec s = c.L.streets[si];
+            if (s.kind == StreetKind.Alley) return;
             float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
             float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
+            float len = a1 - a0;
+            if (len < 18f) return;
             int salt = 7000 + si * 149;
-            float step = 38f + Hash01(salt, 1, c.seed) * 12f;                // candidate every 38..50 m per street, sides alternate
-            float start = 10f + Hash01(salt, 2, c.seed) * 22f;
-            float curb = s.width * 0.5f - 1.2f;
+            // Kerb lane: body half-width 0.90 m -> car spans half - 2.15 .. half - 0.35 (0.35 m clear of the kerb,
+            // inner flank exactly on the half - 2.15 parking lane line).
+            float curb = s.width * 0.5f - 1.25f;
             float alongYaw = s.eastWest ? 0f : 90f;
-            int k = 0;
-            for (float p = a0 + start; p + 4.5f <= a1; p += step)
+            for (int sideIdx = 0; sideIdx < 2 && c.cars < MaxParkedCars; sideIdx++)
             {
-                int side = ((k & 1) == 0) ? 1 : -1;
-                int slot = k;
-                k++;
-                StreetPoint(s, p, side, curb, out float x, out float z);
-                if (!CarSpotFree(c, s, x, z)) continue;
-                int colour = (int)(Hash01(salt + slot, 3, c.seed) * 6f) % 6;
-                // Right-hand traffic: low-side cars face +along, high-side cars face -along.
-                float yaw = alongYaw + (side > 0 ? 270f : 90f);
-                Transform g = Group(root, "Car_" + c.cars, new Vector3(x, RoadTopY, z), yaw);
-                Material body = c.carBody[colour];
-                Box(c, g, "Body", 0f, 0.60f, 0f, 1.80f, 0.58f, 4.40f, body, true);
-                Box(c, g, "Cabin", 0f, 1.14f, -0.20f, 1.56f, 0.50f, 2.10f, body);
-                Box(c, g, "Windshield", 0f, 1.10f, -0.20f, 1.60f, 0.30f, 2.16f, c.glass);
-                for (int wx = -1; wx <= 1; wx += 2)
+                int side = sideIdx == 0 ? -1 : 1;                                 // kerb side of the street centre
+                int sideSalt = salt + sideIdx * 409;
+                float phase = Hash01(sideSalt, 1, c.seed) * CarPitch;             // deterministic slot phase per kerb
+                int slot = 0;
+                for (float p = a0 + 4.6f + phase; p + 2.4f <= a1 && c.cars < MaxParkedCars; p += CarPitch, slot++)
                 {
-                    for (int wz = -1; wz <= 1; wz += 2)
-                    {
-                        Prim(c, PrimitiveType.Cylinder, g, "Wheel", new Vector3(wx * 0.80f, 0.31f, wz * 1.36f),
-                            new Vector3(0.62f, 0.11f, 0.62f), c.tire, false, new Vector3(0f, 0f, 90f));
-                    }
+                    if (Hash01(sideSalt + slot * 37, 5, c.seed) >= CarSlotChance) continue;
+                    StreetPoint(s, p, side, curb, out float x, out float z);
+                    if (!CarSpotFree(c, s, x, z)) continue;
+                    int colour = (int)(Hash01(sideSalt + slot * 53, 3, c.seed) * 8f) & 7;
+                    bool twoTone = Hash01(sideSalt + slot * 59, 9, c.seed) < 0.12f;
+                    // Right-hand traffic, facing the direction of travel of the adjacent lane:
+                    // EW south kerb (side -1) -> +X (yaw 90), EW north kerb -> -X (yaw 270),
+                    // NS west kerb (side -1, low x) -> -Z (yaw 180), NS east kerb -> +Z (yaw 0).
+                    float yaw = alongYaw + (side > 0 ? 270f : 90f);
+                    Transform g = Group(root, "Car_" + c.cars, new Vector3(x, RoadTopY, z), yaw);
+                    BuildCar(c, g, colour, twoTone);
+                    c.cars++;
                 }
-                for (int h = -1; h <= 1; h += 2)
-                {
-                    Box(c, g, "Headlight", h * 0.56f, 0.66f, 2.205f, 0.30f, 0.13f, 0.06f, c.headlight);
-                    Box(c, g, "Taillight", h * 0.56f, 0.66f, -2.205f, 0.30f, 0.11f, 0.06f, c.taillight);
-                }
-                c.cars++;
             }
+        }
+
+        /// <summary>Compact Schedule-I sedan, 22 primitives, local +Z = front, root at the road top:
+        /// 1 Body (collider) + 2 Hood + 3 Trunk; 4 Cabin (dark tinted glass core) + 5 Windshield (sloped 42.4 deg)
+        /// + 6 RearGlass (sloped -47.3 deg) + 7 Roof (body colour or the rare two-tone roof); 8-11 tyres +
+        /// 12-15 hubcaps; 16-17 chrome bumpers; 18 grille; 19-20 warm headlights; 21-22 red taillights.
+        /// Overall 4.60 m long over the bumpers (4.40 m body) x 1.80 m wide x 1.445 m tall (root at y = 0.03).</summary>
+        private static void BuildCar(Ctx c, Transform g, int colour, bool twoTone)
+        {
+            Material body = c.carBody[colour & 7];
+            // Rare two-tone: white roof over dark / coloured paint, charcoal roof over white, silver or taxi yellow.
+            Material roof = body;
+            if (twoTone)
+            {
+                bool lightPaint = colour == 2 || colour == 3 || colour == 5;
+                roof = c.carBody[lightPaint ? 6 : 2];
+            }
+            // Lower body shell, hood and trunk (three-box silhouette).
+            Box(c, g, "Body", 0f, 0.56f, 0f, 1.80f, 0.52f, 4.40f, body, true);
+            Box(c, g, "Hood", 0f, 0.80f, 1.55f, 1.64f, 0.10f, 1.10f, body);
+            Box(c, g, "Trunk", 0f, 0.80f, -1.72f, 1.64f, 0.09f, 0.72f, body);
+            // Greenhouse: dark tinted glass core between a sloped windshield (cowl z 1.00 / y 0.85 -> roof front
+            // z 0.45 / y 1.37, pitched +42.4 deg about X) and a sloped rear glass (roof rear z -0.96 / y 1.37 ->
+            // trunk front z -1.42 / y 0.85, pitched -47.3 deg about X), capped by the roof panel.
+            Box(c, g, "Cabin", 0f, 1.09f, -0.27f, 1.46f, 0.49f, 1.36f, c.glass);
+            Prim(c, PrimitiveType.Cube, g, "Windshield", new Vector3(0f, 1.11f, 0.725f), new Vector3(1.48f, 0.05f, 0.76f), c.glass, false, new Vector3(42.4f, 0f, 0f));
+            Prim(c, PrimitiveType.Cube, g, "RearGlass", new Vector3(0f, 1.11f, -1.19f), new Vector3(1.48f, 0.05f, 0.70f), c.glass, false, new Vector3(-47.3f, 0f, 0f));
+            Box(c, g, "Roof", 0f, 1.375f, -0.27f, 1.52f, 0.08f, 1.44f, roof);
+            // 4 tyres (axis along X) + 4 hubcaps proud on the outer face.
+            for (int wx = -1; wx <= 1; wx += 2)
+            {
+                for (int wz = -1; wz <= 1; wz += 2)
+                {
+                    Prim(c, PrimitiveType.Cylinder, g, "Wheel", new Vector3(wx * 0.80f, 0.31f, wz * 1.35f),
+                        new Vector3(0.62f, 0.11f, 0.62f), c.tire, false, new Vector3(0f, 0f, 90f));
+                    Prim(c, PrimitiveType.Cylinder, g, "Hubcap", new Vector3(wx * 0.915f, 0.31f, wz * 1.35f),
+                        new Vector3(0.34f, 0.02f, 0.34f), c.chrome, false, new Vector3(0f, 0f, 90f));
+                }
+            }
+            // Chrome bumpers, dark grille, 2 warm emissive headlights, 2 red emissive taillights.
+            Box(c, g, "BumperF", 0f, 0.46f, 2.24f, 1.86f, 0.14f, 0.12f, c.chrome);
+            Box(c, g, "BumperR", 0f, 0.46f, -2.24f, 1.86f, 0.14f, 0.12f, c.chrome);
+            Box(c, g, "Grille", 0f, 0.69f, 2.205f, 0.62f, 0.14f, 0.04f, c.carTrim);
+            Sph(c, g, "Headlight", -0.60f, 0.68f, 2.17f, 0.24f, 0.14f, 0.12f, c.headlight);
+            Sph(c, g, "Headlight", 0.60f, 0.68f, 2.17f, 0.24f, 0.14f, 0.12f, c.headlight);
+            Box(c, g, "Taillight", -0.60f, 0.70f, -2.19f, 0.30f, 0.12f, 0.05f, c.taillight);
+            Box(c, g, "Taillight", 0.60f, 0.70f, -2.19f, 0.30f, 0.12f, 0.05f, c.taillight);
         }
 
         // ------------------------------------------------------------------ low fences at block corners

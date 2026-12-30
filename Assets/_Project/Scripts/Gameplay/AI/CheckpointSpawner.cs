@@ -459,18 +459,14 @@ namespace Underlord.Gameplay
                 yaw = checkpointSpots[best].eulerAngles.y;
             }
 
-            // Never trap the player right outside the Hardware Store front door (x 41..52, z 19..27):
-            // shift any doorway-blocking checkpoint into the middle of Main Street so the player can
-            // visibly spot the troopers and bypass them via the sidewalk or back alley.
-            if (position.x >= 40f && position.x <= 53f && position.z >= 18f && position.z <= 27.5f)
+            // Reworked base town v3 (docs/team/ashford-layout-v3.md): the Hardware Store front door sits on the
+            // Main St south sidewalk (relocated row_a footprint x 9..33, front z = 22, sidewalk band z 22..24).
+            // Never trap the player right outside it (x 8..34, z 19..27.5): shift any doorway-blocking checkpoint
+            // into the middle of Main St at (10, 30.2) — inside the asphalt (z 24..36), clear of Center St 39..49
+            // and Founders Ave -33..-23 — so the player can spot the troopers and bypass them via the sidewalk.
+            if (position.x >= 8f && position.x <= 34f && position.z >= 19f && position.z <= 27.5f)
             {
-                position = new Vector3(35.5f, position.y, 30.2f);
-            }
-            // Reworked base town: the Hardware Store front door now sits on the Old Town North south sidewalk
-            // (relocated row_a, fronts x 36..61 at z 58). Shift any checkpoint there into the middle of Old Town North.
-            if (position.x >= 34f && position.x <= 62f && position.z >= 56f && position.z <= 61.5f)
-            {
-                position = new Vector3(48.5f, position.y, 65.0f);
+                position = new Vector3(10f, position.y, 30.2f);
             }
         }
 

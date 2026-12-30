@@ -47,22 +47,21 @@ namespace Underlord.Gameplay
             public SocialStance CurrentStance;
         }
 
-        // ASHFORD BASE-TOWN REWORK (2026-12-30): the old 120x60 block is dissolved and its authored clusters are
-        // relocated translation-only (see BaseTownRework / docs/team/ashford-rework-spec.md). Slots follow their
-        // cluster delta so every story NPC still stands on a public sidewalk of the NEW GrandTownPlan core:
-        //   row_a (C2, +2/+36): buildings old 6..62, 2..22 -> new 8..64, 38..58, fronts z = 58 facing Old Town North
-        //     (asphalt z 60..70, south sidewalk band z 58..60).
-        //   motel (C1, +58/-45): old 4..52, 38..57.6 -> new 62..110, -7..12.6, fronts z = -7 facing Old Town South
-        //     (asphalt z -19..-9, north sidewalk band z -9..-7).
-        //   carwash (C3, -54/0): old 62..90, 8..22 -> new 8..36, 8..22, front z = 22 facing Main St south sidewalk
-        //     (Main St asphalt z 24..36, south sidewalk band z 22..24).
+        // ASHFORD BASE-TOWN REWORK v3 (2026-12-30, docs/team/ashford-layout-v3.md): the v2 clusters are replaced by
+        // the regular level-1 grid and the authored clusters sit on Main St:
+        //   row_a   (-25, 0):   Rusty Spur -19..5 x 2..22, Hardware 9..33 x 6..22, fronts z = 22 onto the Main St
+        //                       south sidewalk (asphalt z 24..36, south sidewalk band z 22..24).
+        //   carwash (-7, 0):    55..83 x 8..22, front z = 22 onto the Main St south sidewalk.
+        //   motel   (-23, 0):   court -19..21 x 38..47.4, rooms -19..21 x 50..56, front z = 38 onto the Main St
+        //                       north sidewalk (band z 36..38).
+        //   Main St West south sidewalk (z 22..24) carries the Downtown slot at x = -55.
         private static readonly SpawnSlot[] AshfordSlots =
         {
-            new SpawnSlot(18.5f, 0.10f, 58.9f, 0f),     // C2: Old Town North south sidewalk outside the relocated Rusty Spur (front z = 58)
-            new SpawnSlot(43.5f, 0.10f, 58.9f, 0f),     // C2: Old Town North south sidewalk outside the relocated Hardware Store (front z = 58)
-            new SpawnSlot(56.0f, 0.10f, 36.8f, 180f),   // Main St north sidewalk (z 36..38), mid-block west of East Street
-            new SpawnSlot(86.0f, 0.10f, -8.0f, 180f),   // C1: Old Town South north sidewalk outside the relocated Motel court (front z = -7)
-            new SpawnSlot(17.0f, 0.10f, 22.9f, 0f)      // C3: Main St south sidewalk outside the relocated Car Wash (front z = 22)
+            new SpawnSlot(-12.0f, 0.10f, 22.9f, 0f),    // Main St south sidewalk outside the Rusty Spur (front z = 22, x -19..5)
+            new SpawnSlot(21.0f, 0.10f, 22.9f, 0f),     // Main St south sidewalk outside the Hardware Store (front z = 22, x 9..33)
+            new SpawnSlot(69.0f, 0.10f, 22.9f, 0f),     // Main St south sidewalk in front of the Car Wash (front z = 22, x 55..83)
+            new SpawnSlot(0.0f, 0.10f, 36.8f, 180f),    // Main St north sidewalk in front of the Motel court (front z = 38, x -19..21)
+            new SpawnSlot(-55.0f, 0.10f, 22.9f, 0f)     // Main St West south sidewalk (Downtown, z 22..24, clear of Founders/Downtown Ave)
         };
 
         private static readonly SpawnSlot[] CityBSlots =

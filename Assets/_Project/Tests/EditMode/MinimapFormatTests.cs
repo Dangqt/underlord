@@ -1371,23 +1371,57 @@ namespace Underlord.Core.Tests
                 }
             }
             Assert.AreEqual(1, water, "the bay is one water block");
-            // 34 StreetSpecs + the relocated alley-still block (KindAlley, 32..36 x 42..58)
+            // 30 StreetSpecs (no alley-kind streets in the v3 grid) + the relocated alley-still block (KindAlley, 5..9 x 6..22)
             Assert.IsTrue(road + alley == plan.streets.Count + 1, "one road/alley block per StreetSpec + relocated alley still (" + (road + alley) + " vs " + (plan.streets.Count + 1) + ")");
-            Assert.IsTrue(road >= 25, "roads present (" + road + ")");
-            Assert.IsTrue(alley >= 5, "alley-kind streets + relocated alley still painted as alleys (" + alley + ")");
+            Assert.AreEqual(plan.streets.Count, road, "one KindRoad block per StreetSpec (v3 has no alley-kind streets)");
+            Assert.AreEqual(1, alley, "the relocated alley still is the only KindAlley block");
             Assert.IsTrue(sidewalk >= plan.streets.Count * 2, "2 m sidewalk strips each side of every street");
             // 7 scheme lots + 7 relocated kiosk blocks (diner-gap PackShop, vape, chop, kitchen, press, warehouse, shroom)
             Assert.AreEqual(14, kiosk, "7 scheme lots + 7 relocated kiosk blocks");
-            // 126 plan buildings + 5 relocated authored buildings (Spur, Hardware, Motel, Grow room, Car Wash)
+            // plan buildings + 5 relocated authored buildings (Spur, Hardware, Motel rooms, Grow room, Car Wash)
             Assert.AreEqual(plan.buildings.Count + 5, building, "one building block per TownBuildingLot + 5 relocated authored buildings");
-            Assert.IsTrue(building >= 325, "dense plan: " + plan.buildings.Count + " plan buildings + 5 relocated");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 8f) < 0.001f && Math.Abs(b.X1 - 32f) < 0.001f && Math.Abs(b.Z0 - 38f) < 0.001f && Math.Abs(b.Z1 - 58f) < 0.001f), "relocated Rusty Spur footprint on the map");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 62f) < 0.001f && Math.Abs(b.X1 - 102f) < 0.001f && Math.Abs(b.Z0 - 5f) < 0.001f && Math.Abs(b.Z1 - 11f) < 0.001f), "relocated Motel footprint on the map");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 8f) < 0.001f && Math.Abs(b.X1 - 36f) < 0.001f && Math.Abs(b.Z0 - 8f) < 0.001f && Math.Abs(b.Z1 - 22f) < 0.001f), "relocated Car Wash footprint on the map");
+            Assert.IsTrue(plan.buildings.Count >= 100, "dense plan: " + plan.buildings.Count + " plan buildings");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 5f) < 0.001f && Math.Abs(b.Z0 - 2f) < 0.001f && Math.Abs(b.Z1 - 22f) < 0.001f), "v3 Rusty Spur footprint (-19..5 x 2..22) on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 9f) < 0.001f && Math.Abs(b.X1 - 33f) < 0.001f && Math.Abs(b.Z0 - 6f) < 0.001f && Math.Abs(b.Z1 - 22f) < 0.001f), "v3 Hardware footprint (9..33 x 6..22) on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 21f) < 0.001f && Math.Abs(b.Z0 - 50f) < 0.001f && Math.Abs(b.Z1 - 56f) < 0.001f), "v3 Motel rooms footprint (-19..21 x 50..56) on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 21.7f) < 0.001f && Math.Abs(b.X1 - 24.9f) < 0.001f && Math.Abs(b.Z0 - 53f) < 0.001f && Math.Abs(b.Z1 - 57.6f) < 0.001f), "v3 Grow room footprint (21.7..24.9 x 53..57.6) on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 55f) < 0.001f && Math.Abs(b.X1 - 83f) < 0.001f && Math.Abs(b.Z0 - 8f) < 0.001f && Math.Abs(b.Z1 - 22f) < 0.001f), "v3 Car Wash footprint (55..83 x 8..22) on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "alley" && Math.Abs(b.X0 - 5f) < 0.001f && Math.Abs(b.X1 - 9f) < 0.001f && Math.Abs(b.Z0 - 6f) < 0.001f && Math.Abs(b.Z1 - 22f) < 0.001f), "v3 alley still footprint (5..9 x 6..22)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "lot" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 21f) < 0.001f && Math.Abs(b.Z0 - 38f) < 0.001f && Math.Abs(b.Z1 - 47.4f) < 0.001f), "v3 motel court footprint (-19..21 x 38..47.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 21f) < 0.001f && Math.Abs(b.Z0 - 47.4f) < 0.001f && Math.Abs(b.Z1 - 50f) < 0.001f), "v3 motel walkway footprint (-19..21 x 47.4..50)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 33f) < 0.001f && Math.Abs(b.X1 - 37f) < 0.001f && Math.Abs(b.Z0 - 15f) < 0.001f && Math.Abs(b.Z1 - 21.4f) < 0.001f), "v3 diner-gap PackShop kiosk (33..37 x 15..21.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 84.2f) < 0.001f && Math.Abs(b.X1 - 88.2f) < 0.001f && Math.Abs(b.Z0 - 15.4f) < 0.001f && Math.Abs(b.Z1 - 21.4f) < 0.001f), "v3 vape kiosk (84.2..88.2 x 15.4..21.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 88.4f) < 0.001f && Math.Abs(b.X1 - 92.8f) < 0.001f && Math.Abs(b.Z0 - 15f) < 0.001f && Math.Abs(b.Z1 - 21.4f) < 0.001f), "v3 chop kiosk (88.4..92.8 x 15..21.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 93.2f) < 0.001f && Math.Abs(b.X1 - 97.8f) < 0.001f && Math.Abs(b.Z0 - 15f) < 0.001f && Math.Abs(b.Z1 - 21.4f) < 0.001f), "v3 kitchen kiosk (93.2..97.8 x 15..21.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 98.2f) < 0.001f && Math.Abs(b.X1 - 103f) < 0.001f && Math.Abs(b.Z0 - 15f) < 0.001f && Math.Abs(b.Z1 - 21.4f) < 0.001f), "v3 press kiosk (98.2..103 x 15..21.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 103.4f) < 0.001f && Math.Abs(b.X1 - 108f) < 0.001f && Math.Abs(b.Z0 - 15f) < 0.001f && Math.Abs(b.Z1 - 21.4f) < 0.001f), "v3 warehouse kiosk (103.4..108 x 15..21.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 28f) < 0.001f && Math.Abs(b.X1 - 33.2f) < 0.001f && Math.Abs(b.Z0 - 87f) < 0.001f && Math.Abs(b.Z1 - 92.2f) < 0.001f), "v3 shroom kiosk (28..33.2 x 87..92.2)");
             Assert.IsTrue(lot >= 1, "pier -> lot block");
-            // old town geometry is still in there
             Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST W" && Math.Abs(b.Z0 - 24f) < 0.001f && Math.Abs(b.Z1 - 36f) < 0.001f), "Main St West road block");
             Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk"), "scheme lots are kiosks");
+            // pocket lots (GrandTownLayout.pocketLots -> KindLot for parking courts, KindGrass for pocket parks):
+            // relational to the live plan (no hardcoded count): every pocket with >= 4 m on both sides has a block
+            int pockets = 0, pocketBlocksBeforeBuildings = 0;
+            int firstBuildingIdx = g.Blocks.FindIndex(x => x.Kind == "building");
+            for (int i = 0; i < plan.pocketLots.Count; i++)
+            {
+                TownPocketSpec pk = plan.pocketLots[i];
+                if (pk == null) continue;
+                TownRect pr = pk.rect;
+                if (pr.maxX - pr.minX < 4f || pr.maxZ - pr.minZ < 4f) continue;
+                pockets++;
+                string wantKind = pk.kind == "park" ? MinimapFormat.KindGrass : MinimapFormat.KindLot;
+                int hit = g.Blocks.FindIndex(x => x.Kind == wantKind && Math.Abs(x.X0 - pr.minX) < 0.001f && Math.Abs(x.X1 - pr.maxX) < 0.001f
+                    && Math.Abs(x.Z0 - pr.minZ) < 0.001f && Math.Abs(x.Z1 - pr.maxZ) < 0.001f);
+                Assert.IsTrue(hit >= 0, "plan pocket lot " + i + " (" + pk.kind + " " + pr.minX + ".." + pr.maxX + " x " + pr.minZ + ".." + pr.maxZ + ") drawn as " + wantKind + " on the map");
+                Assert.IsTrue(firstBuildingIdx < 0 || hit < firstBuildingIdx, "pocket lot " + i + " painted before the buildings");
+                pocketBlocksBeforeBuildings++;
+            }
+            Assert.AreEqual(pockets, pocketBlocksBeforeBuildings, "one map block per live plan pocket lot");
+            Assert.IsTrue(pockets >= 1, "the v3 plan supplies pocket lots (" + pockets + ")");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == MinimapFormat.KindGrass && b.Z0 > g.WorldMinZ && b.Z1 < g.WorldMaxZ && b.X0 > g.WorldMinX && b.X1 < g.WorldMaxX)
+                || !plan.pocketLots.Exists(pk => pk != null && pk.kind == "park"), "a pocket park (if any) is a grass block inside the world");
+
             // paint order: ground first, water before roads, buildings after every non-building
             int lastNonBuilding = -1, firstBuilding = int.MaxValue;
             int waterIdx = -1, firstRoadIdx = int.MaxValue;
@@ -1401,32 +1435,43 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(waterIdx > 0 && waterIdx < firstRoadIdx, "water painted after ground and before the streets");
             Assert.IsTrue(lastNonBuilding < firstBuilding, "buildings painted last");
 
-            // new plan shape: 34 streets (incl. the 5 level-1 core streets), dense building lots (>= 320), 7 lots, 7 places, 5 rework sites
-            Assert.AreEqual(34, plan.streets.Count, "34 plan streets");
-            Assert.IsTrue(plan.buildings.Count >= 320, "dense town plan: " + plan.buildings.Count + " building lots");
+            // new plan shape (v3 regular grid): 30 streets (25 kept + 5 new level-1 grid streets), 7 lots, 7 places, 5 rework sites
+            Assert.AreEqual(30, plan.streets.Count, "30 plan streets (25 kept + 5 new level-1 grid streets)");
             Assert.AreEqual(7, plan.schemeLots.Count, "7 scheme lots");
             Assert.AreEqual(7, plan.places.Count, "7 places (6 + water bay)");
             Assert.AreEqual(5, plan.reworkSites.Count, "5 reserved rework sites");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST" && b.X0 == 0f && b.X1 == 120f && b.Z0 == 24f && b.Z1 == 36f), "new Main St (z=30, x 0..120) road block");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "OLD TOWN S" && b.X0 == -100f && b.X1 == 170f && b.Z0 == -19f && b.Z1 == -9f), "new Old Town South (z=-14, x -100..170) road block");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "OLD TOWN N" && b.X0 == -50f && b.X1 == 170f && b.Z0 == 60f && b.Z1 == 70f), "new Old Town North (z=65, x -50..170) road block");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "OLD TOWN W" && b.X0 == -6f && b.X1 == 6f && b.Z0 == -60f && b.Z1 == 110f), "new Old Town West (x=0, z -60..110) road block");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "E ST" && b.X0 == 114f && b.X1 == 126f && b.Z0 == -60f && b.Z1 == 110f), "new East Street (x=120, z -60..110) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST" && b.X0 == 0f && b.X1 == 120f && b.Z0 == 24f && b.Z1 == 36f), "Main St (z=30, x 0..120) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "S ST" && b.X0 == -100f && b.X1 == 250f && b.Z0 == -25f && b.Z1 == -15f), "South Street (z=-20, x -100..250, w 10) road block labelled S ST");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "N ST" && b.X0 == -100f && b.X1 == 250f && b.Z0 == 75f && b.Z1 == 85f), "North Street (z=80, x -100..250, w 10) road block labelled N ST");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "FOUNDERS AVE" && Math.Abs(b.X0 + 33f) < 0.001f && Math.Abs(b.X1 + 23f) < 0.001f && b.Z0 == -60f && b.Z1 == 110f), "Founders Avenue (x=-28, z -60..110, w 10) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "CENTER ST" && b.X0 == 39f && b.X1 == 49f && b.Z0 == -60f && b.Z1 == 110f), "Center Street (x=44, z -60..110, w 10) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "E AVE" && b.X0 == 111f && b.X1 == 121f && b.Z0 == -60f && b.Z1 == 110f), "East Avenue (x=116, z -60..110, w 10) road block labelled E AVE");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "DOWNTOWN AVE" && b.X0 == -107f && b.X1 == -93f && b.Z0 == -60f && b.Z1 == 110f), "Downtown Avenue (x=-100, z -60..110, w 14) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST E" && b.X0 == 120f && b.X1 == 250f && b.Z0 == 24f && b.Z1 == 36f), "Main St East (z=30, x 120..250) road block");
+            // the 9 removed v2 core streets (Old Town South/North/West, East Street, Founders Spur Ave, 4 lanes) are gone
+            string[] removedLabels = { "OLD TOWN S", "OLD TOWN N", "OLD TOWN W", "E ST", "FOUNDERS", "LANE A W", "LANE A E", "LANE B W", "LANE B E" };
+            for (int i = 0; i < removedLabels.Length; i++)
+                Assert.IsFalse(g.Blocks.Exists(b => b.Kind == "road" && b.Label == removedLabels[i]), "removed v2 street label absent: " + removedLabels[i]);
+            Assert.IsFalse(g.Blocks.Exists(b => b.Kind == "road" && Math.Abs(b.Z0 + 19f) < 0.001f && Math.Abs(b.Z1 + 9f) < 0.001f), "old Old Town South band (z -19..-9) absent");
+            Assert.IsFalse(g.Blocks.Exists(b => b.Kind == "road" && Math.Abs(b.Z0 - 60f) < 0.001f && Math.Abs(b.Z1 - 70f) < 0.001f), "old Old Town North band (z 60..70) absent");
+            Assert.IsFalse(g.Blocks.Exists(b => b.Kind == "road" && Math.Abs(b.X0 + 6f) < 0.001f && Math.Abs(b.X1 - 6f) < 0.001f), "old Old Town West band (x -6..6) absent");
+            Assert.IsFalse(g.Blocks.Exists(b => b.Kind == "road" && Math.Abs(b.X0 - 114f) < 0.001f && Math.Abs(b.X1 - 126f) < 0.001f), "old East Street band (x 114..126) absent");
+            Assert.IsFalse(g.Blocks.Exists(b => b.Kind == "road" && Math.Abs(b.X0 + 55f) < 0.001f && Math.Abs(b.X1 + 45f) < 0.001f), "old Founders Spur Ave band (x -55..-45) absent");
 
             // landmarks: 9 relocated Ashford first (same ids/labels/icons/categories, rework positions), then 7 scheme lots, then 6 non-water places
             Assert.IsTrue(g.Landmarks.Count >= 9 + 7 + 6, "9 + 7 + 6 landmarks");
             Assert.AreEqual(22, g.Landmarks.Count, "9 Ashford + 7 scheme lots + 6 places");
             float[,] relocated =
             {
-                { 99.6f, 7.0f },    // ashford_motel_hq   C1 motel   +58, -45
-                { 23.0f, 52.3f },   // ashford_spur       C2 row_a   +2, +36
-                { 62.0f, 57.5f },   // ashford_diner      diner gap (old 60,21.46 + C2)
-                { 48.0f, 46.55f },  // ashford_hardware   C2 row_a   +2, +36
-                { 22.0f, 23.4f },   // ashford_carwash    C3 carwash -54, 0
-                { 104.3f, 10.3f },  // ashford_grow       C1 motel   +58, -45
-                { 62.0f, 53.6f },   // ashford_pack_shop  C2 row_a   +2, +36
-                { 42.2f, 19.2f },   // ashford_vape_kiosk C4 kiosks  -51, 0
-                { 46.0f, 19.0f }    // ashford_chop_shop  C4 kiosks  -51, 0
+                { 18.6f, 52.0f },   // ashford_motel_hq   motel   -23, 0
+                { -4.0f, 16.3f },   // ashford_spur       row_a   -25, 0
+                { 35.0f, 21.46f },  // ashford_diner      row_a   -25, 0 (diner gap)
+                { 21.0f, 10.55f },  // ashford_hardware   row_a   -25, 0
+                { 69.0f, 23.4f },   // ashford_carwash    carwash -7, 0
+                { 23.3f, 55.3f },   // ashford_grow       motel   -23, 0
+                { 35.0f, 17.6f },   // ashford_pack_shop  row_a   -25, 0
+                { 86.2f, 19.2f },   // ashford_vape_kiosk kiosks  -7, 0
+                { 90.0f, 19.0f }    // ashford_chop_shop  kiosks  -7, 0
             };
             for (int i = 0; i < 9; i++)
             {
@@ -1453,21 +1498,23 @@ namespace Underlord.Core.Tests
             TownReworkSite rsR = plan.reworkSites.Find(x => x.id == "row_a");
             TownReworkSite rsC = plan.reworkSites.Find(x => x.id == "carwash");
             TownReworkSite rsK = plan.reworkSites.Find(x => x.id == "kiosks");
-            Assert.IsNotNull(rsM, "rework site motel"); Assert.IsTrue(rsM.rect.minX == 60f && rsM.rect.minZ == -7.5f && rsM.rect.maxX == 112f && rsM.rect.maxZ == 13.5f, "motel rect (60,-7.5)-(112,13.5)");
-            Assert.IsNotNull(rsR, "rework site row_a"); Assert.IsTrue(rsR.rect.minX == 8f && rsR.rect.minZ == 37f && rsR.rect.maxX == 65f && rsR.rect.maxZ == 59.5f, "row_a rect (8,37)-(65,59.5)");
-            Assert.IsNotNull(rsC, "rework site carwash"); Assert.IsTrue(rsC.rect.minX == 8f && rsC.rect.minZ == 6f && rsC.rect.maxX == 37f && rsC.rect.maxZ == 23f, "carwash rect (8,6)-(37,23)");
-            Assert.IsNotNull(rsK, "rework site kiosks"); Assert.IsTrue(rsK.rect.minX == 39f && rsK.rect.minZ == 14f && rsK.rect.maxX == 65f && rsK.rect.maxZ == 23f, "kiosks rect (39,14)-(65,23)");
-            AssertNearRect(g.Find("ashford_motel_hq"), 60f, -7.5f, 112f, 13.5f, 0f, "motel HQ inside rework site motel");
-            AssertNearRect(g.Find("ashford_grow"), 60f, -7.5f, 112f, 13.5f, 0f, "grow op inside rework site motel");
-            AssertNearRect(g.Find("ashford_spur"), 8f, 37f, 65f, 59.5f, 0f, "Rusty Spur inside rework site row_a");
-            AssertNearRect(g.Find("ashford_hardware"), 8f, 37f, 65f, 59.5f, 0f, "Hardware inside rework site row_a");
-            AssertNearRect(g.Find("ashford_pack_shop"), 8f, 37f, 65f, 59.5f, 0f, "Pack Shop inside rework site row_a");
-            AssertNearRect(g.Find("ashford_diner"), 8f, 37f, 65f, 59.5f, 0f, "Diner at the relocated diner gap inside rework site row_a");
-            AssertNearRect(g.Find("ashford_carwash"), 8f, 6f, 37f, 23f, 1.5f, "Car Wash adjacent to rework site carwash (on the Main St sidewalk)");
-            AssertNearRect(g.Find("ashford_vape_kiosk"), 39f, 14f, 65f, 23f, 0f, "Vape Kiosk inside rework site kiosks");
-            AssertNearRect(g.Find("ashford_chop_shop"), 39f, 14f, 65f, 23f, 0f, "Chop Shop inside rework site kiosks");
-            // the diner is on row_a south of the Old Town North asphalt (z 60..70), not on the road itself
-            Assert.IsTrue(g.Find("ashford_diner").WorldZ < 60f, "diner stays south of the Old Town North asphalt");
+            TownReworkSite rsS = plan.reworkSites.Find(x => x.id == "shroom");
+            Assert.IsNotNull(rsM, "rework site motel"); Assert.IsTrue(rsM.rect.minX == -21f && rsM.rect.minZ == 37f && rsM.rect.maxX == 31f && rsM.rect.maxZ == 59.5f, "motel rect (-21,37)-(31,59.5)");
+            Assert.IsNotNull(rsR, "rework site row_a"); Assert.IsTrue(rsR.rect.minX == -20f && rsR.rect.minZ == 1f && rsR.rect.maxX == 38f && rsR.rect.maxZ == 23f, "row_a rect (-20,1)-(38,23)");
+            Assert.IsNotNull(rsC, "rework site carwash"); Assert.IsTrue(rsC.rect.minX == 53f && rsC.rect.minZ == 5.5f && rsC.rect.maxX == 84f && rsC.rect.maxZ == 23f, "carwash rect (53,5.5)-(84,23)");
+            Assert.IsNotNull(rsK, "rework site kiosks"); Assert.IsTrue(rsK.rect.minX == 83f && rsK.rect.minZ == 13.5f && rsK.rect.maxX == 109f && rsK.rect.maxZ == 23f, "kiosks rect (83,13.5)-(109,23)");
+            Assert.IsNotNull(rsS, "rework site shroom"); Assert.IsTrue(rsS.rect.minX == 27f && rsS.rect.minZ == 86f && rsS.rect.maxX == 34.5f && rsS.rect.maxZ == 93.5f, "shroom rect (27,86)-(34.5,93.5)");
+            AssertNearRect(g.Find("ashford_motel_hq"), -21f, 37f, 31f, 59.5f, 0f, "motel HQ inside rework site motel");
+            AssertNearRect(g.Find("ashford_grow"), -21f, 37f, 31f, 59.5f, 0f, "grow op inside rework site motel");
+            AssertNearRect(g.Find("ashford_spur"), -20f, 1f, 38f, 23f, 0f, "Rusty Spur inside rework site row_a");
+            AssertNearRect(g.Find("ashford_hardware"), -20f, 1f, 38f, 23f, 0f, "Hardware inside rework site row_a");
+            AssertNearRect(g.Find("ashford_pack_shop"), -20f, 1f, 38f, 23f, 0f, "Pack Shop inside rework site row_a");
+            AssertNearRect(g.Find("ashford_diner"), -20f, 1f, 38f, 23f, 0f, "Diner at the diner gap inside rework site row_a");
+            AssertNearRect(g.Find("ashford_carwash"), 53f, 5.5f, 84f, 23f, 1.5f, "Car Wash adjacent to rework site carwash (front z=22, landmark on the Main St sidewalk)");
+            AssertNearRect(g.Find("ashford_vape_kiosk"), 83f, 13.5f, 109f, 23f, 0f, "Vape Kiosk inside rework site kiosks");
+            AssertNearRect(g.Find("ashford_chop_shop"), 83f, 13.5f, 109f, 23f, 0f, "Chop Shop inside rework site kiosks");
+            // the diner is on row_a south of the Main St asphalt (z 24..36), not on the road itself
+            Assert.IsTrue(g.Find("ashford_diner").WorldZ < 24f, "diner stays south of the Main St asphalt");
             string[] lotIds = { "lot_pack", "lot_vapes", "lot_chopshop", "lot_shroomcellar", "lot_kitchenelixir", "lot_brickpress", "lot_front" };
             string[] lotLabels = { "Pack Shop", "Vapes", "Chop Shop", "Shroom Cellar", "Elixir Lab", "Brick Press", "Front" };
             string[] lotIcons = { "packs", "pods", "parts", "caps", "elixir", "blocks", "envelopes" };
@@ -1592,6 +1639,81 @@ namespace Underlord.Core.Tests
             MinimapPoint nulOff = MinimapFormat.ViewOffset(null, 10f, 10f, MapW, MapH);
             Assert.AreEqual(176f, nulOff.X, 0.001f, "null layout -> p (0,0) -> off (mapW/2, -mapH/2)");
             Assert.AreEqual(-95f, nulOff.Y, 0.001f);
+        }
+
+        [Test]
+        public void ViewPlaceMarkersSpread_DeOverlaps_Deterministic_Bounded()
+        {
+            MinimapLayout g = Minimaps.GrandAshford;
+            List<MinimapPoint> raw = MinimapFormat.ViewPlaceMarkers(g);
+            List<MinimapPoint> spread = MinimapFormat.ViewPlaceMarkersSpread(g);
+            Assert.AreEqual(g.Landmarks.Count, spread.Count, "same count as landmarks / raw ViewPlaceMarkers (layout order)");
+            Assert.AreEqual(raw.Count, spread.Count, "same count as raw ViewPlaceMarkers");
+
+            // deterministic: two calls agree exactly
+            List<MinimapPoint> again = MinimapFormat.ViewPlaceMarkersSpread(g);
+            Assert.AreEqual(spread.Count, again.Count);
+            for (int i = 0; i < spread.Count; i++)
+            {
+                Assert.AreEqual(spread[i].X, again[i].X, 0.0001f, "deterministic X " + i);
+                Assert.AreEqual(spread[i].Y, again[i].Y, 0.0001f, "deterministic Y " + i);
+            }
+
+            // every pair >= minSeparation - 0.05 px; shift from the raw ViewPoint bounded by the 8-ring radius
+            float sep = MinimapFormat.MarkerMinSeparation;
+            float bound = sep * 8f * 0.75f + 14f;   // ring 8 radius = sep*8*0.75 + (8-1)*2 = 176 px at 27
+            float maxShift = 0f;
+            int moved = 0;
+            for (int i = 0; i < spread.Count; i++)
+            {
+                float d = MinimapFormat.Distance(spread[i], raw[i]);
+                if (d > maxShift) maxShift = d;
+                if (d > 0.0001f) moved++;
+                Assert.IsTrue(d <= bound + 0.01f, g.Landmarks[i].Id + " shift " + d + " <= " + bound);
+                for (int j = 0; j < i; j++)
+                    Assert.IsTrue(MinimapFormat.Distance(spread[i], spread[j]) >= sep - 0.05f,
+                        g.Landmarks[i].Id + " vs " + g.Landmarks[j].Id + " >= MarkerMinSeparation");
+            }
+            Assert.IsTrue(moved >= 2, "the tight v3 clusters are actually spread (" + moved + " moved)");
+            // raw ViewPlaceMarkers untouched: still exact ViewPoint positions, so the displaced clusters overlap
+            Assert.AreEqual(MinimapFormat.ViewPoint(g, g.Landmarks[0].WorldX, g.Landmarks[0].WorldZ).X, raw[0].X, 0.0001f, "raw ViewPlaceMarkers[0] = ViewPoint");
+            Assert.AreEqual(MinimapFormat.Distance(raw[0], MinimapFormat.ViewPoint(g, g.Landmarks[0].WorldX, g.Landmarks[0].WorldZ)), 0f, 0.0001f);
+            int gi = g.Landmarks.FindIndex(m => m.Id == "ashford_motel_hq");
+            int gg = g.Landmarks.FindIndex(m => m.Id == "ashford_grow");
+            Assert.IsTrue(MinimapFormat.Distance(raw[gi], raw[gg]) < sep, "raw view puts motel_hq / grow closer than a chip");
+            Assert.IsTrue(MinimapFormat.Distance(spread[gi], spread[gg]) >= sep - 0.05f, "spread view separates motel_hq / grow");
+
+            // isolated landmarks keep their exact raw ViewPoint; nothing clamps to any map box
+            MinimapLayout a = Minimaps.Ashford;
+            List<MinimapPoint> rawA = MinimapFormat.ViewPlaceMarkers(a);
+            List<MinimapPoint> spreadA = MinimapFormat.ViewPlaceMarkersSpread(a);
+            Assert.AreEqual(rawA.Count, spreadA.Count);
+            int spur = a.Landmarks.FindIndex(m => m.Id == "ashford_spur");
+            Assert.AreEqual(rawA[spur].X, spreadA[spur].X, 0.0001f, "isolated Rusty Spur unmoved X");
+            Assert.AreEqual(rawA[spur].Y, spreadA[spur].Y, 0.0001f, "isolated Rusty Spur unmoved Y");
+            for (int i = 0; i < spreadA.Count; i++)
+                Assert.IsTrue(spreadA[i].X >= 0f && spreadA[i].Y >= 0f, "Ashford view px non-negative " + a.Landmarks[i].Id);
+            // unbounded: a cluster far outside the 352 x 190 map box is still spread (no clamp near the map edges)
+            MinimapLayout far = new MinimapLayout { WorldMinX = 0f, WorldMaxX = 600f, WorldMinZ = 0f, WorldMaxZ = 400f };
+            far.Landmarks.Add(new MinimapLandmark("far_a", "A", "A", "store", "crate", 500f, 300f, true, MinimapFormat.CatRetail));
+            far.Landmarks.Add(new MinimapLandmark("far_b", "B", "B", "store", "crate", 500.5f, 300f, true, MinimapFormat.CatRetail));
+            List<MinimapPoint> farSpread = MinimapFormat.ViewPlaceMarkersSpread(far);
+            Assert.AreEqual(MinimapFormat.ViewPoint(far, 500f, 300f).X, farSpread[0].X, 0.0001f, "first far landmark stays put");
+            Assert.IsTrue(farSpread[1].X > 352f && farSpread[1].Y > 190f, "far cluster spread outside the map box (no clamp)");
+            Assert.IsTrue(MinimapFormat.Distance(farSpread[0], farSpread[1]) >= sep - 0.05f, "far pair separated");
+
+            // sep <= 0 -> raw positions; null layout -> empty
+            List<MinimapPoint> noSpread = MinimapFormat.ViewPlaceMarkersSpread(g, MinimapFormat.ViewPxPerMetre, 0f);
+            for (int i = 0; i < noSpread.Count; i++)
+                Assert.AreEqual(raw[i].X, noSpread[i].X, 0.0001f, "sep 0 keeps raw X " + i);
+            for (int i = 0; i < noSpread.Count; i++)
+                Assert.AreEqual(raw[i].Y, noSpread[i].Y, 0.0001f, "sep 0 keeps raw Y " + i);
+            Assert.AreEqual(0, MinimapFormat.ViewPlaceMarkersSpread(null).Count, "null layout -> empty");
+            // custom scale: isolated landmark uses pxPerMetre
+            List<MinimapPoint> half = MinimapFormat.ViewPlaceMarkersSpread(a, 1.1f, 27f);
+            Assert.AreEqual(rawA[spur].X * 0.5f, half[spur].X, 0.01f, "custom pxPerMetre scales the view point");
+            // monotonic: a smaller separation never produces a larger shift for the isolated spur
+            Assert.AreEqual(rawA[spur].X, MinimapFormat.ViewPlaceMarkersSpread(a, MinimapFormat.ViewPxPerMetre, 10f)[spur].X, 0.0001f, "isolated stays unmoved at any separation");
         }
 
         [Test]
@@ -1853,11 +1975,15 @@ namespace Underlord.Core.Tests
             int iWorld = build.IndexOf("_world = UiKit.RectOf(UiKit.NewUiObject(WorldName, _map.transform));", StringComparison.Ordinal);
             int iPlace = build.IndexOf("UiKit.Place(_world, 0f, 1f, 0f, 1f, 0f, 0f, 0f, 0f);", StringComparison.Ordinal);
             int iMarkerParent = build.IndexOf("_markerParent = _world;", StringComparison.Ordinal);
-            int iViewPts = build.IndexOf("MinimapFormat.ViewPlaceMarkers(layout, MinimapFormat.ViewPxPerMetre)", StringComparison.Ordinal);
+            int iViewPts = build.IndexOf("MinimapFormat.ViewPlaceMarkersSpread(layout, MinimapFormat.ViewPxPerMetre)", StringComparison.Ordinal);
+            int iAnchor = build.IndexOf("BuildMarkerAnchors(layout, pts);", StringComparison.Ordinal);
+            int iMarkersCall = build.IndexOf("BuildMarkers(layout, pts);", StringComparison.Ordinal);
             int iPlayer = build.IndexOf("BuildPlayerMarker();", StringComparison.Ordinal);
             int iOutline = build.IndexOf("_mapOutline = UiKit.MakeStretchedImage(_map.transform", StringComparison.Ordinal);
             Assert.IsTrue(iWorld >= 0 && iPlace > iWorld, "_world created as a top-left anchored child of HUD_Minimap_Map");
             Assert.IsTrue(iMarkerParent > iPlace && iMarkerParent < iViewPts, "_markerParent set to _world before BuildMarkers");
+            Assert.IsTrue(iViewPts >= 0, "view markers come from MinimapFormat.ViewPlaceMarkersSpread (de-overlapped)");
+            Assert.IsTrue(iAnchor > iViewPts && iMarkersCall > iAnchor, "true-position anchors built after the spread list and before the marker chips");
             Assert.IsTrue(iPlayer > iViewPts, "player marker appended after the world content");
             Assert.IsTrue(iOutline > iPlayer, "map outline added after the player marker (as before)");
             Assert.IsTrue(build.Contains("BuildHeroLabels(") == false || build.IndexOf("BuildHeroLabels(layout, pts);", StringComparison.Ordinal) > iOutline,
@@ -1878,6 +2004,17 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(labels.Contains("MinimapFormat.RoadLabelCharWidth") && labels.Contains("MinimapFormat.RoadLabelPadding"), "road label fit uses the shared char width / padding");
             string markers = MethodBody(code, "private void BuildMarkers(MinimapLayout layout, List<MinimapPoint> pts)", "private void BuildHeroLabels(");
             Assert.IsTrue(markers.Contains("UiKit.NewUiObject(node, markerParent)"), "markers parented under _world via _markerParent");
+            string anchors = MethodBody(code, "private void BuildMarkerAnchors(MinimapLayout layout, List<MinimapPoint> pts)", "private void BuildCompass()");
+            Assert.IsTrue(anchors.Contains("MinimapFormat.ViewPoint(layout, lm.WorldX, lm.WorldZ, MinimapFormat.ViewPxPerMetre)"), "anchor dot sits at the TRUE ViewPoint");
+            Assert.IsTrue(anchors.Contains("MinimapFormat.Distance(pts[i], raw) <= MarkerAnchorMinShift"), "anchor only for chips displaced > 2 px");
+            Assert.IsTrue(anchors.Contains("MarkerAnchorPrefix + lm.Id"), "anchor node HUD_Minimap_MarkerAnchor_<id>");
+            Assert.IsTrue(anchors.Contains("UiKit.MakeSizedImage(markerParent, MarkerAnchorPrefix + lm.Id, UiKit.Disc(), tint,"), "anchor is a ui_disc parented to _world under the chips");
+            Assert.IsTrue(anchors.Contains("HexColor(MinimapFormat.CategoryColor(category), MarkerAnchorAlpha)"), "anchor dot in the category colour at alpha 0.9");
+            Assert.IsFalse(anchors.Contains("Project("), "anchor uses view px, not the whole-map projection");
+            Assert.IsTrue(code.Contains("public const string MarkerAnchorPrefix = " + (char)34 + "HUD_Minimap_MarkerAnchor_" + (char)34 + ";"), "anchor node prefix constant");
+            Assert.IsTrue(code.Contains("public const float MarkerAnchorSize = 6f;"), "anchor dot 6 px");
+            Assert.IsTrue(code.Contains("public const float MarkerAnchorAlpha = 0.9f;"), "anchor alpha 0.9");
+            Assert.IsTrue(code.Contains("public const float MarkerAnchorMinShift = 2f;"), "anchor threshold 2 px");
 
             // player marker fixed at the map centre, world container scrolled by ViewOffset
             string update = MethodBody(code, "private void UpdatePlayerMarker()", "private MarkerNodes FindMarker(");
