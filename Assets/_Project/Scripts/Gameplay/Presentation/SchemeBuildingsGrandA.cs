@@ -143,13 +143,19 @@ namespace Underlord.Gameplay
 
             // Blueprint section 2: walls (brick / cream / stone / sage / slate blue / sand), off-white trim,
             // charcoal / brown roofs, dark blue-grey glass, dark metal, ONE accent per building.
-            _brick = Lit(lit, Hex(0xA9563F), 0.02f, 0.18f);
-            _brickAlt = Lit(lit, Hex(0x9A4E3B), 0.02f, 0.16f);
-            _stone = Lit(lit, Hex(0xCFC4B0), 0.02f, 0.24f);
-            _cream = Lit(lit, Hex(0xE4D8BE), 0.02f, 0.26f);
-            _sand = Lit(lit, Hex(0xD8C49E), 0.02f, 0.24f);
-            _sage = Lit(lit, Hex(0x9DAE94), 0.02f, 0.22f);
-            _slateBlue = Lit(lit, Hex(0x8FA3B0), 0.02f, 0.24f);
+            // Normal-map pass (docs/team/town-normal-maps.md, seat N2): structural surfaces take the shared
+            // TownTextureLibrary albedo + normal map through Lit(shader, color, metal, smooth, surface, tiling);
+            // _BaseColor is untouched so the palette hexes stay identical. TownMeshKit faces carry 0..1 planar UVs,
+            // so tiling = repeats across one face: brick 5.5, stone / stucco walls 4.5, concrete 4.0, parquet 4.5,
+            // walnut joinery / counters 3.0-3.5. Glass, glows, metals, rubber, leather, felt, velvet and painted
+            // accents stay smooth (plain Lit, no texture / normal map).
+            _brick = Lit(lit, Hex(0xA9563F), 0.02f, 0.18f, TownSurface.Brick, 5.5f);
+            _brickAlt = Lit(lit, Hex(0x9A4E3B), 0.02f, 0.16f, TownSurface.Brick, 5.5f);
+            _stone = Lit(lit, Hex(0xCFC4B0), 0.02f, 0.24f, TownSurface.Stone, 4.5f);
+            _cream = Lit(lit, Hex(0xE4D8BE), 0.02f, 0.26f, TownSurface.Stucco, 4.5f);
+            _sand = Lit(lit, Hex(0xD8C49E), 0.02f, 0.24f, TownSurface.Stucco, 4.5f);
+            _sage = Lit(lit, Hex(0x9DAE94), 0.02f, 0.22f, TownSurface.Stucco, 4.5f);
+            _slateBlue = Lit(lit, Hex(0x8FA3B0), 0.02f, 0.24f, TownSurface.Stucco, 4.5f);
             _trim = Lit(lit, Hex(0xEDE8DC), 0.02f, 0.28f);
             _roof = Lit(lit, Hex(0x3A3D42), 0.05f, 0.24f);
             _roofBrown = Lit(lit, Hex(0x4E3F33), 0.05f, 0.24f);
@@ -161,15 +167,16 @@ namespace Underlord.Gameplay
             _green = Lit(lit, Hex(0x2F5D45), 0.04f, 0.26f);
             _slateDeep = Lit(lit, Hex(0x44586A), 0.05f, 0.28f);
             _coral = Lit(lit, Hex(0xA6503F), 0.05f, 0.28f);
-            // interior floors / furniture: muted walnut + parquet
-            _walnut = Lit(lit, new Color(0.26f, 0.19f, 0.13f), 0.03f, 0.36f);
-            _walnutLight = Lit(lit, new Color(0.42f, 0.31f, 0.21f), 0.03f, 0.34f);
-            _parquet = Lit(lit, new Color(0.47f, 0.36f, 0.24f), 0.03f, 0.42f);
+            // interior floors / furniture: muted walnut + parquet (Wood albedo + normal map; leather / felt /
+            // velvet stay smooth fabrics)
+            _walnut = Lit(lit, new Color(0.26f, 0.19f, 0.13f), 0.03f, 0.36f, TownSurface.Wood, 3.5f);
+            _walnutLight = Lit(lit, new Color(0.42f, 0.31f, 0.21f), 0.03f, 0.34f, TownSurface.Wood, 3.0f);
+            _parquet = Lit(lit, new Color(0.47f, 0.36f, 0.24f), 0.03f, 0.42f, TownSurface.Wood, 4.5f);
             _leather = Lit(lit, new Color(0.33f, 0.22f, 0.15f), 0.03f, 0.34f);
             _felt = Lit(lit, Hex(0x2F5D45), 0.0f, 0.12f);
             _velvet = Lit(lit, Hex(0x44586A), 0.02f, 0.18f);
-            _concrete = Lit(lit, new Color(0.32f, 0.32f, 0.31f), 0.04f, 0.22f);
-            _concreteLight = Lit(lit, new Color(0.50f, 0.50f, 0.49f), 0.04f, 0.24f);
+            _concrete = Lit(lit, new Color(0.32f, 0.32f, 0.31f), 0.04f, 0.22f, TownSurface.Concrete, 4.0f);
+            _concreteLight = Lit(lit, new Color(0.50f, 0.50f, 0.49f), 0.04f, 0.24f, TownSurface.Concrete, 4.0f);
             _rubber = Lit(lit, new Color(0.10f, 0.10f, 0.11f), 0.02f, 0.16f);
             _tireMat = Lit(lit, new Color(0.12f, 0.12f, 0.13f), 0.02f, 0.10f);
             _cageMat = Lit(lit, new Color(0.36f, 0.38f, 0.40f), 0.60f, 0.38f);
@@ -189,6 +196,16 @@ namespace Underlord.Gameplay
             m.SetFloat("_Metallic", metal);
             m.SetFloat("_Smoothness", smooth);
             _owned.Add(m);
+            return m;
+        }
+
+        /// <summary>Lit material + shared TownTextureLibrary surface: applies the tiling albedo (_BaseMap /
+        /// _MainTex) and its normal map (_BumpMap + _NORMALMAP) while _BaseColor stays the palette tint.
+        /// The material is created and registered in _owned once by the plain Lit overload.</summary>
+        private Material Lit(Shader s, Color c, float metal, float smooth, TownSurface surface, float tiling)
+        {
+            Material m = Lit(s, c, metal, smooth);
+            TownTextureLibrary.Apply(m, surface, tiling);
             return m;
         }
 

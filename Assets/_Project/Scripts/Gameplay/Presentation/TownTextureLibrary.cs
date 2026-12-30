@@ -10,8 +10,9 @@ namespace Underlord.Gameplay
     }
 
     /// <summary>
-    /// Shared procedural texture library (round 3 "clean look, simplified colours").
-    /// Generates 256 x 256 deterministic, luminance-only (r = g = b) tiling textures at runtime. The round-3 pass
+    /// Shared procedural texture library (round 3 "clean look, simplified colours" + normal-map depth pass).
+    /// Generates 256 x 256 deterministic, luminance-only (r = g = b) tiling albedo textures AND matching
+    /// tangent-space normal maps at runtime from the same periodic height-field layout. The round-3 pass
     /// keeps each surface's readable structure but removes cracks, bright chips, patches, pebbles, grain speckle and
     /// heavy per-pixel noise, cutting the luminance contrast (standard deviation) to about half of the round-2 set:
     ///   Brick      clean running-bond courses (8 courses x 4 bricks), soft 2 px mortar bed, quiet per-brick tone
@@ -27,21 +28,54 @@ namespace Underlord.Gameplay
     ///   Dirt       soft packed earth (three smooth noise octaves, no pebbles or pits)
     ///   Wood       soft horizontal planks (8 planks): soft 2 px gaps, gentle shade, long quiet grain streaks
     ///
-    /// Textures are cached per surface (array indexed by TownSurface, no per-call allocations), created once,
-    /// 256 x 256 RGBA32 with a full mip chain, wrap Repeat, bilinear filtering, HideFlags.HideAndDontSave.
-    /// Every surface is normalised at build time to a fixed target mean luminance in [0.86, 0.92]
-    /// (inside the 0.82..0.95 budget) so material _BaseColor tints stay predictable; textures are pure grey so
-    /// the colour always comes from the material's _BaseColor / _Color.
+    /// Normal maps ("depth without geometry"): each surface also builds a periodic, deterministic height field
+    /// h(x, y) mirroring the albedo layout (brick mortar grooves + chamfer, stone bevelled joints + per-block
+    /// pillow, stucco undulation, siding clapboard lap slope + crisp overlap step, shingle course steps + raised
+    /// tab centres, corrugated sinusoidal ribs, concrete slab seams + faint trowel undulation, asphalt aggregate
+    /// grain, sidewalk joint grooves + bevel + micro grain, grass clumps, dirt lumps, wood plank gaps + plank
+    /// convexity + long grain ridges). The tangent-space normal map is the wrapped central-difference gradient:
+    ///   dh/dx = (h(x+1,y) - h(x-1,y)) / 2,  dh/dy = (h(x,y+1) - h(x,y-1)) / 2   (indices wrap mod Size)
+    ///   n = normalise(-dh/dx * str, -dh/dy * str, 1),  pixel = 0.5 + 0.5 * n  (alpha 1)
+    /// where str = NormalGain[surface] (per-surface slope strength; the _BumpScale strength table is applied on the material).
+    /// Because the height field is periodic and the gradient wraps, normal maps tile seamlessly and line up
+    /// with the albedo texels exactly (same 256 px lattice, same Repeat/bilinear setup).
+    ///
+    /// Textures are cached per surface (two arrays indexed by TownSurface, no per-call allocations), created once,
+    /// 256 x 256 RGBA32 with a full mip chain, wrap Repeat, bilinear filtering, HideFlags.HideAndDontSave
+    /// (normal maps are created linear: true). Every albedo surface is normalised at build time to a fixed target
+    /// mean luminance in [0.86, 0.92] (inside the 0.82..0.95 budget) so material _BaseColor tints stay predictable;
+    /// albedos are pure grey so the colour always comes from the material's _BaseColor / _Color.
     ///
     /// Usage: create the material as usual (Lit + _BaseColor) and call
     ///   TownTextureLibrary.Apply(material, TownSurface.Brick, 1.5f);
-    /// Tiling is in texture repeats per UV unit (scale by face size / ~2.5 m for bricks, / ~3 m for asphalt, etc.).
+    /// This sets _BaseMap / _MainTex (+ tiling), and when the material has _BumpMap also _BumpMap, its tiling,
+    /// _BumpScale (per-surface strength) and the _NORMALMAP keyword. Tiling is in texture repeats per UV unit
+    /// (scale by face size / ~2.5 m for bricks, / ~3 m for asphalt, etc.).
     /// Deterministic: a fixed integer hash, never UnityEngine.Random.
     /// </summary>
     public static class TownTextureLibrary
     {
         public const int Size = 256;
         public const int SurfaceCount = 12;
+
+        /// <summary>Per-surface slope gain baked into the normal maps (index = TownSurface):
+        /// nx = -dh/dx * NormalGain, ny = -dh/dy * NormalGain. Tuned so each height field lands on a healthy
+        /// decoded mean nz (corrugated strongest ~0.87, stucco gentlest ~0.96, average ~0.92).</summary>
+        private static readonly float[] NormalGain =
+        {
+            1.27f, // Brick
+            1.57f, // Stone
+            6.50f, // Stucco
+            3.00f, // Siding
+            2.80f, // Shingle
+            1.04f, // Corrugated
+            4.80f, // Concrete
+            0.91f, // Asphalt
+            1.60f, // Sidewalk
+            5.40f, // Grass
+            8.80f, // Dirt
+            1.28f  // Wood
+        };
 
         /// <summary>Mean luminance each surface is normalised to at build time (all inside 0.82..0.95).</summary>
         private static readonly float[] TargetMean =
@@ -60,9 +94,27 @@ namespace Underlord.Gameplay
             0.88f  // Wood
         };
 
-        private static readonly Texture2D[] Cache = new Texture2D[SurfaceCount];
+        /// <summary>Per-surface _BumpScale strength (index = TownSurface): corrugated strongest, stucco gentlest.</summary>
+        public static readonly float[] BumpScales =
+        {
+            0.85f, // Brick
+            0.85f, // Stone
+            0.35f, // Stucco
+            0.95f, // Siding
+            1.05f, // Shingle
+            1.35f, // Corrugated
+            0.55f, // Concrete
+            0.50f, // Asphalt
+            0.65f, // Sidewalk
+            0.50f, // Grass
+            0.50f, // Dirt
+            0.75f  // Wood
+        };
 
-        /// <summary>Cached tiling texture for a surface (created on first use). Null only if Unity refuses texture creation.</summary>
+        private static readonly Texture2D[] Cache = new Texture2D[SurfaceCount];
+        private static readonly Texture2D[] NormalCache = new Texture2D[SurfaceCount];
+
+        /// <summary>Cached tiling albedo texture for a surface (created on first use). Null only if Unity refuses texture creation.</summary>
         public static Texture2D Get(TownSurface surface)
         {
             int index = (int)surface;
@@ -74,9 +126,31 @@ namespace Underlord.Gameplay
             return tex;
         }
 
+        /// <summary>Per-surface bump strength for _BumpScale (1 when the surface index is out of range).</summary>
+        public static float BumpScaleFor(TownSurface surface)
+        {
+            int index = (int)surface;
+            if (index < 0 || index >= BumpScales.Length) return 1f;
+            return BumpScales[index];
+        }
+
+        /// <summary>Cached tangent-space normal map for a surface (created on first use, same lifecycle as Get).</summary>
+        public static Texture2D GetNormal(TownSurface surface)
+        {
+            int index = (int)surface;
+            if (index < 0 || index >= SurfaceCount) return null;
+            Texture2D tex = NormalCache[index];
+            if (tex != null) return tex;
+            tex = BuildNormal(surface);
+            NormalCache[index] = tex;
+            return tex;
+        }
+
         /// <summary>
-        /// Applies the surface's tiling texture to a material's main texture slot (URP _BaseMap or legacy
-        /// _MainTex) and sets its tiling scale. Leaves _BaseColor untouched. Null-safe; never throws.
+        /// Applies the surface's tiling albedo to a material's main texture slot (URP _BaseMap or legacy _MainTex)
+        /// and its tiling scale, then - when the material has a _BumpMap property - also applies the matching
+        /// tangent-space normal map (+ tiling, _BumpScale strength, _NORMALMAP keyword). Leaves _BaseColor untouched.
+        /// Null-safe; never throws. Materials without _BumpMap keep the albedo-only path.
         /// </summary>
         public static void Apply(Material material, TownSurface surface, float tiling = 1f)
         {
@@ -102,28 +176,59 @@ namespace Underlord.Gameplay
             {
                 // material without a main texture property: ignore
             }
+            try
+            {
+                if (!material.HasProperty("_BumpMap")) return;
+                Texture2D normal = GetNormal(surface);
+                if (normal == null) return;
+                material.SetTexture("_BumpMap", normal);
+                material.SetTextureScale("_BumpMap", scale);
+                material.SetFloat("_BumpScale", BumpScaleFor(surface));
+                material.EnableKeyword("_NORMALMAP");
+            }
+            catch (Exception)
+            {
+                // material without bump-map support: keep the albedo-only result
+            }
         }
 
-        /// <summary>Destroys every cached texture (domain/scene reset). Safe to call any time; next Get rebuilds.</summary>
+        /// <summary>Destroys every cached albedo texture and normal map (domain/scene reset). Safe to call any time; next Get/GetNormal rebuilds.</summary>
         public static void ResetCache()
         {
-            for (int i = 0; i < Cache.Length; i++)
+            DestroyCache(Cache);
+            DestroyCache(NormalCache);
+        }
+
+        private static void DestroyCache(Texture2D[] cache)
+        {
+            for (int i = 0; i < cache.Length; i++)
             {
-                Texture2D t = Cache[i];
-                Cache[i] = null;
+                Texture2D t = cache[i];
+                cache[i] = null;
                 if (t == null) continue;
                 if (Application.isPlaying) UnityEngine.Object.Destroy(t);
                 else UnityEngine.Object.DestroyImmediate(t);
             }
         }
 
-        /// <summary>Number of textures currently cached (tests/diagnostics).</summary>
+        /// <summary>Number of albedo textures currently cached (tests/diagnostics).</summary>
         public static int CachedCount
         {
             get
             {
                 int n = 0;
                 for (int i = 0; i < Cache.Length; i++) if (Cache[i] != null) n++;
+                return n;
+            }
+        }
+
+        /// <summary>Number of normal maps currently cached (tests/diagnostics).</summary>
+        public static int NormalCachedCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < NormalCache.Length; i++) if (NormalCache[i] != null) n++;
                 return n;
             }
         }
@@ -190,10 +295,250 @@ namespace Underlord.Gameplay
             }
         }
 
+        /// <summary>Builds the tangent-space normal map from the wrapped central-difference gradient of Height().</summary>
+        private static Texture2D BuildNormal(TownSurface surface)
+        {
+            Texture2D tex = null;
+            try
+            {
+                int n = Size;
+                int mask = n - 1;
+                int count = n * n;
+                int si = (int)surface;
+                float gain = si >= 0 && si < NormalGain.Length ? NormalGain[si] : 1f;
+                float[] h = new float[count];
+                for (int y = 0; y < n; y++)
+                {
+                    int row = y * n;
+                    for (int x = 0; x < n; x++) h[row + x] = Height(surface, x, y);
+                }
+                Color32[] px = new Color32[count];
+                for (int y = 0; y < n; y++)
+                {
+                    int row = y * n;
+                    int rowDn = ((y + n - 1) & mask) * n;
+                    int rowUp = ((y + 1) & mask) * n;
+                    for (int x = 0; x < n; x++)
+                    {
+                        int xl = (x + n - 1) & mask;
+                        int xr = (x + 1) & mask;
+                        float dhdx = (h[row + xr] - h[row + xl]) * 0.5f * gain;
+                        float dhdy = (h[rowUp + x] - h[rowDn + x]) * 0.5f * gain;
+                        float nx = -dhdx, ny = -dhdy, nz = 1f;
+                        float inv = 1f / (float)Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                        nx *= inv; ny *= inv; nz *= inv;
+                        float fr = (0.5f + 0.5f * nx) * 255f + 0.5f;
+                        float fg = (0.5f + 0.5f * ny) * 255f + 0.5f;
+                        float fb = (0.5f + 0.5f * nz) * 255f + 0.5f;
+                        if (fr < 0f) fr = 0f; else if (fr > 255f) fr = 255f;
+                        if (fg < 0f) fg = 0f; else if (fg > 255f) fg = 255f;
+                        if (fb < 0f) fb = 0f; else if (fb > 255f) fb = 255f;
+                        px[row + x] = new Color32((byte)fr, (byte)fg, (byte)fb, 255);
+                    }
+                }
+                tex = new Texture2D(n, n, TextureFormat.RGBA32, true, true);
+                tex.name = "TownNorm_" + surface;
+                tex.wrapMode = TextureWrapMode.Repeat;
+                tex.filterMode = FilterMode.Bilinear;
+                tex.anisoLevel = 8;
+                tex.hideFlags = HideFlags.HideAndDontSave;
+                tex.SetPixels32(px);
+                tex.Apply(true, false);
+                return tex;
+            }
+            catch (Exception)
+            {
+                if (tex != null) UnityEngine.Object.DestroyImmediate(tex);
+                return null;
+            }
+        }
+
+        private static float Smooth01(float t)
+        {
+            if (t <= 0f) return 0f;
+            if (t >= 1f) return 1f;
+            return t * t * (3f - 2f * t);
+        }
+
+        /// <summary>
+        /// Periodic deterministic height field in relief pixels (positive = raised outward) for pixel (x,y),
+        /// mirroring the texel layout of Sample(): same courses / bricks / joints / ribs / planks, so the baked
+        /// normal map lines up with the albedo texels and wraps at the tile border (all indices wrap mod Size).
+        /// </summary>
+        private static float Height(TownSurface surface, int x, int y)
+        {
+            int n = Size;
+            switch (surface)
+            {
+                case TownSurface.Brick:
+                {
+                    // Running bond (8 x 32 px courses, 4 x 64 px bricks, half-brick offset on odd courses):
+                    // recessed mortar bed (depth -2.4 px) + 2 px rounded chamfer up to the brick face + faint
+                    // per-brick height offset and face unevenness.
+                    const int courseH = 32, brickW = 64;
+                    int course = y / courseH;
+                    int ly = y - course * courseH;
+                    int bx = (x + (course & 1) * (brickW / 2)) & (n - 1);
+                    int brick = bx / brickW;
+                    int lx = bx - brick * brickW;
+                    float noise = 0.10f * (Noise(x, y, 16, 13) - 0.5f);
+                    if (lx < 2 || ly < 2) return -2.4f + noise;
+                    int e = lx - 1 < ly - 1 ? lx - 1 : ly - 1;
+                    float bevel = Smooth01(e * 0.5f);                       // 2 px chamfer (lx/ly 2 -> 3 -> flat)
+                    float face = 0.30f * (Hash(brick, course, 17) - 0.5f) + 0.14f * (Noise(x, y, 32, 13) - 0.5f);
+                    return -2.4f + 2.4f * bevel + face * bevel + noise;
+                }
+                case TownSurface.Stone:
+                {
+                    // Ashlar (4 rows / 4 blocks of 64 px, offsets 0 / 32 / 16 / 48 px): recessed joints (-2.0 px),
+                    // 4 px bevel and a soft per-block pillow rising 0.65 px toward the block centre.
+                    const int rowH = 64, blockW = 64;
+                    int row = y / rowH;
+                    int ly = y - row * rowH;
+                    int off = ((row & 1) * 32 + (row & 2) * 8) & (blockW - 1);
+                    int bx = (x + off) & (n - 1);
+                    int block = bx / blockW;
+                    int lx = bx - block * blockW;
+                    if (lx < 2 || ly < 2) return -2.0f + 0.12f * (Noise(x, y, 16, 25) - 0.5f);
+                    int e = lx - 1 < ly - 1 ? lx - 1 : ly - 1;
+                    float bevel = Smooth01(e * 0.25f);                      // 4 px bevel off the joint
+                    float pillow = Smooth01(e * 0.05f);                     // soft dome, full at 20 px in
+                    float tone = 0.30f * (Hash(block, row, 29) - 0.5f) + 0.12f * (Noise(x, y, 32, 31) - 0.5f);
+                    return -2.0f + 2.0f * bevel + 0.65f * pillow * bevel + tone * bevel;
+                }
+                case TownSurface.Stucco:
+                {
+                    // Gentle plaster undulation: two low-frequency octaves + a faint mid octave, no speckle.
+                    float m1 = Noise(x, y, 64, 41) - 0.5f;
+                    float m2 = Noise(x, y, 16, 43) - 0.5f;
+                    float m3 = Noise(x, y, 8, 45) - 0.5f;
+                    return 2.6f * m1 + 0.85f * m2 + 0.26f * m3;
+                }
+                case TownSurface.Siding:
+                {
+                    // Clapboard lap (8 boards x 32 px): the board face slopes gently outward (0.20 px) toward its
+                    // bottom edge, then lifts into a crisp raised lap lip (1.8 px over the bottom 2 rows) that drops
+                    // as an overlap step at the lap shadow line (ly 0..1 sits back at 0 = tucked under the lap above).
+                    const int boardH = 32;
+                    int board = y / boardH;
+                    int ly = y - board * boardH;
+                    float h;
+                    if (ly < 2) h = 0f;
+                    else if (ly <= 29) h = 0.20f * ((ly - 2) / 27f);
+                    else if (ly == 30) h = 0.20f + 0.9f;
+                    else h = 0.20f + 1.8f;
+                    h += 0.10f * (Hash(0, board, 53) - 0.5f);
+                    h += 0.07f * (Noise2(x, y, 32, 8, 59) - 0.5f);
+                    return h;
+                }
+                case TownSurface.Shingle:
+                {
+                    // Overlapping roof rows (8 courses x 8 tabs of 32 px, half-tab offset on odd courses):
+                    // each course rises gently (0.15 px) then lifts into a crisp bottom lip (1.8 px over the bottom
+                    // 2 rows) with a step down at the course top (ly 0..1), raised tab centres (sinusoid across
+                    // the tab) and a dipped tab slot.
+                    const int courseH = 32, tabW = 32;
+                    int course = y / courseH;
+                    int ly = y - course * courseH;
+                    int sx = (x + (course & 1) * (tabW / 2)) & (n - 1);
+                    int tab = sx / tabW;
+                    int lx = sx - tab * tabW;
+                    float h;
+                    if (ly < 2) h = 0.20f;
+                    else if (ly <= 29) h = 0.20f + 0.15f * ((ly - 2) / 27f);
+                    else if (ly == 30) h = 0.20f + 0.15f + 0.9f;
+                    else h = 0.20f + 0.15f + 1.8f;
+                    float u = (lx + 0.5f) / tabW;
+                    float centre = (float)Math.Sin(u * Math.PI);
+                    h += 0.38f * centre * (ly < 2 ? 0.3f : 1f);
+                    if (lx < 2) h -= 0.30f;
+                    h += 0.12f * (Hash(tab, course, 67) - 0.5f) + 0.05f * (Hash(x >> 1, y >> 1, 71) - 0.5f);
+                    return h;
+                }
+                case TownSurface.Corrugated:
+                {
+                    // Smooth sinusoidal ribs, 16 per tile, 4.2 px crest-to-valley (strongest relief in the set).
+                    const float ribs = 16f;
+                    float phase = (x + 0.5f) / n * ribs;
+                    float c = 0.5f - 0.5f * (float)Math.Cos(phase * 2.0 * Math.PI);
+                    float h = 4.2f * c;
+                    h += 0.16f * (Noise2(x, y, 8, 64, 73) - 0.5f);
+                    return h;
+                }
+                case TownSurface.Concrete:
+                {
+                    // Flat slabs 2 x 2 per tile (128 px): shallow 2 px seam grooves (-1.3 px) with a 4 px bevel,
+                    // quiet per-slab height offset and very faint trowel undulation.
+                    int jx = x & 127, jy = y & 127;
+                    if (jx < 2 || jy < 2) return -1.3f + 0.10f * (Noise(x, y, 32, 79) - 0.5f);
+                    int e = jx - 1 < jy - 1 ? jx - 1 : jy - 1;
+                    float bevel = Smooth01(e * 0.25f);
+                    float slab = 0.40f * (Hash((x >> 7) + 3, y >> 7, 81) - 0.5f);
+                    float trowel = 0.55f * (Noise(x, y, 64, 83) - 0.5f) + 0.18f * (Noise(x, y, 16, 85) - 0.5f);
+                    return -1.3f + 1.3f * bevel + (slab + trowel) * bevel;
+                }
+                case TownSurface.Asphalt:
+                {
+                    // Fine aggregate grain (1-2 px mix, shallow) over a gentle evenness drift.
+                    float agg = 0.55f * Hash(x, y, 91) + 0.45f * Hash(x >> 1, y >> 1, 97);
+                    float drift = Noise(x, y, 64, 101) - 0.5f;
+                    return 2.1f * (agg - 0.5f) + 0.65f * drift;
+                }
+                case TownSurface.Sidewalk:
+                {
+                    // Jointed slabs 2 x 2 per tile (128 px): shallow V grooves (-1.5 px) with a 3 px bevel
+                    // around each slab, quiet per-slab offset and micro grain.
+                    const int slab = 128;
+                    int jx = x % slab, jy = y % slab;
+                    float h;
+                    if (jx < 2 || jy < 2) h = -1.5f + 0.10f * (Hash(x, y, 109) - 0.5f);
+                    else
+                    {
+                        int e = jx - 1 < jy - 1 ? jx - 1 : jy - 1;
+                        h = -1.5f + 1.5f * Smooth01(e * (1f / 3f));
+                    }
+                    h += 0.30f * (Hash(x / slab, y / slab, 111) - 0.5f);
+                    h += 0.40f * (Noise(x, y, 16, 115) - 0.5f) + 0.28f * (Noise(x, y, 64, 117) - 0.5f);
+                    h += 0.55f * (Hash(x >> 1, y >> 1, 113) - 0.5f);
+                    return h;
+                }
+                case TownSurface.Grass:
+                {
+                    // Soft clumpy gentle bumps: three smooth noise octaves (no blades, no speckle).
+                    float clump = 0.50f * (Noise(x, y, 64, 121) - 0.5f) + 0.32f * (Noise(x, y, 16, 123) - 0.5f) + 0.18f * (Noise(x, y, 8, 125) - 0.5f);
+                    return 4.2f * clump;
+                }
+                case TownSurface.Dirt:
+                {
+                    // Soft lumps: three smooth noise octaves, broader and rounder than grass.
+                    float lump = 0.48f * (Noise(x, y, 64, 139) - 0.5f) + 0.34f * (Noise(x, y, 32, 141) - 0.5f) + 0.18f * (Noise(x, y, 16, 143) - 0.5f);
+                    return 4.4f * lump;
+                }
+                case TownSurface.Wood:
+                {
+                    // 8 horizontal planks of 32 px: 2 px gaps (-2.2 px), slight per-plank convexity (crown),
+                    // per-plank height offset and long grain ridges (stretched along x, fine across y).
+                    const int plankH = 32;
+                    int plank = y / plankH;
+                    int ly = y - plank * plankH;
+                    if (ly < 2) return -2.2f + 0.15f * (Noise2(x, y, 32, 8, 151 + plank) - 0.5f);
+                    float u = (ly - 2) / 29f;
+                    float crown = (float)Math.Sin(u * Math.PI);
+                    float h = 1.25f * crown;
+                    h += 0.26f * (Hash(0, plank, 153) - 0.5f);
+                    h += 0.55f * (Noise2(x, y, 64, 8, 157 + plank) - 0.5f) + 0.20f * (Noise2(x, y, 16, 4, 159) - 0.5f);
+                    return h;
+                }
+                default:
+                    return 0f;
+            }
+        }
+
         /// <summary>Raw (pre-normalisation) luminance sample in [0,1]-ish for pixel (x,y) of a Size x Size tile. Tileable.
         /// Round 3 "clean look": calm, low-contrast patterns only (no cracks, chips, patches, pebbles or per-pixel
         /// grain); every surface keeps its readable structure (courses / ribs / joints) at roughly half the old
-        /// contrast so walls, roofs and roads stay quiet under the muted material palette.</summary>
+        /// contrast so walls, roofs and roads stay quiet under the muted material palette. Mirrors the texel
+        /// layout of Height() (the depth now comes from the normal map).</summary>
         private static float Sample(TownSurface surface, int x, int y)
         {
             switch (surface)

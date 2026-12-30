@@ -143,15 +143,32 @@ namespace Underlord.Gameplay
             return norms;
         }
 
+        /// <summary>Planar-projected unit-face UVs for a vertex from its normal (dominant axis projection):
+        /// box faces map 0..1 across the unit shape so TownTextureLibrary albedo + normal maps tile per face
+        /// (same convention as Unity primitives used before round 3).</summary>
+        private static Vector2 ProjUV(Vector3 p, Vector3 n)
+        {
+            float ax = Mathf.Abs(n.x), ay = Mathf.Abs(n.y), az = Mathf.Abs(n.z);
+            if (az >= ax && az >= ay) return new Vector2(p.x + 0.5f, p.y + 0.5f);
+            if (ax >= ay) return new Vector2(p.z + 0.5f, p.y + 0.5f);
+            return new Vector2(p.x + 0.5f, p.z + 0.5f);
+        }
+
         private static Mesh FinishMesh(List<Vector3> verts, List<Vector3> norms, List<int>[] trisPerSub)
         {
             Mesh m = new Mesh();
             if (verts.Count > 65000) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             m.SetVertices(verts);
             m.SetNormals(norms);
+            // UV0 + tangents: every generated mesh gets planar UVs so _BaseMap / _BumpMap (TownTextureLibrary
+            // albedo + tangent-space normal maps) sample and light correctly in URP Lit.
+            List<Vector2> uvs = new List<Vector2>(verts.Count);
+            for (int i = 0; i < verts.Count; i++) uvs.Add(ProjUV(verts[i], norms[i]));
+            m.SetUVs(0, uvs);
             m.subMeshCount = trisPerSub.Length;
             for (int s = 0; s < trisPerSub.Length; s++) m.SetTriangles(trisPerSub[s], s);
             m.RecalculateBounds();
+            m.RecalculateTangents();
             return m;
         }
 

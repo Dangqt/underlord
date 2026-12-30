@@ -199,18 +199,23 @@ namespace Underlord.Gameplay
             Shader emissive = Shader.Find("Underlord/EmissiveGlow");
             if (emissive == null) emissive = lit;
 
-            _woodDark = MakeLit(lit, Walnut, 0.03f, 0.34f);
-            _woodWarm = MakeLit(lit, WoodBrown, 0.03f, 0.36f);
-            _brickExterior = MakeLit(lit, BrickRed, 0.02f, 0.20f);
-            _brickAlt = MakeLit(lit, BrickAlt, 0.02f, 0.20f);
-            _concreteFloor = MakeLit(lit, Stone, 0.06f, 0.26f);
+            // Normal-map pass (docs/team/town-normal-maps.md, seat N2): structural surfaces take the shared
+            // TownTextureLibrary albedo + normal map via MakeLit(shader, color, metal, smooth, surface, tiling);
+            // _BaseColor is untouched so the palette hexes stay identical. TownMeshKit faces carry 0..1 planar UVs:
+            // floors / big walls tile 4-5, joinery / counters / props 2.5-3.5. Obsidian, metals, glass, glows,
+            // fabrics and accent paints stay smooth (plain MakeLit / MakeGlass / MakeGlow).
+            _woodDark = MakeLit(lit, Walnut, 0.03f, 0.34f, TownSurface.Wood, 3.0f);
+            _woodWarm = MakeLit(lit, WoodBrown, 0.03f, 0.36f, TownSurface.Wood, 3.0f);
+            _brickExterior = MakeLit(lit, BrickRed, 0.02f, 0.20f, TownSurface.Brick, 5.0f);
+            _brickAlt = MakeLit(lit, BrickAlt, 0.02f, 0.20f, TownSurface.Brick, 5.0f);
+            _concreteFloor = MakeLit(lit, Stone, 0.06f, 0.26f, TownSurface.Concrete, 4.5f);
             _obsidian = MakeLit(lit, Charcoal, 0.22f, 0.52f);
             _steelDark = MakeLit(lit, CharcoalRoof, 0.55f, 0.52f);
             _steelBrushed = MakeLit(lit, SteelGrey, 0.78f, 0.62f);
             _chrome = MakeLit(lit, SteelGrey, 0.86f, 0.90f);
             _brass = MakeLit(lit, Brass, 0.80f, 0.72f);
             _mylar = MakeLit(lit, SteelGrey, 0.90f, 0.92f);
-            _stoneCellar = MakeLit(lit, Stone, 0.04f, 0.22f);
+            _stoneCellar = MakeLit(lit, Stone, 0.04f, 0.22f, TownSurface.Stone, 4.0f);
             _glassShelf = MakeLit(lit, GlassGrey, 0.28f, 0.94f);
             _windowGlass = MakeGlass(lit, new Color(GlassGrey.r, GlassGrey.g, GlassGrey.b, 0.30f), 0.95f);
             _smokedGlass = MakeGlass(lit, new Color(GlassGrey.r, GlassGrey.g, GlassGrey.b, 0.55f), 0.95f);
@@ -1587,6 +1592,16 @@ namespace Underlord.Gameplay
             m.SetFloat("_Metallic", metallic);
             m.SetFloat("_Smoothness", smoothness);
             _ownedMaterials.Add(m);
+            return m;
+        }
+
+        /// <summary>Lit material + shared TownTextureLibrary surface: applies the tiling albedo (_BaseMap /
+        /// _MainTex) and its normal map (_BumpMap + _NORMALMAP) while _BaseColor stays the palette tint. The material
+        /// is created and registered in _ownedMaterials once by the plain MakeLit overload.</summary>
+        private Material MakeLit(Shader shader, Color color, float metallic, float smoothness, TownSurface surface, float tiling)
+        {
+            Material m = MakeLit(shader, color, metallic, smoothness);
+            TownTextureLibrary.Apply(m, surface, tiling);
             return m;
         }
 

@@ -96,7 +96,12 @@ namespace Underlord.Gameplay
             Shader emissive = Shader.Find("Underlord/EmissiveGlow");
             if (emissive == null) emissive = lit;
 
-            _woodDark = MakeLit(lit, Walnut, 0.03f, 0.34f);
+            // Normal-map pass (docs/team/town-normal-maps.md, seat N2): the walnut joinery (ceiling beams, back-bar
+            // cabinet + shelves, bar counter, mirror / plaque frames) takes the shared TownTextureLibrary Wood albedo
+            // + normal map through MakeLit(shader, color, metal, smooth, surface, tiling); _BaseColor stays #5A3E2B.
+            // Tiling 3.0 = 3 plank repeats across one 0..1 face (beams / cabinet fronts / shelf boards ~2-10 m).
+            // Brass, mirror, oxblood, felt green, bottle glass and the two glows stay smooth.
+            _woodDark = MakeLit(lit, Walnut, 0.03f, 0.34f, TownSurface.Wood, 3.0f);
             _brassMat = MakeLit(lit, Brass, 0.78f, 0.74f);
             _feltGreen = MakeLit(lit, Emerald, 0.0f, 0.22f);
             _mirrorMat = MakeLit(lit, Slate, 0.92f, 0.96f);
@@ -255,6 +260,16 @@ namespace Underlord.Gameplay
             m.SetFloat("_Metallic", metallic);
             m.SetFloat("_Smoothness", smoothness);
             _ownedMaterials.Add(m);
+            return m;
+        }
+
+        /// <summary>Lit material + shared TownTextureLibrary surface: applies the tiling albedo (_BaseMap /
+        /// _MainTex) and its normal map (_BumpMap + _NORMALMAP) while _BaseColor stays the palette tint. The material
+        /// is created and registered in _ownedMaterials once by the plain MakeLit overload.</summary>
+        private Material MakeLit(Shader shader, Color color, float metallic, float smoothness, TownSurface surface, float tiling)
+        {
+            Material m = MakeLit(shader, color, metallic, smoothness);
+            TownTextureLibrary.Apply(m, surface, tiling);
             return m;
         }
 
