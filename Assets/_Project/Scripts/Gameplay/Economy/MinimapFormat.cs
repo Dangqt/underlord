@@ -885,13 +885,16 @@ namespace Underlord.UI
         public const int ViewDashMax = 64;
 
         /// <summary>
-        /// Unclamped view px of a world XZ point relative to the layout's world min: ((worldX - WorldMinX) * pxPerMetre,
-        /// (worldZ - WorldMinZ) * pxPerMetre) — origin top-left, X right, Y down. null layout -> (0,0).
+        /// Unclamped view px of a world XZ point on the north-up map: ((worldX - WorldMinX) * pxPerMetre,
+        /// (WorldMaxZ - worldZ) * pxPerMetre) — origin top-left, X right (east = +X), Y down (north = +Z at the
+        /// top: Ashford names +Z "North" and the compass N sits top-left). This is the true top-down view (not
+        /// mirrored): turning right in the 3D world (yaw +) turns the player arrow clockwise on the map.
+        /// null layout -> (0,0).
         /// </summary>
         public static MinimapPoint ViewPoint(MinimapLayout layout, float worldX, float worldZ, float pxPerMetre = ViewPxPerMetre)
         {
             if (layout == null) return new MinimapPoint(0f, 0f);
-            return new MinimapPoint((worldX - layout.WorldMinX) * pxPerMetre, (worldZ - layout.WorldMinZ) * pxPerMetre);
+            return new MinimapPoint((worldX - layout.WorldMinX) * pxPerMetre, (layout.WorldMaxZ - worldZ) * pxPerMetre);
         }
 
         /// <summary>Unclamped view rect of a block (min/max of the two ViewPoint corners); null block -> zeros.</summary>
@@ -1243,21 +1246,24 @@ namespace Underlord.UI
 
         /// <summary>
         /// Z rotation (degrees, 0..360) to apply to an UP-pointing heading tick so it points where the player
-        /// faces on the north-up map. World yaw 0 = +Z = south = DOWN on the map (180), yaw 90 = +X = east =
-        /// right (270), yaw 180 = -Z = north = up (0), yaw 270 = west = left (90). Result = (yaw + 180) mod 360.
+        /// faces on the north-up map (north = +Z at the top, east = +X at the right). World yaw 0 = +Z = north =
+        /// UP on the map (0); yaw 90 = +X = east = right (270, a clockwise turn on screen); yaw 180 = -Z = south =
+        /// down (180); yaw 270 = -X = west = left (90). Result = (-yaw) mod 360, so a right turn (yaw +) turns
+        /// the arrow right (clockwise) and a left turn turns it left.
         /// </summary>
         public static float HeadingDegrees(float yawDeg)
         {
-            float h = (yawDeg + 180f) % 360f;
+            float h = (-yawDeg) % 360f;
             if (h < 0f) h += 360f;
             return h;
         }
 
-        /// <summary>Unit facing vector in map px (X right, Y down) for a world yaw: (sin yaw, cos yaw).</summary>
+        /// <summary>Unit facing vector in map px (X right, Y down) for a world yaw: (sin yaw, -cos yaw) — yaw 0
+        /// (+Z north) points up (0,-1), yaw 90 (+X east) points right (1,0).</summary>
         public static MinimapPoint FacingVector(float yawDeg)
         {
             double rad = yawDeg * Math.PI / 180.0;
-            return new MinimapPoint((float)Math.Sin(rad), (float)Math.Cos(rad));
+            return new MinimapPoint((float)Math.Sin(rad), (float)-Math.Cos(rad));
         }
 
         // ------------------------------------------------------------------ heading arrow smoothing (Wave 4)

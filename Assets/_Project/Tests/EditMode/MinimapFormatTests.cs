@@ -459,20 +459,20 @@ namespace Underlord.Core.Tests
         [Test]
         public void HeadingDegrees_CardinalsAndWrap()
         {
-            Assert.AreEqual(180f, MinimapFormat.HeadingDegrees(0f), 0.001f, "yaw 0 (+Z south) -> tick points down");
-            Assert.AreEqual(270f, MinimapFormat.HeadingDegrees(90f), 0.001f, "yaw 90 (+X east) -> tick points right");
-            Assert.AreEqual(0f, MinimapFormat.HeadingDegrees(180f), 0.001f, "yaw 180 (-Z north) -> tick points up");
+            Assert.AreEqual(0f, MinimapFormat.HeadingDegrees(0f), 0.001f, "yaw 0 (+Z north) -> tick points up");
+            Assert.AreEqual(270f, MinimapFormat.HeadingDegrees(90f), 0.001f, "yaw 90 (+X east) -> tick points right (clockwise)");
+            Assert.AreEqual(180f, MinimapFormat.HeadingDegrees(180f), 0.001f, "yaw 180 (-Z south) -> tick points down");
             Assert.AreEqual(90f, MinimapFormat.HeadingDegrees(270f), 0.001f, "yaw 270 (-X west) -> tick points left");
-            Assert.AreEqual(180f, MinimapFormat.HeadingDegrees(360f), 0.001f, "wrap 360");
+            Assert.AreEqual(0f, MinimapFormat.HeadingDegrees(360f), 0.001f, "wrap 360");
             Assert.AreEqual(90f, MinimapFormat.HeadingDegrees(-90f), 0.001f, "negative yaw wraps");
             Assert.AreEqual(270f, MinimapFormat.HeadingDegrees(450f), 0.001f, "wrap > 360");
-            Assert.AreEqual(202.5f, MinimapFormat.HeadingDegrees(22.5f), 0.001f);
-            MinimapPoint down = MinimapFormat.FacingVector(0f);
-            Assert.AreEqual(0f, down.X, 0.001f); Assert.AreEqual(1f, down.Y, 0.001f);
+            Assert.AreEqual(337.5f, MinimapFormat.HeadingDegrees(22.5f), 0.001f);
+            MinimapPoint north = MinimapFormat.FacingVector(0f);
+            Assert.AreEqual(0f, north.X, 0.001f); Assert.AreEqual(-1f, north.Y, 0.001f);
             MinimapPoint east = MinimapFormat.FacingVector(90f);
             Assert.AreEqual(1f, east.X, 0.001f); Assert.AreEqual(0f, east.Y, 0.001f);
-            MinimapPoint north = MinimapFormat.FacingVector(180f);
-            Assert.AreEqual(0f, north.X, 0.001f); Assert.AreEqual(-1f, north.Y, 0.001f);
+            MinimapPoint south = MinimapFormat.FacingVector(180f);
+            Assert.AreEqual(0f, south.X, 0.001f); Assert.AreEqual(1f, south.Y, 0.001f);
         }
 
         [Test]
@@ -751,7 +751,7 @@ namespace Underlord.Core.Tests
 
             // 0 / 90 / 180 / 270 yaw -> screen rotation; snap returns them at once
             float[] yaws = { 0f, 90f, 180f, 270f };
-            float[] heads = { 180f, 270f, 0f, 90f };
+            float[] heads = { 0f, 270f, 180f, 90f };
             for (int i = 0; i < yaws.Length; i++)
             {
                 float target = MinimapFormat.HeadingDegrees(yaws[i]);
@@ -1578,19 +1578,20 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(2.2f, MinimapFormat.ViewPxPerMetre, 0.0001f, "2.2 px/m (~160 x 86 m in 352 x 190)");
             MinimapLayout a = Minimaps.Ashford;
 
-            // ViewPoint: unclamped view px relative to the layout's world min
+            // ViewPoint: unclamped view px — X right (east = +X), Y down with north (+Z) at the top:
+            // Y = (WorldMaxZ - worldZ) * pxPerMetre (true top-down view, never mirrored)
             MinimapPoint p0 = MinimapFormat.ViewPoint(a, 0f, 0f);
             Assert.AreEqual(0f, p0.X, 0.001f);
-            Assert.AreEqual(0f, p0.Y, 0.001f, "world min -> (0,0)");
+            Assert.AreEqual(60f * 2.2f, p0.Y, 0.001f, "world min Z (south) is at the bottom of the map");
             MinimapPoint p10 = MinimapFormat.ViewPoint(a, 10f, 4f);
             Assert.AreEqual(22f, p10.X, 0.001f, "10 m -> 22 px");
-            Assert.AreEqual(8.8f, p10.Y, 0.001f, "4 m -> 8.8 px");
+            Assert.AreEqual((60f - 4f) * 2.2f, p10.Y, 0.001f, "4 m from the south edge -> 56 m from the top");
             MinimapPoint pneg = MinimapFormat.ViewPoint(a, -5f, -2f);
             Assert.AreEqual(-11f, pneg.X, 0.001f, "unclamped left of the world");
-            Assert.AreEqual(-4.4f, pneg.Y, 0.001f, "unclamped above the world");
+            Assert.AreEqual(62f * 2.2f, pneg.Y, 0.001f, "unclamped below the world (south of the min Z)");
             MinimapPoint pfar = MinimapFormat.ViewPoint(a, 200f, 100f);
             Assert.AreEqual(440f, pfar.X, 0.001f, "unclamped right of the world");
-            Assert.AreEqual(220f, pfar.Y, 0.001f, "unclamped below the world");
+            Assert.AreEqual(-40f * 2.2f, pfar.Y, 0.001f, "unclamped above the world (north of the max Z)");
             MinimapPoint pnull = MinimapFormat.ViewPoint(null, 10f, 10f);
             Assert.AreEqual(0f, pnull.X, 0.001f);
             Assert.AreEqual(0f, pnull.Y, 0.001f, "null layout -> (0,0)");
@@ -1602,9 +1603,9 @@ namespace Underlord.Core.Tests
             float x0, y0, x1, y1;
             MinimapFormat.ViewBlock(a, spur, 2.2f, out x0, out y0, out x1, out y1);
             Assert.AreEqual(6f * 2.2f, x0, 0.001f);
-            Assert.AreEqual(2f * 2.2f, y0, 0.001f);
+            Assert.AreEqual((60f - 22f) * 2.2f, y0, 0.001f, "north edge z=22 -> (60-22) px from the top");
             Assert.AreEqual(30f * 2.2f, x1, 0.001f);
-            Assert.AreEqual(22f * 2.2f, y1, 0.001f);
+            Assert.AreEqual((60f - 2f) * 2.2f, y1, 0.001f, "south edge z=2 -> (60-2) px from the top");
             MinimapFormat.ViewBlock(a, null, 2.2f, out x0, out y0, out x1, out y1);
             Assert.AreEqual(0f, x0 + y0 + x1 + y1, 0f, "null block -> zeros");
             // Grand Town content far east of the old town is (unclamped) way outside the 352 x 190 map box
@@ -1629,13 +1630,16 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(-29f, c.Y, 0.001f, "off Y = -(95-66) = -29");
             MinimapPoint mn = MinimapFormat.ViewOffset(a, 0f, 0f, MapW, MapH);
             Assert.AreEqual(176f, mn.X, 0.001f);
-            Assert.AreEqual(-95f, mn.Y, 0.001f);
+            Assert.AreEqual(37f, mn.Y, 0.001f, "player at world min Z (south edge) -> p.Y 132 -> off Y -(95-132) = 37");
             MinimapPoint outOf = MinimapFormat.ViewOffset(a, -100f, 200f, MapW, MapH);
             Assert.AreEqual(MapW * 0.5f - (-100f * 2.2f), outOf.X, 0.001f, "unclamped offset X");
-            Assert.AreEqual(-(MapH * 0.5f - 200f * 2.2f), outOf.Y, 0.001f, "unclamped offset Y");
+            Assert.AreEqual(-(MapH * 0.5f - (a.WorldMaxZ - 200f) * 2.2f), outOf.Y, 0.001f, "unclamped offset Y (north of max Z)");
             MinimapPoint s5 = MinimapFormat.ViewOffset(a, 10f, 10f, MapW, MapH, 5f);
             Assert.AreEqual(MapW * 0.5f - 50f, s5.X, 0.001f, "custom scale offset X");
-            Assert.AreEqual(-(MapH * 0.5f - 50f), s5.Y, 0.001f, "custom scale offset Y");
+            Assert.AreEqual(-(MapH * 0.5f - (a.WorldMaxZ - 10f) * 5f), s5.Y, 0.001f, "custom scale offset Y (north-up)");
+            // turning right in the world (yaw +90) turns the arrow clockwise (heading -90) -> never mirrored
+            Assert.AreEqual(270f, (MinimapFormat.HeadingDegrees(90f) - MinimapFormat.HeadingDegrees(0f) + 360f) % 360f, 0.001f, "right turn rotates the arrow clockwise");
+            Assert.AreEqual(90f, (MinimapFormat.HeadingDegrees(270f) - MinimapFormat.HeadingDegrees(0f) + 360f) % 360f, 0.001f, "left turn rotates the arrow counter-clockwise");
             MinimapPoint nulOff = MinimapFormat.ViewOffset(null, 10f, 10f, MapW, MapH);
             Assert.AreEqual(176f, nulOff.X, 0.001f, "null layout -> p (0,0) -> off (mapW/2, -mapH/2)");
             Assert.AreEqual(-95f, nulOff.Y, 0.001f);
@@ -1739,7 +1743,7 @@ namespace Underlord.Core.Tests
             int vi = a.Landmarks.FindIndex(m => m.Id == "ashford_vape_kiosk");
             int ci = a.Landmarks.FindIndex(m => m.Id == "ashford_chop_shop");
             Assert.AreEqual((97.0f - 93.2f) * 2.2f, apts[ci].X - apts[vi].X, 0.001f, "vape kiosk / chop shop keep their true 3.8 m gap (no nudging)");
-            Assert.AreEqual((19.0f - 19.2f) * 2.2f, apts[ci].Y - apts[vi].Y, 0.001f);
+            Assert.AreEqual((19.2f - 19.0f) * 2.2f, apts[ci].Y - apts[vi].Y, 0.001f, "north-up map: a larger Z (chop z=19.0 < vape z=19.2) sits lower (bigger Y)");
             Assert.AreEqual(0, MinimapFormat.ViewPlaceMarkers(null).Count, "null layout -> empty");
 
             // ViewRoadDashes: same 9 / 7 / 2 px dash rhythm, in unclamped view px
