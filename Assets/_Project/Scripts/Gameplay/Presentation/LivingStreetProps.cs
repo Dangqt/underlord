@@ -810,12 +810,8 @@ namespace Underlord.Gameplay
         private void UpdateVacancyFlicker()
         {
             if (_vacancyFlickerMat == null) return;
-            float t = Time.time;
-            // Gentle 60Hz-style vintage neon hum + occasional subtle micro-dip
-            float hum = 0.94f + 0.06f * Mathf.Sin(t * 7.4f);
-            float cycle = t % 6.5f;
-            float dip = (cycle > 5.85f && cycle < 5.98f) ? 0.42f : 1.0f;
-            float gain = hum * dip;
+            // Clean look (round 3): steady neon, no hum / dip flicker.
+            float gain = 1f;
 
             if (_vacancyFlickerMat.HasProperty(EmissionColorId))
             {

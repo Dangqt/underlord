@@ -5,30 +5,46 @@ using UnityEngine;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Procedural "Schedule-I storefront grade" building kit for the dense Grand Town plan (GrandTownPlan filler lots).
-    /// One call builds one non-house building for a TownBuildingLot:
-    ///   RowShop   - brick/stone shopfront: painted bulkhead, big display windows (2-3 glazed panes, mostly bright
-    ///               warm lit, dark mullions + transom + rail), recessed door + step, contrasting fascia with a
-    ///               bordered sign board + lit panel + neon strip, two-tone striped awning (palette colour + cream)
-    ///               across the shopfront, upper storeys with a framed window grid (warm lit panes mixed with dark
-    ///               glass), cornice + parapet, roof AC/vents, optional neon blade sign when lot.hasNeon.
-    ///   Townhouse - narrow 2-3 storey house: stoop steps, door + fanlight + porch lamp/canopy, tall sash windows
-    ///               with shutters, optional 2-storey bay window with a window box, pitched (side-gabled) or flat
-    ///               roof, cornice, chimney, planters.
-    ///   Apartment - 4-8 storey masonry block: window grid on every upper floor (frames + more lit panes), entrance
-    ///               canopy + posts, glazed door, corner pilasters, belt courses, cornice, roof water tank + AC +
-    ///               vents + mechanical penthouse.
-    ///   Tower     - 8-22 storey curtain-wall glass shaft with spandrel bands, mullion grid, deterministic lit-window
-    ///               pattern, 1-3 setbacks, podium with lobby glazing + canopy + shop bays, crown + antenna + beacon.
-    ///   Warehouse - 1-3 storey corrugated-metal or brick shed: facade ribs, roll-up loading doors with jambs and
-    ///               hazard stripe, loading dock + step, clerestory strip, sawtooth roof with glazed risers, vents,
-    ///               smokestack, downpipes, header lamp.
+    /// Procedural "clean Schedule-I storefront grade" building kit for the dense Grand Town plan (GrandTownPlan filler
+    /// lots), round 3 "clean look, simplified colours, high poly models" (docs/team/town-clean-highpoly-blueprint.md).
+    /// One call builds one non-house building for a TownBuildingLot, using the shared high-poly TownMeshKit meshes
+    /// (beveled boxes, curved canvas awnings, arched panels, smooth cylinders / tapered cylinders / spheres) - no
+    /// Unity cube primitives, no glowing strips, no hanging signs, no striped awnings, no shutters, planters, downpipes
+    /// or hazard stripes. One clean accent colour per district; every upper window is plain dark glass.
+    ///   RowShop   - beveled plinth + wall body, white shopfront surround with ONE uniformly warm-lit display strip
+    ///               behind white mullions, door + step, ONE curved canvas awning (district accent) + valance, ONE
+    ///               clean fascia sign board (beveled dark panel + cream letterhead bar), uniform dark-glass upper
+    ///               window grid with white frames + sill bands, cornice + parapet cap, 1-2 beveled roof units.
+    ///   Townhouse - beveled wall body + plinth + string course, two beveled stoop steps, arched doorway
+    ///               (ArchPanel: trim surround + arched door + arched fanlight), optional simple beveled bay window
+    ///               or ground windows, uniform dark-glass upper grid (frames + sills), cornice, pitched or flat
+    ///               roof, tapered smooth chimney + cap.
+    ///   Apartment - beveled masonry block: plinth, framed warm lobby strip + canopy + accent edge, flanking ground
+    ///               windows, uniform dark-glass upper grid (white frames + sill bands), one belt course, cornice +
+    ///               parapet cap, rooftop water tank (smooth cylinder + tapered cone on a beveled stand) or beveled
+    ///               mechanical box, one beveled roof unit.
+    ///   Tower     - podium (lobby warm strip, mullions, framed door, canopy, accent sign strip, framed bays with
+    ///               curved accent awnings) + slate-blue curtain-wall shaft in 1-3 setback tiers, clean dark mullion
+    ///               grid (spandrel bands + two vertical fins on all four faces of every tier), beveled setback
+    ///               ledges, roof crown (tapered drum + smooth dome) + one thin antenna. No beacon.
+    ///   Warehouse - corrugated body + brick/stone base band, 1-2 roll-up doors (beveled frame, dark door, ribs),
+    ///               dock + step, flat roof with eave band + membrane + parapet cap, 1-2 smooth roof vents, one
+    ///               small high dark-glass window per side (sides / back otherwise stay clean corrugated).
     ///
-    /// Palette (docs/team/town-quality-blueprint.md, sRGB, grounded but readable - no near-black walls or glass):
-    /// oldtown warm brick #B4553C / #A8503A / #8F4634 + cream #E8DCC0 / tan #D9C39A trim; downtown stone/tan;
-    /// motel stucco pale blue #A9C6D9 / mint #9CC5B0 / cream #EDE7D9; waterfront corrugated steel; suburb siding;
-    /// financial glass mid blue-grey (0.22, 0.28, 0.38) smooth. Awnings: green #2F6B46 / red #9E3A2F / blue #2E5C86
-    /// + cream stripes. Lit window panes are Glow (EmissiveGlow) materials; no Light components.
+    /// All four faces are dressed (round 3 follow-up): lots attach wall-to-wall, so the exposed side (+/-X) and
+    /// back (-Z) walls of RowShop / Townhouse / Apartment carry the same white-frame dark-glass window grid as
+    /// the front (aligned with the front floor bands, 0.6 m corner margin, plain p.Glass - no lit windows, no
+    /// doors / awnings / signs; attached party walls simply occlude them) and the tower podium gets dark framed
+    /// bays + a plain accent strip on both sides and the back. Side / back frames sit 0.035 proud of the wall,
+    /// glass 0.07 proud (same build-up as the front).
+    ///
+    /// Palette (docs/team/town-clean-highpoly-blueprint.md §2, sRGB hex constants): walls warm brick #A9563F /
+    /// #9A4E3B, cream #E4D8BE, stone #CFC4B0, sage #9DAE94, slate blue #8FA3B0, sand #D8C49E (one wall tone per
+    /// building); trim off-white #EDE8DC; roofs charcoal #3A3D42 or dark brown #4E3F33; ONE accent per district
+    /// (oldtown deep green #2F5D45, downtown navy #2E4A6B, motel coral #A6503F, waterfront slate, industrial green,
+    /// suburb sage, financial navy); glass dark blue-grey #263544; tower curtain wall mid slate blue #5E7689
+    /// (metallic 0.20, smoothness 0.55 - readable glazing in shade, not a black slab); shop display glass soft
+    /// warm lit #F0C878 (uniform, steady Glow material). No Light components.
     ///
     /// Frame convention: parent is the caller's per-building root, ALREADY positioned at the lot centre on the
     /// ground (world y = 0) and NOT rotated (GrandTownBuilder: Group(_buildingsRoot, "Bldg_i_theme"), position =
@@ -40,18 +56,19 @@ namespace Underlord.Gameplay
     /// Materials: created from Shader.Find("Universal Render Pipeline/Lit") (fallback "Standard") and
     /// Shader.Find("Underlord/EmissiveGlow") (fallback Lit + _EMISSION), cached in a static dictionary keyed by
     /// quantised colour + metallic/smoothness + emissive + surface + tiling, and registered in owned exactly once
-    /// at creation. The cache resets automatically when the owning list changes (a new GrandTownBuilder) or when
-    /// any cached material was destroyed (OnDestroy / play-mode reload), so it is safe across rebuilds.
+    /// at creation (2 owned.Add sites: Lit + Glow). The cache resets automatically when the owning list changes
+    /// (a new GrandTownBuilder) or when any cached material was destroyed, so it is safe across rebuilds.
     ///
-    /// Colliders: one BoxCollider per building on the solid body (RowShop/Townhouse/Apartment/Warehouse: the main
-    /// body box covering the full lot footprint; Tower: podium + shaft tiers). No colliders on decor, no Light
-    /// components, no per-frame work, primitives only (GameObject.CreatePrimitive).
+    /// Colliders: exactly 5 BoxColliders, one per solid wall body via SolidBody (RowShop, Townhouse, Apartment,
+    /// Tower podium, Warehouse body). TownMeshKit.MeshObject creates only MeshFilter + MeshRenderer; SolidBody is
+    /// the single AddComponent&lt;BoxCollider&gt; site in this file. No colliders on decor, no Light components, no
+    /// scripts, no per-frame work.
     ///
     /// Surfaces: wall / roof / plinth / timber materials carry the shared procedural TownTextureLibrary textures
     /// (SurfaceForTheme picks Brick/Stone/Stucco/Siding/Corrugated/Concrete per district theme; roof = Shingle,
-    /// warehouse sawtooth = Corrugated, plinth = Concrete, timber = Wood). The material cache key includes the
-    /// surface + tiling so tint variants share one texture, and every material is still created once in Lit/Glow
-    /// and registered in owned exactly once (2 owned.Add sites). Tower glass stays smooth.
+    /// plinth = Concrete, timber = Wood). The material cache key includes the surface + tiling, and every material
+    /// is created once in Lit/Glow (TownTextureLibrary.Apply is called in exactly one place, the Lit factory).
+    /// Tower glass stays smooth, shop display glass is the single Glow material.
     /// </summary>
     public static class TownBuildingKit
     {
@@ -63,7 +80,7 @@ namespace Underlord.Gameplay
         /// <summary>
         /// Builds one non-house building (RowShop, Townhouse, Apartment, Tower, Warehouse) under parent
         /// (per-building root at the lot centre, unrotated - see class summary). Deterministic in (seed, lot.rect,
-        /// lot.kind, lot.stories, lot.height, lot.colorVariant, lot.rowIndex, lot.hasNeon).
+        /// lot.kind, lot.stories, lot.height, lot.colorVariant, lot.rowIndex).
         /// </summary>
         public static void Build(Transform parent, TownBuildingLot lot, string themeId, List<Material> owned, int seed)
         {
@@ -91,7 +108,7 @@ namespace Underlord.Gameplay
             c.d = depth;
             c.y0 = GroundY;
             c.variant = variant;
-            c.pal = MakePalette(themeId, variant, owned);
+            c.pal = MakePalette(themeId, owned);
             int hseed = unchecked(seed * 73856093 ^ variant * 19349663 ^ lot.rowIndex * 83492791 ^ ((int)lot.kind + 1) * 265443576);
             c.rng = new Rng(hseed);
 
@@ -111,8 +128,7 @@ namespace Underlord.Gameplay
         private sealed class Palette
         {
             public Material[] Walls;
-            public Material WallAlt, Plinth, Trim, Dark, Glass, LitWarm, LitCool, LitShop, Roof, RoofMetal, Corr, Metal, MetalLight, Wood, Awning, AwningCream, Accent, Neon, NeonCool;
-            public Material[] Awnings;
+            public Material WallAlt, Plinth, Trim, Dark, Glass, TowerGlass, LitShop, Roof, RoofBrown, RoofMetal, Corr, Metal, MetalLight, Wood, Accent, Brick, Stone;
         }
 
         // ------------------------------------------------------------------ surface grammar (pure helpers)
@@ -120,7 +136,7 @@ namespace Underlord.Gameplay
         /// <summary>
         /// Primary wall surface per district theme (pure, city-neutral): oldtown / industrial masonry -> Brick,
         /// downtown -> Stone, motel -> Stucco, waterfront sheds -> Corrugated, suburb -> Siding,
-        /// financial -> Concrete (the tower glass itself stays smooth, spandrels carry the concrete).
+        /// financial -> Concrete (the tower glass itself stays smooth).
         /// </summary>
         public static TownSurface SurfaceForTheme(string themeId)
         {
@@ -135,7 +151,7 @@ namespace Underlord.Gameplay
             }
         }
 
-        /// <summary>Tiling repeats per primitive face (0..1 UV) for a surface -- the shared realism blueprint guide.</summary>
+        /// <summary>Tiling repeats per beveled-box face for a surface -- the shared realism blueprint guide.</summary>
         public static float TilingForSurface(TownSurface surface)
         {
             switch (surface)
@@ -183,26 +199,12 @@ namespace Underlord.Gameplay
                     return (_s & 0x00FFFFFFu) / 16777216f;
                 }
             }
-            public int Range(int lo, int hiExclusive)
-            {
-                if (hiExclusive <= lo) return lo;
-                return lo + (int)(Next() * (hiExclusive - lo));
-            }
         }
 
         private static Material Wall(Palette p, int idx)
         {
             int n = p.Walls.Length;
             return p.Walls[((idx % n) + n) % n];
-        }
-
-        /// <summary>Lit / dark window pane pick: r &lt; warmChance -> LitWarm, r &lt; warmChance + coolChance -> LitCool, else Glass.</summary>
-        private static Material PaneMat(Ctx c, float warmChance, float coolChance)
-        {
-            float r = c.rng.Next();
-            if (r < warmChance) return c.pal.LitWarm;
-            if (r < warmChance + coolChance) return c.pal.LitCool;
-            return c.pal.Glass;
         }
 
         // ------------------------------------------------------------------ materials (static cache, reset-safe)
@@ -213,6 +215,12 @@ namespace Underlord.Gameplay
         private static Shader s_glow;
 
         private static int Q(float v) { return Mathf.RoundToInt(Mathf.Clamp01(v) * 255f); }
+
+        /// <summary>sRGB colour from a 0xRRGGBB hex constant (blueprint palette table).</summary>
+        private static Color Hex(uint rgb)
+        {
+            return new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, 1f);
+        }
 
         /// <summary>Validates the static cache against the owning list and the Unity shaders; rebuilds it if stale.</summary>
         private static void EnsureCache(List<Material> owned)
@@ -242,8 +250,8 @@ namespace Underlord.Gameplay
             int m = Mathf.RoundToInt(Mathf.Clamp01(metallic) * 100f);
             int s = Mathf.RoundToInt(Mathf.Clamp01(smoothness) * 100f);
             string key = "L" + r + "_" + g + "_" + b + "_" + m + "_" + s;
-            // Surface + tiling are part of the cache key: a red brick and a brown brick share one texture but stay
-            // separate materials (different _BaseColor); the same colour on two surfaces gets two materials.
+            // Surface + tiling are part of the cache key: two wall tones share one texture but stay separate
+            // materials (different _BaseColor); the same colour on two surfaces gets two materials.
             int tq = Mathf.Max(1, Mathf.RoundToInt((tiling > 0f && !float.IsNaN(tiling) ? tiling : 1f) * 10f));
             if (surface.HasValue) key += "_T" + (int)surface.Value + "_" + tq;
             Material mat;
@@ -296,139 +304,188 @@ namespace Underlord.Gameplay
             return mat;
         }
 
-        private static Palette MakePalette(string theme, int variant, List<Material> owned)
+        private static Palette MakePalette(string theme, List<Material> owned)
         {
             Palette p = new Palette();
-            // Schedule-I palette (docs/team/town-quality-blueprint.md): grounded but readable, no near-black walls.
-            // Base = oldtown warm brick #B4553C / #A8503A / #8F4634 with cream #E8DCC0 + tan #D9C39A trim.
-            Color cGlass = new Color(0.20f, 0.26f, 0.35f);
+            // Simplified muted palette (docs/team/town-clean-highpoly-blueprint.md §2): ONE cohesive set, hex constants.
+            Color cGlass = Hex(0x263544);          // dark blue-grey glass #263544
             float glassMetal = 0.25f, glassSmooth = 0.90f;
-            Color cLt = new Color(0.17f, 0.18f, 0.20f);       // charcoal trim (mullions, frames, lamps)
-            Color cRoof = new Color(0.227f, 0.239f, 0.259f); // charcoal roof #3A3D42
-            Color cPl = new Color(0.42f, 0.40f, 0.38f);       // concrete plinth
-            Color cTrim = new Color(0.910f, 0.863f, 0.753f); // cream #E8DCC0
-            Color cAlt = new Color(0.80f, 0.69f, 0.50f);      // tan #D9C39A
-            Color cMetal = new Color(0.38f, 0.40f, 0.43f);
-            Color cMetalL = new Color(0.62f, 0.65f, 0.68f);
-            Color cWood = new Color(0.46f, 0.29f, 0.17f);
-            Color cAccent = new Color(0.86f, 0.72f, 0.42f);
-            Color cAwA = new Color(0.184f, 0.420f, 0.275f), cAwB = new Color(0.620f, 0.227f, 0.184f), cAwC = new Color(0.180f, 0.361f, 0.525f);
-            Color[] walls =
-            {
-                new Color(0.706f, 0.333f, 0.235f), new Color(0.659f, 0.314f, 0.227f), new Color(0.561f, 0.275f, 0.204f) // oldtown brick
-            };
+            Color cTowerGlass = Hex(0x5E7689);     // tower curtain wall mid slate blue #5E7689 (readable in shade)
+            Color cTrim = Hex(0xEDE8DC);           // off-white trim / frames #EDE8DC
+            Color cDark = Hex(0x2B2E33);           // charcoal trim (mullions, fascia panel, spandrels)
+            Color cRoof = Hex(0x3A3D42);           // charcoal roof #3A3D42
+            Color cRoofBrown = Hex(0x4E3F33);      // dark brown roof #4E3F33
+            Color cPl = Hex(0x8E8A82);             // concrete plinth
+            Color cBrick = Hex(0xA9563F);          // warm brick #A9563F
+            Color cBrickAlt = Hex(0x9A4E3B);       // brick alt #9A4E3B
+            Color cCream = Hex(0xE4D8BE);          // cream #E4D8BE
+            Color cStone = Hex(0xCFC4B0);          // stone #CFC4B0
+            Color cSage = Hex(0x9DAE94);           // sage #9DAE94
+            Color cSlateBlue = Hex(0x8FA3B0);      // slate blue #8FA3B0
+            Color cSand = Hex(0xD8C49E);           // sand #D8C49E
+            Color cAccent = Hex(0x2F5D45);         // oldtown deep green accent #2F5D45
+            Color cNavy = Hex(0x2E4A6B);           // downtown / financial navy accent #2E4A6B
+            Color cCoral = Hex(0xA6503F);          // motel coral accent #A6503F
+            Color cSlateAccent = Hex(0x3F5A63);    // waterfront muted slate accent
+            Color cGreenAccent = Hex(0x4A6B58);    // industrial muted green accent
+            Color cSageAccent = Hex(0x6E8B6A);     // suburb sage accent
+            Color cMetal = Hex(0x5E666C);
+            Color cMetalL = Hex(0x9AA3A8);
+            Color cWood = Hex(0x5A4334);
+            Color[] walls = { cBrick, cBrickAlt, cStone }; // oldtown: warm brick #A9563F / #9A4E3B + stone #CFC4B0
             switch (theme ?? "")
             {
-                case "downtown":
-                    walls = new[] { new Color(0.78f, 0.71f, 0.58f), new Color(0.706f, 0.333f, 0.235f), new Color(0.66f, 0.63f, 0.58f) };
-                    cAlt = new Color(0.84f, 0.74f, 0.56f); cPl = new Color(0.42f, 0.41f, 0.40f); cTrim = new Color(0.92f, 0.88f, 0.78f);
-                    cAwA = new Color(0.180f, 0.361f, 0.525f); cAwB = new Color(0.620f, 0.227f, 0.184f); cAccent = new Color(0.88f, 0.74f, 0.44f);
-                    break;
-                case "motel":
-                    walls = new[] { new Color(0.663f, 0.776f, 0.851f), new Color(0.612f, 0.773f, 0.690f), new Color(0.929f, 0.906f, 0.851f) };
-                    cAlt = new Color(0.851f, 0.765f, 0.604f); cPl = new Color(0.54f, 0.50f, 0.44f); cTrim = new Color(0.95f, 0.93f, 0.86f);
-                    cAwA = new Color(0.85f, 0.42f, 0.30f); cAwB = new Color(0.30f, 0.62f, 0.66f); cAccent = new Color(0.90f, 0.74f, 0.42f);
-                    cRoof = new Color(0.30f, 0.27f, 0.25f);
-                    break;
-                case "waterfront":
-                    walls = new[] { new Color(0.44f, 0.54f, 0.58f), new Color(0.62f, 0.45f, 0.34f), new Color(0.52f, 0.60f, 0.62f) };
-                    cAlt = new Color(0.68f, 0.62f, 0.52f); cPl = new Color(0.36f, 0.37f, 0.39f); cTrim = new Color(0.86f, 0.82f, 0.72f);
-                    cAwA = new Color(0.20f, 0.40f, 0.46f); cAwB = new Color(0.620f, 0.34f, 0.20f);
-                    cMetal = new Color(0.36f, 0.44f, 0.48f); cMetalL = new Color(0.56f, 0.64f, 0.67f);
-                    break;
-                case "industrial":
-                    walls = new[] { new Color(0.58f, 0.37f, 0.29f), new Color(0.50f, 0.52f, 0.55f), new Color(0.66f, 0.46f, 0.33f) };
-                    cAlt = new Color(0.64f, 0.65f, 0.66f); cPl = new Color(0.38f, 0.38f, 0.39f); cTrim = new Color(0.82f, 0.76f, 0.64f);
-                    cAwA = new Color(0.72f, 0.52f, 0.20f); cAwB = new Color(0.40f, 0.44f, 0.48f); cAccent = new Color(0.76f, 0.60f, 0.28f);
-                    cMetal = new Color(0.42f, 0.43f, 0.45f); cMetalL = new Color(0.62f, 0.64f, 0.66f);
-                    break;
-                case "suburb":
-                    walls = new[] { new Color(0.74f, 0.80f, 0.74f), new Color(0.85f, 0.76f, 0.62f), new Color(0.72f, 0.80f, 0.86f) };
-                    cAlt = new Color(0.90f, 0.88f, 0.82f); cPl = new Color(0.50f, 0.48f, 0.46f); cTrim = new Color(0.95f, 0.93f, 0.88f);
-                    cAwA = new Color(0.180f, 0.361f, 0.525f); cAwB = new Color(0.620f, 0.227f, 0.184f);
-                    cRoof = new Color(0.29f, 0.27f, 0.27f);
-                    break;
-                case "financial":
-                    walls = new[] { new Color(0.48f, 0.50f, 0.54f), new Color(0.64f, 0.58f, 0.48f), new Color(0.54f, 0.58f, 0.62f) };
-                    cAlt = new Color(0.70f, 0.72f, 0.76f); cPl = new Color(0.38f, 0.40f, 0.44f); cTrim = new Color(0.84f, 0.87f, 0.90f);
-                    cAwA = new Color(0.18f, 0.40f, 0.50f); cAwB = new Color(0.62f, 0.50f, 0.24f); cAccent = new Color(0.88f, 0.78f, 0.52f);
-                    cGlass = new Color(0.22f, 0.28f, 0.38f); glassMetal = 0.35f; glassSmooth = 0.93f;
-                    cMetal = new Color(0.50f, 0.55f, 0.61f); cMetalL = new Color(0.68f, 0.73f, 0.78f);
-                    cRoof = new Color(0.26f, 0.28f, 0.32f);
-                    break;
-                default: // "oldtown" (and any unknown theme)
-                    break;
+                case "downtown": walls = new[] { cStone, cSand, cBrickAlt }; cAccent = cNavy; break;
+                case "motel": walls = new[] { cCream, cSand, cSlateBlue }; cAccent = cCoral; break;
+                case "waterfront": walls = new[] { cSlateBlue, cStone, cSage }; cAccent = cSlateAccent; break;
+                case "industrial": walls = new[] { cBrickAlt, cSlateBlue, cStone }; cAccent = cGreenAccent; break;
+                case "suburb": walls = new[] { cSage, cCream, cSand }; cAccent = cSageAccent; break;
+                case "financial": walls = new[] { cStone, cSlateBlue, cCream }; cAccent = cNavy; break;
+                default: break; // "oldtown" (and any unknown theme)
             }
 
             // Facade / roof / timber surfaces come from the shared TownTextureLibrary. Walls take the theme's
-            // surface; the tower glass (p.Glass) stays smooth; roof = shingles; plinth = concrete; timber = wood.
+            // surface; the tower glass (p.TowerGlass) and dark glass (p.Glass) stay smooth; roof = shingles;
+            // plinth = concrete; timber = wood.
             TownSurface wallSurf = SurfaceForTheme(theme);
             float wallTiling = TilingForSurface(wallSurf);
             p.Walls = new Material[walls.Length];
             for (int i = 0; i < walls.Length; i++) p.Walls[i] = Lit(walls[i], 0.02f, 0.24f, owned, wallSurf, wallTiling);
-            p.WallAlt = Lit(cAlt, 0.02f, 0.24f, owned, wallSurf, wallTiling);
+            p.WallAlt = Lit(cCream, 0.02f, 0.24f, owned, wallSurf, wallTiling);
             p.Plinth = Lit(cPl, 0.02f, 0.20f, owned, TownSurface.Concrete, TilingForSurface(TownSurface.Concrete));
             p.Trim = Lit(cTrim, 0.02f, 0.28f, owned);
-            p.Dark = Lit(cLt, 0.35f, 0.38f, owned);
+            p.Dark = Lit(cDark, 0.25f, 0.34f, owned);
             p.Glass = Lit(cGlass, glassMetal, glassSmooth, owned);
+            p.TowerGlass = Lit(cTowerGlass, 0.20f, 0.55f, owned);
             p.Roof = Lit(cRoof, 0.05f, 0.25f, owned, TownSurface.Shingle, TilingForSurface(TownSurface.Shingle));
-            p.RoofMetal = Lit(new Color(0.44f, 0.43f, 0.40f), 0.40f, 0.34f, owned, TownSurface.Corrugated, 3f);
+            p.RoofBrown = Lit(cRoofBrown, 0.05f, 0.25f, owned, TownSurface.Shingle, TilingForSurface(TownSurface.Shingle));
+            p.RoofMetal = Lit(Hex(0x8A8782), 0.40f, 0.34f, owned, TownSurface.Corrugated, 3f);
             p.Corr = Lit(cMetalL, 0.45f, 0.36f, owned, TownSurface.Corrugated, 3.5f);
             p.Metal = Lit(cMetal, 0.55f, 0.42f, owned);
             p.MetalLight = Lit(cMetalL, 0.50f, 0.45f, owned);
             p.Wood = Lit(cWood, 0.02f, 0.22f, owned, TownSurface.Wood, TilingForSurface(TownSurface.Wood));
-            p.Awning = Lit((variant & 1) == 0 ? cAwA : cAwB, 0.02f, 0.22f, owned);
-            p.Awnings = new Material[3];
-            p.Awnings[0] = Lit(cAwA, 0.02f, 0.22f, owned); // awning green #2F6B46
-            p.Awnings[1] = Lit(cAwB, 0.02f, 0.22f, owned); // awning red #9E3A2F
-            p.Awnings[2] = Lit(cAwC, 0.02f, 0.22f, owned); // awning blue #2E5C86
-            p.AwningCream = Lit(new Color(0.94f, 0.90f, 0.80f), 0.02f, 0.22f, owned);
-            p.Accent = Lit(cAccent, 0.10f, 0.35f, owned);
-            p.LitWarm = Glow(new Color(1f, 0.84f, 0.56f), new Color(1.65f, 1.08f, 0.42f), owned);
-            p.LitCool = Glow(new Color(0.70f, 0.88f, 1f), new Color(0.55f, 1.05f, 1.40f), owned);
-            p.LitShop = Glow(new Color(1f, 0.86f, 0.60f), new Color(1.55f, 1.12f, 0.55f), owned);
-            p.Neon = Glow(new Color(1f, 0.55f, 0.22f), new Color(2.40f, 1.00f, 0.26f), owned);
-            p.NeonCool = Glow(new Color(0.25f, 0.90f, 1f), new Color(0.30f, 1.20f, 1.40f), owned);
+            p.Brick = Lit(cBrick, 0.02f, 0.24f, owned, TownSurface.Brick, TilingForSurface(TownSurface.Brick));
+            p.Stone = Lit(cStone, 0.02f, 0.24f, owned, TownSurface.Stone, TilingForSurface(TownSurface.Stone));
+            p.Accent = Lit(cAccent, 0.04f, 0.24f, owned);
+            // ONE shop display glow: soft warm #F0C878, uniform on every shop / lobby pane, steady (no animation).
+            p.LitShop = Glow(Hex(0xF0C878), new Color(1.22f, 0.98f, 0.60f), owned);
             return p;
         }
 
-        // ------------------------------------------------------------------ primitives (primitives only, colliders opt-in)
+        // ------------------------------------------------------------------ high-poly part builders (TownMeshKit)
 
-        private static GameObject Part(Transform parent, string name, PrimitiveType type, Vector3 pos, Vector3 scale, Material mat, bool keepCollider = false, Quaternion? rot = null)
+        /// <summary>
+        /// BeveledBox bevel fraction for a world-space size: the chamfer in metres along the longest axis is
+        /// ~bevelM, quantised to 0.005 steps so only ~60 cached bevel meshes exist at most.
+        /// </summary>
+        private static float BevelFrac(Vector3 size, float bevelM)
         {
-            GameObject go = GameObject.CreatePrimitive(type);
-            go.name = name;
-            if (!keepCollider)
-            {
-                Collider col = go.GetComponent<Collider>();
-                if (col != null)
-                {
-                    if (Application.isPlaying) Object.Destroy(col);
-                    else Object.DestroyImmediate(col);
-                }
-            }
-            go.transform.SetParent(parent, false);
+            float maxDim = Mathf.Max(Mathf.Abs(size.x), Mathf.Max(Mathf.Abs(size.y), Mathf.Abs(size.z)));
+            float b = Mathf.Clamp(2f * bevelM / Mathf.Max(0.05f, maxDim), 0.01f, 0.32f);
+            return Mathf.Clamp(Mathf.Round(b * 200f) / 200f, 0.01f, 0.32f);
+        }
+
+        private static GameObject Place(GameObject go, Vector3 pos, Vector3 size, Quaternion? rot = null)
+        {
+            if (go == null) return null;
             go.transform.localPosition = pos;
-            go.transform.localScale = scale;
+            go.transform.localScale = size;
             if (rot.HasValue) go.transform.localRotation = rot.Value;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && mat != null) r.sharedMaterial = mat;
             return go;
         }
 
-        private static GameObject Box(Transform p, string name, Vector3 pos, Vector3 size, Material mat, bool collider = false, Quaternion? rot = null)
+        /// <summary>Beveled high-poly box part (TownMeshKit.BeveledBox): walls, plinths, cornices, trim, sign boards, roof units.</summary>
+        private static GameObject Bevel(Transform parent, string name, Vector3 pos, Vector3 size, Material mat, float bevelM = 0.07f, Quaternion? rot = null)
         {
-            return Part(p, name, PrimitiveType.Cube, pos, size, mat, collider, rot);
+            return Place(TownMeshKit.MeshObject(name, TownMeshKit.BeveledBox(BevelFrac(size, bevelM)), mat, parent), pos, size, rot);
         }
 
-        private static GameObject Cyl(Transform p, string name, Vector3 pos, Vector3 scale, Material mat, Quaternion? rot = null, bool collider = false)
+        /// <summary>
+        /// Solid wall body: beveled box + BoxCollider. The ONE AddComponent&lt;BoxCollider&gt; site in this kit; called
+        /// exactly 5 times (RowShop, Townhouse, Apartment, Tower podium, Warehouse body). The collider lives on the
+        /// scaled part (size 1, centre 0), so its world bounds are exactly the body box.
+        /// </summary>
+        private static GameObject SolidBody(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)
         {
-            return Part(p, name, PrimitiveType.Cylinder, pos, scale, mat, collider, rot);
+            GameObject go = Bevel(parent, name, pos, size, mat, 0.14f);
+            if (go == null) return null;
+            BoxCollider bc = go.AddComponent<BoxCollider>();
+            bc.size = Vector3.one;
+            bc.center = Vector3.zero;
+            return go;
         }
 
-        private static GameObject Sph(Transform p, string name, Vector3 pos, Vector3 scale, Material mat)
+        /// <summary>Curved canvas awning (TownMeshKit.CurvedAwning): positioned at its wall attachment (top edge y=0, z=0), hangs -Y / +Z.</summary>
+        private static GameObject Curved(Transform parent, string name, Vector3 pos, float width, float depth, float drop, Material mat, float thickness = 0.05f)
         {
-            return Part(p, name, PrimitiveType.Sphere, pos, scale, mat, false);
+            return Place(TownMeshKit.MeshObject(name, TownMeshKit.CurvedAwning(width, depth, drop, thickness), mat, parent), pos, Vector3.one);
+        }
+
+        /// <summary>Arched panel (TownMeshKit.ArchPanel): scale (width, height, thickness), bottom edge at pos.y - height/2.</summary>
+        private static GameObject Arch(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)
+        {
+            return Place(TownMeshKit.MeshObject(name, TownMeshKit.ArchPanel(12), mat, parent), pos, size);
+        }
+
+        /// <summary>Smooth cylinder (TownMeshKit.SmoothCylinder): size = (diameter X, height Y, diameter Z).</summary>
+        private static GameObject Cyl(Transform parent, string name, Vector3 pos, Vector3 size, Material mat, int sides = 16)
+        {
+            return Place(TownMeshKit.MeshObject(name, TownMeshKit.SmoothCylinder(sides), mat, parent), pos, size);
+        }
+
+        /// <summary>Tapered smooth cylinder (TownMeshKit.TaperedCylinder): base radius 0.5 at -Y, top 0.5*topScale at +Y.</summary>
+        private static GameObject Taper(Transform parent, string name, Vector3 pos, Vector3 size, Material mat, float topScale = 0.55f, int sides = 20)
+        {
+            return Place(TownMeshKit.MeshObject(name, TownMeshKit.TaperedCylinder(sides, topScale), mat, parent), pos, size);
+        }
+
+        /// <summary>Smooth sphere (TownMeshKit.SmoothSphere): size = diameters.</summary>
+        private static GameObject Ball(Transform parent, string name, Vector3 pos, Vector3 size, Material mat, int lon = 20, int lat = 12)
+        {
+            return Place(TownMeshKit.MeshObject(name, TownMeshKit.SmoothSphere(lon, lat), mat, parent), pos, size);
+        }
+
+        // ------------------------------------------------------------------ side / back wall dressing (all four faces)
+
+        /// <summary>
+        /// Thin perimeter trim band wrapped around all four walls at height y (0.02 proud of every wall face).
+        /// The front keeps its own deeper band; this carries the same line around the sides and the back.
+        /// </summary>
+        private static void WrapBand(Transform g, string name, float w, float d, float y, float h, Material mat)
+        {
+            Bevel(g, name, new Vector3(0f, y, 0f), new Vector3(w + 0.04f, h, d + 0.04f), mat);
+        }
+
+        /// <summary>
+        /// Framed dark-glass window on a +/-X side wall (sx = -1 left / +1 right; wall plane x = sx * halfW):
+        /// clear glass ww wide along Z x wh tall, centred at (z, y). Same build-up as the front windows - white
+        /// frame 0.07 proud of the wall, dark glass 0.04 proud of the frame - rotated to face the side.
+        /// </summary>
+        private static void SideWin(Transform g, string name, float sx, float halfW, float z, float y, float ww, float wh, Palette p)
+        {
+            Bevel(g, name + "Frame", new Vector3(sx * (halfW + 0.035f), y, z), new Vector3(0.07f, wh + 0.18f, ww + 0.18f), p.Trim);
+            Bevel(g, name + "Glass", new Vector3(sx * (halfW + 0.07f), y, z), new Vector3(0.08f, wh, ww), p.Glass);
+        }
+
+        /// <summary>Framed dark-glass window on the back wall (z = -halfD) centred at (x, y): same build-up as the front windows.</summary>
+        private static void BackWin(Transform g, string name, float halfD, float x, float y, float ww, float wh, Palette p)
+        {
+            Bevel(g, name + "Frame", new Vector3(x, y, -(halfD + 0.035f)), new Vector3(ww + 0.18f, wh + 0.18f, 0.07f), p.Trim);
+            Bevel(g, name + "Glass", new Vector3(x, y, -(halfD + 0.07f)), new Vector3(ww, wh, 0.08f), p.Glass);
+        }
+
+        /// <summary>Tower podium bay on a +/-X side wall: same dark frame + dark glass build-up as the front podium bays, no awning.</summary>
+        private static void SidePodiumBay(Transform g, string name, float sx, float halfW, float z, Palette p)
+        {
+            Bevel(g, name + "Frame", new Vector3(sx * (halfW + 0.03f), 2.0f, z), new Vector3(0.07f, 2.50f, 3.02f), p.Dark);
+            Bevel(g, name, new Vector3(sx * (halfW + 0.065f), 2.0f, z), new Vector3(0.08f, 2.30f, 2.80f), p.Glass);
+        }
+
+        /// <summary>Tower podium bay on the back wall (-Z): same dark frame + dark glass build-up as the front podium bays, no awning.</summary>
+        private static void BackPodiumBay(Transform g, string name, float halfD, float x, Palette p)
+        {
+            Bevel(g, name + "Frame", new Vector3(x, 2.0f, -(halfD + 0.03f)), new Vector3(3.02f, 2.50f, 0.07f), p.Dark);
+            Bevel(g, name, new Vector3(x, 2.0f, -(halfD + 0.065f)), new Vector3(2.80f, 2.30f, 0.08f), p.Glass);
         }
 
         // ------------------------------------------------------------------ RowShop (2-4 storeys)
@@ -444,24 +501,20 @@ namespace Underlord.Gameplay
             float upper = (top - 0.6f - gh) / (stories - 1);
             while (stories > 2 && upper < 2.7f) { stories--; upper = (top - 0.6f - gh) / (stories - 1); }
             if (upper < 2.4f) upper = 2.4f;
-            Material wall = Wall(p, c.variant + c.lot.rowIndex);
+            int tone = Mathf.Abs(c.variant + c.lot.rowIndex);
+            Material wall = Wall(p, tone);
+            Material roof = (tone & 1) == 0 ? p.Roof : p.RoofBrown;
 
-            // Solid body - the building's BoxCollider covers the full footprint.
-            Box(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall, true);
+            // ONE solid wall body - the building's BoxCollider covers the full footprint.
+            SolidBody(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall);
 
-            // Plinth + painted shopfront bulkhead + sill board under the display glass.
+            // Beveled plinth.
+            Bevel(g, "Plinth", new Vector3(0f, y0 + 0.18f, zf + 0.02f), new Vector3(w + 0.08f, 0.36f, 0.20f), p.Plinth);
+
+            // Storefront: one side holds the door, the rest is the big display window.
             float sillY = y0 + 1.06f;
             const float glassH = 1.98f;
             float glassY = sillY + glassH * 0.5f;
-            Box(g, "Plinth", new Vector3(0f, y0 + 0.16f, zf + 0.05f), new Vector3(w + 0.08f, 0.36f, 0.16f), p.Plinth);
-            Box(g, "Bulkhead", new Vector3(0f, y0 + 0.64f, zf + 0.05f), new Vector3(w - 0.94f, 0.68f, 0.12f), p.WallAlt);
-            Box(g, "ShopSill", new Vector3(0f, sillY - 0.04f, zf + 0.09f), new Vector3(w - 0.86f, 0.10f, 0.22f), p.Trim);
-
-            // Storefront piers (painted pilasters either side of the shopfront).
-            for (int s = -1; s <= 1; s += 2)
-                Box(g, "Pier" + (s < 0 ? "L" : "R"), new Vector3(s * (w * 0.5f - 0.22f), y0 + gh * 0.5f, zf + 0.09f), new Vector3(0.44f, gh - y0, 0.2f), p.WallAlt);
-
-            // Display zone: one side of the shopfront holds the recessed door, the rest is a 2-3 pane display window.
             float side = ((c.lot.rowIndex & 1) == 0) ? 1f : -1f;
             float doorX = side * (w * 0.5f - 1.20f);
             float dispL = side > 0f ? -(w * 0.5f - 0.50f) : (doorX + 0.90f);
@@ -471,59 +524,33 @@ namespace Underlord.Gameplay
             int panes = Mathf.Clamp(Mathf.RoundToInt(dispW / 2.3f), 2, 3);
             float paneW = dispW / panes;
 
-            // Big display windows: painted surround, glazed panes (mostly bright warm lit at dusk), dark mullions,
-            // transom bar and a horizontal rail; one pane stays dark glass so the shop reads as real glazing.
-            Box(g, "ShopFrame", new Vector3(dispCx, glassY, zf + 0.04f), new Vector3(dispW + 0.10f, glassH + 0.20f, 0.10f), p.Trim);
-            int darkPane = Mathf.Abs(c.variant + c.lot.rowIndex) % panes;
-            for (int k = 0; k < panes; k++)
-            {
-                float px = dispL + paneW * (k + 0.5f);
-                float roll = c.rng.Next();
-                Material gm = k == darkPane && roll < 0.72f ? p.Glass : (roll < 0.60f ? p.LitShop : (roll < 0.82f ? p.LitCool : p.Glass));
-                Box(g, "ShopPane_" + k, new Vector3(px, glassY, zf + 0.08f), new Vector3(paneW - 0.16f, glassH, 0.07f), gm);
-                if (k > 0)
-                    Box(g, "ShopMullion_" + k, new Vector3(dispL + paneW * k, glassY, zf + 0.105f), new Vector3(0.14f, glassH + 0.04f, 0.09f), p.Dark);
-            }
-            Box(g, "ShopTransom", new Vector3(dispCx, sillY + glassH + 0.07f, zf + 0.10f), new Vector3(dispW + 0.10f, 0.10f, 0.09f), p.Dark);
-            Box(g, "ShopRail", new Vector3(dispCx, sillY + glassH * 0.68f, zf + 0.115f), new Vector3(dispW, 0.06f, 0.05f), p.Dark);
+            // Big display window: white surround + ONE uniformly warm-lit display strip behind white mullions + sill board.
+            Bevel(g, "ShopFrame", new Vector3(dispCx, glassY, zf + 0.04f), new Vector3(dispW + 0.22f, glassH + 0.22f, 0.10f), p.Trim);
+            Bevel(g, "ShopDisplay", new Vector3(dispCx, glassY, zf + 0.085f), new Vector3(dispW, glassH, 0.06f), p.LitShop);
+            for (int k = 1; k < panes; k++)
+                Bevel(g, "ShopMullion_" + k, new Vector3(dispL + paneW * k, glassY, zf + 0.115f), new Vector3(0.12f, glassH + 0.02f, 0.08f), p.Trim);
+            Bevel(g, "ShopSill", new Vector3(dispCx, sillY - 0.05f, zf + 0.08f), new Vector3(dispW + 0.26f, 0.11f, 0.24f), p.Trim);
 
-            // Recessed door: painted surround, dark frame, panelled leaf with a lit pane, stone step.
-            Box(g, "DoorSurround", new Vector3(doorX, y0 + 1.42f, zf + 0.05f), new Vector3(1.50f, 2.78f, 0.14f), p.Trim);
-            Box(g, "DoorFrame", new Vector3(doorX, y0 + 1.36f, zf + 0.09f), new Vector3(1.34f, 2.56f, 0.10f), p.Dark);
-            Box(g, "Door", new Vector3(doorX, y0 + 1.22f, zf + 0.11f), new Vector3(1.12f, 2.30f, 0.08f), p.Wood);
-            Box(g, "DoorGlass", new Vector3(doorX, y0 + 1.72f, zf + 0.16f), new Vector3(0.74f, 1.04f, 0.05f), p.LitCool);
-            Box(g, "DoorStep", new Vector3(doorX, y0 + 0.07f, zf + 0.42f), new Vector3(1.56f, 0.18f, 0.62f), p.Plinth);
+            // Door (white surround, dark timber leaf, plain dark glass light) + stone step.
+            Bevel(g, "DoorFrame", new Vector3(doorX, y0 + 1.40f, zf + 0.04f), new Vector3(1.44f, 2.74f, 0.10f), p.Trim);
+            Bevel(g, "Door", new Vector3(doorX, y0 + 1.20f, zf + 0.10f), new Vector3(1.10f, 2.34f, 0.08f), p.Wood);
+            Bevel(g, "DoorGlass", new Vector3(doorX, y0 + 1.70f, zf + 0.145f), new Vector3(0.70f, 1.08f, 0.05f), p.Glass);
+            Bevel(g, "DoorStep", new Vector3(doorX, y0 + 0.09f, zf + 0.42f), new Vector3(1.60f, 0.18f, 0.62f), p.Plinth);
 
-            // Fascia: dark frame, contrasting painted board, accent sign board with border, lit sign panel + neon strip.
-            float signY = gh - 0.02f;
-            Box(g, "FasciaFrame", new Vector3(0f, signY, zf + 0.08f), new Vector3(w + 0.02f, 0.94f, 0.20f), p.Dark);
-            Box(g, "Fascia", new Vector3(0f, signY, zf + 0.12f), new Vector3(w - 0.12f, 0.76f, 0.22f), p.WallAlt);
-            float signW = Mathf.Min(w * 0.66f, 5.6f);
-            Box(g, "SignBoard", new Vector3(0f, signY, zf + 0.25f), new Vector3(signW, 0.58f, 0.08f), p.Accent);
-            Box(g, "SignBorderTop", new Vector3(0f, signY + 0.31f, zf + 0.27f), new Vector3(signW + 0.08f, 0.06f, 0.09f), p.Dark);
-            Box(g, "SignBorderBottom", new Vector3(0f, signY - 0.31f, zf + 0.27f), new Vector3(signW + 0.08f, 0.06f, 0.09f), p.Dark);
-            Box(g, "SignPanel", new Vector3(0f, signY + 0.04f, zf + 0.305f), new Vector3(signW * 0.56f, 0.27f, 0.03f), (c.variant & 1) == 0 ? p.LitShop : p.LitCool);
-            Box(g, "SignNeon", new Vector3(0f, signY - 0.21f, zf + 0.31f), new Vector3(signW * 0.84f, 0.055f, 0.04f), (c.variant & 1) == 0 ? p.Neon : p.NeonCool);
+            // ONE clean fascia sign board: beveled dark panel + cream letterhead bar.
+            float fasciaY = gh - 0.04f;
+            Bevel(g, "Fascia", new Vector3(0f, fasciaY, zf + 0.07f), new Vector3(w - 0.06f, 0.86f, 0.16f), p.Dark);
+            float signW = Mathf.Min(w * 0.62f, 5.4f);
+            Bevel(g, "SignBar", new Vector3(0f, fasciaY, zf + 0.17f), new Vector3(signW, 0.34f, 0.06f), p.Trim);
 
-            // Two-tone striped cloth awning across the shopfront: palette colour (green / red / blue) + cream stripes.
-            if (c.rng.Next() < 0.9f)
-            {
-                float aw = w - 0.92f;
-                Material awnMain = p.Awnings[((c.variant + c.lot.rowIndex) % 3 + 3) % 3];
-                int stripes = Mathf.Clamp(Mathf.RoundToInt(aw / 1.45f), 5, 8);
-                float sw = aw / stripes;
-                float ay = gh - 0.66f, az = zf + 0.62f;
-                for (int k = 0; k < stripes; k++)
-                {
-                    float ax = -aw * 0.5f + sw * (k + 0.5f);
-                    Box(g, "AwningTop_" + k, new Vector3(ax, ay, az), new Vector3(sw + 0.015f, 0.09f, 1.24f),
-                        (k & 1) == 0 ? awnMain : p.AwningCream, false, Quaternion.Euler(16f, 0f, 0f));
-                }
-                Box(g, "AwningValance", new Vector3(0f, ay - 0.30f, az + 0.60f), new Vector3(aw + 0.02f, 0.27f, 0.07f), awnMain);
-                Box(g, "AwningValanceTrim", new Vector3(0f, ay - 0.455f, az + 0.62f), new Vector3(aw + 0.02f, 0.06f, 0.09f), p.AwningCream);
-            }
+            // ONE curved canvas awning in the district accent + a beveled valance across its front lip.
+            float aw = w - 0.92f;
+            const float awnDepth = 1.30f, awnDrop = 0.72f;
+            float awnY = gh - 0.58f;
+            Curved(g, "Awning", new Vector3(0f, awnY, zf + 0.03f), aw, awnDepth, awnDrop, p.Accent);
+            Bevel(g, "AwningValance", new Vector3(0f, awnY - awnDrop - 0.09f, zf + 0.03f + awnDepth - 0.02f), new Vector3(aw, 0.22f, 0.06f), p.Accent);
 
-            // Upper storeys: framed window grid (warm lit panes mixed with dark glass) + sills + lintels.
+            // Upper storeys: uniform dark-glass grid with white frames + a white sill band per floor (no lit checkerboard).
             int cols = Mathf.Clamp(Mathf.FloorToInt((w - 1.1f) / 3.1f), 2, 3);
             float span = w - 1.1f;
             float step = span / cols;
@@ -532,54 +559,64 @@ namespace Underlord.Gameplay
             {
                 float baseY = gh + f * upper;
                 float sillY2 = baseY + 0.62f;
-                Box(g, "Sill_" + f, new Vector3(0f, sillY2, zf + 0.06f), new Vector3(w - 0.36f, 0.12f, 0.16f), p.Trim);
-                Box(g, "Lintel_" + f, new Vector3(0f, sillY2 + 0.06f + wh + 0.09f, zf + 0.07f), new Vector3(w - 0.36f, 0.14f, 0.18f), p.Trim);
+                Bevel(g, "SillBand_" + f, new Vector3(0f, sillY2, zf + 0.05f), new Vector3(w - 0.50f, 0.12f, 0.18f), p.Trim);
                 for (int k = 0; k < cols; k++)
                 {
                     float wx = -span * 0.5f + step * (k + 0.5f);
-                    float ww = step - 0.5f;
+                    float ww = Mathf.Min(step - 0.5f, 2.0f);
                     float wcy = sillY2 + 0.06f + wh * 0.5f;
-                    Material pane = PaneMat(c, 0.48f, 0.14f);
-                    // painted surround frame + meeting rail over the pane (reads as a framed sash)
-                    Box(g, "WinFrame_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.04f), new Vector3(ww + 0.18f, wh + 0.18f, 0.08f), p.Trim);
-                    Box(g, "Win_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.075f), new Vector3(ww, wh, 0.08f), pane);
-                    Box(g, "WinSash_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.105f), new Vector3(ww, 0.08f, 0.04f), p.Dark);
+                    Bevel(g, "WinFrame_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.035f), new Vector3(ww + 0.18f, wh + 0.18f, 0.07f), p.Trim);
+                    Bevel(g, "Win_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.07f), new Vector3(ww, wh, 0.08f), p.Glass);
                 }
             }
 
-            // Corner quoins.
-            for (int s = -1; s <= 1; s += 2)
-                Box(g, "Quoin" + (s < 0 ? "L" : "R"), new Vector3(s * (w * 0.5f - 0.16f), (top + gh) * 0.5f, zf + 0.04f), new Vector3(0.32f, top - gh, 0.10f), p.WallAlt);
+            // All four faces: the plinth band + upper-storey window grid wrap onto both +/-X sides and the back
+            // (-Z) so wall-to-wall rows never show a blank slab from the side or the lane behind. Upper rows line
+            // up with the front floor bands; ground windows sit at the front display sill height. Same white
+            // frames + plain dark glass, no doors / awnings / signs on the sides or back.
+            WrapBand(g, "PlinthWrap", w, d, y0 + 0.18f, 0.36f, p.Plinth);
+            float sideSpan = Mathf.Max(1.2f, d - 1.2f);          // 0.6 m edge margin at each corner
+            int sideCols = d >= 8.4f ? 2 : 1;
+            float sideStep = sideSpan / sideCols;
+            float wwS = Mathf.Min(sideStep - 0.5f, 2.0f);
+            float backSpan = Mathf.Max(1.2f, w - 1.2f);
+            int backCols = w >= 6.4f ? 2 : 1;
+            float backStep = backSpan / backCols;
+            float wwB = Mathf.Min(backStep - 0.5f, 2.0f);
+            for (int f = 0; f < stories - 1; f++)
+            {
+                float baseY = gh + f * upper;
+                float sillY2 = baseY + 0.62f;
+                float wcy = sillY2 + 0.06f + wh * 0.5f;
+                WrapBand(g, "SillWrap_" + f, w, d, sillY2, 0.12f, p.Trim);
+                for (int sd = -1; sd <= 1; sd += 2)
+                    for (int k = 0; k < sideCols; k++)
+                        SideWin(g, "SideWin_" + (sd < 0 ? "L" : "R") + "_" + f + "_" + k, sd, w * 0.5f, -sideSpan * 0.5f + sideStep * (k + 0.5f), wcy, wwS, wh, p);
+                for (int k = 0; k < backCols; k++)
+                    BackWin(g, "BackWin_" + f + "_" + k, d * 0.5f, -backSpan * 0.5f + backStep * (k + 0.5f), wcy, wwB, wh, p);
+            }
+            // Ground floor: one plain framed dark window per side (front display sill height) + 1-2 on the back.
+            float sideGW = Mathf.Min(sideSpan - 1.2f, 2.2f);
+            if (sideGW >= 0.8f)
+                for (int sd = -1; sd <= 1; sd += 2)
+                    SideWin(g, "SideGround_" + (sd < 0 ? "L" : "R"), sd, w * 0.5f, 0f, glassY, sideGW, glassH, p);
+            float wwGB = Mathf.Min(backStep - 0.5f, 1.8f);
+            for (int k = 0; k < backCols; k++)
+                BackWin(g, "BackGround_" + k, d * 0.5f, -backSpan * 0.5f + backStep * (k + 0.5f), glassY, wwGB, glassH, p);
 
-            // Cornice, roof cap, front parapet.
-            Box(g, "Cornice", new Vector3(0f, top - 0.2f, 0f), new Vector3(w + 0.4f, 0.34f, d + 0.4f), p.Trim);
-            Box(g, "RoofCap", new Vector3(0f, top + 0.05f, 0f), new Vector3(w - 0.14f, 0.10f, d - 0.14f), p.Roof);
-            Box(g, "Parapet", new Vector3(0f, top + 0.30f, zf - 0.13f), new Vector3(w + 0.04f, 0.56f, 0.24f), wall);
-            Box(g, "ParapetCap", new Vector3(0f, top + 0.60f, zf - 0.13f), new Vector3(w + 0.16f, 0.09f, 0.34f), p.Trim);
+            // Cornice, roof cap, front parapet + cap.
+            Bevel(g, "Cornice", new Vector3(0f, top - 0.16f, 0f), new Vector3(w + 0.36f, 0.30f, d + 0.36f), p.Trim, 0.10f);
+            Bevel(g, "RoofCap", new Vector3(0f, top + 0.04f, 0f), new Vector3(w - 0.12f, 0.10f, d - 0.12f), roof);
+            Bevel(g, "Parapet", new Vector3(0f, top + 0.26f, zf - 0.13f), new Vector3(w + 0.02f, 0.50f, 0.22f), wall);
+            Bevel(g, "ParapetCap", new Vector3(0f, top + 0.56f, zf - 0.13f), new Vector3(w + 0.14f, 0.10f, 0.34f), p.Trim);
 
-            // Rooftop clutter: 2 AC units + vent stack + roof hatch.
-            for (int a = 0; a < 2; a++)
+            // 1-2 beveled roof units. Nothing else.
+            int units = ((tone + c.lot.rowIndex) & 1) == 0 ? 2 : 1;
+            for (int a = 0; a < units; a++)
             {
                 float ax = (a == 0 ? -1f : 1f) * w * (0.18f + 0.06f * a);
-                float az = -d * 0.12f + a * d * 0.2f;
-                Box(g, "AC_" + a, new Vector3(ax, top + 0.50f, az), new Vector3(1.3f, 0.8f, 0.95f), p.MetalLight);
-            }
-            Cyl(g, "Vent", new Vector3(w * 0.32f, top + 0.55f, d * 0.14f), new Vector3(0.30f, 0.50f, 0.30f), p.Metal);
-            Cyl(g, "VentCap", new Vector3(w * 0.32f, top + 1.08f, d * 0.14f), new Vector3(0.46f, 0.05f, 0.46f), p.Dark);
-            Box(g, "RoofHatch", new Vector3(-w * 0.22f, top + 0.26f, d * 0.16f), new Vector3(0.9f, 0.34f, 0.9f), p.Metal);
-
-            // Neon blade sign projecting from the facade (only where the plan asks for neon).
-            if (c.lot.hasNeon)
-            {
-                float nx = (c.lot.rowIndex & 1) == 0 ? -(w * 0.5f - 0.55f) : (w * 0.5f - 0.55f);
-                float ny = gh + upper * 0.55f + 0.5f;
-                Box(g, "BladeArm", new Vector3(nx, ny + 0.75f, zf + 0.22f), new Vector3(0.10f, 0.10f, 0.5f), p.Dark);
-                Box(g, "NeonBlade", new Vector3(nx, ny, zf + 0.56f), new Vector3(0.18f, 1.9f, 0.72f), (c.variant & 1) == 0 ? p.Neon : p.NeonCool);
-                Box(g, "BladeRim", new Vector3(nx, ny + 1.02f, zf + 0.56f), new Vector3(0.26f, 0.12f, 0.82f), p.Dark);
-                // small square hanging trade sign on a bracket arm above the shopfront
-                Box(g, "HangArm", new Vector3(nx, gh - 0.28f, zf + 0.26f), new Vector3(0.08f, 0.08f, 0.46f), p.Dark);
-                Box(g, "HangSign", new Vector3(nx, gh - 0.58f, zf + 0.42f), new Vector3(0.56f, 0.56f, 0.07f), p.Accent);
-                Box(g, "HangSignRim", new Vector3(nx, gh - 0.58f, zf + 0.40f), new Vector3(0.68f, 0.68f, 0.05f), p.Dark);
+                float az = -d * 0.14f + a * d * 0.22f;
+                Bevel(g, "RoofUnit_" + a, new Vector3(ax, top + 0.44f, az), new Vector3(1.4f, 0.78f, 1.0f), p.MetalLight, 0.10f);
             }
         }
 
@@ -596,70 +633,53 @@ namespace Underlord.Gameplay
             float upper = (top - 0.65f - gh) / (stories - 1);
             if (upper < 2.6f) upper = 2.6f;
             if (upper > 3.5f) upper = 3.5f;
-            Material wall = Wall(p, c.variant * 2 + c.lot.rowIndex + 1);
+            int tone = Mathf.Abs(c.variant * 2 + c.lot.rowIndex + 1);
+            Material wall = Wall(p, tone);
+            Material roof = (tone & 1) == 0 ? p.RoofBrown : p.Roof;
 
-            Box(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall, true);
-            Box(g, "WaterTable", new Vector3(0f, y0 + 0.42f, zf + 0.05f), new Vector3(w + 0.06f, 0.84f, 0.14f), p.Plinth);
+            SolidBody(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall);
+            Bevel(g, "Plinth", new Vector3(0f, y0 + 0.42f, zf + 0.03f), new Vector3(w + 0.06f, 0.84f, 0.14f), p.Plinth);
+            Bevel(g, "StringCourse", new Vector3(0f, gh - 0.12f, zf + 0.03f), new Vector3(w + 0.04f, 0.16f, 0.12f), p.Trim);
 
-            // Painted belt course between the ground and first floor (brighter trim).
-            Box(g, "StringCourse", new Vector3(0f, gh - 0.12f, zf + 0.04f), new Vector3(w + 0.04f, 0.16f, 0.12f), p.Trim);
-
-            // Front stoop: landing + 2 steps + cheek walls.
+            // Stoop: two beveled steps (landing + one lower step).
             float doorX = -w * 0.5f + (w < 8.2f ? 1.35f : 1.55f);
-            Box(g, "StoopTop", new Vector3(doorX, (0.58f + y0) * 0.5f, zf + 0.56f), new Vector3(2.0f, 0.58f - y0, 1.0f), p.Plinth);
-            Box(g, "StoopStep1", new Vector3(doorX, (0.40f + y0) * 0.5f, zf + 1.28f), new Vector3(2.1f, 0.40f - y0, 0.44f), p.Plinth);
-            Box(g, "StoopStep2", new Vector3(doorX, (0.20f + y0) * 0.5f, zf + 1.72f), new Vector3(2.1f, 0.20f - y0, 0.44f), p.Plinth);
-            Box(g, "StoopCheekL", new Vector3(doorX - 1.02f, 0.36f, zf + 0.90f), new Vector3(0.20f, 0.78f, 1.75f), p.WallAlt);
-            Box(g, "StoopCheekR", new Vector3(doorX + 1.02f, 0.36f, zf + 0.90f), new Vector3(0.20f, 0.78f, 1.75f), p.WallAlt);
-            for (int s = -1; s <= 1; s += 2)
-                Box(g, "StoopNewel" + (s < 0 ? "L" : "R"), new Vector3(doorX + s * 1.02f, 0.86f, zf + 1.70f), new Vector3(0.30f, 0.26f, 0.30f), p.Trim);
+            Bevel(g, "StoopTop", new Vector3(doorX, (0.58f + y0) * 0.5f, zf + 0.56f), new Vector3(2.0f, 0.58f - y0, 1.0f), p.Plinth);
+            Bevel(g, "StoopStep", new Vector3(doorX, (0.24f + y0) * 0.5f, zf + 1.32f), new Vector3(2.1f, 0.24f - y0, 0.56f), p.Plinth);
 
-            // Door surround + fanlight + porch lamp.
-            Box(g, "DoorFrame", new Vector3(doorX, 0.58f + 1.22f, zf + 0.10f), new Vector3(1.36f, 2.44f, 0.16f), p.Trim);
-            Box(g, "Door", new Vector3(doorX, 0.58f + 1.12f, zf + 0.16f), new Vector3(1.04f, 2.2f, 0.08f), p.Wood);
-            Box(g, "DoorFanlight", new Vector3(doorX, 0.58f + 2.30f, zf + 0.17f), new Vector3(0.90f, 0.20f, 0.05f), p.LitWarm);
-            Box(g, "PorchLamp", new Vector3(doorX + 0.86f, 0.58f + 2.26f, zf + 0.14f), new Vector3(0.16f, 0.26f, 0.12f), p.LitWarm);
-            Box(g, "DoorTransom", new Vector3(doorX, 0.58f + 2.44f, zf + 0.15f), new Vector3(1.22f, 0.10f, 0.08f), p.Trim);
-            Box(g, "HouseNumber", new Vector3(doorX + 0.90f, 0.58f + 1.70f, zf + 0.10f), new Vector3(0.26f, 0.20f, 0.05f), p.Accent);
+            // Arched doorway (ArchPanel): white arch surround + arched timber door + arched fanlight, grounded on the stoop.
+            Arch(g, "DoorArch", new Vector3(doorX, 0.58f + 1.43f, zf + 0.035f), new Vector3(1.62f, 2.86f, 0.12f), p.Trim);
+            Arch(g, "Door", new Vector3(doorX, 0.58f + 1.25f, zf + 0.085f), new Vector3(1.22f, 2.50f, 0.10f), p.Wood);
+            Arch(g, "DoorFanlight", new Vector3(doorX, 0.58f + 2.02f, zf + 0.125f), new Vector3(0.78f, 0.78f, 0.06f), p.Glass);
 
-            // Right of the door: optional 2-storey bay window with a window box, else ground-floor sash windows + planters.
+            // Right of the door: optional simple beveled bay window, else plain ground-floor windows with a white sill.
             float bayLeft = doorX + 0.95f;
             float bayRight = w * 0.5f - 0.50f;
             float bayAvail = bayRight - bayLeft;
-            float bw = Mathf.Min(bayAvail - 1.4f, 3.6f);
+            float bw = Mathf.Min(bayAvail - 1.4f, 3.4f);
             bool bay = bayAvail >= 3.3f && bw >= 1.7f && c.rng.Next() < 0.55f;
             float bx = (bayLeft + bayRight) * 0.5f;
             if (bay)
             {
-                Box(g, "BayBase", new Vector3(bx, 0.30f, zf + 0.34f), new Vector3(bw + 0.16f, 0.64f, 0.72f), p.Plinth);
-                float bh0 = gh - 0.95f;
-                Box(g, "BayBody_0", new Vector3(bx, 0.62f + bh0 * 0.5f, zf + 0.30f), new Vector3(bw, bh0, 0.60f), p.WallAlt);
-                Box(g, "BayGlass_0", new Vector3(bx, 0.62f + bh0 * 0.52f, zf + 0.62f), new Vector3(bw - 0.44f, bh0 - 0.50f, 0.07f), PaneMat(c, 0.52f, 0.12f));
-                float bh1 = Mathf.Max(1.2f, upper - 1.05f);
-                Box(g, "BayBody_1", new Vector3(bx, gh + 0.55f + bh1 * 0.5f, zf + 0.30f), new Vector3(bw, bh1, 0.60f), p.WallAlt);
-                Box(g, "BayGlass_1", new Vector3(bx, gh + 0.55f + bh1 * 0.52f, zf + 0.62f), new Vector3(bw - 0.44f, bh1 - 0.50f, 0.07f), PaneMat(c, 0.52f, 0.12f));
-                Box(g, "BayCap", new Vector3(bx, gh + 0.55f + bh1 + 0.10f, zf + 0.34f), new Vector3(bw + 0.22f, 0.18f, 0.80f), p.Trim);
-                // window box with greenery on the bay base
-                Box(g, "BayPlanter", new Vector3(bx, 0.74f, zf + 0.78f), new Vector3(bw - 0.10f, 0.22f, 0.24f), p.Plinth);
-                Box(g, "BayPlanterGreen", new Vector3(bx, 0.89f, zf + 0.78f), new Vector3(bw - 0.24f, 0.12f, 0.18f), p.Awning);
+                float bh = gh - 0.95f;
+                Bevel(g, "BayBase", new Vector3(bx, 0.32f, zf + 0.30f), new Vector3(bw + 0.14f, 0.70f, 0.72f), p.Plinth);
+                Bevel(g, "BayBody", new Vector3(bx, 0.66f + bh * 0.5f, zf + 0.27f), new Vector3(bw, bh, 0.58f), wall);
+                Bevel(g, "BayGlass", new Vector3(bx, 0.66f + bh * 0.52f, zf + 0.585f), new Vector3(bw - 0.46f, bh - 0.52f, 0.07f), p.Glass);
+                Bevel(g, "BayCap", new Vector3(bx, 0.66f + bh + 0.08f, zf + 0.30f), new Vector3(bw + 0.22f, 0.16f, 0.80f), p.Trim);
             }
             else if (bayAvail > 1.5f)
             {
                 int n = bayAvail >= 4.4f ? 2 : 1;
                 float stepx = bayAvail / n;
+                Bevel(g, "GroundSill", new Vector3((bayLeft + bayRight) * 0.5f, 0.64f, zf + 0.045f), new Vector3(bayAvail - 0.16f, 0.12f, 0.16f), p.Trim);
                 for (int k = 0; k < n; k++)
                 {
                     float wx = bayLeft + stepx * (k + 0.5f);
-                    Box(g, "GroundSill_" + k, new Vector3(wx, 0.58f, zf + 0.06f), new Vector3(1.24f, 0.12f, 0.18f), p.Trim);
-                    Box(g, "GroundFrame_" + k, new Vector3(wx, 0.64f + 0.92f, zf + 0.035f), new Vector3(1.22f, 2.02f, 0.07f), p.Trim);
-                    Box(g, "GroundWin_" + k, new Vector3(wx, 0.64f + 0.92f, zf + 0.07f), new Vector3(1.04f, 1.84f, 0.08f), PaneMat(c, 0.52f, 0.12f));
-                    Box(g, "Planter_" + k, new Vector3(wx, 0.74f, zf + 0.22f), new Vector3(1.12f, 0.22f, 0.26f), p.Plinth);
-                    Box(g, "PlanterGreen_" + k, new Vector3(wx, 0.89f, zf + 0.22f), new Vector3(1.00f, 0.12f, 0.20f), p.Awning);
+                    Bevel(g, "GroundFrame_" + k, new Vector3(wx, 1.65f, zf + 0.03f), new Vector3(1.22f, 2.06f, 0.07f), p.Trim);
+                    Bevel(g, "GroundWin_" + k, new Vector3(wx, 1.65f, zf + 0.065f), new Vector3(1.04f, 1.88f, 0.08f), p.Glass);
                 }
             }
 
-            // Upper storeys: tall sash windows with sill + lintel + optional painted shutters on the first floor.
-            bool shutters = c.rng.Next() < 0.62f;
+            // Upper storeys: uniform dark-glass grid with white frames + a white sill band per floor.
             int cols = Mathf.Clamp(Mathf.FloorToInt((w - 1.0f) / 2.25f), 2, 3);
             float spanU = w - 1.2f;
             float stepU = spanU / cols;
@@ -667,76 +687,80 @@ namespace Underlord.Gameplay
             for (int f = 0; f < stories - 1; f++)
             {
                 float baseY = gh + f * upper;
+                Bevel(g, "SillBand_" + f, new Vector3(0f, baseY + 0.72f, zf + 0.05f), new Vector3(w - 0.70f, 0.12f, 0.18f), p.Trim);
                 for (int k = 0; k < cols; k++)
                 {
                     float wx = -spanU * 0.5f + stepU * (k + 0.5f);
-                    if (f == 0 && bay && Mathf.Abs(wx - bx) < bw * 0.5f + 0.55f) continue;
                     float wwU = Mathf.Min(stepU - 0.66f, 1.08f);
-                    Box(g, "Sill_" + f + "_" + k, new Vector3(wx, baseY + 0.72f, zf + 0.06f), new Vector3(stepU - 0.62f, 0.12f, 0.18f), p.Trim);
-                    Box(g, "WinFrame_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.04f), new Vector3(wwU + 0.16f, whU + 0.16f, 0.07f), p.Trim);
-                    Box(g, "Win_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.07f), new Vector3(wwU, whU, 0.08f), PaneMat(c, 0.46f, 0.14f));
-                    if (f == 0)
-                        Box(g, "WinSash_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.10f), new Vector3(wwU, 0.08f, 0.04f), p.Dark);
-                    Box(g, "Lintel_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU + 0.12f, zf + 0.06f), new Vector3(Mathf.Min(stepU - 0.54f, 1.24f), 0.12f, 0.16f), p.Trim);
-                    if (f == 0 && shutters && (!bay || Mathf.Abs(wx - bx) > bw * 0.5f + 1.08f))
-                    {
-                        float shx = wwU * 0.5f + 0.29f;
-                        Box(g, "ShutterL_" + k, new Vector3(wx - shx, baseY + 0.78f + whU * 0.5f, zf + 0.045f), new Vector3(0.28f, whU + 0.06f, 0.06f), p.Awning);
-                        Box(g, "ShutterR_" + k, new Vector3(wx + shx, baseY + 0.78f + whU * 0.5f, zf + 0.045f), new Vector3(0.28f, whU + 0.06f, 0.06f), p.Awning);
-                    }
+                    Bevel(g, "WinFrame_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.035f), new Vector3(wwU + 0.18f, whU + 0.18f, 0.07f), p.Trim);
+                    Bevel(g, "Win_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.07f), new Vector3(wwU, whU, 0.08f), p.Glass);
                 }
             }
 
-            Box(g, "Cornice", new Vector3(0f, top - 0.14f, 0f), new Vector3(w + 0.42f, 0.32f, d + 0.42f), p.Trim);
+            // All four faces: plinth + string course wrap around both +/-X sides and the back (-Z); the upper grid
+            // and ground windows repeat there with the same white frames + plain dark glass (no arch / stoop / bay).
+            WrapBand(g, "PlinthWrap", w, d, y0 + 0.42f, 0.84f, p.Plinth);
+            WrapBand(g, "StringWrap", w, d, gh - 0.12f, 0.16f, p.Trim);
+            float sideSpan = Mathf.Max(1.2f, d - 1.2f);          // 0.6 m edge margin at each corner
+            int sideCols = d >= 8.4f ? 2 : 1;
+            float sideStep = sideSpan / sideCols;
+            float backSpan = Mathf.Max(1.2f, w - 1.2f);
+            int backCols = w >= 8.6f ? 2 : 1;
+            float backStep = backSpan / backCols;
+            for (int f = 0; f < stories - 1; f++)
+                WrapBand(g, "SillWrap_" + f, w, d, gh + f * upper + 0.72f, 0.12f, p.Trim);
+            for (int sd = -1; sd <= 1; sd += 2)
+            {
+                string tag = sd < 0 ? "L" : "R";
+                float wwU = Mathf.Min(sideStep - 0.66f, 1.08f);
+                float wwSg = Mathf.Min(sideStep - 0.66f, 1.04f);
+                for (int k = 0; k < sideCols; k++)
+                {
+                    float sz = -sideSpan * 0.5f + sideStep * (k + 0.5f);
+                    SideWin(g, "SideGround_" + tag + "_" + k, sd, w * 0.5f, sz, 1.65f, wwSg, 1.88f, p);
+                    for (int f = 0; f < stories - 1; f++)
+                        SideWin(g, "SideWin_" + tag + "_" + f + "_" + k, sd, w * 0.5f, sz, gh + f * upper + 0.78f + whU * 0.5f, wwU, whU, p);
+                }
+            }
+            float wwUb = Mathf.Min(backStep - 0.66f, 1.08f), wwGb = Mathf.Min(backStep - 0.66f, 1.04f);
+            for (int k = 0; k < backCols; k++)
+            {
+                float bwx = -backSpan * 0.5f + backStep * (k + 0.5f);
+                BackWin(g, "BackGround_" + k, d * 0.5f, bwx, 1.65f, wwGb, 1.88f, p);
+                for (int f = 0; f < stories - 1; f++)
+                    BackWin(g, "BackWin_" + f + "_" + k, d * 0.5f, bwx, gh + f * upper + 0.78f + whU * 0.5f, wwUb, whU, p);
+            }
 
-            // Roof: pitched (side-gabled, ridge parallel to the street) or flat with parapet.
+            Bevel(g, "Cornice", new Vector3(0f, top - 0.15f, 0f), new Vector3(w + 0.38f, 0.30f, d + 0.38f), p.Trim, 0.10f);
+
+            // Roof: simple pitched (side-gabled) or flat with parapet, deterministic per lot.
             bool pitched = c.rng.Next() < 0.6f;
             float ridgeY = top;
             if (pitched)
             {
                 const float ang = 27f;
-                float half = (d + 0.6f) * 0.5f;
+                float half = (d + 0.5f) * 0.5f;
                 float rad = ang * Mathf.Deg2Rad;
                 float rise = half * Mathf.Tan(rad);
                 float slopeLen = half / Mathf.Cos(rad);
                 ridgeY = top + rise;
-                Box(g, "RoofFront", new Vector3(0f, top + rise * 0.5f, half * 0.5f + 0.02f), new Vector3(w + 0.5f, 0.16f, slopeLen + 0.1f), p.Roof, false, Quaternion.Euler(ang, 0f, 0f));
-                Box(g, "RoofBack", new Vector3(0f, top + rise * 0.5f, -half * 0.5f - 0.02f), new Vector3(w + 0.5f, 0.16f, slopeLen + 0.1f), p.Roof, false, Quaternion.Euler(-ang, 0f, 0f));
-                Box(g, "RoofRidge", new Vector3(0f, ridgeY + 0.03f, 0f), new Vector3(w + 0.56f, 0.16f, 0.36f), p.Roof);
-                // Stepped gable-end fill so the roof reads closed from the side streets.
+                Bevel(g, "RoofFront", new Vector3(0f, top + rise * 0.5f, half * 0.5f), new Vector3(w + 0.44f, 0.16f, slopeLen + 0.12f), roof, 0.06f, Quaternion.Euler(ang, 0f, 0f));
+                Bevel(g, "RoofBack", new Vector3(0f, top + rise * 0.5f, -half * 0.5f), new Vector3(w + 0.44f, 0.16f, slopeLen + 0.12f), roof, 0.06f, Quaternion.Euler(-ang, 0f, 0f));
+                Bevel(g, "RoofRidge", new Vector3(0f, ridgeY + 0.04f, 0f), new Vector3(w + 0.52f, 0.16f, 0.36f), roof);
                 for (int s = -1; s <= 1; s += 2)
-                {
-                    float gx = s * (w * 0.5f - 0.06f);
-                    Box(g, "GableA" + s, new Vector3(gx, top + rise * 0.21f, 0f), new Vector3(0.14f, rise * 0.42f, d * 0.5f), wall);
-                    Box(g, "GableB" + s, new Vector3(gx, top + rise * 0.545f, 0f), new Vector3(0.14f, rise * 0.25f, d * 0.24f), wall);
-                }
+                    Bevel(g, "GableFill" + (s < 0 ? "L" : "R"), new Vector3(s * (w * 0.5f - 0.08f), top + rise * 0.20f, 0f), new Vector3(0.16f, rise * 0.40f, d * 0.54f), wall);
             }
             else
             {
-                Box(g, "RoofCap", new Vector3(0f, top + 0.05f, 0f), new Vector3(w - 0.12f, 0.10f, d - 0.12f), p.Roof);
-                Box(g, "ParapetFront", new Vector3(0f, top + 0.28f, zf - 0.12f), new Vector3(w + 0.06f, 0.52f, 0.22f), p.WallAlt);
-                Box(g, "ParapetCap", new Vector3(0f, top + 0.56f, zf - 0.12f), new Vector3(w + 0.20f, 0.09f, 0.34f), p.Trim);
-                Box(g, "ParapetBack", new Vector3(0f, top + 0.28f, -zf + 0.12f), new Vector3(w + 0.06f, 0.52f, 0.22f), p.WallAlt);
+                Bevel(g, "RoofCap", new Vector3(0f, top + 0.04f, 0f), new Vector3(w - 0.12f, 0.10f, d - 0.12f), roof);
+                Bevel(g, "ParapetFront", new Vector3(0f, top + 0.26f, zf - 0.12f), new Vector3(w + 0.04f, 0.50f, 0.22f), p.WallAlt);
+                Bevel(g, "ParapetCap", new Vector3(0f, top + 0.56f, zf - 0.12f), new Vector3(w + 0.18f, 0.10f, 0.34f), p.Trim);
             }
 
-            // Chimney.
-            float chBase = pitched ? ridgeY - 1.2f : top;
-            Box(g, "Chimney", new Vector3(w * 0.26f, chBase + 0.9f, -d * 0.14f), new Vector3(0.56f, 2.2f, 0.56f), p.Plinth);
-            Box(g, "ChimneyCap", new Vector3(w * 0.26f, chBase + 2.05f, -d * 0.14f), new Vector3(0.68f, 0.14f, 0.68f), p.Trim);
-            if (pitched && w >= 7.6f)
-            {
-                // second stack at the other end of the ridge (wide townhouses only)
-                Box(g, "ChimneyB", new Vector3(-w * 0.26f, chBase + 0.72f, d * 0.10f), new Vector3(0.50f, 1.9f, 0.50f), p.Plinth);
-                Box(g, "ChimneyCapB", new Vector3(-w * 0.26f, chBase + 1.72f, d * 0.10f), new Vector3(0.62f, 0.12f, 0.62f), p.Trim);
-            }
-
-            // Porch canopy on most townhouses.
-            if (c.rng.Next() < 0.65f)
-            {
-                Box(g, "PorchCanopy", new Vector3(doorX, 0.58f + 2.72f, zf + 0.52f), new Vector3(2.0f, 0.10f, 1.1f), p.Roof, false, Quaternion.Euler(12f, 0f, 0f));
-                Box(g, "PorchBracketL", new Vector3(doorX - 0.9f, 0.58f + 2.48f, zf + 0.16f), new Vector3(0.08f, 0.34f, 0.08f), p.Trim);
-                Box(g, "PorchBracketR", new Vector3(doorX + 0.9f, 0.58f + 2.48f, zf + 0.16f), new Vector3(0.08f, 0.34f, 0.08f), p.Trim);
-            }
+            // Tapered smooth chimney + beveled cap.
+            float chBase = pitched ? ridgeY - 1.1f : top;
+            Taper(g, "Chimney", new Vector3(w * 0.26f, chBase + 1.05f, -d * 0.14f), new Vector3(0.64f, 2.1f, 0.64f), p.Brick, 0.78f, 16);
+            Bevel(g, "ChimneyCap", new Vector3(w * 0.26f, chBase + 2.14f, -d * 0.14f), new Vector3(0.78f, 0.10f, 0.78f), p.Trim);
         }
 
         // ------------------------------------------------------------------ Apartment (4-8 storeys)
@@ -752,96 +776,108 @@ namespace Underlord.Gameplay
             float upper = (top - 0.7f - gh) / (stories - 1);
             while (stories > 4 && upper < 2.9f) { stories--; upper = (top - 0.7f - gh) / (stories - 1); }
             if (upper < 2.7f) upper = 2.7f;
-            Material wall = Wall(p, c.variant + c.lot.rowIndex * 2 + 2);
+            int tone = Mathf.Abs(c.variant + c.lot.rowIndex * 2 + 2);
+            Material wall = Wall(p, tone);
+            Material roof = (tone & 1) == 0 ? p.Roof : p.RoofBrown;
 
-            Box(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall, true);
-            Box(g, "Plinth", new Vector3(0f, y0 + 0.45f, zf + 0.05f), new Vector3(w + 0.10f, 0.90f, 0.16f), p.Plinth);
-            Box(g, "PlinthCap", new Vector3(0f, y0 + 0.95f, zf + 0.08f), new Vector3(w + 0.18f, 0.10f, 0.24f), p.Trim);
-            Box(g, "BaseCourse", new Vector3(0f, gh - 0.05f, 0f), new Vector3(w + 0.22f, 0.26f, d + 0.22f), p.Trim);
+            SolidBody(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall);
+            Bevel(g, "Plinth", new Vector3(0f, y0 + 0.45f, zf + 0.03f), new Vector3(w + 0.08f, 0.90f, 0.14f), p.Plinth);
+            Bevel(g, "PlinthCap", new Vector3(0f, y0 + 0.95f, zf + 0.05f), new Vector3(w + 0.16f, 0.10f, 0.24f), p.Trim);
 
-            // Entrance: centred canopy + posts + glazed door + step.
-            Box(g, "Canopy", new Vector3(0f, gh - 0.62f, zf + 0.85f), new Vector3(3.5f, 0.18f, 1.8f), p.Trim);
-            Box(g, "CanopyEdge", new Vector3(0f, gh - 0.76f, zf + 1.72f), new Vector3(3.5f, 0.24f, 0.10f), p.Accent);
-            for (int s = -1; s <= 1; s += 2)
-                Cyl(g, "CanopyPost" + s, new Vector3(s * 1.55f, (y0 + gh - 0.72f) * 0.5f, zf + 1.56f), new Vector3(0.14f, (gh - 0.72f - y0) * 0.5f, 0.14f), p.Dark);
-            Box(g, "DoorFrame", new Vector3(0f, y0 + 1.32f, zf + 0.08f), new Vector3(2.0f, 2.56f, 0.16f), p.Trim);
-            Box(g, "DoorGlass", new Vector3(0f, y0 + 1.26f, zf + 0.15f), new Vector3(1.56f, 2.3f, 0.06f), p.LitShop);
-            Box(g, "DoorMullion", new Vector3(0f, y0 + 1.26f, zf + 0.19f), new Vector3(0.10f, 2.3f, 0.05f), p.Dark);
-            Box(g, "EntryStep", new Vector3(0f, y0 + 0.10f, zf + 0.50f), new Vector3(2.8f, 0.24f, 0.9f), p.Plinth);
-            // address lintel band over the entrance (under the canopy) with a dark numeral plate
-            Box(g, "AddressLintel", new Vector3(0f, y0 + 2.74f, zf + 0.10f), new Vector3(2.3f, 0.26f, 0.14f), p.Accent);
-            Box(g, "AddressPlate", new Vector3(0f, y0 + 2.74f, zf + 0.19f), new Vector3(1.1f, 0.16f, 0.04f), p.Dark);
+            // Entrance: white surround + soft warm lobby glass strip + dark mullion + canopy with one accent edge + step.
+            Bevel(g, "DoorFrame", new Vector3(0f, y0 + 1.36f, zf + 0.035f), new Vector3(2.10f, 2.70f, 0.08f), p.Trim);
+            Bevel(g, "LobbyGlass", new Vector3(0f, y0 + 1.32f, zf + 0.07f), new Vector3(1.64f, 2.34f, 0.07f), p.LitShop);
+            Bevel(g, "DoorMullion", new Vector3(0f, y0 + 1.32f, zf + 0.105f), new Vector3(0.10f, 2.34f, 0.05f), p.Dark);
+            Bevel(g, "EntryStep", new Vector3(0f, y0 + 0.10f, zf + 0.48f), new Vector3(2.8f, 0.24f, 0.9f), p.Plinth);
+            Bevel(g, "EntryCanopy", new Vector3(0f, gh - 0.74f, zf + 0.70f), new Vector3(3.3f, 0.18f, 1.5f), p.Trim);
+            Bevel(g, "CanopyEdge", new Vector3(0f, gh - 0.82f, zf + 1.44f), new Vector3(3.3f, 0.20f, 0.08f), p.Accent);
 
-            // Ground-floor lobby windows flanking the entrance (bright lobby glass).
-            float sideW = w * 0.5f - 1.35f;
-            int gcols = 1;
-            if (sideW > 1.6f)
+            // Ground-floor windows flanking the entrance (plain dark glass + white frames).
+            float sideW = w * 0.5f - 1.45f;
+            float gww = Mathf.Min(sideW - 0.30f, 1.45f);
+            if (gww >= 0.6f)
             {
                 for (int s = -1; s <= 1; s += 2)
                 {
-                    for (int k = 0; k < gcols; k++)
-                    {
-                        float wx = s * (1.35f + sideW * (k + 0.5f) / gcols);
-                        float ww = Mathf.Min(sideW / gcols - 0.75f, 1.45f);
-                        if (ww < 0.5f) continue;
-                        Box(g, "GroundSill_" + s + "_" + k, new Vector3(wx, y0 + 0.95f, zf + 0.06f), new Vector3(ww + 0.24f, 0.12f, 0.16f), p.Trim);
-                        Box(g, "GroundFrame_" + s + "_" + k, new Vector3(wx, y0 + 1.05f + 0.72f, zf + 0.035f), new Vector3(ww + 0.16f, 1.60f, 0.07f), p.Trim);
-                        Box(g, "GroundWin_" + s + "_" + k, new Vector3(wx, y0 + 1.05f + 0.72f, zf + 0.07f), new Vector3(ww, 1.44f, 0.08f), PaneMat(c, 0.52f, 0.14f));
-                    }
+                    float wx = s * (1.45f + sideW * 0.5f);
+                    Bevel(g, "GroundFrame_" + s, new Vector3(wx, y0 + 1.75f, zf + 0.03f), new Vector3(gww + 0.18f, 1.56f, 0.07f), p.Trim);
+                    Bevel(g, "GroundWin_" + s, new Vector3(wx, y0 + 1.75f, zf + 0.065f), new Vector3(gww, 1.40f, 0.08f), p.Glass);
                 }
             }
 
-            // Upper storeys: framed window grid every floor (sill band + trim frames + lit/dark panes).
-            const int cols = 3;
+            // Upper storeys: uniform dark-glass window grid (white frames + sill band per floor).
+            int cols = w >= 12.5f ? 3 : 2;
             float span = w - 1.3f;
             float step = span / cols;
             float wh = Mathf.Max(1.05f, Mathf.Min(1.65f, upper - 1.35f));
             for (int f = 0; f < stories - 1; f++)
             {
                 float baseY = gh + f * upper;
-                Box(g, "SillBand_" + f, new Vector3(0f, baseY + 0.86f, zf + 0.06f), new Vector3(w - 0.5f, 0.13f, 0.18f), p.Trim);
+                Bevel(g, "SillBand_" + f, new Vector3(0f, baseY + 0.86f, zf + 0.05f), new Vector3(w - 0.60f, 0.13f, 0.18f), p.Trim);
                 for (int k = 0; k < cols; k++)
                 {
                     float wx = -span * 0.5f + step * (k + 0.5f);
                     float wwA = Mathf.Min(step - 0.62f, 1.95f);
-                    // painted trim surround behind each pane: the window grid reads as framed openings, not flat decals
-                    Box(g, "WinFrame_" + f + "_" + k, new Vector3(wx, baseY + 0.93f + wh * 0.5f, zf + 0.035f), new Vector3(wwA + 0.18f, wh + 0.18f, 0.07f), p.Trim);
-                    Box(g, "Win_" + f + "_" + k, new Vector3(wx, baseY + 0.93f + wh * 0.5f, zf + 0.07f), new Vector3(wwA, wh, 0.08f), PaneMat(c, 0.46f, 0.13f));
+                    float wy = baseY + 0.93f + wh * 0.5f;
+                    Bevel(g, "WinFrame_" + f + "_" + k, new Vector3(wx, wy, zf + 0.035f), new Vector3(wwA + 0.18f, wh + 0.18f, 0.07f), p.Trim);
+                    Bevel(g, "Win_" + f + "_" + k, new Vector3(wx, wy, zf + 0.07f), new Vector3(wwA, wh, 0.08f), p.Glass);
                 }
             }
 
-            // Corner pilasters + one mid belt course at a storey line.
-            for (int s = -1; s <= 1; s += 2)
-                Box(g, "Pilaster" + s, new Vector3(s * (w * 0.5f - 0.20f), (top + gh) * 0.5f, zf + 0.05f), new Vector3(0.42f, top - gh, 0.14f), p.WallAlt);
+            // All four faces: the plinth band and one white sill band per upper floor wrap around both +/-X sides
+            // and the back (-Z) (1 mesh per floor instead of side / back strips); the upper window grid repeats
+            // there with the same frames + plain dark glass - 2 columns per side, 2-3 on the back, same rows as the
+            // front. Ground level: one small framed dark window near the front corner of each side + two on the back.
+            WrapBand(g, "PlinthWrap", w, d, y0 + 0.45f, 0.90f, p.Plinth);
+            float sideSpan = Mathf.Max(1.2f, d - 1.2f);          // 0.6 m edge margin at each corner
+            float sideStep = sideSpan / 2f;
+            float wwS = Mathf.Min(sideStep - 0.62f, 1.95f);
+            float backSpan = Mathf.Max(1.2f, w - 1.3f);
+            float backStep = backSpan / cols;
+            float wwB = Mathf.Min(backStep - 0.62f, 1.95f);
+            for (int f = 0; f < stories - 1; f++)
+            {
+                float baseY = gh + f * upper;
+                float wy = baseY + 0.93f + wh * 0.5f;
+                WrapBand(g, "SillWrap_" + f, w, d, baseY + 0.86f, 0.13f, p.Trim);
+                for (int sd = -1; sd <= 1; sd += 2)
+                    for (int k = 0; k < 2; k++)
+                        SideWin(g, "SideWin_" + (sd < 0 ? "L" : "R") + "_" + f + "_" + k, sd, w * 0.5f, -sideSpan * 0.5f + sideStep * (k + 0.5f), wy, wwS, wh, p);
+                for (int k = 0; k < cols; k++)
+                    BackWin(g, "BackWin_" + f + "_" + k, d * 0.5f, -backSpan * 0.5f + backStep * (k + 0.5f), wy, wwB, wh, p);
+            }
+            const float sideSmallW = 1.10f, sideSmallH = 1.46f;
+            for (int sd = -1; sd <= 1; sd += 2)
+                SideWin(g, "SideGround_" + (sd < 0 ? "L" : "R"), sd, w * 0.5f, zf - 1.75f, y0 + 1.75f, sideSmallW, sideSmallH, p);
+            float backGX = Mathf.Min(w * 0.22f, 3.2f);
+            for (int k = -1; k <= 1; k += 2)
+                BackWin(g, "BackGround_" + k, d * 0.5f, k * backGX, y0 + 1.75f, sideSmallW, sideSmallH, p);
+
+            // One mid belt course at a storey line.
             int midFloor = (stories - 1) / 2;
             if (midFloor >= 1 && midFloor < stories - 1)
-                Box(g, "Belt", new Vector3(0f, gh + midFloor * upper, 0f), new Vector3(w + 0.30f, 0.20f, d + 0.30f), p.Trim);
-            // second string course on tall blocks (one floor below the cornice line)
-            if (stories >= 6)
-                Box(g, "BeltTop", new Vector3(0f, gh + (stories - 2) * upper, 0f), new Vector3(w + 0.24f, 0.16f, d + 0.24f), p.Trim);
+                Bevel(g, "Belt", new Vector3(0f, gh + midFloor * upper, 0f), new Vector3(w + 0.28f, 0.20f, d + 0.28f), p.Trim, 0.10f);
 
-            // Cornice, roof cap, parapets.
-            Box(g, "Cornice", new Vector3(0f, top - 0.20f, 0f), new Vector3(w + 0.46f, 0.36f, d + 0.46f), p.Trim);
-            Box(g, "RoofCap", new Vector3(0f, top + 0.06f, 0f), new Vector3(w - 0.14f, 0.12f, d - 0.14f), p.Roof);
-            Box(g, "ParapetFront", new Vector3(0f, top + 0.30f, zf - 0.13f), new Vector3(w + 0.04f, 0.56f, 0.24f), wall);
-            Box(g, "ParapetCap", new Vector3(0f, top + 0.60f, zf - 0.13f), new Vector3(w + 0.18f, 0.09f, 0.34f), p.Trim);
-            Box(g, "ParapetBack", new Vector3(0f, top + 0.30f, -zf + 0.13f), new Vector3(w + 0.04f, 0.56f, 0.24f), wall);
-            Box(g, "ParapetCapBack", new Vector3(0f, top + 0.60f, -zf + 0.13f), new Vector3(w + 0.18f, 0.09f, 0.34f), p.Trim);
+            // Cornice, roof cap, front parapet + cap.
+            Bevel(g, "Cornice", new Vector3(0f, top - 0.18f, 0f), new Vector3(w + 0.40f, 0.32f, d + 0.40f), p.Trim, 0.10f);
+            Bevel(g, "RoofCap", new Vector3(0f, top + 0.05f, 0f), new Vector3(w - 0.14f, 0.10f, d - 0.14f), roof);
+            Bevel(g, "ParapetFront", new Vector3(0f, top + 0.28f, zf - 0.13f), new Vector3(w + 0.02f, 0.52f, 0.22f), wall);
+            Bevel(g, "ParapetCap", new Vector3(0f, top + 0.56f, zf - 0.13f), new Vector3(w + 0.16f, 0.10f, 0.34f), p.Trim);
 
-            // Rooftop: water tank on a stand, mechanical penthouse + louver, 2 AC units, vent.
-            float tx = -w * 0.20f, tz = -d * 0.14f;
-            Box(g, "TankStand", new Vector3(tx, top + 0.40f, tz), new Vector3(2.2f, 0.6f, 2.2f), p.Dark);
-            Cyl(g, "Tank", new Vector3(tx, top + 1.65f, tz), new Vector3(2.0f, 0.95f, 2.0f), p.Wood);
-            Cyl(g, "TankRoof", new Vector3(tx, top + 2.66f, tz), new Vector3(2.16f, 0.12f, 2.16f), p.Dark);
-            Box(g, "MechPenthouse", new Vector3(w * 0.02f, top + 0.70f, -d * 0.24f), new Vector3(1.8f, 1.3f, 1.5f), p.Metal);
-            Box(g, "MechLouver", new Vector3(w * 0.02f, top + 0.74f, -d * 0.24f + 0.78f), new Vector3(1.3f, 0.5f, 0.06f), p.Dark);
-            for (int a = 0; a < 2; a++)
+            // Rooftop: water tank (beveled stand + smooth cylinder + tapered cone) or beveled mechanical box, + one roof unit.
+            float tx = -w * 0.18f, tz = -d * 0.12f;
+            if (((tone + stories) % 3) != 0)
             {
-                float ax = w * (0.16f + 0.16f * a), az = -d * 0.10f + a * d * 0.22f;
-                Box(g, "AC_" + a, new Vector3(ax, top + 0.50f, az), new Vector3(1.5f, 0.8f, 1.05f), p.MetalLight);
+                Bevel(g, "TankStand", new Vector3(tx, top + 0.42f, tz), new Vector3(2.0f, 0.70f, 2.0f), p.Dark);
+                Cyl(g, "WaterTank", new Vector3(tx, top + 1.80f, tz), new Vector3(1.9f, 2.1f, 1.9f), p.Wood, 24);
+                Taper(g, "TankRoof", new Vector3(tx, top + 3.18f, tz), new Vector3(2.06f, 0.66f, 2.06f), p.Dark, 0.10f, 20);
             }
-            Cyl(g, "VentA", new Vector3(w * 0.05f, top + 0.55f, d * 0.16f), new Vector3(0.34f, 0.50f, 0.34f), p.Metal);
-            Cyl(g, "VentACap", new Vector3(w * 0.05f, top + 1.08f, d * 0.16f), new Vector3(0.50f, 0.05f, 0.50f), p.Dark);
+            else
+            {
+                Bevel(g, "MechBox", new Vector3(tx, top + 0.72f, tz), new Vector3(2.2f, 1.3f, 1.7f), p.Metal, 0.10f);
+                Bevel(g, "MechLouver", new Vector3(tx, top + 0.76f, tz + 0.87f), new Vector3(1.5f, 0.46f, 0.06f), p.Dark);
+            }
+            Bevel(g, "RoofUnit", new Vector3(w * 0.20f, top + 0.44f, -d * 0.10f), new Vector3(1.6f, 0.78f, 1.15f), p.MetalLight, 0.10f);
         }
 
         // ------------------------------------------------------------------ Tower (8-22 storeys)
@@ -854,37 +890,66 @@ namespace Underlord.Gameplay
             float top = Mathf.Max(26f, c.lot.height);
             int stories = Mathf.Clamp(c.lot.stories, 8, 22);
             const float podiumH = 4.9f;
-            Material wall = Wall(p, c.variant + 2);
-            Material glass = p.Glass;
+            int tone = Mathf.Abs(c.variant + 2);
+            Material wall = Wall(p, tone);
+            Material glassTower = p.TowerGlass;
 
-            // Podium: full lot footprint, solid collider.
-            Box(g, "Podium", new Vector3(0f, (podiumH + y0) * 0.5f, 0f), new Vector3(w, podiumH - y0, d), wall, true);
-            Box(g, "PodiumCornice", new Vector3(0f, podiumH - 0.12f, 0f), new Vector3(w + 0.5f, 0.36f, d + 0.5f), p.Trim);
-            Box(g, "PodiumBase", new Vector3(0f, y0 + 0.35f, zf + 0.05f), new Vector3(w + 0.08f, 0.70f, 0.16f), p.Plinth);
+            // Podium: full lot footprint - the tower's ONE solid body collider.
+            SolidBody(g, "Podium", new Vector3(0f, (podiumH + y0) * 0.5f, 0f), new Vector3(w, podiumH - y0, d), wall);
+            Bevel(g, "PodiumCornice", new Vector3(0f, podiumH - 0.14f, 0f), new Vector3(w + 0.40f, 0.32f, d + 0.40f), p.Trim, 0.10f);
+            Bevel(g, "PodiumBase", new Vector3(0f, y0 + 0.35f, zf + 0.03f), new Vector3(w + 0.08f, 0.70f, 0.16f), p.Plinth);
 
-            // Lobby: bright lit glazing + mullions, door, canopy + posts, sign strip, shop bays left/right.
+            // Lobby: one soft warm glazing strip + dark mullions + framed dark door + canopy on smooth posts + accent sign strip.
             float lobbyW = Mathf.Min(w * 0.46f, 7.6f);
-            Box(g, "LobbyGlass", new Vector3(0f, 2.05f, zf + 0.05f), new Vector3(lobbyW, 2.7f, 0.10f), p.LitShop);
+            Bevel(g, "LobbyGlow", new Vector3(0f, 2.05f, zf + 0.04f), new Vector3(lobbyW, 2.70f, 0.08f), p.LitShop);
             for (int k = -1; k <= 1; k += 2)
-                Box(g, "LobbyMull_" + k, new Vector3(k * lobbyW * 0.18f, 2.05f, zf + 0.10f), new Vector3(0.12f, 2.7f, 0.08f), p.Dark);
-            Box(g, "LobbyDoor", new Vector3(0f, 1.42f, zf + 0.14f), new Vector3(2.1f, 2.44f, 0.08f), p.Glass);
-            Box(g, "LobbyDoorFrame", new Vector3(0f, 2.72f, zf + 0.14f), new Vector3(2.4f, 0.14f, 0.12f), p.Dark);
+                Bevel(g, "LobbyMullion_" + k, new Vector3(k * lobbyW * 0.18f, 2.05f, zf + 0.085f), new Vector3(0.12f, 2.70f, 0.07f), p.Dark);
+            Bevel(g, "LobbyDoor", new Vector3(0f, 1.30f, zf + 0.13f), new Vector3(1.90f, 2.30f, 0.07f), p.Glass);
+            Bevel(g, "LobbyDoorFrame", new Vector3(0f, 2.56f, zf + 0.13f), new Vector3(2.30f, 0.14f, 0.11f), p.Dark);
             float canopyW = Mathf.Min(w * 0.5f, 8.2f);
-            Box(g, "LobbyCanopy", new Vector3(0f, 3.62f, zf + 1.0f), new Vector3(canopyW, 0.22f, 2.0f), p.MetalLight);
+            Bevel(g, "LobbyCanopy", new Vector3(0f, 3.58f, zf + 0.95f), new Vector3(canopyW, 0.22f, 1.9f), p.MetalLight, 0.10f);
             for (int s = -1; s <= 1; s += 2)
-                Cyl(g, "CanopyPost" + s, new Vector3(s * canopyW * 0.42f, (y0 + 3.5f) * 0.5f, zf + 1.8f), new Vector3(0.16f, (3.5f - y0) * 0.5f, 0.16f), p.Dark);
-            Box(g, "LobbySign", new Vector3(0f, podiumH - 0.72f, zf + 0.10f), new Vector3(Mathf.Min(w * 0.34f, 5.2f), 0.34f, 0.10f), p.Accent);
-            Box(g, "LobbySignGlow", new Vector3(0f, podiumH - 0.72f, zf + 0.16f), new Vector3(Mathf.Min(w * 0.34f, 5.2f) * 0.72f, 0.14f, 0.04f), p.LitWarm);
+                Cyl(g, "CanopyPost" + s, new Vector3(s * canopyW * 0.42f, (y0 + 3.47f) * 0.5f, zf + 1.72f), new Vector3(0.15f, 3.47f - y0, 0.15f), p.Dark, 16);
+            Bevel(g, "LobbySign", new Vector3(0f, podiumH - 0.72f, zf + 0.09f), new Vector3(Mathf.Min(w * 0.34f, 5.2f), 0.30f, 0.09f), p.Accent);
+
+            // Podium bays: dark framed glass + accent curved awning strip over each bay.
             for (int s = -1; s <= 1; s += 2)
             {
                 float px = s * (w * 0.5f - 2.3f);
-                Box(g, "PodiumBayFrame_" + s, new Vector3(px, 2.0f, zf + 0.035f), new Vector3(3.02f, 2.5f, 0.07f), p.Dark);
-                Box(g, "PodiumBay_" + s, new Vector3(px, 2.0f, zf + 0.07f), new Vector3(2.8f, 2.3f, 0.08f), PaneMat(c, 0.62f, 0.20f));
-                Box(g, "PodiumBaySill_" + s, new Vector3(px, 0.76f, zf + 0.09f), new Vector3(3.0f, 0.16f, 0.16f), p.Dark);
-                Box(g, "PodiumBayAwning_" + s, new Vector3(px, 3.34f, zf + 0.38f), new Vector3(3.06f, 0.12f, 0.70f), p.Awning, false, Quaternion.Euler(14f, 0f, 0f));
+                Bevel(g, "PodiumBayFrame_" + s, new Vector3(px, 2.0f, zf + 0.03f), new Vector3(3.02f, 2.50f, 0.07f), p.Dark);
+                Bevel(g, "PodiumBay_" + s, new Vector3(px, 2.0f, zf + 0.065f), new Vector3(2.80f, 2.30f, 0.08f), p.Glass);
+                Curved(g, "PodiumBayAwning_" + s, new Vector3(px, 3.30f, zf + 0.03f), 3.06f, 0.62f, 0.34f, p.Accent, 0.04f);
             }
 
-            // Curtain-wall shaft: 1-3 tiers with setbacks (lit-window pattern per floor, spandrel bands, mullions).
+            // Podium sides (+/-X) + back (-Z): the base band wraps all four faces, 1-2 dark framed podium bays per
+            // face (same frame + dark glass build-up as the front bays, no awning) under a plain accent strip.
+            WrapBand(g, "PodiumBaseWrap", w, d, y0 + 0.35f, 0.70f, p.Plinth);
+            for (int ps = -1; ps <= 1; ps += 2)
+            {
+                string ptag = ps < 0 ? "L" : "R";
+                if (d >= 11.0f)
+                {
+                    for (int k = -1; k <= 1; k += 2)
+                        SidePodiumBay(g, "PodiumSideBay" + ptag + "_" + k, ps, w * 0.5f, k * (d * 0.5f - 3.6f), p);
+                }
+                else if (d >= 6.0f)
+                {
+                    SidePodiumBay(g, "PodiumSideBay" + ptag, ps, w * 0.5f, 0f, p);
+                }
+                Bevel(g, "PodiumStrip" + ptag, new Vector3(ps * (w * 0.5f + 0.045f), podiumH - 0.72f, 0f), new Vector3(0.09f, 0.30f, Mathf.Min(d * 0.42f, 6.4f)), p.Accent);
+            }
+            if (w >= 8.6f)
+            {
+                for (int k = -1; k <= 1; k += 2)
+                    BackPodiumBay(g, "PodiumBackBay_" + k, d * 0.5f, k * w * 0.25f, p);
+            }
+            else if (w >= 3.6f)
+            {
+                BackPodiumBay(g, "PodiumBackBay_0", d * 0.5f, 0f, p);
+            }
+            Bevel(g, "PodiumStripBack", new Vector3(0f, podiumH - 0.72f, -(d * 0.5f + 0.045f)), new Vector3(Mathf.Min(w * 0.30f, 6.0f), 0.30f, 0.09f), p.Accent);
+
+            // Curtain-wall shaft: 1-3 tiers with setbacks, clean dark mullion grid (spandrel bands + vertical fins on all four faces).
             float sw = Mathf.Max(6f, w - 3.0f);
             float sd = Mathf.Max(6f, d - 3.2f);
             float shaftBase = podiumH;
@@ -900,51 +965,48 @@ namespace Underlord.Gameplay
                 float th = tierTop - tierBase;
                 float inset = t * 0.75f;
                 float tw = sw - inset * 2f, td = sd - inset * 2f;
-                Box(g, "Shaft_" + t, new Vector3(0f, (tierBase + tierTop) * 0.5f, 0f), new Vector3(tw, th, td), glass, true);
+                Bevel(g, "Shaft_" + t, new Vector3(0f, (tierBase + tierTop) * 0.5f, 0f), new Vector3(tw, th, td), glassTower, 0.10f);
                 if (t > 0)
-                    Box(g, "SetbackLedge_" + t, new Vector3(0f, tierBase + 0.12f, 0f), new Vector3(tw + 1.5f, 0.24f, td + 1.5f), p.Metal);
-                Box(g, "TierLedge_" + t, new Vector3(0f, tierTop - 0.10f, 0f), new Vector3(tw + 0.34f, 0.20f, td + 0.34f), p.MetalLight);
+                    Bevel(g, "SetbackLedge_" + t, new Vector3(0f, tierBase + 0.10f, 0f), new Vector3(tw + 1.5f, 0.24f, td + 1.5f), p.Dark, 0.08f);
+                Bevel(g, "TierLedge_" + t, new Vector3(0f, tierTop - 0.10f, 0f), new Vector3(tw + 0.34f, 0.22f, td + 0.34f), p.Dark, 0.06f);
 
+                // Regular horizontal dark spandrel bands (about one per two storeys) + two vertical dark fins on
+                // EVERY face of the tier (front +Z, back -Z, both sides +/-X) so the shaft reads as a glazed grid
+                // from any street and above, not a bare blue slab.
                 int floors = Mathf.Max(1, Mathf.RoundToInt(th / floorH));
-                float fh = th / floors;
-                float lz = td * 0.5f + 0.05f;
-                int cols = 4;
-                float colW = (tw - 0.8f) / cols;
-                for (int f = 0; f < floors; f++)
+                int bands = Mathf.Max(2, floors / 2);
+                for (int b = 0; b < bands; b++)
                 {
-                    float fy = tierBase + f * fh;
-                    Box(g, "Spandrel_" + t + "_" + f, new Vector3(0f, fy + fh - 0.32f, 0f), new Vector3(tw + 0.10f, 0.64f, td + 0.10f), p.Metal);
-                    int lit = c.rng.Next() < 0.82f ? (c.rng.Next() < 0.34f ? 2 : 1) : 0;
-                    float glazing = fh - 0.72f;
-                    for (int k = 0; k < lit; k++)
-                    {
-                        int col = c.rng.Range(0, cols);
-                        float cx = -(tw - 0.8f) * 0.5f + colW * (col + 0.5f);
-                        Material lm = c.rng.Next() < 0.72f ? p.LitWarm : p.LitCool;
-                        Box(g, "Lit_" + t + "_" + f + "_" + k, new Vector3(cx, fy + glazing * 0.5f + 0.02f, lz), new Vector3(colW * 0.78f, glazing * 0.9f, 0.06f), lm);
-                    }
+                    float by = tierBase + th * (b + 1) / bands - 0.26f;
+                    Bevel(g, "SpandrelBand_" + t + "_" + b, new Vector3(0f, by, 0f), new Vector3(tw + 0.10f, 0.52f, td + 0.10f), p.Dark, 0.06f);
                 }
                 for (int k = 0; k < 2; k++)
                 {
-                    float mx = -tw * 0.25f + tw * 0.5f * k;
-                    Box(g, "Mullion_" + t + "_" + k, new Vector3(mx, (tierBase + tierTop) * 0.5f, lz + 0.03f), new Vector3(0.14f, th, 0.14f), p.Metal);
+                    float mx = k == 0 ? -tw * 0.24f : tw * 0.24f;
+                    Bevel(g, "MullionFin_" + t + "_" + k, new Vector3(mx, (tierBase + tierTop) * 0.5f, td * 0.5f + 0.06f), new Vector3(0.18f, th - 0.20f, 0.16f), p.Dark);
                 }
-                Box(g, "CornerPostL_" + t, new Vector3(-tw * 0.5f - 0.01f, (tierBase + tierTop) * 0.5f, lz), new Vector3(0.34f, th, 0.20f), p.MetalLight);
-                Box(g, "CornerPostR_" + t, new Vector3(tw * 0.5f + 0.01f, (tierBase + tierTop) * 0.5f, lz), new Vector3(0.34f, th, 0.20f), p.MetalLight);
+                for (int k = 0; k < 2; k++)
+                {
+                    float mOffW = k == 0 ? -tw * 0.24f : tw * 0.24f;
+                    float mOffD = k == 0 ? -td * 0.24f : td * 0.24f;
+                    float midY = (tierBase + tierTop) * 0.5f;
+                    Bevel(g, "MullionFinBack_" + t + "_" + k, new Vector3(mOffW, midY, -(td * 0.5f + 0.06f)), new Vector3(0.18f, th - 0.20f, 0.16f), p.Dark);
+                    Bevel(g, "MullionFinXp_" + t + "_" + k, new Vector3(tw * 0.5f + 0.06f, midY, mOffD), new Vector3(0.16f, th - 0.20f, 0.18f), p.Dark);
+                    Bevel(g, "MullionFinXn_" + t + "_" + k, new Vector3(-(tw * 0.5f + 0.06f), midY, mOffD), new Vector3(0.16f, th - 0.20f, 0.18f), p.Dark);
+                }
             }
 
-            // Crown, fin, antenna mast + aviation beacon.
+            // Roof crown: beveled base + tapered smooth drum + smooth dome + ONE thin antenna. No beacon, no lights.
             float cw2 = sw - (tiers - 1) * 1.5f;
             float cd2 = sd - (tiers - 1) * 1.5f;
-            Box(g, "Crown", new Vector3(0f, shaftTop + 0.45f, 0f), new Vector3(cw2 * 0.86f, 0.90f, cd2 * 0.86f), p.Metal);
-            Box(g, "CrownCap", new Vector3(0f, shaftTop + 0.95f, 0f), new Vector3(cw2 * 0.90f, 0.16f, cd2 * 0.90f), p.MetalLight);
-            Box(g, "CrownFin", new Vector3(0f, top + 0.35f, 0f), new Vector3(cw2 * 0.42f, 0.50f, cd2 * 0.42f), p.WallAlt);
-            // mechanical penthouse + louver on the crown, offset from the mast so the two never intersect
-            Box(g, "MechPenthouse", new Vector3(cw2 * 0.30f, shaftTop + 1.42f, -cd2 * 0.10f), new Vector3(cw2 * 0.22f, 1.55f, cd2 * 0.30f), p.Metal);
-            Box(g, "MechLouver", new Vector3(cw2 * 0.30f, shaftTop + 1.50f, -cd2 * 0.10f + cd2 * 0.15f + 0.03f), new Vector3(cw2 * 0.16f, 0.5f, 0.06f), p.Dark);
-            Cyl(g, "AntennaMast", new Vector3(0f, top + 1.40f, -cd2 * 0.18f), new Vector3(0.50f, 0.90f, 0.50f), p.Dark);
-            Cyl(g, "Antenna", new Vector3(0f, top + 3.00f, -cd2 * 0.18f), new Vector3(0.18f, 2.40f, 0.18f), p.Metal);
-            Sph(g, "Beacon", new Vector3(0f, top + 5.55f, -cd2 * 0.18f), new Vector3(0.50f, 0.50f, 0.50f), p.Neon);
+            float crownD = Mathf.Min(cw2, cd2);
+            Bevel(g, "CrownBase", new Vector3(0f, shaftTop + 0.42f, 0f), new Vector3(cw2 * 0.86f, 0.84f, cd2 * 0.86f), p.Dark, 0.10f);
+            Taper(g, "CrownDrum", new Vector3(0f, shaftTop + 1.54f, 0f), new Vector3(crownD * 0.60f, 1.40f, crownD * 0.60f), p.Metal, 0.74f, 20);
+            float domeH = crownD * 0.30f;
+            float domeY = shaftTop + 2.24f + domeH * 0.42f;
+            Ball(g, "CrownDome", new Vector3(0f, domeY, 0f), new Vector3(crownD * 0.44f, domeH, crownD * 0.44f), p.MetalLight, 20, 12);
+            float antennaBase = domeY + domeH * 0.5f - 0.15f;
+            Cyl(g, "Antenna", new Vector3(0f, antennaBase + 1.6f, 0f), new Vector3(0.12f, 3.2f, 0.12f), p.Dark, 12);
         }
 
         // ------------------------------------------------------------------ Warehouse (1-3 storeys)
@@ -955,93 +1017,52 @@ namespace Underlord.Gameplay
             Transform g = c.g;
             float y0 = c.y0, w = c.w, d = c.d, zf = d * 0.5f;
             float top = Mathf.Clamp(c.lot.height - 1.8f, 4.4f, 9.2f);
-            bool brick = ((c.variant + c.lot.rowIndex) & 1) == 0;
-            // Corrugated sheds use the ribbed corrugated-metal surface material; brick sheds use the brick wall.
-            Material wall = brick ? p.Walls[0] : p.Corr;
-            Material rib = brick ? p.WallAlt : p.MetalLight;
+            int tone = Mathf.Abs(c.variant + c.lot.rowIndex);
+            Material wall = p.Corr;                                   // corrugated steel body
+            Material baseBand = (tone & 1) == 0 ? p.Brick : p.Stone;  // brick / stone base band
 
-            Box(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall, true);
-            Box(g, "Plinth", new Vector3(0f, y0 + 0.42f, 0f), new Vector3(w + 0.12f, 0.84f, d + 0.12f), p.Plinth);
-            // brick base band on the street face (every shed gets a masonry base under the corrugated / brick body)
-            Box(g, "BrickBase", new Vector3(0f, y0 + 0.46f, zf + 0.08f), new Vector3(w - 0.16f, 0.76f, 0.07f), p.Walls[0]);
+            SolidBody(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall);
+            Bevel(g, "BaseBand", new Vector3(0f, y0 + 0.40f, zf + 0.03f), new Vector3(w + 0.04f, 0.80f, 0.12f), baseBand);
 
-            // Facade ribs (brick pilasters / corrugated ribs).
-            int ribs = Mathf.Clamp(Mathf.RoundToInt(w / 3.6f), 4, 6);
-            float rh = top - 0.95f - y0;
-            for (int k = 0; k < ribs; k++)
-            {
-                float rx = -w * 0.5f + w * (k + 0.5f) / ribs;
-                Box(g, "Rib_" + k, new Vector3(rx, y0 + 0.85f + rh * 0.5f, zf + 0.05f), new Vector3(0.18f, rh, 0.10f), rib);
-            }
-
-            // Roll-up loading doors (2, or 3 on wide sheds) with header beams, jambs and a hazard stripe.
-            int doors = w >= 24f ? 3 : 2;
-            float doorW = 3.6f;
-            float doorH = Mathf.Clamp(top - 2.9f, 2.2f, 3.9f);
+            // 1-2 roll-up doors: beveled frame + dark slatted door + two horizontal ribs.
+            int doors = w >= 21f ? 2 : 1;
+            const float doorW = 3.8f;
+            float doorH = Mathf.Clamp(top - 2.9f, 2.3f, 3.8f);
             float doorBottom = y0 + 0.10f;
             float mainX = 0f;
             for (int k = 0; k < doors; k++)
             {
                 float dx = -w * 0.5f + w * (k + 0.5f) / doors;
                 if (k == 0) mainX = dx;
-                Box(g, "RollDoor_" + k, new Vector3(dx, doorBottom + doorH * 0.5f, zf + 0.08f), new Vector3(doorW, doorH, 0.12f), p.MetalLight);
-                Box(g, "RollDoorSlatA_" + k, new Vector3(dx, doorBottom + doorH * 0.36f, zf + 0.15f), new Vector3(doorW - 0.1f, 0.10f, 0.05f), p.Metal);
-                Box(g, "HazardStripe_" + k, new Vector3(dx, doorBottom + 0.16f, zf + 0.15f), new Vector3(doorW - 0.1f, 0.14f, 0.05f), p.Accent);
-                Box(g, "RollDoorHeader_" + k, new Vector3(dx, doorBottom + doorH + 0.22f, zf + 0.14f), new Vector3(doorW + 0.5f, 0.42f, 0.26f), p.Dark);
-                Box(g, "RollDoorJambL_" + k, new Vector3(dx - doorW * 0.5f - 0.12f, doorBottom + doorH * 0.5f, zf + 0.10f), new Vector3(0.24f, doorH + 0.10f, 0.20f), p.Dark);
-                Box(g, "RollDoorJambR_" + k, new Vector3(dx + doorW * 0.5f + 0.12f, doorBottom + doorH * 0.5f, zf + 0.10f), new Vector3(0.24f, doorH + 0.10f, 0.20f), p.Dark);
+                Bevel(g, "RollDoorFrame_" + k, new Vector3(dx, doorBottom + doorH * 0.5f + 0.10f, zf + 0.02f), new Vector3(doorW + 0.44f, doorH + 0.40f, 0.10f), p.MetalLight);
+                Bevel(g, "RollDoor_" + k, new Vector3(dx, doorBottom + doorH * 0.5f, zf + 0.065f), new Vector3(doorW, doorH, 0.09f), p.Dark);
+                for (int r = 0; r < 2; r++)
+                    Bevel(g, "RollDoorRib_" + k + "_" + r, new Vector3(dx, doorBottom + doorH * (r == 0 ? 0.36f : 0.68f), zf + 0.12f), new Vector3(doorW - 0.20f, 0.08f, 0.05f), p.Metal);
             }
-            float doorTop = doorBottom + doorH;
 
-            // Loading dock + bumpers in front of the main door.
-            Box(g, "Dock", new Vector3(mainX, y0 + 0.50f, zf + 0.80f), new Vector3(4.2f, 1.0f, 1.6f), p.Plinth);
-            for (int s = -1; s <= 1; s += 2)
-                Box(g, "DockBumper" + s, new Vector3(mainX + s * 1.8f, y0 + 0.70f, zf + 1.62f), new Vector3(0.30f, 0.50f, 0.14f), p.Dark);
-            Box(g, "DockStep", new Vector3(mainX - 2.75f, y0 + 0.17f, zf + 0.80f), new Vector3(1.2f, 0.38f, 1.4f), p.Plinth);
+            // Dock + step in front of the main door.
+            Bevel(g, "Dock", new Vector3(mainX, y0 + 0.46f, zf + 0.74f), new Vector3(4.2f, 0.96f, 1.50f), p.Plinth);
+            Bevel(g, "DockStep", new Vector3(mainX - 2.7f, y0 + 0.17f, zf + 0.74f), new Vector3(1.2f, 0.38f, 1.40f), p.Plinth);
 
-            // Clerestory strip windows in a dark continuous frame band.
-            Box(g, "ClerestoryBand", new Vector3(0f, top - 1.05f, zf + 0.03f), new Vector3(w - 0.3f, 1.02f, 0.05f), p.Dark);
-            int nBays = Mathf.Clamp(Mathf.RoundToInt(w / 5.6f), 3, 5);
-            for (int k = 0; k < nBays; k++)
+            // Sides stay clean corrugated: ONE small high dark-glass window per +/-X side (white frame, same
+            // style as the window grids on the other archetypes) tucked under the eave toward the front.
+            for (int sd = -1; sd <= 1; sd += 2)
+                SideWin(g, "SideHighWin_" + (sd < 0 ? "L" : "R"), sd, w * 0.5f, zf * 0.35f, top - 0.98f, 0.92f, 0.56f, p);
+
+            // Flat roof: dark eave band, corrugated roof deck, clean white parapet cap sitting on the deck edge.
+            Bevel(g, "Eave", new Vector3(0f, top - 0.04f, 0f), new Vector3(w + 0.16f, 0.22f, d + 0.16f), p.Dark, 0.08f);
+            Bevel(g, "RoofDeck", new Vector3(0f, top + 0.04f, 0f), new Vector3(w + 0.04f, 0.26f, d + 0.04f), p.RoofMetal);
+            Bevel(g, "ParapetCap", new Vector3(0f, top + 0.205f, 0f), new Vector3(w + 0.16f, 0.09f, d + 0.16f), p.Trim, 0.08f);
+
+            // 1-2 smooth roof vents with tapered caps (standing on the parapet cap top at top + 0.25).
+            int vents = ((tone + c.lot.rowIndex) & 1) == 0 ? 2 : 1;
+            for (int v = 0; v < vents; v++)
             {
-                float bx = -w * 0.5f + w * (k + 0.5f) / nBays;
-                Box(g, "Clerestory_" + k, new Vector3(bx, top - 1.05f, zf + 0.05f), new Vector3(Mathf.Min(w / nBays - 1.5f, 2.4f), 0.80f, 0.10f), PaneMat(c, 0.30f, 0.42f));
+                float vx = (v == 0 ? -0.24f : 0.10f) * w;
+                float vz = -d * 0.20f;
+                Cyl(g, "Vent_" + v, new Vector3(vx, top + 0.60f, vz), new Vector3(0.56f, 0.70f, 0.56f), p.Metal, 16);
+                Taper(g, "VentCap_" + v, new Vector3(vx, top + 1.04f, vz), new Vector3(0.80f, 0.24f, 0.80f), p.Dark, 0.35f, 16);
             }
-
-            // Eave + sawtooth roof (each tooth: glazed riser at the front high edge + slope falling back).
-            Box(g, "Eave", new Vector3(0f, top - 0.04f, 0f), new Vector3(w + 0.24f, 0.18f, d + 0.24f), p.Dark);
-            int teeth = Mathf.Clamp(Mathf.RoundToInt(w / 7.2f), 3, 4);
-            float tw = w / teeth;
-            const float rise = 1.9f;
-            float angSaw = Mathf.Atan2(rise, d) * Mathf.Rad2Deg;
-            float slope = Mathf.Sqrt(d * d + rise * rise);
-            float sawY = top + 0.05f;
-            for (int k = 0; k < teeth; k++)
-            {
-                float tx = -w * 0.5f + tw * (k + 0.5f);
-                Box(g, "SawRiser_" + k, new Vector3(tx, sawY + rise * 0.5f, zf - 0.08f), new Vector3(tw - 0.12f, rise, 0.12f), PaneMat(c, 0.20f, 0.55f));
-                Box(g, "SawSlope_" + k, new Vector3(tx, sawY + rise * 0.5f, 0f), new Vector3(tw - 0.06f, 0.13f, slope), p.RoofMetal, false, Quaternion.Euler(-angSaw, 0f, 0f));
-                Box(g, "SawRidge_" + k, new Vector3(tx, sawY + rise + 0.05f, zf - 0.08f), new Vector3(tw - 0.04f, 0.12f, 0.22f), p.Dark);
-            }
-
-            // Roof vents + smokestack + header lamp + downpipes + optional neon strip.
-            for (int v = 0; v < 2; v++)
-            {
-                float vx = (v == 0 ? -0.28f : 0.02f) * w;
-                float vz = -d * 0.26f;
-                float vy = sawY + rise * 0.24f;
-                Cyl(g, "Vent_" + v, new Vector3(vx, vy + 0.55f, vz), new Vector3(0.36f, 0.60f, 0.36f), p.Metal);
-            }
-            float sx = w * 0.34f, sz = -d * 0.30f, sy = sawY + rise * 0.20f;
-            Cyl(g, "Stack", new Vector3(sx, sy + 2.0f, sz), new Vector3(0.95f, 2.0f, 0.95f), p.Walls[0]);
-            Cyl(g, "StackBandA", new Vector3(sx, sy + 2.9f, sz), new Vector3(1.05f, 0.14f, 1.05f), p.Dark);
-            Cyl(g, "StackBandB", new Vector3(sx, sy + 3.55f, sz), new Vector3(1.05f, 0.14f, 1.05f), p.Dark);
-            Cyl(g, "StackCap", new Vector3(sx, sy + 4.08f, sz), new Vector3(1.14f, 0.10f, 1.14f), p.Dark);
-            Box(g, "DockLamp", new Vector3(mainX, doorTop + 0.22f, zf + 0.30f), new Vector3(0.40f, 0.16f, 0.16f), p.LitWarm);
-            for (int s = -1; s <= 1; s += 2)
-                Box(g, "Downpipe" + (s < 0 ? "L" : "R"), new Vector3(s * (w * 0.5f - 0.16f), (top + y0) * 0.5f, zf + 0.11f), new Vector3(0.12f, Mathf.Max(1f, top - y0 - 0.2f), 0.10f), p.Dark);
-            if (c.lot.hasNeon)
-                Box(g, "NeonStrip", new Vector3(mainX, doorTop + 0.64f, zf + 0.2f), new Vector3(2.6f, 0.16f, 0.08f), (c.variant & 1) == 0 ? p.Neon : p.NeonCool);
         }
     }
 }

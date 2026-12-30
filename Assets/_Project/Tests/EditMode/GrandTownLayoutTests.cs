@@ -996,9 +996,22 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(k, "s_glow = s_lit;"), "EmissiveGlow falls back to Lit");
             Assert.IsTrue(Has(k, "owned.Add(mat);"), "created materials registered in owned");
             Assert.AreEqual(2, CountOf(k, "owned.Add(mat);"), "exactly the Lit + Glow factories register materials");
-            // primitives only, colliders only on the solid bodies (keepCollider opt-in), no components at all
-            Assert.IsTrue(Has(k, "GameObject.CreatePrimitive(type)"), "primitives only");
-            Assert.IsFalse(Has(k, "AddComponent<"), "no components (no Light, no scripts)");
+            // high-poly meshes from the shared lead-owned TownMeshKit only: no Unity cube/cylinder/sphere primitives
+            Assert.IsFalse(Has(k, "CreatePrimitive"), "no GameObject.CreatePrimitive in the kit");
+            Assert.IsTrue(Has(k, "TownMeshKit.MeshObject("), "parts come from TownMeshKit.MeshObject");
+            Assert.IsTrue(Has(k, "TownMeshKit.BeveledBox("), "beveled box meshes (walls, plinths, cornices, trim, sign boards, roof units)");
+            Assert.IsTrue(Has(k, "TownMeshKit.CurvedAwning("), "curved canvas awning mesh");
+            Assert.IsTrue(Has(k, "TownMeshKit.ArchPanel("), "arched panel mesh (townhouse doorway)");
+            Assert.IsTrue(Has(k, "TownMeshKit.SmoothCylinder("), "smooth cylinder mesh (water tank, chimney-free columns, antenna)");
+            Assert.IsTrue(Has(k, "TownMeshKit.TaperedCylinder("), "tapered cylinder mesh (tank cone, crown drum, chimney, vents)");
+            Assert.IsTrue(Has(k, "TownMeshKit.SmoothSphere("), "smooth sphere mesh (tower crown dome)");
+            // components: ONE AddComponent site, a BoxCollider inside SolidBody, called on the 5 solid wall bodies only
+            Assert.AreEqual(1, CountOf(k, "AddComponent<"), "one AddComponent site in the kit");
+            Assert.AreEqual(1, CountOf(k, "AddComponent<BoxCollider>()"), "the single component is a BoxCollider");
+            Assert.AreEqual(5, CountOf(k, "SolidBody(g, \""), "5 solid wall bodies: RowShop, Townhouse, Apartment, Tower podium, Warehouse");
+            Assert.IsTrue(Has(k, "SolidBody(g, \"Body\", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall);"), "wall-body collider (RowShop / Townhouse / Apartment / Warehouse)");
+            Assert.IsTrue(Has(k, "SolidBody(g, \"Podium\", new Vector3(0f, (podiumH + y0) * 0.5f, 0f), new Vector3(w, podiumH - y0, d), wall);"), "Tower podium collider");
+            Assert.IsTrue(Has(k, "bc.size = Vector3.one;") && Has(k, "bc.center = Vector3.zero;"), "collider sized by the scaled body (same world bounds as before)");
             Assert.IsFalse(Has(k, "AddComponent<Light>"), "no realtime Light");
             Assert.IsFalse(Has(k, "AddComponent<UnityEngine.Light>"), "no realtime Light");
             Assert.IsFalse(Has(k, "Lightmapping"), "no bake calls");
@@ -1015,11 +1028,6 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(k, "float frontW = Mathf.Max(3f, sideways ? r.Depth : r.Width);"), "front width = rect depth for yaw 90/270");
             Assert.IsTrue(Has(k, "float depth = Mathf.Max(3f, sideways ? r.Width : r.Depth);"), "depth = rect width for yaw 90/270");
             Assert.IsTrue(Has(k, "g.localRotation = Quaternion.Euler(0f, lot.yaw, 0f);"), "kit frame rotated by lot.yaw");
-            // solid body colliders
-            Assert.AreEqual(5, CountOf(k, ", wall, true);"), "solid wall-box colliders: RowShop, Townhouse, Apartment, Tower podium, Warehouse body");
-            Assert.IsTrue(Has(k, "new Vector3(w, podiumH - y0, d), wall, true);"), "Tower podium collider");
-            Assert.IsTrue(Has(k, "new Vector3(w, top - y0, d), wall, true);"), "Warehouse body collider");
-            Assert.IsTrue(Has(k, "new Vector3(tw, th, td), glass, true);"), "Tower shaft tier colliders");
             // every district theme in the plan has a palette branch (oldtown is the default branch)
             GrandTownLayout L = Make();
             int defaults = 0;
@@ -1030,17 +1038,28 @@ namespace Underlord.Core.Tests
                 Assert.IsTrue(Has(k, "case \"" + theme + "\":"), "palette branch for theme " + theme);
             }
             Assert.AreEqual(1, defaults, "oldtown is the default palette");
-            // theme-specific archetype features exist in the source
-            Assert.IsTrue(Has(k, "if (c.lot.hasNeon)"), "neon only where the plan asks for it");
-            Assert.IsTrue(Has(k, "SawRiser_"), "warehouse sawtooth roof");
-            Assert.IsTrue(Has(k, "RollDoor_"), "warehouse roll-up doors");
-            Assert.IsTrue(Has(k, "BayGlass_1"), "townhouse bay window option");
-            Assert.IsTrue(Has(k, "StoopStep2"), "townhouse stoop steps");
-            Assert.IsTrue(Has(k, "Tank"), "apartment roof tank");
-            Assert.IsTrue(Has(k, "SetbackLedge_"), "tower setbacks");
-            Assert.IsTrue(Has(k, "Beacon"), "tower crown beacon");
-            Assert.IsTrue(Has(k, "AwningTop"), "row shop awning");
-            Assert.IsTrue(Has(k, "SignBoard"), "row shop sign board");
+            // clean per-archetype grammar: ONE awning, ONE sign board, uniform windows, a couple of roof units at most
+            Assert.IsTrue(Has(k, "Curved(g, \"Awning\", new Vector3(0f, awnY, zf + 0.03f), aw, awnDepth, awnDrop, p.Accent);"), "RowShop has ONE curved awning in the district accent");
+            Assert.AreEqual(1, CountOf(k, "Curved(g, \"Awning\","), "one shop awning call site (per RowShop)");
+            Assert.IsTrue(Has(k, "Bevel(g, \"Fascia\", new Vector3(0f, fasciaY, zf + 0.07f), new Vector3(w - 0.06f, 0.86f, 0.16f), p.Dark);"), "RowShop clean fascia: beveled dark panel");
+            Assert.IsTrue(Has(k, "Bevel(g, \"SignBar\", new Vector3(0f, fasciaY, zf + 0.17f), new Vector3(signW, 0.34f, 0.06f), p.Trim);"), "RowShop clean fascia: cream letterhead bar");
+            Assert.IsTrue(Has(k, "Bevel(g, \"ShopDisplay\", new Vector3(dispCx, glassY, zf + 0.085f), new Vector3(dispW, glassH, 0.06f), p.LitShop);"), "RowShop ONE uniform warm-lit display strip");
+            Assert.IsTrue(Has(k, "Arch(g, \"DoorArch\", new Vector3(doorX, 0.58f + 1.43f, zf + 0.035f), new Vector3(1.62f, 2.86f, 0.12f), p.Trim);"), "Townhouse arched doorway surround (ArchPanel)");
+            Assert.IsTrue(Has(k, "Arch(g, \"Door\", new Vector3(doorX, 0.58f + 1.25f, zf + 0.085f), new Vector3(1.22f, 2.50f, 0.10f), p.Wood);"), "Townhouse arched door leaf (ArchPanel)");
+            Assert.IsTrue(Has(k, "Bevel(g, \"BayGlass\","), "Townhouse optional simple beveled bay window");
+            Assert.IsTrue(Has(k, "Bevel(g, \"StoopStep\","), "Townhouse stoop step");
+            Assert.IsTrue(Has(k, "Cyl(g, \"WaterTank\", new Vector3(tx, top + 1.80f, tz), new Vector3(1.9f, 2.1f, 1.9f), p.Wood, 24);"), "Apartment roof water tank (smooth cylinder)");
+            Assert.IsTrue(Has(k, "Taper(g, \"TankRoof\", new Vector3(tx, top + 3.18f, tz), new Vector3(2.06f, 0.66f, 2.06f), p.Dark, 0.10f, 20);"), "Apartment water tank cone (tapered cylinder)");
+            Assert.IsTrue(Has(k, "Bevel(g, \"SetbackLedge_\""), "Tower setbacks");
+            Assert.IsTrue(Has(k, "Bevel(g, \"SpandrelBand_\""), "Tower clean dark mullion grid (spandrel bands)");
+            Assert.IsTrue(Has(k, "Ball(g, \"CrownDome\","), "Tower smooth dome crown");
+            Assert.IsTrue(Has(k, "Cyl(g, \"Antenna\","), "Tower one thin antenna");
+            Assert.IsTrue(Has(k, "Bevel(g, \"BaseBand\", new Vector3(0f, y0 + 0.40f, zf + 0.03f), new Vector3(w + 0.04f, 0.80f, 0.12f), baseBand);"), "Warehouse brick/stone base band");
+            Assert.IsTrue(Has(k, "Bevel(g, \"RollDoor_\" + k"), "Warehouse roll-up doors (dark slats)");
+            Assert.IsTrue(Has(k, "Bevel(g, \"RoofUnit_\" + a"), "RowShop 1-2 beveled roof units");
+            // clutter removed: no neon, no lit checkerboard, no shutters / planters / downpipes / hazard stripes / roof hatches
+            string[] banned = { "hasNeon", "Neon", "LitWarm", "LitCool", "PaneMat", "AwningTop", "Shutter", "Planter", "Downpipe", "HazardStripe", "Beacon", "RoofHatch", "WinSash", "Quoin", "Bulkhead", "ShopTransom", "ShopRail" };
+            for (int i = 0; i < banned.Length; i++) Assert.IsFalse(Has(k, banned[i]), "clutter token removed from the kit: " + banned[i]);
         }
 
         [Test]
@@ -1173,29 +1192,56 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(k, "case \"suburb\": return TownSurface.Siding;"), "suburb -> siding");
             Assert.IsTrue(Has(k, "case \"financial\": return TownSurface.Concrete;"), "financial -> concrete");
             Assert.IsTrue(Has(k, "default: return TownSurface.Brick;"), "oldtown / industrial -> brick default");
-            // cache key includes surface + tiling so tint variants share one texture but keep separate _BaseColor
+            // cache key includes surface + tiling so wall tones share one texture but keep separate _BaseColor
             Assert.IsTrue(Has(k, "if (surface.HasValue) key += \"_T\" + (int)surface.Value + \"_\" + tq;"), "cache key carries surface + tiling");
-            // tower glass stays smooth; roofs / plinth / timber / corrugated surfaces are wired
-            Assert.IsTrue(Has(k, "p.Glass = Lit(cGlass, glassMetal, glassSmooth, owned);"), "tower glass stays smooth (no texture)");
+            // round 3 simplified muted palette (docs/team/town-clean-highpoly-blueprint.md §2): hex constants
+            Assert.IsTrue(Has(k, "Color cBrick = Hex(0xA9563F);"), "warm brick wall #A9563F");
+            Assert.IsTrue(Has(k, "Color cBrickAlt = Hex(0x9A4E3B);"), "brick alt wall #9A4E3B");
+            Assert.IsTrue(Has(k, "Color cCream = Hex(0xE4D8BE);"), "cream wall #E4D8BE");
+            Assert.IsTrue(Has(k, "Color cStone = Hex(0xCFC4B0);"), "stone wall #CFC4B0");
+            Assert.IsTrue(Has(k, "Color cSage = Hex(0x9DAE94);"), "sage wall #9DAE94");
+            Assert.IsTrue(Has(k, "Color cSlateBlue = Hex(0x8FA3B0);"), "slate blue wall #8FA3B0");
+            Assert.IsTrue(Has(k, "Color cSand = Hex(0xD8C49E);"), "sand wall #D8C49E");
+            Assert.IsTrue(Has(k, "Color cTrim = Hex(0xEDE8DC);"), "off-white trim #EDE8DC");
+            Assert.IsTrue(Has(k, "Color cRoof = Hex(0x3A3D42);"), "charcoal roof #3A3D42");
+            Assert.IsTrue(Has(k, "Color cRoofBrown = Hex(0x4E3F33);"), "dark brown roof #4E3F33");
+            Assert.IsTrue(Has(k, "Color cGlass = Hex(0x263544);"), "dark blue-grey glass #263544");
+            Assert.IsTrue(Has(k, "Color cTowerGlass = Hex(0x5E7689);"), "tower curtain wall mid slate blue #5E7689 (readable in shade)");
+            Assert.IsTrue(Has(k, "Color cAccent = Hex(0x2F5D45);"), "oldtown deep green accent #2F5D45");
+            Assert.IsTrue(Has(k, "Color cNavy = Hex(0x2E4A6B);"), "downtown / financial navy accent #2E4A6B");
+            Assert.IsTrue(Has(k, "Color cCoral = Hex(0xA6503F);"), "motel coral accent #A6503F");
+            Assert.IsTrue(Has(k, "p.LitShop = Glow(Hex(0xF0C878), new Color(1.22f, 0.98f, 0.60f), owned);"), "ONE uniform soft warm shop display glow #F0C878");
+            Assert.IsTrue(Has(k, "// ONE shop display glow: soft warm #F0C878, uniform on every shop / lobby pane, steady (no animation)."), "shop glow documented steady + uniform");
+            // tower glass / dark glass stay smooth; roofs / plinth / timber / corrugated surfaces are wired
+            Assert.IsTrue(Has(k, "p.Glass = Lit(cGlass, glassMetal, glassSmooth, owned);"), "dark glass stays smooth (no texture)");
+            Assert.IsTrue(Has(k, "p.TowerGlass = Lit(cTowerGlass, 0.20f, 0.55f, owned);"), "tower curtain-wall glass: metallic 0.20, smoothness 0.55 (mid-tone glazing, not black)");
             Assert.IsTrue(Has(k, "p.Roof = Lit(cRoof, 0.05f, 0.25f, owned, TownSurface.Shingle"), "roofs = shingle");
+            Assert.IsTrue(Has(k, "p.RoofBrown = Lit(cRoofBrown, 0.05f, 0.25f, owned, TownSurface.Shingle"), "brown roofs = shingle");
             Assert.IsTrue(Has(k, "p.Plinth = Lit(cPl, 0.02f, 0.20f, owned, TownSurface.Concrete"), "plinth = concrete");
             Assert.IsTrue(Has(k, "p.Wood = Lit(cWood, 0.02f, 0.22f, owned, TownSurface.Wood"), "timber = wood");
             Assert.IsTrue(Has(k, "p.Corr = Lit(cMetalL, 0.45f, 0.36f, owned, TownSurface.Corrugated, 3.5f);"), "corrugated shed material");
-            Assert.IsTrue(Has(k, "p.RoofMetal = Lit(new Color(0.44f, 0.43f, 0.40f), 0.40f, 0.34f, owned, TownSurface.Corrugated, 3f);"), "corrugated sawtooth roof material");
-            // facade grammar upgrades per archetype
+            Assert.IsTrue(Has(k, "p.RoofMetal = Lit(Hex(0x8A8782), 0.40f, 0.34f, owned, TownSurface.Corrugated, 3f);"), "corrugated flat roof material");
+            // clean facade grammar upgrades per archetype (round 3)
             string[] tokens =
             {
-                "FasciaFrame", "SignPanel", "WinFrame_", "WinSash_", "HangSign", "RoofHatch",
-                "StoopNewel", "DoorTransom", "HouseNumber", "GroundFrame_", "Planter_", "PlanterGreen_", "ChimneyB",
-                "PlinthCap", "AddressLintel", "AddressPlate", "BeltTop", "ParapetCapBack",
-                "LobbySignGlow", "PodiumBayFrame_", "PodiumBayAwning_", "TierLedge_", "MechPenthouse", "MechLouver",
-                "Material wall = brick ? p.Walls[0] : p.Corr;", "BrickBase", "RollDoorJambL_", "RollDoorJambR_", "DockStep", "ClerestoryBand", "Downpipe"
+                "SolidBody(g, \"Body\"", "Bevel(g, \"Plinth\"", "Bevel(g, \"ShopFrame\"", "Bevel(g, \"ShopDisplay\"", "\"ShopMullion_\" + k", "Bevel(g, \"ShopSill\"",
+                "Curved(g, \"Awning\"", "Bevel(g, \"AwningValance\"", "Bevel(g, \"Fascia\"", "Bevel(g, \"SignBar\"", "Bevel(g, \"DoorFrame\"", "Bevel(g, \"DoorGlass\"", "Bevel(g, \"DoorStep\"",
+                "\"SillBand_\" + f", "\"WinFrame_\" + f + \"_\" + k", "\"Win_\" + f + \"_\" + k", "Bevel(g, \"RoofUnit_\"", "Bevel(g, \"Cornice\"", "Bevel(g, \"RoofCap\"", "Bevel(g, \"ParapetCap\"",
+                "Arch(g, \"DoorArch\"", "Arch(g, \"Door\"", "Arch(g, \"DoorFanlight\"", "Bevel(g, \"StoopTop\"", "Bevel(g, \"StoopStep\"", "Bevel(g, \"BayBase\"", "Bevel(g, \"BayGlass\"",
+                "\"GableFill\" + ", "Bevel(g, \"RoofFront\"", "Bevel(g, \"RoofBack\"", "Bevel(g, \"RoofRidge\"", "Taper(g, \"Chimney\"", "Bevel(g, \"ChimneyCap\"",
+                "Bevel(g, \"LobbyGlass\"", "Bevel(g, \"EntryCanopy\"", "Bevel(g, \"CanopyEdge\"", "Bevel(g, \"Belt\"", "Bevel(g, \"TankStand\"",
+                "Cyl(g, \"WaterTank\"", "Taper(g, \"TankRoof\"", "Bevel(g, \"MechBox\"", "Bevel(g, \"MechLouver\"",
+                "Bevel(g, \"LobbyGlow\"", "Bevel(g, \"LobbyCanopy\"", "Cyl(g, \"CanopyPost\" + s", "Bevel(g, \"LobbySign\"", "\"PodiumBayAwning_\" + s", "\"Shaft_\" + t", "Bevel(g, \"SetbackLedge_\"",
+                "Bevel(g, \"TierLedge_\"", "\"SpandrelBand_\" + t + \"_\" + b", "\"MullionFin_\" + t + \"_\" + k", "Bevel(g, \"CrownBase\"",
+                "Taper(g, \"CrownDrum\"", "Ball(g, \"CrownDome\"", "Cyl(g, \"Antenna\"",
+                "Material wall = p.Corr;", "Bevel(g, \"BaseBand\"", "\"RollDoorFrame_\" + k", "\"RollDoor_\" + k", "\"RollDoorRib_\" + k + \"_\" + r",
+                "Bevel(g, \"Dock\"", "Bevel(g, \"DockStep\"", "Bevel(g, \"Eave\"", "Bevel(g, \"RoofDeck\"", "\"Vent_\" + v", "\"VentCap_\" + v"
             };
-            for (int i = 0; i < tokens.Length; i++) Assert.IsTrue(Has(k, tokens[i]), "facade grammar token " + tokens[i]);
-            Assert.IsTrue(Has(k, "p.RoofMetal, false, Quaternion.Euler(-angSaw, 0f, 0f));"), "sawtooth roof uses the corrugated roof material");
-            // collider contract unchanged: still only the solid bodies
-            Assert.AreEqual(5, CountOf(k, ", wall, true);"), "still 5 solid wall-box colliders");
-            Assert.IsFalse(Has(k, "AddComponent<"), "still no components / lights in the kit");
+            for (int i = 0; i < tokens.Length; i++) Assert.IsTrue(Has(k, tokens[i]), "clean facade grammar token " + tokens[i]);
+            // collider contract: one BoxCollider site (SolidBody), 5 solid wall bodies, no other components
+            Assert.AreEqual(5, CountOf(k, "SolidBody(g, \""), "still 5 solid wall-box colliders");
+            Assert.AreEqual(1, CountOf(k, "AddComponent<"), "only the SolidBody BoxCollider AddComponent site");
+            Assert.IsFalse(Has(k, "AddComponent<Light>"), "still no lights in the kit");
         }
 
         [Test]
@@ -1205,8 +1251,8 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(_ground, TownSurface.Grass, 12f);"), "ground = grass (not dirt)");
             Assert.IsTrue(Has(b, "_ground = Lit(lit, new Color(0.37f, 0.55f, 0.29f), 0.02f, 0.12f);"), "ground base colour = grass green");
             Assert.IsFalse(Has(b, "TownSurface.Dirt"), "no dirt surface anywhere in the builder");
-            Assert.IsTrue(Has(b, "_asphalt = Lit(lit, new Color(0.24f, 0.25f, 0.27f), 0.03f, 0.28f);"), "asphalt = mid grey (not near-black)");
-            Assert.IsTrue(Has(b, "_sidewalk = Lit(lit, new Color(0.58f, 0.56f, 0.52f), 0.03f, 0.22f);"), "sidewalk = light concrete");
+            Assert.IsTrue(Has(b, "_asphalt = Lit(lit, new Color(0.23f, 0.24f, 0.26f), 0.03f, 0.28f);"), "asphalt = #3B3E43");
+            Assert.IsTrue(Has(b, "_sidewalk = Lit(lit, new Color(0.72f, 0.70f, 0.65f), 0.03f, 0.22f);"), "sidewalk = #B8B3A7");
             Assert.IsTrue(Has(b, "BuildPlaces();\n            BuildPockets();\n            BuildBuildings();\n            BuildBlockFill();\n            BuildGates();"), "pockets, buildings, block fill, then gates");
             Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(_asphalt, TownSurface.Asphalt, 8f);"), "roads = asphalt");
             Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(_sidewalk, TownSurface.Sidewalk, 6f);"), "sidewalks = sidewalk slabs");
@@ -1336,13 +1382,13 @@ namespace Underlord.Core.Tests
             Assert.IsFalse(Has(b, "TownSurface.Dirt"), "no dirt ground material");
             Assert.IsTrue(Has(b, "TownTextureLibrary.Apply(_ground, TownSurface.Grass, 12f);"), "ground uses the grass surface");
             Assert.IsTrue(Has(b, "const float dashLen = 2.6f, gap = 4.6f, thick = 0.09f, offset = 0.11f;"), "double-yellow dash geometry (2.6 m dash / 4.6 m gap, 0.09 wide at +/-0.11 m)");
-            Assert.IsTrue(Has(b, "_lineYellow = Lit(lit, new Color(0.94f, 0.74f, 0.16f), 0.0f, 0.22f);"), "yellow centre line material");
+            Assert.IsTrue(Has(b, "_lineYellow = Lit(lit, new Color(0.79f, 0.64f, 0.23f), 0.0f, 0.22f);"), "muted yellow #C9A23A centre line material");
             Assert.IsTrue(Has(b, "c + side * offset"), "two yellow strips either side of the centre line");
             Assert.IsTrue(Has(b, "if (InCrossingZone(s, mid - dashLen * 0.5f, mid + dashLen * 0.5f, c, _layout.streets)) continue;"), "dashes skip crossing street zones");
             Assert.IsTrue(Has(b, "private static bool InCrossingZone(StreetSpec self, float along0, float along1, float perp, List<StreetSpec> streets)"), "crossing zone helper");
             Assert.IsTrue(Has(b, "Box(_propsRoot, \"Dash_\" + CleanName(s.name) + \"_\" + n + (side < 0 ? \"_L\" : \"_R\"), pos, size, _lineYellow, false);"), "yellow double dashes use the yellow material");
             Assert.IsFalse(Has(b, "Box(_propsRoot, \"Dash_\" + CleanName(s.name) + \"_\" + n, pos, size, _trim, false);"), "single white centre dashes are gone");
-            // block fill pass
+            // block fill pass: parking courts + pocket lawns only (no service yards)
             Assert.IsTrue(Has(b, "BuildBuildings();\n            BuildBlockFill();\n            BuildGates();"), "BuildBlockFill runs after the buildings and before the gates");
             Assert.IsTrue(Has(b, "private void BuildBlockFill()"), "block fill pass exists");
             Assert.IsTrue(Has(b, "_courtRoot = Group(\"Grand_BlockFill\");"), "courts live under Grand_BlockFill");
@@ -1353,42 +1399,45 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(b, "for (int i = 0; i < _layout.pocketLots.Count; i++) if (_layout.pocketLots[i] != null) blocked.Add(_layout.pocketLots[i].rect);"), "pocketLots rects are skipped (BuildPockets renders them)");
             Assert.IsTrue(Has(b, "blocked.Add(new TownRect(s.rect.minX - SidewalkWidth, s.rect.minZ - SidewalkWidth, s.rect.maxX + SidewalkWidth, s.rect.maxZ + SidewalkWidth));"), "street zones subtracted");
             Assert.IsTrue(Has(b, "if (di < 0 || _layout.districts[di].unlockLevel > 1) continue; // level-1 districts only"), "courts only in level-1 districts");
-            Assert.IsTrue(Has(b, "const int courtCap = 36;"), "court cap");
+            Assert.IsTrue(Has(b, "const int courtCap = 20;"), "court cap lowered to 20 (round 3 clean look)");
             Assert.IsTrue(Has(b, "if (h >= 3 && ww >= 3 && ww <= 4 * h && h <= 4 * ww)"), "6 x 6 m minimum and at most 4:1 aspect");
-            Assert.IsTrue(Has(b, "if (roll < 50) BuildCourtParking(r, idx);"), "~50 % parking courts");
-            Assert.IsTrue(Has(b, "else if (roll < 80) BuildCourtLawn(r, idx);"), "~30 % lawn courts");
-            Assert.IsTrue(Has(b, "else BuildCourtYard(r, idx);"), "~20 % service yards");
+            Assert.IsTrue(Has(b, "if (roll < 55) BuildCourtParking(r, idx);"), "~55 % parking courts");
+            Assert.IsTrue(Has(b, "else BuildCourtLawn(r, idx);"), "~45 % pocket lawns");
+            Assert.IsFalse(Has(b, "BuildCourtYard"), "service yard court kind removed entirely");
+            Assert.IsFalse(Has(b, "CourtDumpster") || Has(b, "CourtPallet") || Has(b, "_dumpGreen") || Has(b, "_dumpBlue"), "no dumpsters, pallets or dumpster materials");
             string[] courtTokens =
             {
                 "private void BuildCourtParking(TownRect r, int idx)", "Slab(_courtRoot, \"CourtParking_\" + id, r.CenterX, r.CenterZ, r.Width, r.Depth, RoadTopY, _asphalt, true);",
                 "\"CourtStall_\" + id", "\"CourtPost_\" + id", "\"CourtRail_\" + id",
                 "private void BuildCourtLawn(TownRect r, int idx)", "Slab(_courtRoot, \"CourtLawn_\" + id, r.CenterX, r.CenterZ, r.Width, r.Depth, top, LitGreen(), true);",
-                "\"CourtPathEW_\" + id", "\"CourtPathNS_\" + id", "\"CourtBenchSeat_\" + id",
-                "private void BuildCourtYard(TownRect r, int idx)", "Slab(_courtRoot, \"CourtYard_\" + id, r.CenterX, r.CenterZ, r.Width, r.Depth, top, _plaza, true);",
-                "\"CourtDumpster_\" + id", "\"CourtDumpsterLid_\" + id", "\"CourtPallet_\" + id", "\"CourtYardRail_\" + id"
+                "\"CourtPathEW_\" + id", "\"CourtPathNS_\" + id", "int trees = r.Width >= 12f && r.Depth >= 10f ? 4 : (r.Width >= 9f && r.Depth >= 8f ? 3 : 2);", "\"CourtBenchSeat_\" + id"
             };
             for (int i = 0; i < courtTokens.Length; i++) Assert.IsTrue(Has(b, courtTokens[i]), "block fill token " + courtTokens[i]);
-            Assert.IsTrue(Has(b, "_dumpGreen = Lit(lit, new Color(0.20f, 0.46f, 0.28f), 0.15f, 0.30f);") && Has(b, "_dumpBlue = Lit(lit, new Color(0.18f, 0.36f, 0.58f), 0.15f, 0.30f);"), "dumpster materials");
+            Assert.IsFalse(Has(b, "\"CourtDumpster_\" + id") || Has(b, "\"CourtPallet_\" + id") || Has(b, "\"CourtYardRail_\" + id"), "removed yard tokens stay removed");
             // the fill pass is generic from the layout: no street names / city ids hardcoded
             string fill = Between(b, "private void BuildBlockFill()", "// ------------------------------------------------------------------ district gates");
             Assert.IsFalse(Has(fill, "Main St") || Has(fill, "Founders") || Has(fill, "Center Street") || Has(fill, "East Avenue") || Has(fill, "ashford") || Has(fill, "Ashford"), "block fill is generic from the layout");
             Assert.IsFalse(Has(fill, "Random"), "deterministic hash, no Random");
-            // gates: striped road-closed barricade + arch beacons instead of a glowing wall
+            // gates: clean iron arch (no beacons) + simple muted red/cream road-closed barricade (no stripes)
             string gates = Between(b, "private void BuildGates()", "private static int PlayerLevel()");
             Assert.IsTrue(Has(gates, "Transform bg = Group(g, \"GateBarrier\").transform;"), "barrier root under the gate");
             Assert.IsTrue(Has(gates, "barrier = bg.gameObject;"), "GateWatch disables the GateBarrier root (barricade + collider together)");
             Assert.IsTrue(Has(gates, "GameObject col = new GameObject(\"BarrierCollider\");"), "collider-only blocker object");
             Assert.IsTrue(Has(gates, "BoxCollider bc = col.AddComponent<BoxCollider>();"), "see-through blocker collider");
             Assert.IsTrue(Has(gates, "new Vector3(corridor, GateBarrierHeight, 0.45f)"), "blocker spans the full corridor");
-            Assert.IsTrue(Has(gates, "for (int row = 0; row < 2; row++)"), "two striped board rows");
-            Assert.IsTrue(Has(gates, "int posts = Mathf.Clamp(Mathf.RoundToInt(corridor / 3.2f), 3, 5);"), "3-5 barricade posts");
-            Assert.IsTrue(Has(gates, "\"BarrierBoard_\" + row + \"_\" + k, new Vector3(sx, by, 0.12f), new Vector3(segW + 0.01f, 0.28f, 0.07f)"), "board row geometry");
-            Assert.IsTrue(Has(gates, "((k + row) & 1) == 0 ? _barrierRed : _lineWhite"), "striped red/white boards");
-            Assert.IsTrue(Has(gates, "\"BarrierPost_\" + k") && Has(gates, "\"BarrierBeacon_\" + k"), "posts + amber beacons under the barrier");
-            Assert.IsTrue(Has(gates, "\"BeaconLamp\" + sd"), "amber beacons on the pillar tops");
+            Assert.IsTrue(Has(gates, "for (int k = 0; k < 3; k++)"), "exactly 3 beveled barricade posts");
+            Assert.IsTrue(Has(gates, "\"BarrierPost_\" + k, new Vector3(bx, 0.62f, 0f), new Vector3(0.16f, 1.24f, 0.16f), _iron, false);"), "barricade post geometry");
+            Assert.IsTrue(Has(gates, "Box(bg, \"BarrierBoardTop\", new Vector3(0f, 0.94f, 0.12f), new Vector3(boardW, 0.26f, 0.07f), _barrierRed, false);"), "plain muted red top board");
+            Assert.IsTrue(Has(gates, "Box(bg, \"BarrierBoardLow\", new Vector3(0f, 0.50f, 0.12f), new Vector3(boardW, 0.26f, 0.07f), _barrierCream, false);"), "plain cream lower board");
+            Assert.IsFalse(Has(gates, "\"BarrierBoard_\" + row") || Has(gates, "_lineWhite"), "no alternating red/white striped board clutter");
+            Assert.IsFalse(Has(gates, "BeaconLamp") || Has(gates, "BarrierBeacon") || Has(gates, "Beacon"), "no amber beacons on the pillars or the barrier");
+            Assert.IsTrue(Has(gates, "Sph(g, \"PillarFinial\" + sd, new Vector3(side * pillarX, GateArchHeight + 0.46f, 0f),"), "clean smooth sphere pillar finials instead of beacons");
+            Assert.IsTrue(Has(gates, "Box(g, \"Pillar\" + sd, new Vector3(side * pillarX, GroundTopY + pillarH * 0.5f, 0f),"), "beveled iron pillar shaft");
             Assert.IsTrue(Has(gates, "locked ? new Color(0.97f, 0.95f, 0.90f, 1f) : new Color(0.45f, 0.95f, 0.55f, 1f)"), "white district-name label while locked, green once open");
-            Assert.IsTrue(Has(b, "_beaconAmber = Glow(glow, new Color(1f, 0.62f, 0.22f), new Color(2.5f, 1.25f, 0.32f));"), "amber beacon glow material");
-            Assert.IsTrue(Has(b, "_gatePost = Lit(lit, new Color(0.16f, 0.26f, 0.22f), 0.45f, 0.42f);"), "dark-green iron pillar material");
+            Assert.IsTrue(Has(b, "_beaconAmber") == false, "amber beacon glow material removed");
+            Assert.IsTrue(Has(b, "_gatePost = Lit(lit, new Color(0.18f, 0.23f, 0.20f), 0.45f, 0.42f);"), "dark-green iron pillar material #2E3A33");
+            Assert.IsTrue(Has(b, "_barrierRed = Lit(lit, new Color(0.65f, 0.31f, 0.25f), 0.05f, 0.30f);"), "muted red barricade material #A6503F");
+            Assert.IsTrue(Has(b, "_barrierCream = Lit(lit, new Color(0.93f, 0.91f, 0.86f), 0.05f, 0.28f);"), "cream barricade material #EDE8DC");
             Assert.IsFalse(Has(gates, "Light"), "no Light in the gate builder");
             Assert.IsFalse(Has(b, "AddComponent<Light>"), "no realtime Light in the builder");
             // every material still goes through Lit/Glow (2 owned.Add sites)
@@ -1399,39 +1448,190 @@ namespace Underlord.Core.Tests
         public void TownBuildingKit_Source_ScheduleI_Storefront_Grammar()
         {
             string k = ReadSource(KitPath);
-            // Schedule-I palette: oldtown warm brick #B4553C / #A8503A / #8F4634 + cream/tan trim; mid blue-grey glass
-            Assert.IsTrue(Has(k, "new Color(0.706f, 0.333f, 0.235f), new Color(0.659f, 0.314f, 0.227f), new Color(0.561f, 0.275f, 0.204f) // oldtown brick"), "oldtown warm brick palette");
-            Assert.IsTrue(Has(k, "Color cTrim = new Color(0.910f, 0.863f, 0.753f); // cream #E8DCC0"), "cream trim");
-            Assert.IsTrue(Has(k, "Color cAlt = new Color(0.80f, 0.69f, 0.50f);      // tan #D9C39A"), "tan trim");
-            Assert.IsTrue(Has(k, "walls = new[] { new Color(0.663f, 0.776f, 0.851f), new Color(0.612f, 0.773f, 0.690f), new Color(0.929f, 0.906f, 0.851f) };"), "motel stucco pale blue / mint / cream");
-            Assert.IsTrue(Has(k, "cGlass = new Color(0.22f, 0.28f, 0.38f); glassMetal = 0.35f; glassSmooth = 0.93f;"), "financial glass mid blue-grey, smooth");
-            Assert.IsTrue(Has(k, "Color cGlass = new Color(0.20f, 0.26f, 0.35f);"), "default glass is mid blue-grey, not near-black");
-            Assert.IsTrue(Has(k, "p.Awnings[0] = Lit(cAwA, 0.02f, 0.22f, owned); // awning green #2F6B46"), "awning green");
-            Assert.IsTrue(Has(k, "p.Awnings[1] = Lit(cAwB, 0.02f, 0.22f, owned); // awning red #9E3A2F"), "awning red");
-            Assert.IsTrue(Has(k, "p.Awnings[2] = Lit(cAwC, 0.02f, 0.22f, owned); // awning blue #2E5C86"), "awning blue");
-            Assert.IsTrue(Has(k, "p.AwningCream = Lit(new Color(0.94f, 0.90f, 0.80f), 0.02f, 0.22f, owned);"), "cream awning stripe");
-            // RowShop storefront grammar: display panes + frames + mullions, sign border + neon, striped awning
-            string[] tokens =
-            {
-                "\"ShopFrame\"", "\"ShopPane_\" + k", "\"ShopMullion_\" + k", "\"ShopTransom\"", "\"ShopRail\"", "\"ShopSill\"", "\"DoorSurround\"",
-                "\"SignBorderTop\"", "\"SignBorderBottom\"", "\"SignNeon\"", "\"AwningTop_\" + k", "\"AwningValance\"", "\"AwningValanceTrim\"",
-                "Material awnMain = p.Awnings[((c.variant + c.lot.rowIndex) % 3 + 3) % 3];", "(k & 1) == 0 ? awnMain : p.AwningCream",
-                "Material gm = k == darkPane && roll < 0.72f ? p.Glass : (roll < 0.60f ? p.LitShop : (roll < 0.82f ? p.LitCool : p.Glass));",
-                "PaneMat(c, 0.48f, 0.14f)", // RowShop upper floors: 62 % lit
-                "PaneMat(c, 0.46f, 0.14f)", // Townhouse upper floors
-                "PaneMat(c, 0.46f, 0.13f)", // Apartment upper floors
-                "int lit = c.rng.Next() < 0.82f ? (c.rng.Next() < 0.34f ? 2 : 1) : 0;", // Tower lit-window pattern
-                "\"StringCourse\"", "\"BayPlanter\"", "\"ShutterL_\" + k", "\"ShutterR_\" + k",
-                "const int cols = 3;", "\"MechPenthouse\", new Vector3(w * 0.02f", "\"HazardStripe_\" + k"
-            };
-            for (int i = 0; i < tokens.Length; i++) Assert.IsTrue(Has(k, tokens[i]), "Schedule-I kit token " + tokens[i]);
-            // contract unchanged: 5 wall-box colliders, 2 owned.Add, 1 texture apply site per material, no components
-            Assert.AreEqual(5, CountOf(k, ", wall, true);"), "still 5 solid wall-box colliders");
+            // clean Schedule-I grammar: each district has its own muted wall set (one wall tone per building) + ONE accent
+            Assert.IsTrue(Has(k, "Color[] walls = { cBrick, cBrickAlt, cStone }; // oldtown: warm brick #A9563F / #9A4E3B + stone #CFC4B0"), "oldtown walls: warm brick + stone");
+            Assert.IsTrue(Has(k, "case \"downtown\": walls = new[] { cStone, cSand, cBrickAlt }; cAccent = cNavy; break;"), "downtown walls stone/sand/brick + navy accent");
+            Assert.IsTrue(Has(k, "case \"motel\": walls = new[] { cCream, cSand, cSlateBlue }; cAccent = cCoral; break;"), "motel walls cream/sand/slate blue + coral accent");
+            Assert.IsTrue(Has(k, "case \"waterfront\": walls = new[] { cSlateBlue, cStone, cSage }; cAccent = cSlateAccent; break;"), "waterfront walls slate/stone/sage + slate accent");
+            Assert.IsTrue(Has(k, "case \"industrial\": walls = new[] { cBrickAlt, cSlateBlue, cStone }; cAccent = cGreenAccent; break;"), "industrial walls brick/slate/stone + green accent");
+            Assert.IsTrue(Has(k, "case \"suburb\": walls = new[] { cSage, cCream, cSand }; cAccent = cSageAccent; break;"), "suburb walls sage/cream/sand + sage accent");
+            Assert.IsTrue(Has(k, "case \"financial\": walls = new[] { cStone, cSlateBlue, cCream }; cAccent = cNavy; break;"), "financial walls stone/slate/cream + navy accent");
+            Assert.IsTrue(Has(k, "Material wall = Wall(p, tone);"), "deterministic wall tone per lot (no per-window randomness)");
+            // upper windows are ALL plain dark glass (no random lit checkerboard)
+            Assert.IsTrue(Has(k, "Bevel(g, \"WinFrame_\" + f + \"_\" + k, new Vector3(wx, wcy, zf + 0.035f), new Vector3(ww + 0.18f, wh + 0.18f, 0.07f), p.Trim);"), "RowShop white window frames");
+            Assert.IsTrue(Has(k, "Bevel(g, \"Win_\" + f + \"_\" + k, new Vector3(wx, wcy, zf + 0.07f), new Vector3(ww, wh, 0.08f), p.Glass);"), "RowShop upper windows = plain dark glass");
+            Assert.IsTrue(Has(k, "Bevel(g, \"Win_\" + f + \"_\" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.07f), new Vector3(wwU, whU, 0.08f), p.Glass);"), "Townhouse upper windows = plain dark glass");
+            Assert.IsTrue(Has(k, "Bevel(g, \"Win_\" + f + \"_\" + k, new Vector3(wx, wy, zf + 0.07f), new Vector3(wwA, wh, 0.08f), p.Glass);"), "Apartment upper windows = plain dark glass");
+            Assert.AreEqual(3, CountOf(k, ", p.LitShop);"), "warm lit glass only on the shop display strip, apartment lobby strip and tower lobby strip");
+            Assert.AreEqual(2, CountOf(k, "Glow("), "one Glow factory + one Glow material (soft warm shop display #F0C878)");
+            // ONE curved accent awning + plain valance (no striped awning palette)
+            Assert.IsTrue(Has(k, "Curved(g, \"Awning\", new Vector3(0f, awnY, zf + 0.03f), aw, awnDepth, awnDrop, p.Accent);"), "curved accent awning");
+            Assert.IsTrue(Has(k, "Bevel(g, \"AwningValance\", new Vector3(0f, awnY - awnDrop - 0.09f, zf + 0.03f + awnDepth - 0.02f), new Vector3(aw, 0.22f, 0.06f), p.Accent);"), "plain accent valance (single colour, no stripes)");
+            Assert.IsFalse(Has(k, "p.Awnings"), "no multi-colour awning palette");
+            Assert.IsFalse(Has(k, "AwningCream"), "no striped awning cream material");
+            // one fascia sign board per shop (beveled dark panel + cream bar), no lit sign panel / neon strip / blade sign
+            Assert.IsTrue(Has(k, "Bevel(g, \"Fascia\", new Vector3(0f, fasciaY, zf + 0.07f), new Vector3(w - 0.06f, 0.86f, 0.16f), p.Dark);"), "beveled dark fascia panel");
+            Assert.IsTrue(Has(k, "Bevel(g, \"SignBar\", new Vector3(0f, fasciaY, zf + 0.17f), new Vector3(signW, 0.34f, 0.06f), p.Trim);"), "cream letterhead bar");
+            Assert.IsFalse(Has(k, "SignPanel") || Has(k, "SignNeon") || Has(k, "Blade"), "no lit sign panel, neon strip or blade sign");
+            // tower: slate-blue curtain-wall glass shaft + clean dark mullion grid + tapered drum / smooth dome crown + thin antenna
+            Assert.IsTrue(Has(k, "Material glassTower = p.TowerGlass;"), "tower shaft uses the mid slate-blue curtain-wall glass #5E7689");
+            Assert.IsTrue(Has(k, "Bevel(g, \"Shaft_\" + t, new Vector3(0f, (tierBase + tierTop) * 0.5f, 0f), new Vector3(tw, th, td), glassTower, 0.10f);"), "tower curtain-wall shaft tier");
+            Assert.IsTrue(Has(k, "Bevel(g, \"SpandrelBand_\" + t + \"_\" + b, new Vector3(0f, by, 0f), new Vector3(tw + 0.10f, 0.52f, td + 0.10f), p.Dark, 0.06f);"), "regular dark spandrel bands");
+            Assert.IsTrue(Has(k, "Bevel(g, \"MullionFin_\" + t + \"_\" + k, new Vector3(mx, (tierBase + tierTop) * 0.5f, td * 0.5f + 0.06f), new Vector3(0.18f, th - 0.20f, 0.16f), p.Dark);"), "two vertical dark mullion fins per tier");
+            Assert.IsTrue(Has(k, "Taper(g, \"CrownDrum\", new Vector3(0f, shaftTop + 1.54f, 0f), new Vector3(crownD * 0.60f, 1.40f, crownD * 0.60f), p.Metal, 0.74f, 20);"), "tapered smooth crown drum");
+            Assert.IsTrue(Has(k, "Ball(g, \"CrownDome\", new Vector3(0f, domeY, 0f), new Vector3(crownD * 0.44f, domeH, crownD * 0.44f), p.MetalLight, 20, 12);"), "smooth sphere crown dome");
+            Assert.IsFalse(Has(k, "Beacon"), "tower crown beacon removed (no flashing lights)");
+            // contract unchanged: 5 wall-box colliders via SolidBody, 2 owned.Add, 1 texture apply site, one component site
+            Assert.AreEqual(5, CountOf(k, "SolidBody(g, \""), "still 5 solid wall-box colliders");
             Assert.AreEqual(2, CountOf(k, "owned.Add(mat);"), "Lit + Glow are the only material registration sites");
             Assert.AreEqual(1, CountOf(k, "TownTextureLibrary.Apply("), "exactly one texture apply site (Lit factory)");
             Assert.AreEqual(1, CountOf(k, "TownTextureLibrary.Apply(mat, surface.Value, tiling);"), "Lit factory applies the shared texture once");
-            Assert.IsFalse(Has(k, "AddComponent<"), "still no components / lights in the kit");
+            Assert.AreEqual(1, CountOf(k, "AddComponent<"), "only the SolidBody BoxCollider AddComponent site");
+            Assert.IsFalse(Has(k, "AddComponent<Light>"), "still no lights in the kit");
             Assert.IsFalse(Has(k, "ashford") || Has(k, "Ashford"), "kit stays city-neutral");
+        }
+        // ------------------------------------------------------------------ round 3: clean look, simplified colours, high-poly models
+
+        [Test]
+        public void TownCleanHighPoly_HighPolyMeshes_MutedPalette_NoFlashingLights()
+        {
+            string k = ReadSource(KitPath);
+            string b = ReadSource(BuilderPath);
+            // 1. high-poly meshes everywhere: no Unity cube / cylinder / sphere primitives in the kit or the builder
+            Assert.IsFalse(Has(k, "CreatePrimitive"), "kit builds no GameObject.CreatePrimitive parts");
+            Assert.IsFalse(Has(b, "CreatePrimitive"), "builder builds no GameObject.CreatePrimitive parts");
+            Assert.IsTrue(Has(b, "TownMeshKit.BeveledBox("), "builder boxes use TownMeshKit.BeveledBox");
+            Assert.IsTrue(Has(b, "TownMeshKit.SmoothCylinder(16)"), "builder cylinders use TownMeshKit.SmoothCylinder(16)");
+            Assert.IsTrue(Has(b, "TownMeshKit.SmoothSphere(20, 12)"), "builder spheres use TownMeshKit.SmoothSphere(20, 12)");
+            Assert.IsTrue(Has(b, "TownMeshKit.TaperedCylinder(16, 0.72f)"), "lamp base uses TownMeshKit.TaperedCylinder (high-poly)");
+            Assert.IsTrue(Has(b, "TownMeshKit.TaperedCylinder(12, 0.62f)"), "tree trunk uses TownMeshKit.TaperedCylinder (high-poly)");
+            string lamp = Between(b, "private void BuildLamp(", "private void BuildStreetSign(");
+            Assert.IsTrue(Has(lamp, "TownMeshKit.SmoothCylinder(16), _lampPost, g);"), "lamp pole is a 16-sided smooth cylinder");
+            Assert.IsTrue(Has(lamp, "TownMeshKit.TaperedCylinder(16, 0.72f), _lampPost, g);"), "lamp base is a tapered smooth cylinder");
+            Assert.IsTrue(Has(lamp, "Box(g, \"Arm\""), "lamp arm is a beveled box");
+            Assert.IsTrue(Has(lamp, "Box(g, \"Bulb\", arm, new Vector3(0.42f, 0.16f, 0.42f), _lampGlow, false);"), "lamp head is a beveled warm glow part");
+            Assert.IsTrue(Has(b, "const float spacing = 30f;"), "street lamps spaced ~30 m");
+            string tree = Between(b, "private void Tree(", "// ------------------------------------------------------------------ pocket lots");
+            Assert.IsTrue(Has(tree, "TownMeshKit.TaperedCylinder(12, 0.62f)"), "tree trunk = tapered smooth cylinder");
+            Assert.IsTrue(Has(tree, "Sph(par, \"TreeCrown_\" + tag,"), "tree crown = smooth sphere helper");
+            Assert.IsTrue(Has(tree, "(idx & 1) == 0 ? _foliageMat : _foliageMat2"), "two muted crown greens");
+            // 2. simplified muted palette in the builder (hex in comments) + noisy materials removed
+            Assert.IsTrue(Has(b, "// grass #5E8C4A"), "ground grass #5E8C4A");
+            Assert.IsTrue(Has(b, "// asphalt #3B3E43"), "asphalt #3B3E43");
+            Assert.IsTrue(Has(b, "// sidewalk #B8B3A7"), "sidewalk #B8B3A7");
+            Assert.IsTrue(Has(b, "// concrete / plaza #CFC9BC"), "concrete / plaza #CFC9BC");
+            Assert.IsTrue(Has(b, "// muted yellow #C9A23A"), "centre line muted yellow #C9A23A");
+            Assert.IsTrue(Has(b, "// dark-green iron #2E3A33"), "gate iron #2E3A33");
+            Assert.IsTrue(Has(b, "// muted red #A6503F"), "barricade red #A6503F");
+            Assert.IsTrue(Has(b, "// cream #EDE8DC"), "barricade cream #EDE8DC");
+            Assert.IsTrue(Has(b, "_plaza = Lit(lit, new Color(0.81f, 0.79f, 0.74f), 0.05f, 0.30f);"), "plaza #CFC9BC");
+            string[] gone = { "_neonCool", "_beaconAmber", "_dumpGreen", "_dumpBlue", "NeonStrip", "BarrierBeacon", "BeaconLamp", "CourtDumpster", "CourtPallet", "BuildCourtYard" };
+            for (int i = 0; i < gone.Length; i++) Assert.IsFalse(Has(b, gone[i]), "noisy material / part removed from the builder: " + gone[i]);
+            // 3. no flashing lights: no animated emissive, one steady lamp glow, TextDepth labels intact, no Lights
+            Assert.IsFalse(Has(b, "AddComponent<Light>"), "no realtime Light components");
+            Assert.IsFalse(Has(b, "AddComponent<Light>") || Has(b, "AddComponent<UnityEngine.Light>"), "no Unity Light components");
+            Assert.IsFalse(Has(b, "Mathf.Sin") || Has(b, "Mathf.PingPong") || Has(b, "Mathf.PerlinNoise") || Has(k, "Mathf.Sin"), "no oscillating / pulsing emissive math");
+            Assert.AreEqual(1, CountOf(b, "Glow(glow,"), "exactly one Glow material in the builder (steady warm lamp head)");
+            Assert.AreEqual(2, CountOf(b, "_owned.Add(m);"), "still Lit + Glow only registration sites");
+            Assert.IsTrue(Has(b, "_lampGlow = Glow(glow, new Color(1f, 0.86f, 0.58f), new Color(1.85f, 1.45f, 0.72f));"), "steady warm lamp head emission");
+            Assert.IsTrue(Has(b, "_textMat = TextDepthMat(_font, _owned);"), "TextDepth label material built once");
+            Assert.AreEqual(2, CountOf(b, "mr.sharedMaterial = _textMat != null ? _textMat : _font.material;"), "street signs + gate labels use the TextDepth material");
+            // 4. clean gates: no beacons anywhere, clean sign plate, simple 3-post / 2-board barricade
+            string gates = Between(b, "private void BuildGates()", "private static int PlayerLevel()");
+            Assert.IsFalse(Has(gates, "Beacon"), "no beacons on gates or barricade");
+            Assert.IsTrue(Has(gates, "Box(g, \"SignPlate\", new Vector3(0f, GateArchHeight + 0.66f, 0f), new Vector3(Mathf.Min(corridor + 1.2f, 9f), 1.0f, 0.22f), _signMat, false);"), "clean beveled sign plate");
+            Assert.AreEqual(1, CountOf(gates, "for (int k = 0; k < 3; k++)"), "one 3-post barricade loop");
+            Assert.IsTrue(Has(gates, "float boardW = corridor - 0.9f;"), "two plain boards across the corridor");
+            Assert.IsFalse(Has(gates, "int segs =") || Has(gates, "segW"), "no striped board segments");
+            // 5. block fill: courts capped at 20, parking + lawn only, lawn trees 2-4
+            Assert.IsTrue(Has(b, "const int courtCap = 20;"), "total courts capped at ~20");
+            Assert.IsFalse(Has(b, "BuildCourtYard") || Has(b, "CourtYard"), "no service yards in the block fill");
+            Assert.IsTrue(Has(b, "int trees = r.Width >= 12f && r.Depth >= 10f ? 4 : (r.Width >= 9f && r.Depth >= 8f ? 3 : 2);"), "pocket lawn has 2-4 smooth trees");
+            Assert.IsTrue(Has(b, "Slab(_courtRoot, \"CourtBenchSeat_\" + id") == false && Has(b, "\"CourtBenchSeat_\" + id"), "pocket lawn keeps one bench");
+        }
+
+        // ------------------------------------------------------------------ round 3 follow-up: all four faces dressed, readable tower glass
+
+        [Test]
+        public void TownCleanHighPoly_SideAndBackFaces_Dressed_TowerGlassReadable()
+        {
+            string k = ReadSource(KitPath);
+            // side / back wall helpers: white frame 0.035 proud of the wall, dark glass 0.07 proud (same build-up as the front)
+            Assert.IsTrue(Has(k, "private static void SideWin(Transform g, string name, float sx, float halfW, float z, float y, float ww, float wh, Palette p)"), "SideWin helper exists");
+            Assert.IsTrue(Has(k, "Bevel(g, name + \"Frame\", new Vector3(sx * (halfW + 0.035f), y, z), new Vector3(0.07f, wh + 0.18f, ww + 0.18f), p.Trim);"), "side frame: white trim, 0.07 proud");
+            Assert.IsTrue(Has(k, "Bevel(g, name + \"Glass\", new Vector3(sx * (halfW + 0.07f), y, z), new Vector3(0.08f, wh, ww), p.Glass);"), "side glass: dark p.Glass, 0.04 proud of the frame");
+            Assert.IsTrue(Has(k, "private static void BackWin(Transform g, string name, float halfD, float x, float y, float ww, float wh, Palette p)"), "BackWin helper exists");
+            Assert.IsTrue(Has(k, "Bevel(g, name + \"Frame\", new Vector3(x, y, -(halfD + 0.035f)), new Vector3(ww + 0.18f, wh + 0.18f, 0.07f), p.Trim);"), "back frame: white trim, 0.07 proud");
+            Assert.IsTrue(Has(k, "Bevel(g, name + \"Glass\", new Vector3(x, y, -(halfD + 0.07f)), new Vector3(ww, wh, 0.08f), p.Glass);"), "back glass: dark p.Glass, 0.04 proud of the frame");
+            Assert.IsTrue(Has(k, "private static void WrapBand(Transform g, string name, float w, float d, float y, float h, Material mat)"), "WrapBand helper exists");
+            Assert.IsTrue(Has(k, "Bevel(g, name, new Vector3(0f, y, 0f), new Vector3(w + 0.04f, h, d + 0.04f), mat);"), "perimeter band = w+0.04 x h x d+0.04 trim wrapped around all four sides");
+            // the side / back helpers never add lit glass, doors, awnings or signs
+            string helpers = Between(k, "private static void WrapBand(", "// ------------------------------------------------------------------ RowShop");
+            Assert.IsFalse(Has(helpers, "LitShop"), "no lit glass on side / back windows");
+            Assert.IsFalse(Has(helpers, "Door"), "no doors in the side / back window helpers");
+            Assert.IsFalse(Has(helpers, "Awning") || Has(helpers, "Curved("), "no awnings in the side / back window helpers");
+            Assert.IsFalse(Has(k, "SideDoor") || Has(k, "BackDoor") || Has(k, "SideAwning") || Has(k, "BackAwning"), "no side / back doors or awnings anywhere");
+            // RowShop: upper grid on both sides + back for every upper storey (aligned with the front floor bands) + ground windows
+            Assert.IsTrue(Has(k, "WrapBand(g, \"PlinthWrap\", w, d, y0 + 0.18f, 0.36f, p.Plinth);"), "RowShop plinth wraps around");
+            Assert.IsTrue(Has(k, "WrapBand(g, \"SillWrap_\" + f, w, d, sillY2, 0.12f, p.Trim);"), "RowShop white sill band wraps per upper floor at the front sill height");
+            Assert.IsTrue(Has(k, "SideWin(g, \"SideWin_\" + (sd < 0 ? \"L\" : \"R\") + \"_\" + f + \"_\" + k, sd, w * 0.5f, -sideSpan * 0.5f + sideStep * (k + 0.5f), wcy, wwS, wh, p);"), "RowShop side upper windows (both +/-X, every upper storey, same row as the front)");
+            Assert.IsTrue(Has(k, "BackWin(g, \"BackWin_\" + f + \"_\" + k, d * 0.5f, -backSpan * 0.5f + backStep * (k + 0.5f), wcy, wwB, wh, p);"), "RowShop back upper windows (-Z, every upper storey)");
+            Assert.IsTrue(Has(k, "SideWin(g, \"SideGround_\" + (sd < 0 ? \"L\" : \"R\"), sd, w * 0.5f, 0f, glassY, sideGW, glassH, p);"), "RowShop ground side window at the front display sill height");
+            Assert.IsTrue(Has(k, "BackWin(g, \"BackGround_\" + k, d * 0.5f, -backSpan * 0.5f + backStep * (k + 0.5f), glassY, wwGB, glassH, p);"), "RowShop ground back windows at the front display sill height");
+            Assert.IsTrue(Has(k, "int backCols = w >= 6.4f ? 2 : 1;"), "RowShop back wall 2 columns");
+            // Townhouse: upper + ground windows on both sides and the back, no arch / stoop there
+            Assert.IsTrue(Has(k, "WrapBand(g, \"PlinthWrap\", w, d, y0 + 0.42f, 0.84f, p.Plinth);"), "Townhouse plinth wraps around");
+            Assert.IsTrue(Has(k, "WrapBand(g, \"StringWrap\", w, d, gh - 0.12f, 0.16f, p.Trim);"), "Townhouse string course wraps around");
+            Assert.IsTrue(Has(k, "WrapBand(g, \"SillWrap_\" + f, w, d, gh + f * upper + 0.72f, 0.12f, p.Trim);"), "Townhouse sill band wraps per upper floor");
+            Assert.IsTrue(Has(k, "SideWin(g, \"SideGround_\" + tag + \"_\" + k, sd, w * 0.5f, sz, 1.65f, wwSg, 1.88f, p);"), "Townhouse ground side windows");
+            Assert.IsTrue(Has(k, "SideWin(g, \"SideWin_\" + tag + \"_\" + f + \"_\" + k, sd, w * 0.5f, sz, gh + f * upper + 0.78f + whU * 0.5f, wwU, whU, p);"), "Townhouse upper side windows (same rows as the front)");
+            Assert.IsTrue(Has(k, "BackWin(g, \"BackGround_\" + k, d * 0.5f, bwx, 1.65f, wwGb, 1.88f, p);"), "Townhouse ground back windows");
+            Assert.IsTrue(Has(k, "BackWin(g, \"BackWin_\" + f + \"_\" + k, d * 0.5f, bwx, gh + f * upper + 0.78f + whU * 0.5f, wwUb, whU, p);"), "Townhouse upper back windows");
+            Assert.AreEqual(2, CountOf(k, "int sideCols = d >= 8.4f ? 2 : 1;"), "1-2 side columns by depth (RowShop + Townhouse)");
+            Assert.IsTrue(Has(k, "int backCols = w >= 8.6f ? 2 : 1;"), "Townhouse back wall 1-2 columns by width");
+            // Apartment: plinth + floor sill bands wrap all four sides; 2 side columns + 2-3 back columns per upper storey; small ground windows
+            Assert.IsTrue(Has(k, "WrapBand(g, \"PlinthWrap\", w, d, y0 + 0.45f, 0.90f, p.Plinth);"), "Apartment plinth wraps around");
+            Assert.IsTrue(Has(k, "WrapBand(g, \"SillWrap_\" + f, w, d, baseY + 0.86f, 0.13f, p.Trim);"), "Apartment white sill band wraps all 4 sides per upper floor");
+            Assert.IsTrue(Has(k, "SideWin(g, \"SideWin_\" + (sd < 0 ? \"L\" : \"R\") + \"_\" + f + \"_\" + k, sd, w * 0.5f, -sideSpan * 0.5f + sideStep * (k + 0.5f), wy, wwS, wh, p);"), "Apartment 2 side columns every upper storey (same row as the front)");
+            Assert.IsTrue(Has(k, "BackWin(g, \"BackWin_\" + f + \"_\" + k, d * 0.5f, -backSpan * 0.5f + backStep * (k + 0.5f), wy, wwB, wh, p);"), "Apartment back columns (cols = 2-3 by width) every upper storey");
+            Assert.IsTrue(Has(k, "float backStep = backSpan / cols;"), "Apartment back wall columns follow the front column count (2-3)");
+            Assert.IsTrue(Has(k, "const float sideSmallW = 1.10f, sideSmallH = 1.46f;"), "Apartment small ground window size");
+            Assert.IsTrue(Has(k, "SideWin(g, \"SideGround_\" + (sd < 0 ? \"L\" : \"R\"), sd, w * 0.5f, zf - 1.75f, y0 + 1.75f, sideSmallW, sideSmallH, p);"), "Apartment 1 small ground window per side near the front corner");
+            Assert.IsTrue(Has(k, "BackWin(g, \"BackGround_\" + k, d * 0.5f, k * backGX, y0 + 1.75f, sideSmallW, sideSmallH, p);"), "Apartment 2 small ground windows on the back");
+            // Tower podium: wrapped base, dark framed bays + plain accent strips on both sides and the back
+            Assert.IsTrue(Has(k, "private static void SidePodiumBay(Transform g, string name, float sx, float halfW, float z, Palette p)"), "SidePodiumBay helper");
+            Assert.IsTrue(Has(k, "private static void BackPodiumBay(Transform g, string name, float halfD, float x, Palette p)"), "BackPodiumBay helper");
+            Assert.IsTrue(Has(k, "Bevel(g, name + \"Frame\", new Vector3(sx * (halfW + 0.03f), 2.0f, z), new Vector3(0.07f, 2.50f, 3.02f), p.Dark);"), "side podium bay frame: dark, same size as the front bay");
+            Assert.IsTrue(Has(k, "Bevel(g, name, new Vector3(sx * (halfW + 0.065f), 2.0f, z), new Vector3(0.08f, 2.30f, 2.80f), p.Glass);"), "side podium bay glass: dark p.Glass, same offset as the front bay");
+            Assert.IsTrue(Has(k, "Bevel(g, name + \"Frame\", new Vector3(x, 2.0f, -(halfD + 0.03f)), new Vector3(3.02f, 2.50f, 0.07f), p.Dark);"), "back podium bay frame");
+            Assert.IsTrue(Has(k, "Bevel(g, name, new Vector3(x, 2.0f, -(halfD + 0.065f)), new Vector3(2.80f, 2.30f, 0.08f), p.Glass);"), "back podium bay glass");
+            Assert.IsTrue(Has(k, "WrapBand(g, \"PodiumBaseWrap\", w, d, y0 + 0.35f, 0.70f, p.Plinth);"), "tower podium base band wraps all four faces");
+            Assert.IsTrue(Has(k, "SidePodiumBay(g, \"PodiumSideBay\" + ptag + \"_\" + k, ps, w * 0.5f, k * (d * 0.5f - 3.6f), p);"), "1-2 podium bays per side");
+            Assert.IsTrue(Has(k, "Bevel(g, \"PodiumStrip\" + ptag, new Vector3(ps * (w * 0.5f + 0.045f), podiumH - 0.72f, 0f), new Vector3(0.09f, 0.30f, Mathf.Min(d * 0.42f, 6.4f)), p.Accent);"), "plain accent strip on each podium side");
+            Assert.IsTrue(Has(k, "BackPodiumBay(g, \"PodiumBackBay_\" + k, d * 0.5f, k * w * 0.25f, p);"), "podium bays on the back wall");
+            Assert.IsTrue(Has(k, "Bevel(g, \"PodiumStripBack\", new Vector3(0f, podiumH - 0.72f, -(d * 0.5f + 0.045f)), new Vector3(Mathf.Min(w * 0.30f, 6.0f), 0.30f, 0.09f), p.Accent);"), "plain accent strip on the podium back");
+            // Tower shaft: the same two vertical dark fins on the back and both side faces of every tier (spandrels already wrap)
+            Assert.IsTrue(Has(k, "Bevel(g, \"MullionFinBack_\" + t + \"_\" + k, new Vector3(mOffW, midY, -(td * 0.5f + 0.06f)), new Vector3(0.18f, th - 0.20f, 0.16f), p.Dark);"), "two vertical dark fins on each tier's back face");
+            Assert.IsTrue(Has(k, "Bevel(g, \"MullionFinXp_\" + t + \"_\" + k, new Vector3(tw * 0.5f + 0.06f, midY, mOffD), new Vector3(0.16f, th - 0.20f, 0.18f), p.Dark);"), "two vertical dark fins on each tier's +X face");
+            Assert.IsTrue(Has(k, "Bevel(g, \"MullionFinXn_\" + t + \"_\" + k, new Vector3(-(tw * 0.5f + 0.06f), midY, mOffD), new Vector3(0.16f, th - 0.20f, 0.18f), p.Dark);"), "two vertical dark fins on each tier's -X face");
+            // Warehouse: sides stay clean, one small high dark-glass window per side
+            Assert.IsTrue(Has(k, "SideWin(g, \"SideHighWin_\" + (sd < 0 ? \"L\" : \"R\"), sd, w * 0.5f, zf * 0.35f, top - 0.98f, 0.92f, 0.56f, p);"), "one small high dark-glass window per warehouse side");
+            string wh = Between(k, "private static void BuildWarehouse(Ctx c)", "        }\n    }\n}");
+            Assert.AreEqual(1, CountOf(wh, "SideWin("), "warehouse: one side-window call site (both sides) only");
+            Assert.IsFalse(Has(wh, "BackWin("), "warehouse back stays clean corrugated");
+            // tower glass: mid slate-blue, metallic 0.20, smoothness 0.55, spandrels / fins stay dark charcoal
+            Assert.IsTrue(Has(k, "Color cTowerGlass = Hex(0x5E7689);"), "tower glass lightened to mid slate blue #5E7689");
+            Assert.IsTrue(Has(k, "p.TowerGlass = Lit(cTowerGlass, 0.20f, 0.55f, owned);"), "tower glass metallic 0.20 / smoothness 0.55");
+            Assert.IsFalse(Has(k, "0x3A4C5E"), "old near-black tower navy #3A4C5E gone");
+            Assert.IsTrue(Has(k, "Color cDark = Hex(0x2B2E33);"), "spandrels / fins stay dark charcoal #2B2E33");
+            // contract unchanged: 5 wall-box colliders, 2 owned.Add, 1 texture apply site, 1 component site, dark glass only (no lit side windows)
+            Assert.AreEqual(5, CountOf(k, "SolidBody(g, \""), "still 5 solid wall-box colliders");
+            Assert.AreEqual(2, CountOf(k, "owned.Add(mat);"), "Lit + Glow are the only material registration sites");
+            Assert.AreEqual(1, CountOf(k, "TownTextureLibrary.Apply(mat, surface.Value, tiling);"), "Lit factory applies the shared texture once");
+            Assert.AreEqual(1, CountOf(k, "AddComponent<"), "only the SolidBody BoxCollider AddComponent site");
+            Assert.AreEqual(3, CountOf(k, ", p.LitShop);"), "warm lit glass stays on the 3 front shop / lobby strips only");
+            Assert.IsFalse(Has(k, "AddComponent<Light>"), "still no lights in the kit");
+            Assert.IsFalse(Has(k, "CreatePrimitive"), "still no CreatePrimitive in the kit");
         }
     }
 }

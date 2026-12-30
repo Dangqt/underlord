@@ -455,11 +455,14 @@ namespace Underlord.Gameplay
 
             float wetness = WeatherMood.EffectiveWetness(phase, heat, drizzleSeed);
             CurrentWetness = wetness;
-            float lampAmount = WeatherMood.LampFlickerAmount(phase, heat);
-            float neonAmount = WeatherMood.NeonFlickerAmount(phase, heat);
+            // Clean look (round 3, user "no more flashing lights"): lamps and neon stay STEADY at multiplier 1.
+            // WeatherMood.LampFlicker / NeonFlicker / NeonPulse pure rules remain unchanged (WeatherMoodTests); the
+            // runner simply no longer applies any flicker or pulse to town emissives.
+            float lampAmount = 0f;
+            float neonAmount = 0f;
             CurrentLampFlickerAmount = lampAmount;
             CurrentNeonFlickerAmount = neonAmount;
-            bool motion = AccessibilityState.CameraBob;   // flicker is visual motion: off = steady emission
+            bool motion = false;
 
             ApplyPuddles(wetness);
             ApplyEmissives(time, motion, lampAmount, neonAmount);

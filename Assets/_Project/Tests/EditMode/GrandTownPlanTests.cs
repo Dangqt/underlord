@@ -4,9 +4,11 @@ using Underlord.Core;
 
 namespace Underlord.Core.Tests
 {
-    // v3 contract tests for the Ashford Grand Town plan (docs/team/ashford-layout-v3.md):
-    // regular 30-street grid, Main St gameplay clusters reserved as reworkSites, re-placed places and
-    // scheme lots, frontage + back-fill filler rows only (no infill slivers), small core pocket courts.
+    // v3 contract tests for the Ashford Grand Town plan (docs/team/ashford-layout-v3.md), tightened
+    // for the clean-look pass (docs/team/town-clean-highpoly-blueprint.md §3): regular 30-street
+    // grid, Main St gameplay clusters reserved as reworkSites, re-placed places and scheme lots,
+    // frontage + back-fill filler rows only (no infill pass), party-wall rows with no 0.1-2.4 m
+    // gaps, a handful of large (12 x 12 m) core pocket courts, calm archetype runs per frontage.
     [TestFixture]
     public class GrandTownPlanTests
     {
@@ -15,8 +17,8 @@ namespace Underlord.Core.Tests
         private const int MinBuildings = 480;
         private const int MaxBuildings = 640;
         private const int MinHouses = 140;
-        private const int MinPockets = 16;
-        private const int MaxPockets = 24;
+        private const int MinPockets = 6;
+        private const int MaxPockets = 12;
 
         private static readonly string[] RemovedStreets =
         {
@@ -69,8 +71,8 @@ namespace Underlord.Core.Tests
             }
             // pocket lots are deterministic too (core block courts)
             Assert.AreEqual(a.pocketLots.Count, b.pocketLots.Count);
-            Assert.GreaterOrEqual(a.pocketLots.Count, MinPockets, "at least 16 pocket lots");
-            Assert.LessOrEqual(a.pocketLots.Count, MaxPockets, "at most 24 pocket lots");
+            Assert.GreaterOrEqual(a.pocketLots.Count, MinPockets, "at least 6 pocket lots (target 8..10)");
+            Assert.LessOrEqual(a.pocketLots.Count, MaxPockets, "at most 12 pocket lots");
             for (int i = 0; i < a.pocketLots.Count; i++)
             {
                 TownPocketSpec x = a.pocketLots[i], y = b.pocketLots[i];
@@ -475,7 +477,7 @@ namespace Underlord.Core.Tests
                 float minW, maxW, minD, maxD;
                 switch (b.kind)
                 {
-                    case TownLotKind.RowShop: minW = 7f; maxW = 21f; minD = 9f; maxD = 28f; break;
+                    case TownLotKind.RowShop: minW = 7f; maxW = 24f; minD = 9f; maxD = 28f; break;
                     case TownLotKind.Townhouse: minW = 7f; maxW = 18f; minD = 9f; maxD = 24f; break;
                     case TownLotKind.Apartment: minW = 12f; maxW = 28f; minD = 10f; maxD = 32f; break;
                     case TownLotKind.Tower: minW = 18f; maxW = 34f; minD = 12f; maxD = 34f; break;
@@ -684,8 +686,10 @@ namespace Underlord.Core.Tests
         public void PocketLots_Valid_NonOverlapping_AndBounded()
         {
             GrandTownLayout L = Make();
-            Assert.GreaterOrEqual(L.pocketLots.Count, MinPockets, "at least 16 pocket lots (core block courts)");
-            Assert.LessOrEqual(L.pocketLots.Count, MaxPockets, "at most 24 pocket lots (core block courts)");
+            // Clean-look plan: a handful of large pocket courts (<= 12), each at least 12 x 12 m,
+            // alternating "parking" / "park" by placement order (deterministic 50/50 split).
+            Assert.GreaterOrEqual(L.pocketLots.Count, MinPockets, "at least 6 pocket lots (core block courts)");
+            Assert.LessOrEqual(L.pocketLots.Count, MaxPockets, "at most 12 pocket lots (core block courts)");
             int parks = 0, parking = 0;
             for (int i = 0; i < L.pocketLots.Count; i++)
             {
@@ -693,7 +697,7 @@ namespace Underlord.Core.Tests
                 Assert.IsTrue(p.kind == "park" || p.kind == "parking", "pocket kind " + p.kind);
                 if (p.kind == "park") parks++; else parking++;
                 TownRect r = p.rect;
-                Assert.IsTrue(r.Width >= 8f - 1e-3f && r.Depth >= 8f - 1e-3f, "pocket lot is at least 8 x 8 m (" + r.Width + " x " + r.Depth + ")");
+                Assert.IsTrue(r.Width >= 12f - 1e-3f && r.Depth >= 12f - 1e-3f, "pocket court is at least 12 x 12 m (" + r.Width + " x " + r.Depth + ")");
                 Assert.IsTrue(r.Width <= 26f + 1e-3f && r.Depth <= 26f + 1e-3f, "pocket lot stays within 26 m a side");
                 Assert.IsTrue(r.minX >= L.worldBounds.minX && r.maxX <= L.worldBounds.maxX && r.minZ >= L.worldBounds.minZ && r.maxZ <= L.worldBounds.maxZ,
                     "pocket " + i + " inside world bounds");
@@ -712,6 +716,41 @@ namespace Underlord.Core.Tests
             }
             Assert.Greater(parking, 0, "parking courts exist (downtown / commercial)");
             Assert.Greater(parks, 0, "pocket parks exist (residential / mixed blocks)");
+            Assert.LessOrEqual(System.Math.Abs(parks - parking), 1, "pocket kinds split 50/50 (deterministic alternation)");
+        }
+
+        // Clean-look invariant: no slivers. For every pair of building rects, the gap between them
+        // is either attached (<= 0.05 m: shared party wall or corner) or a real passage >= 2.4 m.
+        // Nothing may sit in between (no 0.1-2.3 m dead slots between back walls or row ends).
+        [Test]
+        public void NoSlivers_AnyGapIsAttachedOrAtLeastPassage()
+        {
+            GrandTownLayout L = Make();
+            int attached = 0, passages = 0, slivers = 0;
+            System.Text.StringBuilder report = new System.Text.StringBuilder();
+            for (int i = 0; i < L.buildings.Count; i++)
+            {
+                TownRect a = L.buildings[i].rect;
+                for (int j = i + 1; j < L.buildings.Count; j++)
+                {
+                    TownRect b = L.buildings[j].rect;
+                    float dx = System.Math.Max(0f, System.Math.Max(a.minX - b.maxX, b.minX - a.maxX));
+                    float dz = System.Math.Max(0f, System.Math.Max(a.minZ - b.maxZ, b.minZ - a.maxZ));
+                    float gap = (dx > 1e-4f && dz > 1e-4f) ? (float)System.Math.Sqrt(dx * dx + dz * dz) : System.Math.Max(dx, dz);
+                    if (gap <= 0.05f) { attached++; continue; }
+                    if (gap >= 2.4f) { passages++; continue; }
+                    slivers++;
+                    if (slivers <= 8)
+                    {
+                        report.Append("\n  sliver gap " + gap.ToString("F3") + " (dx " + dx.ToString("F2") + ", dz " + dz.ToString("F2") + "): "
+                            + L.buildings[i].kind + " [" + a.minX.ToString("F2") + "," + a.minZ.ToString("F2") + ".." + a.maxX.ToString("F2") + "," + a.maxZ.ToString("F2") + "] vs "
+                            + L.buildings[j].kind + " [" + b.minX.ToString("F2") + "," + b.minZ.ToString("F2") + ".." + b.maxX.ToString("F2") + "," + b.maxZ.ToString("F2") + "]");
+                    }
+                }
+            }
+            Assert.AreEqual(0, slivers, "every building pair is attached (<= 0.05 m) or separated by a >= 2.4 m passage; " + slivers + " sliver(s) found:" + report);
+            Assert.Greater(attached, 0, "party-wall attached pairs exist");
+            Assert.Greater(passages, 0, "real passages exist");
         }
 
         // Level-1 core street frontages: sample every 10 m on both sides, 1.5 m behind the 3.1 m

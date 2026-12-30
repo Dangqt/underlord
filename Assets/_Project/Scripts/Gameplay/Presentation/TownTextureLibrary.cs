@@ -10,21 +10,22 @@ namespace Underlord.Gameplay
     }
 
     /// <summary>
-    /// Shared procedural texture library for the realistic-town pass (Schedule-I quality round 2).
-    /// Generates 256 x 256 deterministic, luminance-only (r = g = b) tiling textures at runtime:
-    ///   Brick      running-bond courses (8 courses x 4 bricks), 3 px mortar joints, per-brick tone + bevel + grain
-    ///   Stone      ashlar blocks (4 rows x 4 blocks, staggered row offsets), chamfer bevel + mottling
-    ///   Stucco     fine mottled plaster (multi-octave value noise + speckle)
-    ///   Siding     horizontal clapboard (8 boards): lap shadow line, gradient, top highlight, subtle grain
-    ///   Shingle    overlapping roof rows (8 courses x 8 tabs, half-tab offset): soft lap shadow, slots, per-tab tone
-    ///   Corrugated vertical ribs (16 per tile) with broad shoulders, ridge highlights and vertical streaks
-    ///   Concrete   poured slab seams (2 x 2 per tile) + blotch + aggregate speckle
-    ///   Asphalt    coarse aggregate speckle + bright stone chips + patches + hairline cracks (bright mean -> roads
-    ///              stay mid-grey instead of near-black after _BaseColor tinting)
-    ///   Sidewalk   jointed concrete slabs (2 x 2 per tile) with bevels, per-slab tone and speckle
-    ///   Grass      mottled clumps + short blade noise
-    ///   Dirt       packed earth with pebbles, pits and grain
-    ///   Wood       horizontal planks (8 planks): dark gaps, gaps-to-top shade, long grain streaks and dark grain lines
+    /// Shared procedural texture library (round 3 "clean look, simplified colours").
+    /// Generates 256 x 256 deterministic, luminance-only (r = g = b) tiling textures at runtime. The round-3 pass
+    /// keeps each surface's readable structure but removes cracks, bright chips, patches, pebbles, grain speckle and
+    /// heavy per-pixel noise, cutting the luminance contrast (standard deviation) to about half of the round-2 set:
+    ///   Brick      clean running-bond courses (8 courses x 4 bricks), soft 2 px mortar bed, quiet per-brick tone
+    ///   Stone      subtle ashlar blocks (4 rows x 4 blocks, staggered offsets), soft joints + gentle mottle
+    ///   Stucco     very gentle plaster mottle (three smooth noise octaves, no speckle)
+    ///   Siding     clean clapboard (8 boards): soft lap shadow line, gentle board gradient, faint grain
+    ///   Shingle    soft overlapping roof rows (8 courses x 8 tabs, half-tab offset): soft lap shadow, quiet tabs
+    ///   Corrugated clean vertical ribs (16 per tile): broad sinusoidal crest / valley, faint streaks, no highlights
+    ///   Concrete   smooth poured slabs (2 x 2 per tile): faint seams, quiet per-slab tone, soft blotch
+    ///   Asphalt    fine low-contrast aggregate speckle + slow evenness drift (no chips, patches or cracks)
+    ///   Sidewalk   clean jointed slabs (2 x 2 per tile): faint joints, soft bevels, quiet slab tone
+    ///   Grass      soft mottle (three smooth noise octaves, no blade streaks)
+    ///   Dirt       soft packed earth (three smooth noise octaves, no pebbles or pits)
+    ///   Wood       soft horizontal planks (8 planks): soft 2 px gaps, gentle shade, long quiet grain streaks
     ///
     /// Textures are cached per surface (array indexed by TownSurface, no per-call allocations), created once,
     /// 256 x 256 RGBA32 with a full mip chain, wrap Repeat, bilinear filtering, HideFlags.HideAndDontSave.
@@ -34,8 +35,8 @@ namespace Underlord.Gameplay
     ///
     /// Usage: create the material as usual (Lit + _BaseColor) and call
     ///   TownTextureLibrary.Apply(material, TownSurface.Brick, 1.5f);
-    /// Tiling is in texture repeats per UV unit (primitives map 1 UV per face, so scale by face size / ~2.5 m
-    /// for bricks, / ~3 m for asphalt, etc.). Deterministic: a fixed integer hash, never UnityEngine.Random.
+    /// Tiling is in texture repeats per UV unit (scale by face size / ~2.5 m for bricks, / ~3 m for asphalt, etc.).
+    /// Deterministic: a fixed integer hash, never UnityEngine.Random.
     /// </summary>
     public static class TownTextureLibrary
     {
@@ -49,7 +50,7 @@ namespace Underlord.Gameplay
             0.88f, // Stone
             0.92f, // Stucco
             0.90f, // Siding
-            0.86f, // Shingle
+            0.87f, // Shingle
             0.90f, // Corrugated
             0.89f, // Concrete
             0.90f, // Asphalt
@@ -189,34 +190,38 @@ namespace Underlord.Gameplay
             }
         }
 
-        /// <summary>Raw (pre-normalisation) luminance sample in [0,1]-ish for pixel (x,y) of a Size x Size tile. Tileable.</summary>
+        /// <summary>Raw (pre-normalisation) luminance sample in [0,1]-ish for pixel (x,y) of a Size x Size tile. Tileable.
+        /// Round 3 "clean look": calm, low-contrast patterns only (no cracks, chips, patches, pebbles or per-pixel
+        /// grain); every surface keeps its readable structure (courses / ribs / joints) at roughly half the old
+        /// contrast so walls, roofs and roads stay quiet under the muted material palette.</summary>
         private static float Sample(TownSurface surface, int x, int y)
         {
             switch (surface)
             {
                 case TownSurface.Brick:
                 {
-                    // Running bond: 8 courses of 32 px, 4 bricks of 64 px per course, half-brick offset on odd courses.
+                    // Clean running bond: 8 courses of 32 px, 4 bricks of 64 px, half-brick offset on odd courses.
+                    // Soft 2 px mortar bed + gentle brick face shading, no cracks or chips.
                     const int courseH = 32, brickW = 64;
                     int course = y / courseH;
                     int ly = y - course * courseH;
                     int bx = (x + (course & 1) * (brickW / 2)) & (Size - 1);
                     int brick = bx / brickW;
                     int lx = bx - brick * brickW;
-                    if (lx < 3 || ly < 3)
-                        return 0.70f + 0.06f * (Hash(x, y, 11) - 0.5f) + 0.04f * (Noise(x, y, 16, 13) - 0.5f);
-                    float tone = 0.90f + 0.10f * (Hash(brick, course, 17) - 0.5f);          // per-brick 0.85..0.95
+                    if (lx < 2 || ly < 2)
+                        return 0.835f + 0.012f * (Noise(x, y, 16, 13) - 0.5f);
+                    float tone = 0.915f + 0.034f * (Hash(brick, course, 17) - 0.5f);       // per-brick tone (quiet)
                     float bevel = 1f;
-                    if (ly >= courseH - 4) bevel = 1.035f;                                  // lit top edge of the brick
-                    else if (ly <= 6) bevel = 0.95f;                                         // shaded foot above the bed joint
-                    else if (lx >= brickW - 3) bevel = 0.97f;
-                    else if (lx <= 3) bevel = 1.02f;
-                    float grain = 0.97f + 0.08f * (Hash(x, y, 19) - 0.5f) + 0.05f * (Noise(x, y, 8, 21) - 0.5f);
+                    if (ly >= courseH - 3) bevel = 1.012f;                                  // lit top edge of the brick
+                    else if (ly <= 4) bevel = 0.966f;                                       // soft foot shadow above the bed joint
+                    else if (lx >= brickW - 2) bevel = 0.988f;
+                    else if (lx <= 2) bevel = 1.007f;
+                    float grain = 1f + 0.018f * (Noise(x, y, 8, 21) - 0.5f) + 0.012f * (Noise(x, y, 32, 19) - 0.5f);
                     return tone * bevel * grain;
                 }
                 case TownSurface.Stone:
                 {
-                    // Ashlar: 4 rows of 64 px, 4 blocks of 64 px per row, row offsets 0 / 32 / 16 / 48 px.
+                    // Subtle ashlar: 4 rows of 64 px, 4 blocks of 64 px, offsets 0 / 32 / 16 / 48 px, soft 2 px joints.
                     const int rowH = 64, blockW = 64;
                     int row = y / rowH;
                     int ly = y - row * rowH;
@@ -224,144 +229,127 @@ namespace Underlord.Gameplay
                     int bx = (x + off) & (Size - 1);
                     int block = bx / blockW;
                     int lx = bx - block * blockW;
-                    if (lx < 3 || ly < 3)
-                        return 0.68f + 0.06f * (Hash(x, y, 23) - 0.5f) + 0.04f * (Noise(x, y, 16, 25) - 0.5f);
-                    float tone = 0.90f + 0.11f * (Hash(block, row, 29) - 0.5f);
-                    float mott = 1f + 0.09f * (Noise(x, y, 32, 31) - 0.5f) + 0.07f * (Noise(x, y, 8, 33) - 0.5f);
+                    if (lx < 2 || ly < 2)
+                        return 0.815f + 0.014f * (Noise(x, y, 16, 25) - 0.5f);
+                    float tone = 0.91f + 0.040f * (Hash(block, row, 29) - 0.5f);
+                    float mott = 1f + 0.030f * (Noise(x, y, 32, 31) - 0.5f) + 0.016f * (Noise(x, y, 64, 33) - 0.5f);
                     float bevel = 1f;
-                    if (ly >= rowH - 5) bevel = 1.04f; else if (ly <= 6) bevel = 0.955f;
-                    else if (lx >= blockW - 4) bevel = 1.025f; else if (lx <= 3) bevel = 0.965f;
-                    float grain = 0.97f + 0.06f * (Hash(x, y, 35) - 0.5f);
-                    return tone * mott * bevel * grain;
+                    if (ly >= rowH - 4) bevel = 1.014f; else if (ly <= 4) bevel = 0.962f;
+                    else if (lx >= blockW - 3) bevel = 1.006f; else if (lx <= 3) bevel = 0.988f;
+                    return tone * mott * bevel;
                 }
                 case TownSurface.Stucco:
                 {
-                    // Fine mottled plaster: two broad octaves + one fine octave + per-pixel speckle.
+                    // Very gentle plaster mottle: two broad octaves and one soft mid octave, no speckle.
                     float m1 = Noise(x, y, 64, 41) - 0.5f;
                     float m2 = Noise(x, y, 16, 43) - 0.5f;
                     float m3 = Noise(x, y, 8, 45) - 0.5f;
-                    float fine = Hash(x, y, 47) - 0.5f;
-                    return 0.92f + 0.11f * m1 + 0.07f * m2 + 0.05f * m3 + 0.05f * fine;
+                    return 0.92f + 0.052f * m1 + 0.022f * m2 + 0.010f * m3;
                 }
                 case TownSurface.Siding:
                 {
-                    // Horizontal clapboard: 8 boards of 32 px. Lap shadow line at the bottom, lit top edge, soft grain.
+                    // Clean lap siding: 8 boards of 32 px, soft lap shadow line under each lap, gentle board gradient.
                     const int boardH = 32;
                     int board = y / boardH;
                     int ly = y - board * boardH;
                     float f = ly / (float)(boardH - 1);
                     float shade;
-                    if (ly < 3) shade = 0.70f;
-                    else shade = 0.86f + 0.13f * f;
-                    float tone = 0.97f + 0.06f * (Hash(0, board, 53) - 0.5f);
-                    float grain = 1f + 0.04f * (Noise2(x, y, 32, 8, 59) - 0.5f);
+                    if (ly < 2) shade = 0.82f;
+                    else shade = 0.875f + 0.062f * f;
+                    float tone = 0.985f + 0.014f * (Hash(0, board, 53) - 0.5f);
+                    float grain = 1f + 0.016f * (Noise2(x, y, 32, 8, 59) - 0.5f);
                     return shade * tone * grain;
                 }
                 case TownSurface.Shingle:
                 {
-                    // Overlapping roof rows: 8 courses of 32 px, 8 tabs of 32 px, half-tab offset on odd courses.
+                    // Soft roof rows: 8 courses of 32 px, 8 tabs of 32 px, half-tab offset on odd courses.
+                    // Soft lap shadow, quiet tab tone, faint slot line (no harsh lip highlights).
                     const int courseH = 32, tabW = 32;
                     int course = y / courseH;
                     int ly = y - course * courseH;
                     int sx = (x + (course & 1) * (tabW / 2)) & (Size - 1);
                     int tab = sx / tabW;
                     int lx = sx - tab * tabW;
-                    float tone = 0.92f + 0.09f * (Hash(tab, course, 67) - 0.5f);
+                    float tone = 0.93f + 0.036f * (Hash(tab, course, 67) - 0.5f);
                     float shade;
-                    if (ly < 4) shade = 0.68f;                                  // lap shadow under the course above
-                    else if (ly < 10) shade = 0.80f + 0.014f * (ly - 4);        // shadow ramp 0.80 -> 0.88
-                    else if (ly < courseH - 4) shade = 0.89f + 0.0045f * (ly - 10); // sunlit tab face 0.89 -> 0.97
-                    else shade = 1.0f;                                          // bottom lip highlight
-                    if (lx < 2) tone *= 0.80f;                                  // tab slot shadow
-                    float grain = 0.98f + 0.05f * (Hash(x, y, 71) - 0.5f);
+                    if (ly < 3) shade = 0.835f;                                  // soft lap shadow under the course above
+                    else if (ly < 9) shade = 0.875f + 0.0055f * (ly - 3);        // shadow ramp 0.875 -> 0.908
+                    else if (ly < courseH - 3) shade = 0.908f + 0.0018f * (ly - 9); // sunlit tab face 0.908 -> 0.944
+                    else shade = 0.952f;                                         // gentle bottom lip
+                    if (lx < 2) tone *= 0.925f;                                  // tab slot shadow
+                    float grain = 1f + 0.008f * (Hash(x >> 1, y >> 1, 71) - 0.5f);
                     return tone * shade * grain;
                 }
                 case TownSurface.Corrugated:
                 {
-                    // 16 vertical ribs per tile: broad crest, dark valley, crisp ridge highlight + vertical streaks.
+                    // Clean ribs: 16 vertical ribs per tile, broad sinusoidal crest/valley, faint soft streaks.
                     const float ribs = 16f;
                     float phase = (x + 0.5f) / Size * ribs;
                     float c = 0.5f - 0.5f * Mathf.Cos(phase * 2f * Mathf.PI);
-                    float rib = (float)Math.Pow(c, 0.55);
-                    float v = 0.76f + 0.24f * rib;
-                    if (c > 0.93f) v += 0.04f;
-                    float streak = 1f + 0.06f * (Noise2(x, y, 8, 64, 73) - 0.5f) + 0.03f * (Hash(x, y, 75) - 0.5f);
+                    float rib = (float)Math.Pow(c, 0.80);
+                    float v = 0.845f + 0.100f * rib;
+                    float streak = 1f + 0.014f * (Noise2(x, y, 8, 64, 73) - 0.5f);
                     return v * streak;
                 }
                 case TownSurface.Concrete:
                 {
-                    // Poured slabs 2 x 2 per tile (128 px): 2 px seams, per-slab tone, blotch and aggregate speckle.
+                    // Smooth poured slabs 2 x 2 per tile (128 px): faint 2 px seams, quiet per-slab tone, soft blotch.
                     int jx = x & 127, jy = y & 127;
-                    if (jx < 2 || jy < 2) return 0.66f + 0.06f * (Hash(x, y, 79) - 0.5f);
-                    float tone = 0.90f + 0.06f * (Hash((x >> 7) + 3, y >> 7, 81) - 0.5f);
-                    float blot = 0.07f * (Noise(x, y, 64, 83) - 0.5f) + 0.06f * (Noise(x, y, 16, 85) - 0.5f);
-                    float speck = 0.06f * (Hash(x, y, 87) - 0.5f);
+                    if (jx < 2 || jy < 2) return 0.80f + 0.010f * (Hash(x, y, 79) - 0.5f);
+                    float tone = 0.905f + 0.050f * (Hash((x >> 7) + 3, y >> 7, 81) - 0.5f);
+                    float blot = 0.050f * (Noise(x, y, 64, 83) - 0.5f) + 0.030f * (Noise(x, y, 16, 85) - 0.5f);
                     float bevel = 1f;
-                    if (jx < 5 || jy < 5) bevel = 1.025f;
-                    else if (jx >= 124 || jy >= 124) bevel = 0.96f;
-                    return (tone + blot + speck) * bevel;
+                    if (jx < 4 || jy < 4) bevel = 1.016f;
+                    else if (jx >= 125 || jy >= 125) bevel = 0.968f;
+                    return (tone + blot) * bevel;
                 }
                 case TownSurface.Asphalt:
                 {
-                    // Coarse aggregate: single + 2 px chips, bright stone chips, slow patches, sparse hairline cracks.
-                    float agg = 0.5f * Hash(x, y, 91) + 0.5f * Hash(x >> 1, y >> 1, 97);
-                    float chips = Hash(x ^ 0x5b, y, 93) > 0.93f ? 0.09f : 0f;
-                    float patch = Noise(x, y, 64, 101) - 0.5f;
-                    float v = 0.86f + 0.16f * (agg - 0.5f) + 0.07f * patch + chips;
-                    float crack = Noise(x, y, 64, 103);
-                    if (crack > 0.500f && crack < 0.505f && Hash(x >> 3, y >> 3, 107) > 0.55f) v *= 0.80f;
-                    return v;
+                    // Fine low-contrast speckle only: 1-2 px aggregate mix + slow evenness drift; no chips, patches or cracks.
+                    float agg = 0.55f * Hash(x, y, 91) + 0.45f * Hash(x >> 1, y >> 1, 97);
+                    float drift = Noise(x, y, 64, 101) - 0.5f;
+                    return 0.90f + 0.060f * (agg - 0.5f) + 0.030f * drift;
                 }
                 case TownSurface.Sidewalk:
                 {
-                    // Concrete sidewalk slabs 2 x 2 per tile (128 px): 3 px joints, bevels, per-slab tone, speckle.
+                    // Clean sidewalk slabs 2 x 2 per tile (128 px): faint 2 px joints, soft bevels, quiet slab tone.
                     const int slab = 128;
                     int jx = x % slab, jy = y % slab;
-                    if (jx < 3 || jy < 3) return 0.68f + 0.06f * (Hash(x, y, 109) - 0.5f);
-                    float tone = 0.90f + 0.05f * (Hash(x / slab, y / slab, 111) - 0.5f);
-                    float speck = 0.07f * (Hash(x, y, 113) - 0.5f) + 0.06f * (Noise(x, y, 16, 115) - 0.5f) + 0.05f * (Noise(x, y, 64, 117) - 0.5f);
+                    if (jx < 2 || jy < 2) return 0.80f + 0.010f * (Hash(x, y, 109) - 0.5f);
+                    float tone = 0.905f + 0.038f * (Hash(x / slab, y / slab, 111) - 0.5f);
+                    float speck = 0.030f * (Noise(x, y, 16, 115) - 0.5f) + 0.030f * (Noise(x, y, 64, 117) - 0.5f) + 0.018f * (Hash(x >> 1, y >> 1, 113) - 0.5f);
                     float bevel = 1f;
-                    if (jy >= slab - 4) bevel = 1.03f;
-                    else if (jy >= 3 && jy < 6) bevel = 0.96f;
-                    else if (jx >= slab - 3) bevel = 1.02f;
-                    else if (jx >= 3 && jx < 5) bevel = 0.97f;
+                    if (jy >= slab - 3) bevel = 1.014f;
+                    else if (jy >= 2 && jy < 5) bevel = 0.97f;
+                    else if (jx >= slab - 3) bevel = 1.010f;
+                    else if (jx >= 2 && jx < 4) bevel = 0.975f;
                     return (tone + speck) * bevel;
                 }
                 case TownSurface.Grass:
                 {
-                    // Mottled clumps + 2 px blade streaks + fine speckle.
+                    // Soft mottle: three smooth noise octaves, no blade streaks or per-pixel speckle.
                     float clump = 0.50f * (Noise(x, y, 64, 121) - 0.5f) + 0.32f * (Noise(x, y, 16, 123) - 0.5f) + 0.18f * (Noise(x, y, 8, 125) - 0.5f);
-                    float blade = (y & 1) == 0 ? Hash(x, y, 127) : Hash(x + 5, y & ~1, 129);
-                    float fine = Hash(x, y, 131) - 0.5f;
-                    return 0.88f + 0.16f * clump + 0.11f * (blade - 0.5f) + 0.05f * fine;
+                    return 0.88f + 0.150f * clump;
                 }
                 case TownSurface.Dirt:
                 {
-                    // Packed earth: layered noise + grain + sparse pebbles and pits.
+                    // Soft packed earth: three smooth noise octaves, no pebbles, pits or grain.
                     float pack = 0.45f * (Noise(x, y, 64, 139) - 0.5f) + 0.35f * (Noise(x, y, 16, 141) - 0.5f) + 0.20f * (Noise(x, y, 8, 143) - 0.5f);
-                    float grain = Hash(x, y, 145) - 0.5f;
-                    float pebble = Hash(x >> 1, y >> 1, 147);
-                    float v = 0.87f + 0.15f * pack + 0.08f * grain;
-                    if (pebble > 0.955f) v += 0.09f;
-                    else if (pebble < 0.03f) v -= 0.06f;
-                    return v;
+                    return 0.88f + 0.125f * pack;
                 }
                 case TownSurface.Wood:
                 {
-                    // Horizontal planks: 8 planks of 32 px, 3 px dark gaps, shade toward the top, long grain streaks.
+                    // Soft planks: 8 planks of 32 px, soft 2 px gaps, gentle shade toward the top, long quiet grain streaks.
                     const int plankH = 32;
                     int plank = y / plankH;
                     int ly = y - plank * plankH;
-                    if (ly < 3) return 0.62f + 0.05f * (Hash(x, y, 151 + plank) - 0.5f);
-                    float tone = 0.95f + 0.10f * (Hash(0, plank, 153) - 0.5f);
-                    float f = (ly - 3) / (float)(plankH - 4);
-                    float shade = 0.93f + 0.09f * f;
+                    if (ly < 2) return 0.755f + 0.012f * (Noise2(x, y, 32, 8, 151 + plank) - 0.5f);
+                    float tone = 0.95f + 0.070f * (Hash(0, plank, 153) - 0.5f);
+                    float f = (ly - 2) / (float)(plankH - 3);
+                    float shade = 0.875f + 0.095f * f;
                     float g1 = Noise2(x, y, 64, 8, 157 + plank) - 0.5f;
                     float g2 = Noise2(x, y, 16, 4, 159) - 0.5f;
-                    float grain = 1f + 0.11f * g1 + 0.06f * g2;
-                    float line = Noise2(x, y, 64, 16, 161 + plank) - 0.5f;
-                    if (line < 0f) line = -line;
-                    if (line < 0.018f) grain *= 0.90f;                          // thin dark grain line
+                    float grain = 1f + 0.075f * g1 + 0.035f * g2;
                     return tone * shade * grain;
                 }
                 default:

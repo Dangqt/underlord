@@ -34,14 +34,21 @@ namespace Underlord.Gameplay
     ///     every surface material carries the shared TownTextureLibrary textures (ground = Grass, roads = Asphalt,
     ///     sidewalks = Sidewalk, plazas = Concrete, park/pocket-park grass = Grass, pier/fences = Wood, water
     ///     stays smooth);
-    ///   - block fill: every leftover open court inside the level-1 street grid (free of buildings, places,
-    ///     rework sites, scheme lots, pocket lots and street zones) becomes a paved parking court, a pocket
-    ///     lawn or a concrete service yard under Grand_BlockFill (deterministic kind by seed + court index);
-    ///   - five level-gated district arches (every district with unlockLevel > 1): dark-green iron pillars with
-    ///     amber beacon lamps, beam, sign plate + label; a locked gate carries a striped red/white road-closed
-    ///     barricade (posts + two board rows + amber beacons) and a collider-only blocker box spanning the road +
-    ///     sidewalk corridor, both under the "GateBarrier" root that opens at player.level >= unlockLevel;
-    ///   - street lamps along every street (skipping crossing corners) and TextMesh street-name signs on posts.
+    ///   - block fill (round 3 "clean look"): every leftover open court inside the level-1 street grid (free of
+    ///     buildings, places, rework sites, scheme lots, pocket lots and street zones) becomes a parking court or
+    ///     a pocket lawn under Grand_BlockFill (deterministic kind by seed + court index, capped at 20 courts);
+    ///     no service yards, dumpsters or pallets;
+    ///   - five level-gated district arches (every district with unlockLevel > 1): clean beveled dark-green iron
+    ///     pillars (smooth sphere finials), simple beam, clean sign plate + TextMesh label (TextDepth material);
+    ///     NO amber beacons; a locked gate carries a simple muted red-over-cream road-closed barricade (3 beveled
+    ///     posts + 2 plain boards) and a collider-only blocker box spanning the road + sidewalk corridor, both
+    ///     under the "GateBarrier" root that opens at player.level >= unlockLevel;
+    ///   - street lamps along every street (skipping crossing corners; smooth high-poly pole + tapered base +
+    ///     beveled arm + steady warm glow head) and TextMesh street-name signs on posts.
+    /// All boxes / cylinders / spheres come from the shared high-poly TownMeshKit meshes (beveled boxes, smooth
+    /// cylinders, smooth spheres) - no Unity primitive objects anywhere. Simplified muted material palette:
+    /// grass #5E8C4A, asphalt #3B3E43, sidewalk #B8B3A7, plaza #CFC9BC, centre line #C9A23A, gate iron #2E3A33,
+    /// barricade #A6503F + cream #EDE8DC. No neon / beacon / dumpster materials.
     ///
     /// SchemeBuildingsGrandA reads the same GrandTownPlan seed and builds its landmark buildings on the
     /// reserved scheme lots (lot_pack, lot_vapes, lot_chopshop ...). The grand town is view-only dressing
@@ -158,8 +165,8 @@ namespace Underlord.Gameplay
         private readonly List<Material> _owned = new List<Material>();
         private readonly List<GateWatch> _gates = new List<GateWatch>();
 
-        private Material _asphalt, _sidewalk, _ground, _water, _plaza, _plank, _trim, _iron, _lampPost, _lampGlow, _neonCool, _signMat, _lineWhite, _lineYellow, _textMat;
-        private Material _gatePost, _barrierRed, _beaconAmber, _dumpGreen, _dumpBlue;
+        private Material _asphalt, _sidewalk, _ground, _water, _plaza, _plank, _trim, _iron, _lampPost, _lampGlow, _signMat, _lineWhite, _lineYellow, _textMat;
+        private Material _gatePost, _barrierRed, _barrierCream;
         // Facade palettes per district theme: only used as the House placeholder box colour now (non-house lots
         // take their theme palette from TownBuildingKit).
         private readonly Dictionary<string, Material[]> _facades = new Dictionary<string, Material[]>();
@@ -200,33 +207,32 @@ namespace Underlord.Gameplay
             _cachedLit = lit;
 
             // Shared procedural surface textures (lead-owned TownTextureLibrary): _BaseColor stays the tint.
-            // Schedule-I ground: grass everywhere (never bare dirt inside the grid), mid-grey asphalt, light
-            // concrete sidewalks. Primitive boxes map 0..1 UV per face, so the tiling is a compromise between
-            // the short street slabs and the long ones: grass 12 over the full-world slab, Asphalt 8, Sidewalk 6.
-            _ground = Lit(lit, new Color(0.37f, 0.55f, 0.29f), 0.02f, 0.12f);
+            // Round 3 simplified muted palette (docs/team/town-clean-highpoly-blueprint.md §2): single-tone grass
+            // #5E8C4A, asphalt #3B3E43, sidewalk #B8B3A7, concrete plaza #CFC9BC, muted yellow line #C9A23A,
+            // gate iron #2E3A33, muted red barricade #A6503F + cream #EDE8DC. Textured boxes map 0..1 UV per
+            // face, so the tiling is a compromise between the short street slabs and the long ones: grass 12 over
+            // the full-world slab, Asphalt 8, Sidewalk 6. No neon / beacon / dumpster materials exist any more.
+            _ground = Lit(lit, new Color(0.37f, 0.55f, 0.29f), 0.02f, 0.12f);            // grass #5E8C4A
             TownTextureLibrary.Apply(_ground, TownSurface.Grass, 12f);
-            _asphalt = Lit(lit, new Color(0.24f, 0.25f, 0.27f), 0.03f, 0.28f);
+            _asphalt = Lit(lit, new Color(0.23f, 0.24f, 0.26f), 0.03f, 0.28f);          // asphalt #3B3E43
             TownTextureLibrary.Apply(_asphalt, TownSurface.Asphalt, 8f);
-            _sidewalk = Lit(lit, new Color(0.58f, 0.56f, 0.52f), 0.03f, 0.22f);
+            _sidewalk = Lit(lit, new Color(0.72f, 0.70f, 0.65f), 0.03f, 0.22f);         // sidewalk #B8B3A7
             TownTextureLibrary.Apply(_sidewalk, TownSurface.Sidewalk, 6f);
             _water = Lit(lit, new Color(0.06f, 0.22f, 0.36f), 0.30f, 0.92f);
-            _plaza = Lit(lit, new Color(0.54f, 0.50f, 0.44f), 0.05f, 0.30f);
+            _plaza = Lit(lit, new Color(0.81f, 0.79f, 0.74f), 0.05f, 0.30f);            // concrete / plaza #CFC9BC
             TownTextureLibrary.Apply(_plaza, TownSurface.Concrete, 4f);
             _plank = Lit(lit, new Color(0.38f, 0.26f, 0.16f), 0.02f, 0.20f);
             TownTextureLibrary.Apply(_plank, TownSurface.Wood, 2f);
             _trim = Lit(lit, new Color(0.74f, 0.68f, 0.56f), 0.14f, 0.32f);
             _iron = Lit(lit, new Color(0.11f, 0.12f, 0.13f), 0.70f, 0.46f);
             _lampPost = Lit(lit, new Color(0.10f, 0.11f, 0.12f), 0.65f, 0.44f);
-            _lampGlow = Glow(glow, new Color(1f, 0.86f, 0.58f), new Color(2.1f, 1.65f, 0.80f));
-            _neonCool = Glow(glow, new Color(0.25f, 0.9f, 1f), new Color(0.4f, 2.1f, 2.4f));
-            _beaconAmber = Glow(glow, new Color(1f, 0.62f, 0.22f), new Color(2.5f, 1.25f, 0.32f));
-            _signMat = Lit(lit, new Color(0.16f, 0.17f, 0.16f), 0.2f, 0.3f);
-            _lineWhite = Lit(lit, new Color(0.88f, 0.87f, 0.82f), 0.0f, 0.20f);
-            _lineYellow = Lit(lit, new Color(0.94f, 0.74f, 0.16f), 0.0f, 0.22f);
-            _gatePost = Lit(lit, new Color(0.16f, 0.26f, 0.22f), 0.45f, 0.42f);
-            _barrierRed = Lit(lit, new Color(0.80f, 0.21f, 0.16f), 0.05f, 0.30f);
-            _dumpGreen = Lit(lit, new Color(0.20f, 0.46f, 0.28f), 0.15f, 0.30f);
-            _dumpBlue = Lit(lit, new Color(0.18f, 0.36f, 0.58f), 0.15f, 0.30f);
+            _lampGlow = Glow(glow, new Color(1f, 0.86f, 0.58f), new Color(1.85f, 1.45f, 0.72f)); // steady warm static head
+            _signMat = Lit(lit, new Color(0.14f, 0.17f, 0.19f), 0.2f, 0.3f);
+            _lineWhite = Lit(lit, new Color(0.93f, 0.91f, 0.86f), 0.0f, 0.20f);         // cream #EDE8DC
+            _lineYellow = Lit(lit, new Color(0.79f, 0.64f, 0.23f), 0.0f, 0.22f);        // muted yellow #C9A23A
+            _gatePost = Lit(lit, new Color(0.18f, 0.23f, 0.20f), 0.45f, 0.42f);         // dark-green iron #2E3A33
+            _barrierRed = Lit(lit, new Color(0.65f, 0.31f, 0.25f), 0.05f, 0.30f);       // muted red #A6503F
+            _barrierCream = Lit(lit, new Color(0.93f, 0.91f, 0.86f), 0.05f, 0.28f);     // cream #EDE8DC
 
             AddFacade("oldtown", new Color(0.50f, 0.24f, 0.18f), new Color(0.58f, 0.42f, 0.28f), new Color(0.64f, 0.56f, 0.44f),
                 new Color(0.42f, 0.28f, 0.22f), new Color(0.72f, 0.62f, 0.48f), new Color(0.46f, 0.34f, 0.24f));
@@ -513,7 +519,7 @@ namespace Underlord.Gameplay
         private void BuildLamps(StreetSpec s)
         {
             if (s.kind == StreetKind.Alley) return;
-            const float spacing = 34f;
+            const float spacing = 30f;
             float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
             float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
             int n = 0;
@@ -533,14 +539,17 @@ namespace Underlord.Gameplay
         {
             Transform g = Group(_propsRoot, "Lamp_" + CleanName(ew ? "ew" : "ns") + "_" + basePos.x.ToString("0", CultureInfo.InvariantCulture) + "_" + basePos.z.ToString("0", CultureInfo.InvariantCulture) + "_" + idx).transform;
             g.position = basePos;
-            Box(g, "Pole", new Vector3(0f, 2.3f, 0f), new Vector3(0.14f, 4.6f, 0.14f), _lampPost, false);
-            Box(g, "Base", new Vector3(0f, 0.22f, 0f), new Vector3(0.3f, 0.44f, 0.3f), _lampPost, false);
+            // High-poly lamp: tapered smooth base + 16-sided smooth pole + beveled arm + steady warm glow head.
+            GameObject ped = TownMeshKit.MeshObject("LampBase", TownMeshKit.TaperedCylinder(16, 0.72f), _lampPost, g);
+            if (ped != null) { ped.transform.localPosition = new Vector3(0f, 0.28f, 0f); ped.transform.localScale = new Vector3(0.36f, 0.56f, 0.36f); }
+            GameObject pole = TownMeshKit.MeshObject("Pole", TownMeshKit.SmoothCylinder(16), _lampPost, g);
+            if (pole != null) { pole.transform.localPosition = new Vector3(0f, 2.30f, 0f); pole.transform.localScale = new Vector3(0.13f, 4.6f, 0.13f); }
             // arm reaches toward the road: +Z/-Z for EW streets, +X/-X for NS streets (side = lamp side)
             float reach = 1.0f * -side;
             Vector3 arm = ew ? new Vector3(0f, 4.55f, reach) : new Vector3(reach, 4.55f, 0f);
-            Vector3 armSize = ew ? new Vector3(0.1f, 0.1f, 1.0f) : new Vector3(1.0f, 0.1f, 0.1f);
+            Vector3 armSize = ew ? new Vector3(0.10f, 0.10f, 1.0f) : new Vector3(1.0f, 0.10f, 0.10f);
             Box(g, "Arm", new Vector3(arm.x * 0.5f, arm.y, arm.z * 0.5f), armSize, _lampPost, false);
-            Box(g, "Bulb", arm, new Vector3(0.34f, 0.16f, 0.34f), _lampGlow, false);
+            Box(g, "Bulb", arm, new Vector3(0.42f, 0.16f, 0.42f), _lampGlow, false);
         }
 
         private void BuildStreetSign(StreetSpec s)
@@ -598,7 +607,7 @@ namespace Underlord.Gameplay
                         Box(_placesRoot, "PlazaRimN_" + p.id, new Vector3(r.CenterX, PlazaTopY + 0.02f, r.maxZ - 0.4f), new Vector3(r.Width, 0.14f, 0.5f), _trim, false);
                         Cyl(_placesRoot, "Fountain_" + p.id, new Vector3(r.CenterX, 0.30f, r.CenterZ), new Vector3(2.6f, 0.30f, 2.6f), _trim);
                         Cyl(_placesRoot, "FountainWater_" + p.id, new Vector3(r.CenterX, 0.56f, r.CenterZ), new Vector3(2.1f, 0.05f, 2.1f), _water);
-                        Cyl(_placesRoot, "FountainJet_" + p.id, new Vector3(r.CenterX, 0.95f, r.CenterZ), new Vector3(0.22f, 0.45f, 0.22f), _neonCool);
+                        Cyl(_placesRoot, "FountainJet_" + p.id, new Vector3(r.CenterX, 0.95f, r.CenterZ), new Vector3(0.22f, 0.45f, 0.22f), _water);
                         break;
                     case PlaceKind.Park:
                         Slab(_placesRoot, "Park_" + p.id, r.CenterX, r.CenterZ, r.Width, r.Depth, ParkTopY, LitGreen(), true);
@@ -637,20 +646,23 @@ namespace Underlord.Gameplay
             return _green;
         }
 
-        private Material _barkMat, _foliageMat;
+        private Material _barkMat, _foliageMat, _foliageMat2;
         private void Tree(Vector3 pos, int idx, Transform parent = null)
         {
+            // High-poly smooth tree: tapered trunk + smooth crown, two muted greens alternating by index.
             if (_barkMat == null)
             {
                 _barkMat = Lit(ShaderOf(), new Color(0.30f, 0.20f, 0.13f), 0.02f, 0.18f);
                 TownTextureLibrary.Apply(_barkMat, TownSurface.Wood, 2f);
             }
-            if (_foliageMat == null) _foliageMat = Lit(ShaderOf(), new Color(0.18f, 0.42f, 0.20f), 0.02f, 0.22f);
+            if (_foliageMat == null) _foliageMat = Lit(ShaderOf(), new Color(0.31f, 0.48f, 0.27f), 0.02f, 0.16f);   // muted green #4F7A45
+            if (_foliageMat2 == null) _foliageMat2 = Lit(ShaderOf(), new Color(0.38f, 0.56f, 0.32f), 0.02f, 0.16f); // muted green #618F52
             Transform par = parent != null ? parent : _propsRoot;
             float h = 2.4f + (idx % 3) * 0.5f;
             string tag = idx + "_" + pos.x.ToString("0", CultureInfo.InvariantCulture) + "_" + pos.z.ToString("0", CultureInfo.InvariantCulture);
-            Cyl(par, "TreeTrunk_" + tag, pos + new Vector3(0f, h * 0.5f, 0f), new Vector3(0.24f, h * 0.5f, 0.24f), _barkMat);
-            Sph(par, "TreeCrown_" + tag, pos + new Vector3(0f, h + 0.9f, 0f), new Vector3(2.6f, 2.2f, 2.6f), _foliageMat);
+            GameObject trunk = TownMeshKit.MeshObject("TreeTrunk_" + tag, TownMeshKit.TaperedCylinder(12, 0.62f), _barkMat, par);
+            if (trunk != null) { trunk.transform.localPosition = pos + new Vector3(0f, h * 0.5f, 0f); trunk.transform.localScale = new Vector3(0.34f, h, 0.34f); }
+            Sph(par, "TreeCrown_" + tag, pos + new Vector3(0f, h + 0.78f, 0f), new Vector3(2.6f, 2.2f, 2.6f), (idx & 1) == 0 ? _foliageMat : _foliageMat2);
         }
 
         // ------------------------------------------------------------------ pocket lots (optional plan field)
@@ -826,7 +838,8 @@ namespace Underlord.Gameplay
         /// (docs/team/town-quality-blueprint.md). Generic from the layout only: street centre lines give the
         /// block cells; every building, place, rework site, scheme lot, pocket lot and street zone is subtracted
         /// with a walkable margin; the free area is rasterised at 2 m and the largest free rectangles (>= 6 x 6 m,
-        /// capped at 36 courts) become a parking court, a pocket lawn or a service yard by hash(seed, court index).
+        /// capped at 20 courts) become a parking court or a pocket lawn by hash(seed, court index). No service
+        /// yards, dumpsters or pallets (round 3 clean look).
         /// </summary>
         private void BuildBlockFill()
         {
@@ -859,7 +872,7 @@ namespace Underlord.Gameplay
             }
             const float margin = 1.0f;
             const float step = 2f;
-            const int courtCap = 36;
+            const int courtCap = 20;
             List<TownRect> ex = new List<TownRect>();
             for (int i = 0; i < blocked.Count; i++)
             {
@@ -947,7 +960,7 @@ namespace Underlord.Gameplay
             }
         }
 
-        /// <summary>Deterministic court kind by hash(seed, court index): ~50 % parking, ~30 % lawn, ~20 % service yard.</summary>
+        /// <summary>Deterministic court kind by hash(seed, court index): ~55 % parking court, ~45 % pocket lawn.</summary>
         private void BuildCourt(TownRect r, int idx)
         {
             unchecked
@@ -955,9 +968,8 @@ namespace Underlord.Gameplay
                 uint h = (uint)(TownSeed * 73856093) ^ (uint)(idx * 19349663);
                 h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
                 int roll = (int)(h % 100u);
-                if (roll < 50) BuildCourtParking(r, idx);
-                else if (roll < 80) BuildCourtLawn(r, idx);
-                else BuildCourtYard(r, idx);
+                if (roll < 55) BuildCourtParking(r, idx);
+                else BuildCourtLawn(r, idx);
             }
         }
 
@@ -1002,7 +1014,7 @@ namespace Underlord.Gameplay
             }
         }
 
-        /// <summary>Pocket lawn: grass slab (top 0.05) + concrete cross path + 3-4 trees + one bench.</summary>
+        /// <summary>Pocket lawn: grass slab (top 0.05) + concrete cross path + 2-4 smooth high-poly trees + one bench.</summary>
         private void BuildCourtLawn(TownRect r, int idx)
         {
             string id = "C" + idx.ToString(CultureInfo.InvariantCulture);
@@ -1013,10 +1025,10 @@ namespace Underlord.Gameplay
             float hw = r.Width * 0.5f, hd = r.Depth * 0.5f;
             float tx = Mathf.Min(hw - 1.45f, hw * 0.62f);
             float tz = Mathf.Min(hd - 1.45f, hd * 0.62f);
-            int trees = r.Width >= 11f && r.Depth >= 9f ? 4 : 3;
+            int trees = r.Width >= 12f && r.Depth >= 10f ? 4 : (r.Width >= 9f && r.Depth >= 8f ? 3 : 2);
             for (int t = 0; t < trees; t++)
             {
-                // three trees in the north-west / north-east / south-west quadrants; the 4th (large courts only)
+                // trees in the north-west / north-east / south-west quadrants; the 4th (large courts only)
                 // sits in the south-east quadrant beyond the bench
                 int qx = (t == 1 || t == 3) ? 1 : -1;
                 int qz = (t == 2 || t == 3) ? 1 : -1;
@@ -1031,41 +1043,6 @@ namespace Underlord.Gameplay
             Box(_courtRoot, "CourtBenchBack_" + id, new Vector3(bx, top + 0.78f, bz + 0.24f), new Vector3(1.8f, 0.50f, 0.08f), _plank, false);
             for (int l = -1; l <= 1; l += 2)
                 Box(_courtRoot, "CourtBenchLeg_" + id + "_" + l, new Vector3(bx + l * 0.74f, top + 0.22f, bz), new Vector3(0.10f, 0.44f, 0.46f), _iron, false);
-        }
-
-        /// <summary>Service yard: concrete slab (top 0.04) + 1-2 dumpsters with lids + pallet stack + low timber fence.</summary>
-        private void BuildCourtYard(TownRect r, int idx)
-        {
-            string id = "C" + idx.ToString(CultureInfo.InvariantCulture);
-            const float top = 0.04f;
-            Slab(_courtRoot, "CourtYard_" + id, r.CenterX, r.CenterZ, r.Width, r.Depth, top, _plaza, true);
-            float hw = r.Width * 0.5f, hd = r.Depth * 0.5f;
-            // 1-2 dumpsters against the back (north) edge, alternated green / blue
-            int dumpsters = r.Width >= 8.5f ? 2 : 1;
-            for (int k = 0; k < dumpsters; k++)
-            {
-                Material body = ((idx + k) & 1) == 0 ? _dumpGreen : _dumpBlue;
-                float dx = dumpsters == 1 ? r.CenterX - 0.5f : r.CenterX + (k == 0 ? -1.25f : 1.25f);
-                float dz = r.CenterZ - hd + 0.72f;
-                Box(_courtRoot, "CourtDumpster_" + id + "_" + k, new Vector3(dx, top + 0.58f, dz), new Vector3(1.9f, 1.12f, 1.05f), body, true);
-                Box(_courtRoot, "CourtDumpsterLid_" + id + "_" + k, new Vector3(dx, top + 1.18f, dz - 0.02f), new Vector3(1.96f, 0.10f, 1.12f), _iron, false);
-            }
-            // pallet stack in the south-west corner
-            float px = r.CenterX - hw + 1.05f;
-            float pz = r.CenterZ + hd - 1.00f;
-            Box(_courtRoot, "CourtPallet_" + id + "_0", new Vector3(px, top + 0.08f, pz), new Vector3(1.25f, 0.14f, 1.0f), _plank, false);
-            Box(_courtRoot, "CourtPallet_" + id + "_1", new Vector3(px + 0.04f, top + 0.23f, pz - 0.03f), new Vector3(1.20f, 0.14f, 0.96f), _plank, false);
-            Box(_courtRoot, "CourtPallet_" + id + "_2", new Vector3(px - 0.03f, top + 0.38f, pz + 0.02f), new Vector3(1.16f, 0.14f, 0.92f), _plank, false);
-            // low timber fence along the street (south) edge
-            int posts = Mathf.Clamp(Mathf.RoundToInt(r.Width / 2.4f), 2, 6);
-            float fz = r.CenterZ + hd - 0.13f;
-            for (int k = 0; k < posts; k++)
-            {
-                float fx = r.CenterX - hw + 0.22f + (r.Width - 0.44f) * k / Mathf.Max(1, posts - 1);
-                Box(_courtRoot, "CourtYardPost_" + id + "_" + k, new Vector3(fx, top + 0.46f, fz), new Vector3(0.11f, 0.92f, 0.11f), _plank, false);
-            }
-            Box(_courtRoot, "CourtYardRail_" + id, new Vector3(r.CenterX, top + 0.66f, fz), new Vector3(r.Width - 0.44f, 0.09f, 0.07f), _plank, false);
-            Box(_courtRoot, "CourtYardRail2_" + id, new Vector3(r.CenterX, top + 0.36f, fz), new Vector3(r.Width - 0.44f, 0.09f, 0.07f), _plank, false);
         }
 
         // ------------------------------------------------------------------ district gates
@@ -1092,31 +1069,28 @@ namespace Underlord.Gameplay
                 float pillarX = corridor * 0.5f + 0.45f;
                 float pillarH = GateArchHeight - GroundTopY;
 
-                // Dark-green iron pillars (plinth, shaft, collar, cap) with an amber beacon lamp on each top.
+                // Clean iron gate: beveled dark-green pillars (pedestal, shaft with collider, cap, smooth sphere
+                // finial). NO amber beacons, no lamps - the gate is pure static geometry + the TextMesh label.
                 for (int side = -1; side <= 1; side += 2)
                 {
                     string sd = side < 0 ? "L" : "R";
+                    Box(g, "PillarBase" + sd, new Vector3(side * pillarX, GroundTopY + 0.32f, 0f),
+                        new Vector3(0.96f, 0.68f, 0.96f), _trim, false);
                     Box(g, "Pillar" + sd, new Vector3(side * pillarX, GroundTopY + pillarH * 0.5f, 0f),
-                        new Vector3(0.7f, pillarH, 0.7f), _gatePost, true);
-                    Box(g, "PillarBase" + sd, new Vector3(side * pillarX, GroundTopY + 0.30f, 0f),
-                        new Vector3(0.94f, 0.64f, 0.94f), _trim, false);
-                    Box(g, "PillarCollar" + sd, new Vector3(side * pillarX, GateArchHeight - 0.62f, 0f),
-                        new Vector3(0.84f, 0.16f, 0.84f), _trim, false);
-                    Box(g, "PillarCap" + sd, new Vector3(side * pillarX, GateArchHeight + 0.2f, 0f),
-                        new Vector3(0.9f, 0.4f, 0.9f), _trim, false);
-                    Box(g, "BeaconLamp" + sd, new Vector3(side * pillarX, GateArchHeight + 0.62f, 0f),
-                        new Vector3(0.34f, 0.42f, 0.34f), _beaconAmber, false);
-                    Box(g, "BeaconHood" + sd, new Vector3(side * pillarX, GateArchHeight + 0.88f, 0f),
-                        new Vector3(0.46f, 0.08f, 0.46f), _gatePost, false);
+                        new Vector3(0.68f, pillarH, 0.68f), _gatePost, true);
+                    Box(g, "PillarCap" + sd, new Vector3(side * pillarX, GateArchHeight + 0.12f, 0f),
+                        new Vector3(0.86f, 0.22f, 0.86f), _trim, false);
+                    Sph(g, "PillarFinial" + sd, new Vector3(side * pillarX, GateArchHeight + 0.46f, 0f),
+                        new Vector3(0.42f, 0.42f, 0.42f), _gatePost);
                 }
-                Box(g, "Beam", new Vector3(0f, GateArchHeight - 0.1f, 0f), new Vector3(corridor + 1.8f, 0.7f, 0.8f), _gatePost, false);
-                Box(g, "BeamTrim", new Vector3(0f, GateArchHeight - 0.52f, 0f), new Vector3(corridor + 1.92f, 0.10f, 0.92f), _trim, false);
-                Box(g, "SignPlate", new Vector3(0f, GateArchHeight + 0.75f, 0f), new Vector3(Mathf.Min(corridor + 1.2f, 9f), 1.1f, 0.25f), _signMat, false);
+                Box(g, "Beam", new Vector3(0f, GateArchHeight - 0.14f, 0f), new Vector3(corridor + 1.8f, 0.62f, 0.72f), _gatePost, false);
+                Box(g, "BeamTrim", new Vector3(0f, GateArchHeight - 0.50f, 0f), new Vector3(corridor + 1.92f, 0.10f, 0.84f), _trim, false);
+                Box(g, "SignPlate", new Vector3(0f, GateArchHeight + 0.66f, 0f), new Vector3(Mathf.Min(corridor + 1.2f, 9f), 1.0f, 0.22f), _signMat, false);
 
-                // Locked gates: striped road-closed barricade (3-5 posts + two red/white board rows ~1 m tall +
-                // 3 amber beacons) under one "GateBarrier" root, plus a collider-only blocker box spanning
-                // corridor x GateBarrierHeight x 0.45. The blocker has no Renderer: nothing opaque crosses the
-                // road, so sight stays open. Disabling the root (GateWatch on unlock) hides barricade + collider.
+                // Locked gates: simple muted road-closed barricade - 3 beveled posts + 2 plain boards (muted red over
+                // cream, no stripes, no beacons) under one "GateBarrier" root, plus a collider-only blocker box
+                // spanning corridor x GateBarrierHeight x 0.45. The blocker has no Renderer: nothing opaque crosses
+                // the road, so sight stays open. Disabling the root (GateWatch on unlock) hides barricade + collider.
                 GameObject barrier = null;
                 if (locked)
                 {
@@ -1128,32 +1102,16 @@ namespace Underlord.Gameplay
                     col.transform.localScale = new Vector3(corridor, GateBarrierHeight, 0.45f);
                     BoxCollider bc = col.AddComponent<BoxCollider>();
                     bc.size = Vector3.one;
-                    int posts = Mathf.Clamp(Mathf.RoundToInt(corridor / 3.2f), 3, 5);
                     float halfC = corridor * 0.5f - 0.55f;
-                    for (int k = 0; k < posts; k++)
-                    {
-                        float bx = -halfC + 2f * halfC * k / (posts - 1);
-                        Box(bg, "BarrierPost_" + k, new Vector3(bx, 0.62f, 0f), new Vector3(0.16f, 1.24f, 0.16f), _iron, false);
-                        Box(bg, "BarrierPostBase_" + k, new Vector3(bx, 0.09f, 0f), new Vector3(0.62f, 0.18f, 0.52f), _iron, false);
-                    }
-                    float boardW = corridor - 0.9f;
-                    int segs = Mathf.Clamp(Mathf.RoundToInt(boardW / 1.1f), 5, 9);
-                    float segW = boardW / segs;
-                    for (int row = 0; row < 2; row++)
-                    {
-                        float by = row == 0 ? 0.50f : 0.94f;
-                        for (int k = 0; k < segs; k++)
-                        {
-                            float sx = -boardW * 0.5f + segW * (k + 0.5f);
-                            Box(bg, "BarrierBoard_" + row + "_" + k, new Vector3(sx, by, 0.12f), new Vector3(segW + 0.01f, 0.28f, 0.07f),
-                                ((k + row) & 1) == 0 ? _barrierRed : _lineWhite, false);
-                        }
-                    }
                     for (int k = 0; k < 3; k++)
                     {
-                        float lx = (k - 1) * (corridor * 0.30f);
-                        Box(bg, "BarrierBeacon_" + k, new Vector3(lx, 1.20f, 0.12f), new Vector3(0.22f, 0.24f, 0.16f), _beaconAmber, false);
+                        float bx = -halfC + halfC * k;
+                        Box(bg, "BarrierPost_" + k, new Vector3(bx, 0.62f, 0f), new Vector3(0.16f, 1.24f, 0.16f), _iron, false);
+                        Box(bg, "BarrierPostBase_" + k, new Vector3(bx, 0.09f, 0f), new Vector3(0.56f, 0.18f, 0.50f), _iron, false);
                     }
+                    float boardW = corridor - 0.9f;
+                    Box(bg, "BarrierBoardTop", new Vector3(0f, 0.94f, 0.12f), new Vector3(boardW, 0.26f, 0.07f), _barrierRed, false);
+                    Box(bg, "BarrierBoardLow", new Vector3(0f, 0.50f, 0.12f), new Vector3(boardW, 0.26f, 0.07f), _barrierCream, false);
                 }
 
                 TextMesh label = null;
@@ -1161,7 +1119,7 @@ namespace Underlord.Gameplay
                 {
                     GameObject txt = new GameObject("GateSignText");
                     txt.transform.SetParent(g, false);
-                    txt.transform.localPosition = new Vector3(0f, GateArchHeight + 0.75f, -0.16f);
+                    txt.transform.localPosition = new Vector3(0f, GateArchHeight + 0.66f, -0.13f);
                     txt.transform.localRotation = Quaternion.identity;
                     label = txt.AddComponent<TextMesh>();
                     label.font = _font;
@@ -1224,55 +1182,49 @@ namespace Underlord.Gameplay
             return new string(buf, 0, n).TrimEnd('_');
         }
 
-        /// <summary>Play mode Destroy / edit mode DestroyImmediate (lets editor probes call Build()).</summary>
-        private static void DestroyOrImmediate(UnityEngine.Object obj)
+        /// <summary>BeveledBox bevel fraction for a world-space size: ~bevelM chamfer along the longest axis,
+        /// quantised to 0.005 steps (a handful of cached bevel meshes). Big slabs use the 0.01 minimum.</summary>
+        private static float BevelFor(Vector3 scale, float bevelM)
         {
-            if (obj == null) return;
-            if (Application.isPlaying) Destroy(obj);
-            else DestroyImmediate(obj);
+            float m = Mathf.Max(Mathf.Abs(scale.x), Mathf.Max(Mathf.Abs(scale.y), Mathf.Abs(scale.z)));
+            float b = Mathf.Clamp(2f * bevelM / Mathf.Max(0.05f, m), 0.01f, 0.32f);
+            return Mathf.Clamp(Mathf.Round(b * 200f) / 200f, 0.01f, 0.32f);
         }
 
+        /// <summary>High-poly beveled box part (TownMeshKit.BeveledBox + MeshObject, no primitives). Keeps a
+        /// BoxCollider on the scaled object when keepCollider is set (ground, roads, sidewalks, plazas, slabs, pillars).</summary>
         private static GameObject Box(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat, bool keepCollider)
         {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            if (!keepCollider)
-            {
-                Collider c = go.GetComponent<Collider>();
-                if (c != null) DestroyOrImmediate(c);
-            }
-            go.name = name;
-            go.transform.SetParent(parent, false);
+            GameObject go = TownMeshKit.MeshObject(name, TownMeshKit.BeveledBox(BevelFor(scale, 0.08f)), mat, parent);
+            if (go == null) return null;
             go.transform.localPosition = localPos;
             go.transform.localScale = scale;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && mat != null) r.sharedMaterial = mat;
+            if (keepCollider)
+            {
+                BoxCollider bc = go.AddComponent<BoxCollider>();
+                bc.size = Vector3.one;
+                bc.center = Vector3.zero;
+            }
             return go;
         }
 
+        /// <summary>High-poly smooth cylinder (TownMeshKit.SmoothCylinder(16)). Unity-primitive scale convention is
+        /// kept for the existing call sites: scale.y is the half-height (height = 2 * scale.y), X/Z are diameters.</summary>
         private static void Cyl(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat)
         {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            Collider c = go.GetComponent<Collider>();
-            if (c != null) DestroyOrImmediate(c);
-            go.name = name;
-            go.transform.SetParent(parent, false);
+            GameObject go = TownMeshKit.MeshObject(name, TownMeshKit.SmoothCylinder(16), mat, parent);
+            if (go == null) return;
             go.transform.localPosition = localPos;
-            go.transform.localScale = scale;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && mat != null) r.sharedMaterial = mat;
+            go.transform.localScale = new Vector3(scale.x, scale.y * 2f, scale.z);
         }
 
+        /// <summary>High-poly smooth sphere (TownMeshKit.SmoothSphere(20, 12)), unit-diameter scale = diameters.</summary>
         private static void Sph(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat)
         {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            Collider c = go.GetComponent<Collider>();
-            if (c != null) DestroyOrImmediate(c);
-            go.name = name;
-            go.transform.SetParent(parent, false);
+            GameObject go = TownMeshKit.MeshObject(name, TownMeshKit.SmoothSphere(20, 12), mat, parent);
+            if (go == null) return;
             go.transform.localPosition = localPos;
             go.transform.localScale = scale;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && mat != null) r.sharedMaterial = mat;
         }
     }
 }

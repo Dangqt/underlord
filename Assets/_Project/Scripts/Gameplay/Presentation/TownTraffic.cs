@@ -35,19 +35,20 @@ namespace Underlord.Gameplay
     ///     east; skyline gate (170,120) is 63.8 m north-east of Loop A's corner (118.4,82.4); hillside
     ///     gate (-102,30) sits on Hillside Road at x = -102, 5.0 m from Loop D's corner (-97.6,27.6).
     ///     Main St East (unlockLevel 2) carries no car, and no loop reaches x > 118.4.
-    ///   * 3 primitive-built compact 4-door sedans per loop (12 total), spaced evenly by arc length along
-    ///     the loop perimeter, constant deterministic speed per car, starting phase offset per loop.
-    ///   * Car model: 24 primitives per car, compact Schedule-I sedan ~4.42 m long x 1.82 m wide x 1.45 m
-    ///     tall - lower body, pitched hood, trunk, dark tinted glass cabin core, SLOPED windshield (37 deg)
-    ///     + SLOPED rear glass (45.5 deg) in dark tinted glass (0.10, 0.14, 0.20, smoothness 0.90), roof
-    ///     (two-tone roof paint on car 7), 4 dark tires + 4 chrome hubcaps, dark front/rear bumpers,
-    ///     grille, 2 warm pale-yellow emissive headlights, 2 red taillights; car 2 carries a trim roof
-    ///     rack + tan leather luggage instead of the two side mirrors (still 24 parts).
-    ///   * Eight paint variants (red, blue, white, silver, dark green, taxi yellow, charcoal, teal) + 1
-    ///     two-tone (blue body, white roof); lit materials cached once and destroyed in OnDestroy;
-    ///     emissive headlights (warm) + taillights (red) via Underlord/EmissiveGlow (fallback lit).
-    ///   * Collider: one BoxCollider on the car root (body volume only, non-trigger) + kinematic
-    ///     Rigidbody, so the player bumps into them; child primitives carry no colliders.
+    ///   * 3 compact 4-door sedans per loop (12 total), spaced evenly by arc length along the loop
+    ///     perimeter, constant deterministic speed per car, starting phase offset per loop.
+    ///   * Car model (round 3 "clean look, high poly"): shared high-poly TownMeshKit meshes instead of
+    ///     box primitives. One smooth 2-submesh TownMeshKit.CarShell() sedan body (submesh 0 paint,
+    ///     submesh 1 dark blue-grey glass #263544, ~4.5 x 1.84 x 1.45 m, origin ground centre, +Z front),
+    ///     4 smooth 24-side cylinder wheels + 4 chrome hubcaps, 2 beveled bumpers (BeveledBox 0.12),
+    ///     a small beveled grille, 2 warm pale-yellow static-Glow headlights + 2 steady red taillights
+    ///     (emissive materials, never animated / pulsed), 2 beveled side mirrors; ONE car (index 2) carries
+    ///     a subtle low beveled roof rack + luggage. 20 child parts max per car (18 for the plain cars).
+    ///   * FOUR muted paint colours only - white #E6E4DE, silver #B8BCC0, slate blue #3F5670, dark red
+    ///     #7A3B36 - cycling deterministically (idx % 4) over the 12 cars; lit + glow materials cached
+    ///     once and destroyed in OnDestroy. No Light components, no animated emissive.
+    ///   * Collider: one BoxCollider on the car root (body volume only, 1.82 x 1.44 x 4.42, centre y 0.72,
+    ///     non-trigger) + kinematic Rigidbody, so the player bumps into them; child meshes carry no colliders.
     ///   * Per-frame work is transform math for 12 cars only: no allocations, no LINQ/strings, no
     ///     Light components, no WorldState reads/writes, no Time.timeScale, no input.
     ///   * READ-OUTS: Instance, CarCount (12), CarPosition(i), CarYaw(i), CarSpeed(i), CarLoop(i),
@@ -83,37 +84,25 @@ namespace Underlord.Gameplay
         // Car geometry (metres, vehicle local space: forward = +Z, root at road top).
         // Collider volume on the root: full sedan silhouette 4.42 L x 1.82 W x 1.44 H.
         public const float BodyLength = 4.42f, BodyHeight = 1.44f, BodyWidth = 1.82f, BodyCentreY = 0.72f;
+        // TownMeshKit.CarShell(): ~4.5 m long, 1.84 m wide, 1.45 m tall, origin ground centre, +Z front.
 
-        // Lower body shell (y 0.31..0.85), narrower than the track so the tires + hubcaps read from the side.
-        public const float ShellWidth = 1.72f, ShellHeight = 0.54f, ShellCentreY = 0.58f, ShellLength = 4.30f;
-        // Hood and trunk decks sit on the body top and pitch 2.5 deg down toward the nose / tail.
-        public const float HoodWidth = 1.62f, HoodLength = 1.14f, HoodHeight = 0.10f, HoodY = 0.845f, HoodZ = 1.56f, HoodPitch = 2.5f;
-        public const float TrunkWidth = 1.62f, TrunkLength = 0.82f, TrunkHeight = 0.10f, TrunkY = 0.845f, TrunkZ = -1.72f, TrunkPitch = -2.5f;
-        // Dark glass cabin core (side windows), y 0.84..1.33.
-        public const float GlassWidth = 1.44f, GlassHeight = 0.49f, GlassLength = 0.93f, GlassCentreY = 1.085f, GlassCentreZ = -0.135f;
-        // Sloped windshield (cowl z 1.00 y 0.86 -> roof z 0.28 y 1.41) and sloped rear glass (deck z -1.11 -> roof z -0.57).
-        public const float WindshieldWidth = 1.50f, WindshieldLength = 0.90f, WindshieldThickness = 0.05f, WindshieldY = 1.135f, WindshieldZ = 0.64f, WindshieldPitch = 37.1f;
-        public const float RearGlassWidth = 1.46f, RearGlassLength = 0.76f, RearGlassThickness = 0.05f, RearGlassY = 1.135f, RearGlassZ = -0.84f, RearGlassPitch = -45.5f;
-        public const float RoofWidth = 1.52f, RoofLength = 1.00f, RoofHeight = 0.07f, RoofCentreY = 1.415f, RoofCentreZ = -0.14f;
-        // 4 wheels (axis along X, cylinder rotated 90 deg about Z) + chrome hubcaps on the outer faces.
-        public const float WheelRadius = 0.31f, WheelWidth = 0.22f, WheelX = 0.80f, WheelZ = 1.36f;
-        public const float HubDiameter = 0.36f, HubWidth = 0.04f, HubX = 0.905f;
-        // Bumpers (outer faces at z +-2.21 -> 4.42 m overall), grille, lights.
+        // 4 wheels (SmoothCylinder axis along X via Euler(0,0,90)) + chrome hubcaps on the outer faces.
+        public const float WheelRadius = 0.31f, WheelDiameter = 0.62f, WheelWidth = 0.22f, WheelX = 0.80f, WheelZ = 1.38f;
+        public const float HubDiameter = 0.34f, HubWidth = 0.04f, HubX = 0.905f;
+        // Beveled bumpers (outer faces at z +-2.21 -> 4.42 m overall), grille, lights.
         public const float BumperY = 0.42f, BumperHeight = 0.17f, BumperDepth = 0.14f, BumperZ = 2.14f, BumperWidth = 1.82f;
-        public const float GrilleY = 0.60f, GrilleWidth = 0.74f, GrilleHeight = 0.16f, GrilleDepth = 0.04f, GrilleZ = 2.16f;
-        public const float HeadlightX = 0.60f, HeadlightY = 0.62f, HeadlightWidth = 0.34f, HeadlightHeight = 0.13f, HeadlightDepth = 0.06f;
-        public const float TaillightX = 0.62f, TaillightY = 0.64f, TaillightWidth = 0.34f, TaillightHeight = 0.12f, TaillightDepth = 0.06f;
-        public const float LightZ = 2.16f;
-        public const float MirrorX = 0.83f, MirrorY = 0.95f, MirrorZ = 0.86f;
-        public const float RackWidth = 1.20f, RackHeight = 0.04f, RackLength = 1.10f, RackY = 1.465f, RackCentreZ = -0.14f;
-        public const float LuggageWidth = 0.80f, LuggageHeight = 0.22f, LuggageLength = 0.90f, LuggageY = 1.59f, LuggageCentreZ = -0.16f;
+        public const float GrilleY = 0.58f, GrilleWidth = 0.62f, GrilleHeight = 0.11f, GrilleDepth = 0.06f, GrilleZ = 2.23f;
+        public const float HeadlightX = 0.43f, HeadlightY = 0.58f, HeadlightWidth = 0.26f, HeadlightHeight = 0.09f, HeadlightDepth = 0.06f;
+        public const float TaillightX = 0.43f, TaillightY = 0.63f, TaillightWidth = 0.26f, TaillightHeight = 0.09f, TaillightDepth = 0.06f;
+        public const float LightZ = 2.23f;
+        public const float MirrorX = 0.93f, MirrorY = 0.92f, MirrorZ = 0.84f, MirrorWidth = 0.13f, MirrorHeight = 0.07f, MirrorDepth = 0.09f;
+        public const float RackWidth = 1.10f, RackHeight = 0.05f, RackLength = 0.95f, RackY = 1.47f, RackCentreZ = 0.0f;
+        public const float LuggageWidth = 0.74f, LuggageHeight = 0.20f, LuggageLength = 0.70f, LuggageY = 1.595f, LuggageCentreZ = 0.0f;
 
-        /// <summary>Car that gets the two-tone paint (blue body, white roof) instead of the plain per-index paint.</summary>
-        public const int TwoToneCarIndex = 7;
-        public const int TwoToneBodyPaint = 1;  // blue
-        public const int TwoToneRoofPaint = 2;  // white
-        /// <summary>Car that carries the roof rack + luggage (uses its 2 mirror slots, still 24 primitives).</summary>
+        /// <summary>Car that carries the subtle roof rack + luggage (one variant, still full mirrors).</summary>
         public const int RackCarIndex = 2;
+        /// <summary>Number of muted paint colours (white, silver, slate blue, dark red).</summary>
+        public const int PaintCount = 4;
 
         public const string LitShaderName = "Universal Render Pipeline/Lit";
         public const string LitFallbackShaderName = "Standard";
@@ -125,16 +114,14 @@ namespace Underlord.Gameplay
         private static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
+        // Muted palette (blueprint section 2): white #E6E4DE, silver #B8BCC0, slate blue #3F5670,
+        // dark red #7A3B36. No taxi yellow / teal / charcoal / green.
         private static readonly Color[] PaintColors =
         {
-            new Color(0.66f, 0.13f, 0.12f, 1f), // red
-            new Color(0.16f, 0.32f, 0.62f, 1f), // blue
-            new Color(0.86f, 0.87f, 0.84f, 1f), // white
-            new Color(0.62f, 0.65f, 0.68f, 1f), // silver
-            new Color(0.12f, 0.28f, 0.18f, 1f), // dark green
-            new Color(0.88f, 0.68f, 0.10f, 1f), // taxi yellow
-            new Color(0.16f, 0.17f, 0.19f, 1f), // charcoal
-            new Color(0.10f, 0.44f, 0.44f, 1f)  // teal
+            new Color(0.902f, 0.894f, 0.871f, 1f), // white        #E6E4DE
+            new Color(0.722f, 0.737f, 0.753f, 1f), // silver       #B8BCC0
+            new Color(0.247f, 0.337f, 0.439f, 1f), // slate blue   #3F5670
+            new Color(0.478f, 0.231f, 0.212f, 1f)  // dark red     #7A3B36
         };
 
         // Per-loop speeds (3 cars each, m/s) and arc-length start offsets.
@@ -147,16 +134,16 @@ namespace Underlord.Gameplay
         };
         private static readonly float[] LoopStartArc = { 18f, 60f, 70f, 26f };
 
-        private static readonly Color ChromeColor = new Color(0.82f, 0.85f, 0.88f, 1f);
-        // Dark tinted glass (replaces the old flat light-grey sheet).
-        private static readonly Color GlassColor = new Color(0.10f, 0.14f, 0.20f, 1f);
-        private static readonly Color TireColor = new Color(0.07f, 0.07f, 0.08f, 1f);
-        private static readonly Color TrimColor = new Color(0.10f, 0.10f, 0.11f, 1f);
-        private static readonly Color LuggageColor = new Color(0.58f, 0.40f, 0.24f, 1f); // tan leather
-        private static readonly Color HeadlightBaseColor = new Color(1.00f, 0.90f, 0.66f, 1f);
-        private static readonly Color HeadlightEmission = new Color(2.60f, 2.00f, 1.05f, 1f);
-        private static readonly Color TaillightBaseColor = new Color(0.85f, 0.10f, 0.08f, 1f);
-        private static readonly Color TaillightEmission = new Color(2.40f, 0.28f, 0.20f, 1f);
+        private static readonly Color ChromeColor = new Color(0.80f, 0.82f, 0.84f, 1f);
+        // Dark blue-grey tinted glass #263544 (smooth 0.90, metallic 0.25).
+        private static readonly Color GlassColor = new Color(0.149f, 0.208f, 0.267f, 1f);
+        private static readonly Color TireColor = new Color(0.075f, 0.075f, 0.08f, 1f);
+        private static readonly Color TrimColor = new Color(0.11f, 0.11f, 0.12f, 1f); // dark satin trim
+        private static readonly Color LuggageColor = new Color(0.56f, 0.42f, 0.28f, 1f); // muted tan leather
+        private static readonly Color HeadlightBaseColor = new Color(0.95f, 0.90f, 0.74f, 1f); // warm pale yellow
+        private static readonly Color HeadlightEmission = new Color(1.70f, 1.40f, 0.80f, 1f);  // steady, not pulsing
+        private static readonly Color TaillightBaseColor = new Color(0.62f, 0.12f, 0.10f, 1f);
+        private static readonly Color TaillightEmission = new Color(1.30f, 0.16f, 0.12f, 1f);  // steady, not pulsing
 
         private sealed class Loop
         {
@@ -171,7 +158,7 @@ namespace Underlord.Gameplay
 
         private readonly List<Material> _owned = new List<Material>(16);
         private Loop[] _loops;
-        private Material[] _paint = new Material[PaintColors.Length];
+        private Material[] _paint = new Material[PaintCount];
         private Material _chrome, _glass, _tire, _trim, _luggage, _headlight, _taillight;
 
         private readonly Transform[] _carRoots = new Transform[TotalCars];
@@ -294,12 +281,12 @@ namespace Underlord.Gameplay
             try
             {
                 for (int i = 0; i < _paint.Length; i++)
-                    _paint[i] = Own(CreateLit(litShader, "TownTraffic_Paint_" + i, PaintColors[i], 0.35f, 0.72f));
-                _chrome = Own(CreateLit(litShader, "TownTraffic_Chrome", ChromeColor, 0.85f, 0.85f));
-                _glass = Own(CreateLit(litShader, "TownTraffic_Glass", GlassColor, 0.35f, 0.90f));
-                _tire = Own(CreateLit(litShader, "TownTraffic_Tire", TireColor, 0.0f, 0.25f));
-                _trim = Own(CreateLit(litShader, "TownTraffic_Trim", TrimColor, 0.45f, 0.42f));
-                _luggage = Own(CreateLit(litShader, "TownTraffic_Luggage", LuggageColor, 0.0f, 0.35f));
+                    _paint[i] = Own(CreateLit(litShader, "TownTraffic_Paint_" + i, PaintColors[i], 0.22f, 0.68f));
+                _chrome = Own(CreateLit(litShader, "TownTraffic_Chrome", ChromeColor, 0.80f, 0.82f));
+                _glass = Own(CreateLit(litShader, "TownTraffic_Glass", GlassColor, 0.25f, 0.90f));
+                _tire = Own(CreateLit(litShader, "TownTraffic_Tire", TireColor, 0.0f, 0.22f));
+                _trim = Own(CreateLit(litShader, "TownTraffic_Trim", TrimColor, 0.30f, 0.40f));
+                _luggage = Own(CreateLit(litShader, "TownTraffic_Luggage", LuggageColor, 0.0f, 0.30f));
                 _headlight = Own(CreateEmissive(glowShader, nativeGlow, "TownTraffic_Headlight", HeadlightBaseColor, HeadlightEmission));
                 _taillight = Own(CreateEmissive(glowShader, nativeGlow, "TownTraffic_Taillight", TaillightBaseColor, TaillightEmission));
             }
@@ -348,14 +335,9 @@ namespace Underlord.Gameplay
                     _carSpeed[idx] = speeds[k];
                     float arc = startArc + k * (L.perimeter / CarsPerLoop);
                     _carArc[idx] = Mathf.Repeat(arc, L.perimeter);
+                    // Deterministic muted paint cycle: white, silver, slate blue, dark red.
                     Material body = _paint[idx % _paint.Length];
-                    Material roof = body;
-                    if (idx == TwoToneCarIndex)
-                    {
-                        body = _paint[TwoToneBodyPaint];
-                        roof = _paint[TwoToneRoofPaint];
-                    }
-                    Transform root = BuildCar(idx, body, roof, idx == RackCarIndex);
+                    Transform root = BuildCar(idx, body, idx == RackCarIndex);
                     if (root == null) continue;
                     _carRoots[idx] = root;
                     _carCount = idx + 1;
@@ -490,12 +472,13 @@ namespace Underlord.Gameplay
         // ------------------------------------------------------------------ car visual
 
         /// <summary>
-        /// Builds one compact 4-door sedan: exactly 24 primitives (lower body, pitched hood, trunk, dark
-        /// glass cabin core, sloped windshield, sloped rear glass, roof, 4 tires, 4 hubcaps, 2 bumpers,
-        /// grille, 2 headlights, 2 taillights and either 2 side mirrors or - when
-        /// <paramref name="roofRack"/> - a roof rack + tan leather luggage).
+        /// Builds one high-poly compact 4-door sedan from shared TownMeshKit meshes:
+        /// 1 smooth CarShell body (paint + tinted glass submeshes), 4 smooth 24-side cylinder wheels +
+        /// 4 chrome hubcaps, 2 beveled bumpers, beveled grille, 2 warm headlights, 2 red taillights,
+        /// 2 beveled side mirrors, plus (roofRack, one car) a subtle beveled roof rack + luggage.
+        /// All lights use steady emissive materials (never animated or pulsed).
         /// </summary>
-        private Transform BuildCar(int index, Material bodyPaint, Material roofPaint, bool roofRack)
+        private Transform BuildCar(int index, Material paint, bool roofRack)
         {
             GameObject go = new GameObject(CarNamePrefix + index);
             Transform root = go.transform;
@@ -515,82 +498,67 @@ namespace Underlord.Gameplay
 
             Quaternion none = Quaternion.identity;
             Quaternion axle = Quaternion.Euler(0f, 0f, 90f);
-            if (bodyPaint == null) bodyPaint = _trim;
-            if (roofPaint == null) roofPaint = bodyPaint;
+            if (paint == null) paint = _trim;
+            Material glass = _glass != null ? _glass : paint;
+            Material tire = _tire != null ? _tire : _trim;
+            Material chrome = _chrome != null ? _chrome : paint;
+            Material trim = _trim != null ? _trim : paint;
+            Material headlight = _headlight != null ? _headlight : paint;
+            Material taillight = _taillight != null ? _taillight : paint;
 
-            // 1-3: lower body shell + hood + trunk decks (three-box silhouette, decks pitch 2.5 deg).
-            AddPart(root, "Body", PrimitiveType.Cube, new Vector3(0f, ShellCentreY, 0f), new Vector3(ShellWidth, ShellHeight, ShellLength), none, bodyPaint);
-            AddPart(root, "Hood", PrimitiveType.Cube, new Vector3(0f, HoodY, HoodZ), new Vector3(HoodWidth, HoodHeight, HoodLength), Quaternion.Euler(HoodPitch, 0f, 0f), bodyPaint);
-            AddPart(root, "Trunk", PrimitiveType.Cube, new Vector3(0f, TrunkY, TrunkZ), new Vector3(TrunkWidth, TrunkHeight, TrunkLength), Quaternion.Euler(TrunkPitch, 0f, 0f), bodyPaint);
+            // 1: smooth sedan shell (submesh 0 = paint, submesh 1 = dark tinted glass).
+            TownMeshKit.MeshObject("Body", TownMeshKit.CarShell(), new Material[] { paint, glass }, root);
 
-            // 4-6: dark tinted greenhouse - side-window core, SLOPED windshield and SLOPED rear glass.
-            AddPart(root, "Glass", PrimitiveType.Cube, new Vector3(0f, GlassCentreY, GlassCentreZ), new Vector3(GlassWidth, GlassHeight, GlassLength), none, _glass);
-            AddPart(root, "Windshield", PrimitiveType.Cube, new Vector3(0f, WindshieldY, WindshieldZ), new Vector3(WindshieldWidth, WindshieldThickness, WindshieldLength), Quaternion.Euler(WindshieldPitch, 0f, 0f), _glass);
-            AddPart(root, "RearGlass", PrimitiveType.Cube, new Vector3(0f, RearGlassY, RearGlassZ), new Vector3(RearGlassWidth, RearGlassThickness, RearGlassLength), Quaternion.Euler(RearGlassPitch, 0f, 0f), _glass);
+            // 2-9: 4 smooth 24-side wheels (axis along X) + 4 chrome hubcaps on the outer faces.
+            Vector3 wheelScale = new Vector3(WheelDiameter, WheelWidth, WheelDiameter);
+            Vector3 hubScale = new Vector3(HubDiameter, HubWidth, HubDiameter);
+            AddMesh(root, "Wheel_FL", TownMeshKit.SmoothCylinder(24), tire, new Vector3(-WheelX, WheelRadius, WheelZ), wheelScale, axle);
+            AddMesh(root, "Wheel_FR", TownMeshKit.SmoothCylinder(24), tire, new Vector3(WheelX, WheelRadius, WheelZ), wheelScale, axle);
+            AddMesh(root, "Wheel_RL", TownMeshKit.SmoothCylinder(24), tire, new Vector3(-WheelX, WheelRadius, -WheelZ), wheelScale, axle);
+            AddMesh(root, "Wheel_RR", TownMeshKit.SmoothCylinder(24), tire, new Vector3(WheelX, WheelRadius, -WheelZ), wheelScale, axle);
+            AddMesh(root, "Hubcap_FL", TownMeshKit.SmoothCylinder(24), chrome, new Vector3(-HubX, WheelRadius, WheelZ), hubScale, axle);
+            AddMesh(root, "Hubcap_FR", TownMeshKit.SmoothCylinder(24), chrome, new Vector3(HubX, WheelRadius, WheelZ), hubScale, axle);
+            AddMesh(root, "Hubcap_RL", TownMeshKit.SmoothCylinder(24), chrome, new Vector3(-HubX, WheelRadius, -WheelZ), hubScale, axle);
+            AddMesh(root, "Hubcap_RR", TownMeshKit.SmoothCylinder(24), chrome, new Vector3(HubX, WheelRadius, -WheelZ), hubScale, axle);
 
-            // 7: roof panel (top y = 1.45 = car height; two-tone roof paint on car 7).
-            AddPart(root, "Roof", PrimitiveType.Cube, new Vector3(0f, RoofCentreY, RoofCentreZ), new Vector3(RoofWidth, RoofHeight, RoofLength), none, roofPaint);
+            // 10-11: dark satin beveled front + rear bumpers (outer faces z +-2.21 -> 4.42 m overall length).
+            Mesh bevel = TownMeshKit.BeveledBox(0.12f);
+            AddMesh(root, "Bumper_F", bevel, trim, new Vector3(0f, BumperY, BumperZ), new Vector3(BumperWidth, BumperHeight, BumperDepth), none);
+            AddMesh(root, "Bumper_R", bevel, trim, new Vector3(0f, BumperY, -BumperZ), new Vector3(BumperWidth, BumperHeight, BumperDepth), none);
 
-            // 8-15: 4 tires (cylinders, axis along X) + 4 chrome hubcaps on the outer faces.
-            Vector3 wheelScale = new Vector3(WheelRadius * 2f, WheelWidth * 0.5f, WheelRadius * 2f);
-            Vector3 hubScale = new Vector3(HubDiameter, HubWidth * 0.5f, HubDiameter);
-            AddPart(root, "Wheel_FL", PrimitiveType.Cylinder, new Vector3(-WheelX, WheelRadius, WheelZ), wheelScale, axle, _tire);
-            AddPart(root, "Wheel_FR", PrimitiveType.Cylinder, new Vector3(WheelX, WheelRadius, WheelZ), wheelScale, axle, _tire);
-            AddPart(root, "Wheel_RL", PrimitiveType.Cylinder, new Vector3(-WheelX, WheelRadius, -WheelZ), wheelScale, axle, _tire);
-            AddPart(root, "Wheel_RR", PrimitiveType.Cylinder, new Vector3(WheelX, WheelRadius, -WheelZ), wheelScale, axle, _tire);
-            AddPart(root, "Hubcap_FL", PrimitiveType.Cylinder, new Vector3(-HubX, WheelRadius, WheelZ), hubScale, axle, _chrome);
-            AddPart(root, "Hubcap_FR", PrimitiveType.Cylinder, new Vector3(HubX, WheelRadius, WheelZ), hubScale, axle, _chrome);
-            AddPart(root, "Hubcap_RL", PrimitiveType.Cylinder, new Vector3(-HubX, WheelRadius, -WheelZ), hubScale, axle, _chrome);
-            AddPart(root, "Hubcap_RR", PrimitiveType.Cylinder, new Vector3(HubX, WheelRadius, -WheelZ), hubScale, axle, _chrome);
+            // 12: small beveled dark grille between the headlights.
+            AddMesh(root, "Grille", bevel, trim, new Vector3(0f, GrilleY, GrilleZ), new Vector3(GrilleWidth, GrilleHeight, GrilleDepth), none);
 
-            // 16-17: dark satin front + rear bumpers (outer faces z +-2.21 -> 4.42 m overall length).
-            AddPart(root, "Bumper_F", PrimitiveType.Cube, new Vector3(0f, BumperY, BumperZ), new Vector3(BumperWidth, BumperHeight, BumperDepth), none, _trim);
-            AddPart(root, "Bumper_R", PrimitiveType.Cube, new Vector3(0f, BumperY, -BumperZ), new Vector3(BumperWidth, BumperHeight, BumperDepth), none, _trim);
+            // 13-16: 2 warm pale-yellow static-Glow headlights + 2 steady red taillights (no animation).
+            AddMesh(root, "Headlight_L", bevel, headlight, new Vector3(-HeadlightX, HeadlightY, LightZ), new Vector3(HeadlightWidth, HeadlightHeight, HeadlightDepth), none);
+            AddMesh(root, "Headlight_R", bevel, headlight, new Vector3(HeadlightX, HeadlightY, LightZ), new Vector3(HeadlightWidth, HeadlightHeight, HeadlightDepth), none);
+            AddMesh(root, "Taillight_L", bevel, taillight, new Vector3(-TaillightX, TaillightY, -LightZ), new Vector3(TaillightWidth, TaillightHeight, TaillightDepth), none);
+            AddMesh(root, "Taillight_R", bevel, taillight, new Vector3(TaillightX, TaillightY, -LightZ), new Vector3(TaillightWidth, TaillightHeight, TaillightDepth), none);
 
-            // 18: dark grille between the headlights.
-            AddPart(root, "Grille", PrimitiveType.Cube, new Vector3(0f, GrilleY, GrilleZ), new Vector3(GrilleWidth, GrilleHeight, GrilleDepth), none, _trim);
+            // 17-18: small beveled side mirrors (dark satin trim).
+            AddMesh(root, "Mirror_L", bevel, trim, new Vector3(-MirrorX, MirrorY, MirrorZ), new Vector3(MirrorWidth, MirrorHeight, MirrorDepth), none);
+            AddMesh(root, "Mirror_R", bevel, trim, new Vector3(MirrorX, MirrorY, MirrorZ), new Vector3(MirrorWidth, MirrorHeight, MirrorDepth), none);
 
-            // 19-22: 2 warm pale-yellow emissive headlights + 2 red taillights.
-            AddPart(root, "Headlight_L", PrimitiveType.Cube, new Vector3(-HeadlightX, HeadlightY, LightZ), new Vector3(HeadlightWidth, HeadlightHeight, HeadlightDepth), none, _headlight);
-            AddPart(root, "Headlight_R", PrimitiveType.Cube, new Vector3(HeadlightX, HeadlightY, LightZ), new Vector3(HeadlightWidth, HeadlightHeight, HeadlightDepth), none, _headlight);
-            AddPart(root, "Taillight_L", PrimitiveType.Cube, new Vector3(-TaillightX, TaillightY, -LightZ), new Vector3(TaillightWidth, TaillightHeight, TaillightDepth), none, _taillight);
-            AddPart(root, "Taillight_R", PrimitiveType.Cube, new Vector3(TaillightX, TaillightY, -LightZ), new Vector3(TaillightWidth, TaillightHeight, TaillightDepth), none, _taillight);
-
-            // 23-24: side mirrors, or (one variant) roof rack + tan leather luggage.
+            // 19-20 (one car only): subtle low beveled roof rack + tan leather luggage.
             if (roofRack)
             {
-                AddPart(root, "RoofRack", PrimitiveType.Cube, new Vector3(0f, RackY, RackCentreZ), new Vector3(RackWidth, RackHeight, RackLength), none, _trim);
-                Material luggage = _luggage != null ? _luggage : _trim;
-                AddPart(root, "Luggage", PrimitiveType.Cube, new Vector3(0f, LuggageY, LuggageCentreZ), new Vector3(LuggageWidth, LuggageHeight, LuggageLength), none, luggage);
-            }
-            else
-            {
-                AddPart(root, "Mirror_L", PrimitiveType.Cube, new Vector3(-MirrorX, MirrorY, MirrorZ), new Vector3(0.16f, 0.08f, 0.10f), none, _trim);
-                AddPart(root, "Mirror_R", PrimitiveType.Cube, new Vector3(MirrorX, MirrorY, MirrorZ), new Vector3(0.16f, 0.08f, 0.10f), none, _trim);
+                AddMesh(root, "RoofRack", bevel, trim, new Vector3(0f, RackY, RackCentreZ), new Vector3(RackWidth, RackHeight, RackLength), none);
+                Material luggage = _luggage != null ? _luggage : trim;
+                AddMesh(root, "Luggage", bevel, luggage, new Vector3(0f, LuggageY, LuggageCentreZ), new Vector3(LuggageWidth, LuggageHeight, LuggageLength), none);
             }
 
             return root;
         }
 
-        /// <summary>One primitive child; any collider CreatePrimitive adds is disabled and destroyed.</summary>
-        private static Transform AddPart(Transform parent, string name, PrimitiveType kind, Vector3 localPos, Vector3 localScale, Quaternion localRotation, Material material)
+        /// <summary>One high-poly mesh child (TownMeshKit.MeshObject: MeshFilter + MeshRenderer only, no collider).</summary>
+        private static Transform AddMesh(Transform parent, string name, Mesh mesh, Material material, Vector3 localPos, Vector3 localScale, Quaternion localRotation)
         {
-            GameObject go = GameObject.CreatePrimitive(kind);
+            GameObject go = TownMeshKit.MeshObject(name, mesh, material, parent);
             if (go == null) return null;
-            go.name = name;
-            Collider collider = go.GetComponent<Collider>();
-            if (collider != null)
-            {
-                collider.enabled = false;
-                Destroy(collider);
-            }
             Transform t = go.transform;
-            t.SetParent(parent, false);
             t.localPosition = localPos;
             t.localRotation = localRotation;
             t.localScale = localScale;
-            Renderer renderer = go.GetComponent<Renderer>();
-            if (renderer != null) renderer.sharedMaterial = material;
             return t;
         }
 

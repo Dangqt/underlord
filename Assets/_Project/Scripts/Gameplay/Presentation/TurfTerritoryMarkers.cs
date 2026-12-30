@@ -352,7 +352,8 @@ namespace Underlord.Gameplay
 
         private void UpdateActiveWarPulses()
         {
-            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * WarPulseSpeed);
+            // Clean look: steady war colours (no flashing/pulsing totem lights; user "no more flashing lights").
+            float pulse = 0.5f;
             Color baseCol = Color.Lerp(WarRedBase, WarAmberBase, pulse);
             Color emCol = Color.Lerp(WarRedEmission, WarAmberEmission, pulse);
             Color invBase = Color.Lerp(WarAmberBase, WarRedBase, pulse);

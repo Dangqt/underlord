@@ -453,12 +453,6 @@ namespace Underlord.Gameplay
             private void Update() { transform.Rotate(0f, DegPerSec * Time.deltaTime, 0f, Space.Self); }
         }
 
-        private sealed class Pulse : MonoBehaviour
-        {
-            public Light L; public float Base = 1.2f; public float Amp = 0.5f; public float Speed = 3f;
-            private void Update() { if (L != null) L.intensity = Base + Mathf.Sin(Time.time * Speed) * Amp; }
-        }
-
         private static void Stair(Transform p, string n, float x, float zStart, float dz, float width, int steps, float rise, Material m)
         {
             // steps climb toward -Z if dz < 0 (zStart is the lowest step front). Solid block steps with colliders, grounded.
@@ -1356,11 +1350,7 @@ namespace Underlord.Gameplay
             Sph(r, "WrenchNeonHead", new Vector3(x0 - 0.35f - 0.46f, 2.6f + 0.66f, zf + 0.5f), new Vector3(0.4f, 0.4f, 0.1f), _amber);
             Light(r, "WrenchGlow", new Vector3(x0 - 0.5f, 2.6f, zf + 1.4f), new Color(1f, 0.6f, 0.2f), 1.8f, 6f);
             Light(r, "ForecourtFlood", new Vector3(0f, 5.0f, zf + 4.0f), new Color(1f, 0.85f, 0.6f), 3.4f, 14f);
-            GameObject flick = Group(r, "ForecourtFlickerHost", new Vector3(0f, 3.0f, zf + 3.0f));
-            Light fl = flick.AddComponent<Light>();
-            fl.type = LightType.Point; fl.color = new Color(1f, 0.3f, 0.2f); fl.range = 6f; fl.shadows = LightShadows.None;
-            Pulse pu = flick.AddComponent<Pulse>(); pu.L = fl; pu.Base = 1.2f; pu.Amp = 0.6f; pu.Speed = 4f;
-
+            // (no pulsing/red flicker light on the forecourt - clean steady lighting, round 3)
             MakeGate(r, "Gate_Chop", bayAx, zf + 0.05f, bayW, bayH, f.level, _corrug);
         }
 
