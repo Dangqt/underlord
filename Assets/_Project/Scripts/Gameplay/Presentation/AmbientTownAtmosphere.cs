@@ -74,6 +74,15 @@ namespace Underlord.Gameplay
             new Color(0.24f, 0.44f, 0.30f, 1f)  // Forest green
         };
 
+        /// <summary>
+        /// Root name of the reworked Ashford town (GrandTownBuilder.RootName). When that builder is alive the
+        /// street already has its own parked cars (TownStreetFurniture) and moving traffic (TownTraffic) built
+        /// from the live street rects, so the legacy silhouettes - which use the dissolved 120x60 block's
+        /// absolute kerb coordinates (ParkedZ 25.15 now lands on the v5 south sidewalk, across the Rusty Spur /
+        /// Hardware storefronts and walk-in door) - are not built.
+        /// </summary>
+        public const string ReworkedTownRootName = "GrandTown_Ashford";
+
         private readonly Transform[] _parked = new Transform[AmbientTownRules.ParkedCount];
         private readonly Transform[] _traffic = new Transform[AmbientTownRules.TrafficCount];
         private readonly Transform[] _parkedHeadlights = new Transform[AmbientTownRules.ParkedCount * 2];
@@ -169,30 +178,35 @@ namespace Underlord.Gameplay
                 return;
             }
 
-            for (int i = 0; i < _parked.Length; i++)
+            // Reworked Ashford: TownStreetFurniture / TownTraffic own the kerb + lanes there (see ReworkedTownRootName).
+            bool reworkedTown = GrandTownBuilder.Instance != null || GameObject.Find(ReworkedTownRootName) != null;
+            if (!reworkedTown)
             {
-                Transform root = BuildVehicle(ParkedNamePrefix + i, AmbientTownRules.ParkedX(i), AmbientTownRules.ParkedY, AmbientTownRules.ParkedZ, AmbientTownRules.ParkedYaw, i);
-                _parked[i] = root;
-                if (root == null) continue;
-                Transform left = root.Find("Headlight_L");
-                Transform right = root.Find("Headlight_R");
-                if (left != null)
+                for (int i = 0; i < _parked.Length; i++)
                 {
-                    left.gameObject.SetActive(false);
-                    _parkedHeadlights[_parkedHeadlightCount++] = left;
+                    Transform root = BuildVehicle(ParkedNamePrefix + i, AmbientTownRules.ParkedX(i), AmbientTownRules.ParkedY, AmbientTownRules.ParkedZ, AmbientTownRules.ParkedYaw, i);
+                    _parked[i] = root;
+                    if (root == null) continue;
+                    Transform left = root.Find("Headlight_L");
+                    Transform right = root.Find("Headlight_R");
+                    if (left != null)
+                    {
+                        left.gameObject.SetActive(false);
+                        _parkedHeadlights[_parkedHeadlightCount++] = left;
+                    }
+                    if (right != null)
+                    {
+                        right.gameObject.SetActive(false);
+                        _parkedHeadlights[_parkedHeadlightCount++] = right;
+                    }
                 }
-                if (right != null)
-                {
-                    right.gameObject.SetActive(false);
-                    _parkedHeadlights[_parkedHeadlightCount++] = right;
-                }
-            }
 
-            for (int i = 0; i < _traffic.Length; i++)
-            {
-                Transform root = BuildVehicle(TrafficNamePrefix + i, AmbientTownRules.TrafficX(0f, i), AmbientTownRules.TrafficY, AmbientTownRules.TrafficLaneZ(i), AmbientTownRules.TrafficYaw(i), _parked.Length + i);
-                _traffic[i] = root;
-                if (root != null) root.gameObject.SetActive(false);
+                for (int i = 0; i < _traffic.Length; i++)
+                {
+                    Transform root = BuildVehicle(TrafficNamePrefix + i, AmbientTownRules.TrafficX(0f, i), AmbientTownRules.TrafficY, AmbientTownRules.TrafficLaneZ(i), AmbientTownRules.TrafficYaw(i), _parked.Length + i);
+                    _traffic[i] = root;
+                    if (root != null) root.gameObject.SetActive(false);
+                }
             }
             _trafficVisible = false;
             _headlightsOn = false;

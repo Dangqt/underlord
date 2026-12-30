@@ -17,12 +17,12 @@ namespace Underlord.Gameplay
     /// interactable, anchor, light and probe keeps its relative place) so the gameplay buildings sit naturally on
     /// Main Street:
     ///
-    ///   row_a    (Rusty Spur + alley still + Hardware + diner gap)      dx -25   dz +2.5   old 6..62, 2..22    -> -19..37, 4.5..24.5   (fronts Main St south sidewalk back edge z=24.5)
-    ///   carwash  (Car Wash facade)                                      dx  -7   dz +2.5   old 62..90, 8..22   -> 55..83, 10.5..24.5   (fronts Main St south sidewalk back edge z=24.5)
-    ///   kiosks   (vape / chop / kitchen / press / warehouse strip)      dx  -7   dz +2.5   old 91..115, 15..21.4 -> 84..108, 17.5..23.9 (fronts Main St south sidewalk)
-    ///   motel    (motel rooms + court + walkway + Grow room cluster)   dx -23   dz -2.5   old 4..52, 38..57.6 -> -19..29, 35.5..55.1 (court fronts Main St north sidewalk back edge z=35.5)
-    ///   shroom   (Shroom Cellar — runtime group, moved by BusinessInteriorsDressing) dx -4.4 dz +35.3  old 32.4..37.6, 50.2..55.4 -> 28..33.2, 85.5..90.7 (fronts North St north sidewalk back edge z=85.5)
-    /// v4 compact layout (docs/team/ashford-compact-v4.md): Main St asphalt z 26..34, 1.5 m sidewalks (24.5..26 / 34..35.5).
+    ///   row_a    (Rusty Spur + alley still + Hardware + diner gap)      dx -25   dz +3.0   old 6..62, 2..22    -> -19..37, 5.0..25.0   (fronts Main St south sidewalk back edge z=25.0)
+    ///   carwash  (Car Wash facade)                                      dx  -7   dz +3.0   old 62..90, 8..22   -> 55..83, 11.0..25.0   (fronts Main St south sidewalk back edge z=25.0)
+    ///   kiosks   (vape / chop / kitchen / press / warehouse strip)      dx  -7   dz +3.0   old 91..115, 15..21.4 -> 84..108, 18.0..24.4 (fronts Main St south sidewalk)
+    ///   motel    (motel rooms + court + walkway + Grow room cluster)   dx -23   dz -3.0   old 4..52, 38..57.6 -> -19..29, 35.0..54.6 (court fronts Main St north sidewalk back edge z=35.0)
+    ///   shroom   (Shroom Cellar — runtime group, moved by BusinessInteriorsDressing) dx -4.4 dz +34.3  old 32.4..37.6, 50.2..55.4 -> 28..33.2, 84.5..89.7 (fronts North St north sidewalk back edge z=84.5)
+    /// v5 compact layout (docs/team/ashford-compact-v5-lod-nav.md): Main St asphalt z 26.5..33.5, 1.5 m sidewalks (25.0..26.5 / 33.5..35.0).
     ///
     /// Runs from RuntimeInitializeOnLoadMethod(AfterSceneLoad) immediately (before any Start of the scene's
     /// MonoBehaviours). Never writes WorldState, takes no input, never touches Time.timeScale. Idempotent per
@@ -34,11 +34,11 @@ namespace Underlord.Gameplay
         public const string RootName = "BaseTownRework";
 
         // Cluster deltas (shared with the runtime builders that create their groups procedurally).
-        public const float MotelDx = -23f, MotelDz = -2.5f;
-        public const float RowADx = -25f, RowADz = 2.5f;
-        public const float CarWashDx = -7f, CarWashDz = 2.5f;
-        public const float KiosksDx = -7f, KiosksDz = 2.5f;
-        public const float ShroomDx = -4.4f, ShroomDz = 35.3f;
+        public const float MotelDx = -23f, MotelDz = -3.0f;
+        public const float RowADx = -25f, RowADz = 3.0f;
+        public const float CarWashDx = -7f, CarWashDz = 3.0f;
+        public const float KiosksDx = -7f, KiosksDz = 3.0f;
+        public const float ShroomDx = -4.4f, ShroomDz = 34.3f;
 
         public static Vector3 Offset(float dx, float dz) { return new Vector3(dx, 0f, dz); }
 
@@ -187,7 +187,7 @@ namespace Underlord.Gameplay
         private static List<MoveRule> GroupRules()
         {
             List<MoveRule> r = new List<MoveRule>();
-            // ---- motel + grow room (-23, -2.5): old 4..52, 38..57.6 -> -19..29.3, 35.5..55.1
+            // ---- motel + grow room (-23, -3.0): old 4..52, 38..57.6 -> -19..29.3, 35.0..54.6
             Add(r, "Ashford_Geometry/Zone_Motel", MotelDx, MotelDz);
             Add(r, "City_Dressing/CD_Motel", MotelDx, MotelDz);
             Add(r, "Visual_HeroUpgrades/Hero_MotelInterior", MotelDx, MotelDz);
@@ -216,7 +216,7 @@ namespace Underlord.Gameplay
             Add(r, "RuntimeRoot/Npcs/Rosa", MotelDx, MotelDz);
             Add(r, "RuntimeRoot/GameRoot/BondRoster", MotelDx, MotelDz);
 
-            // ---- row_a: Rusty Spur + alley still + Hardware + diner gap/PackShop (-25, +2.5): old 6..62, 2..22 -> -19..37, 4.5..24.5
+            // ---- row_a: Rusty Spur + alley still + Hardware + diner gap/PackShop (-25, +3.0): old 6..62, 2..22 -> -19..37, 5.0..25.0
             Add(r, "Ashford_Geometry/Zone_RustySpur", RowADx, RowADz);
             Add(r, "Ashford_Geometry/Zone_AlleyStill", RowADx, RowADz);
             Add(r, "Ashford_Geometry/Zone_HardwareStore", RowADx, RowADz);
@@ -262,7 +262,7 @@ namespace Underlord.Gameplay
             Add(r, "RuntimeRoot/Npcs/Shopkeeper", RowADx, RowADz);
             Add(r, "RuntimeRoot/Npcs/June", RowADx, RowADz);
 
-            // ---- carwash (-7, +2.5): old 62..90, 8..22 -> 55..83, 10.5..24.5
+            // ---- carwash (-7, +3.0): old 62..90, 8..22 -> 55..83, 11.0..25.0
             Add(r, "Ashford_Geometry/Zone_CarWash", CarWashDx, CarWashDz);
             Add(r, "City_Dressing/CD_CarWash_Front", CarWashDx, CarWashDz);
             Add(r, "Signage/Sign_CarWash_Board", CarWashDx, CarWashDz);
@@ -270,7 +270,7 @@ namespace Underlord.Gameplay
             Add(r, "Ashford_Anchors/Storefront_Marker", CarWashDx, CarWashDz);
             Add(r, "RuntimeRoot/Sites/Site_ashford_carwash", CarWashDx, CarWashDz);
 
-            // ---- kiosk strip (-7, +2.5): old 91..115, 15..21.4 -> 84..108, 17.5..23.9
+            // ---- kiosk strip (-7, +3.0): old 91..115, 15..21.4 -> 84..108, 18.0..24.4
             Add(r, "RuntimeRoot/Interactables/SchemeStation_Vape", KiosksDx, KiosksDz);
             Add(r, "RuntimeRoot/Interactables/SchemeStation_Chop", KiosksDx, KiosksDz);
             Add(r, "RuntimeRoot/Interactables/PropertySign_ashford_vape_kiosk", KiosksDx, KiosksDz);
@@ -285,11 +285,11 @@ namespace Underlord.Gameplay
             Add(r, "RuntimeRoot/Hands/Hands_WarehouseStash", KiosksDx, KiosksDz);
 
             // ---- authored street furniture that was positioned against the old block footprints
-            r.Add(new MoveRule("RuntimeRoot/Hands/Hands_Sedan", -10.5f, 1.5f));             // old (5.5, 25.4) -> (-5.0, 26.9) parked on the Main St south kerb lane (asphalt z 26..34) in front of the Spur
-            r.Add(new MoveRule("Ashford_Anchors/Customer_Spawn_A", -6.5f, -11.8f));          // old (8, 37) -> (1.5, 25.2) Main St south sidewalk (24.5..26) in front of the relocated Spur door (front z=24.5)
-            r.Add(new MoveRule("Ashford_Anchors/Cop_Spawn_A", -8f, -2.2f));                   // old (112, 37) -> (104, 34.8) Main St north sidewalk (34..35.5), clear of the East Ave corner zone (110.5..121.5)
-            r.Add(new MoveRule("RuntimeRoot/Spawners/Checkpoint_Spot_2_Fallback", 0f, 18.3f)); // old (93, 16.5) was in the old kiosk strip -> (93, 34.8) Main St north sidewalk (clear of Center St 38.5..49.5 and East Ave 110.5..121.5)
-            r.Add(new MoveRule("RuntimeRoot/Sites/Site_ashford_diner", -25f, -4.8f));        // old (60, 30) on the road -> (35, 25.2) Main St south sidewalk by the diner gap / PackShop kiosk (33..37)
+            r.Add(new MoveRule("RuntimeRoot/Hands/Hands_Sedan", -10.5f, 2.0f));             // old (5.5, 25.4) -> (-5.0, 27.4) parked on the Main St south kerb lane (asphalt z 26.5..33.5) in front of the Spur
+            r.Add(new MoveRule("Ashford_Anchors/Customer_Spawn_A", -6.5f, -11.25f));         // old (8, 37) -> (1.5, 25.75) Main St south sidewalk (25.0..26.5) in front of the relocated Spur door (front z=25.0)
+            r.Add(new MoveRule("Ashford_Anchors/Cop_Spawn_A", -8f, -2.75f));                  // old (112, 37) -> (104, 34.25) Main St north sidewalk (33.5..35.0), clear of the East Ave corner zone (111.5..120.5)
+            r.Add(new MoveRule("RuntimeRoot/Spawners/Checkpoint_Spot_2_Fallback", 0f, 17.75f)); // old (93, 16.5) was in the old kiosk strip -> (93, 34.25) Main St north sidewalk (clear of Center St 39.5..48.5 and East Ave 111.5..120.5)
+            r.Add(new MoveRule("RuntimeRoot/Sites/Site_ashford_diner", -25f, -4.25f));       // old (60, 30) on the road -> (35, 25.75) Main St south sidewalk by the diner gap / PackShop kiosk (33..37)
             return r;
         }
 

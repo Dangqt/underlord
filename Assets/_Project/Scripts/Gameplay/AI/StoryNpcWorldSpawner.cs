@@ -47,22 +47,24 @@ namespace Underlord.Gameplay
             public SocialStance CurrentStance;
         }
 
-        // ASHFORD COMPACT LAYOUT v4 (2026-12-30, docs/team/ashford-compact-v4.md): Main St family asphalt is now
-        // z 26..34 with 1.5 m sidewalk bands z 24.5..26 (south) and z 34..35.5 (north); slots sit at the sidewalk
-        // mid-lines z = 25.2 (south) / z = 34.8 (north) per spec §4:
-        //   row_a   (-25, +2.5): Rusty Spur -19..5 x 4.5..24.5, Hardware 9..33 x 8.5..24.5, fronts z = 24.5 onto the
-        //                        Main St south sidewalk (z 24.5..26).
-        //   carwash (-7, +2.5):  55..83 x 10.5..24.5, front z = 24.5 onto the Main St south sidewalk.
-        //   motel   (-23, -2.5): court -19..21 x 35.5..44.9, rooms -19..21 x 47.5..53.5, front z = 35.5 onto the
-        //                        Main St north sidewalk (z 34..35.5).
-        //   Main St West south sidewalk (z 24.5..26) carries the Downtown slot at x = -55.
+        // ASHFORD COMPACT LAYOUT v5 (2026-12-30, docs/team/ashford-compact-v5-lod-nav.md §A): Main St family asphalt is
+        // z 26.5..33.5 with 1.5 m sidewalk bands z 25.0..26.5 (south) and z 33.5..35.0 (north); slots sit at the
+        // sidewalk mid-lines z = 25.75 (south) / z = 34.25 (north) per spec §A:
+        //   row_a   (-25, +3.0): Rusty Spur -19..5 x 5.0..25.0, Hardware 9..33 x 9.0..25.0, fronts z = 25.0 onto the
+        //                        Main St south sidewalk (z 25.0..26.5). Slot 1 sits 3.15 m west of the Hardware door
+        //                        opening (door x 19.75..22.25, centred 21.0) so the walk-in doorway stays clear; slot 0
+        //                        sits at x -12 on the Spur frontage (Spur door centre x 2.2 after the -25/+3.0 delta).
+        //   carwash (-7, +3.0):  55..83 x 11.0..25.0, front z = 25.0 onto the Main St south sidewalk.
+        //   motel   (-23, -3.0): court -19..21 x 35.0..44.4, rooms -19..21 x 47.0..53.0, front z = 35.0 onto the
+        //                        Main St north sidewalk (z 33.5..35.0).
+        //   Main St West south sidewalk (z 25.0..26.5) carries the Downtown slot at x = -55.
         private static readonly SpawnSlot[] AshfordSlots =
         {
-            new SpawnSlot(-12.0f, 0.10f, 25.2f, 0f),    // Main St south sidewalk outside the Rusty Spur (front z = 24.5, x -19..5)
-            new SpawnSlot(21.0f, 0.10f, 25.2f, 0f),     // Main St south sidewalk outside the Hardware Store (front z = 24.5, x 9..33)
-            new SpawnSlot(69.0f, 0.10f, 25.2f, 0f),     // Main St south sidewalk in front of the Car Wash (front z = 24.5, x 55..83)
-            new SpawnSlot(0.0f, 0.10f, 34.8f, 180f),    // Main St north sidewalk in front of the Motel court (front z = 35.5, x -19..21)
-            new SpawnSlot(-55.0f, 0.10f, 25.2f, 0f)     // Main St West south sidewalk (Downtown, z 24.5..26, clear of Founders/Downtown Ave)
+            new SpawnSlot(-12.0f, 0.10f, 25.75f, 0f),   // Main St south sidewalk outside the Rusty Spur (front z = 25.0, x -19..5)
+            new SpawnSlot(16.6f, 0.10f, 25.75f, 0f),    // Main St south sidewalk beside the Hardware Store door (door x 19.75..22.25, front z = 25.0; 3.15 m west of the opening so the walk-in doorway stays clear)
+            new SpawnSlot(69.0f, 0.10f, 25.75f, 0f),    // Main St south sidewalk in front of the Car Wash (front z = 25.0, x 55..83)
+            new SpawnSlot(0.0f, 0.10f, 34.25f, 180f),   // Main St north sidewalk in front of the Motel court (front z = 35.0, x -19..21)
+            new SpawnSlot(-55.0f, 0.10f, 25.75f, 0f)    // Main St West south sidewalk (Downtown, z 25.0..26.5, clear of Founders/Downtown Ave)
         };
 
         private static readonly SpawnSlot[] CityBSlots =

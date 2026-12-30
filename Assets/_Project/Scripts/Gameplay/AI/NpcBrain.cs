@@ -436,6 +436,9 @@ namespace Underlord.Gameplay
             if (turnSpeedDeg > 0f) agent.angularSpeed = turnSpeedDeg;
             if (moveAcceleration > 0f) agent.acceleration = moveAcceleration;
             agent.radius = 0.30f;
+            // Match the runtime-baked Ashford NavMesh (TownNavMeshBaker: agentHeight 1.8, agentClimb 0.35) so
+            // portals/clearances fit the agent capsule.
+            agent.height = 1.8f;
             agent.autoBraking = true;
             agent.updateRotation = true;
             agent.obstacleAvoidanceType = ObstacleAvoidanceType.HighQualityObstacleAvoidance;

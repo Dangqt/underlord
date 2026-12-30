@@ -34,6 +34,16 @@
 //   - the .fbx.meta maps the model's materials through externalObjects (project material assets), so the instance
 //     renders with the imported palette out of the box.
 //
+// LOD (docs/team/ashford-compact-v5-lod-nav.md section B): Build adds ONE LODGroup on the house root `parent`.
+//   - always visible (NOT listed in any LOD level): the imported FBX house renderers, lawn slabs, walkway +
+//     sidewalk apron, driveway, white picket fence panels and gate posts (collider carriers stay visible);
+//   - LOD0 (transition 0.09): yard detail parts - garage door panel + 4 slats, shrubs, mailbox post + box,
+//     bins + lids, porch light, house number plate and the FULL tree (trunk 14 + 3 crowns 18x12);
+//   - LOD1 (transition 0.025, culled below): low tree proxies - low trunk TaperedCylinder(8, 0.62) (same scale /
+//     bark material) + ONE low crown SmoothSphere(10, 6) scaled to the big tree's canopy bounds (leafA material).
+//     The 2 proxies are NOT counted against MaxYardParts (LOD0 budget stays <= 28; <= MaxYardParts + 2 yard meshes);
+//     a lot without a tree gets a single-level LODGroup (LOD0 only) and no proxies.
+//
 // Everything here is world-space computed (works whether `parent` sits at the lot centre or at the origin),
 // parented under the given per-building root. Yard parts are deterministic per (seed, houseKey). No Light
 // components, no Update loops, no Random; materials are cached statically (rebuilt whenever Unity has destroyed
@@ -51,8 +61,14 @@ namespace Underlord.Gameplay
         public const float SidewalkTopY = 0.10f;
         public const int MinHouseKey = 1;
         public const int MaxHouseKey = 64;
-        /// <summary>Hard cap on yard parts (house excluded; every yard mesh including tree pieces counts).</summary>
+        /// <summary>Hard cap on LOD0 yard parts (house excluded; every LOD0 yard mesh including full-tree pieces counts; the 2 LOD1 tree proxies are NOT counted).</summary>
         public const int MaxYardParts = 28;
+        /// <summary>Max LOD1 low-tree proxy meshes per house (low trunk + one low crown), created only when the full tree was built.</summary>
+        public const int MaxTreeProxies = 2;
+        /// <summary>LODGroup screen-relative height where the house drops from LOD0 (yard details + full tree) to LOD1 (low tree proxy).</summary>
+        public const float LOD0Transition = 0.09f;
+        /// <summary>LODGroup screen-relative height below which the LOD1 low tree proxy is culled.</summary>
+        public const float LOD1Transition = 0.025f;
 
         private const string ResourcePrefix = "Buildings/Houses/House_";
 
@@ -223,8 +239,10 @@ namespace Underlord.Gameplay
                 rz = -sin,
                 fx = sin,
                 fz = cos,
-                rot = lotRot
+                rot = lotRot,
+                lod0 = new List<Renderer>(16)
             };
+            List<Renderer> lod1 = new List<Renderer>(2);
 
             int h = Hash(seed, key, 17);
 
@@ -333,14 +351,14 @@ namespace Underlord.Gameplay
                     Material panelMat = Get(ref _garagePanel, new Color(0.17f, 0.17f, 0.19f), 0.30f, 0.34f, owned);
                     Material slatMat = Get(ref _garageSlat, new Color(0.42f, 0.43f, 0.46f), 0.45f, 0.42f, owned);
                     float doorZ = bz1 + 0.035f;
-                    y.Part("GarageDoor", slabBox, doorCx, doorBottom + doorH * 0.5f, doorZ, new Vector3(doorW, doorH, 0.07f), panelMat, false);
+                    y.Detail("GarageDoor", slabBox, doorCx, doorBottom + doorH * 0.5f, doorZ, new Vector3(doorW, doorH, 0.07f), panelMat);
                     const float slatH = 0.30f;
                     const float margin = 0.16f;
                     float gap = (doorH - 2f * margin - 4f * slatH) / 3f;
                     for (int i = 0; i < 4; i++)
                     {
                         float sy = doorBottom + margin + slatH * 0.5f + i * (slatH + gap);
-                        y.Part("GarageSlat" + (i + 1), slabBox, doorCx, sy, doorZ + 0.045f, new Vector3(doorW - 0.12f, slatH, 0.05f), slatMat, false);
+                        y.Detail("GarageSlat" + (i + 1), slabBox, doorCx, sy, doorZ + 0.045f, new Vector3(doorW - 0.12f, slatH, 0.05f), slatMat);
                     }
                 }
             }
@@ -484,8 +502,18 @@ namespace Underlord.Gameplay
                 float thick = 0.28f + ((h >> 12) % 3) * 0.03f;
                 float canopy = 2.62f + ((h >> 14) & 3) * 0.14f;
                 float bias = ((h >> 16) & 1) == 0 ? 1f : -1f;
-                BuildTree(y, "Tree_1", candX[pick1], candZ[pick1], trunkH, thick, canopy, bias,
-                    trunkMesh, sphere, bark, leafA, leafB);
+                float treeX = candX[pick1], treeZ = candZ[pick1];
+                if (BuildTree(y, "Tree_1", treeX, treeZ, trunkH, thick, canopy, bias, trunkMesh, sphere, bark, leafA, leafB))
+                {
+                    // LOD1 low tree proxies (not counted against MaxYardParts): low trunk + ONE low crown sized to the
+                    // combined bounds of the three full-detail lobes (x ~ +-0.62c, y -0.23c..+0.77c about trunk top, z ~ +-0.50c).
+                    Mesh lowTrunk = TownMeshKit.TaperedCylinder(8, 0.62f);
+                    Mesh lowCrown = TownMeshKit.SmoothSphere(10, 6);
+                    y.Proxy("Tree_1_LOD1_Trunk", lowTrunk, treeX, GroundTopY + trunkH * 0.5f, treeZ,
+                        new Vector3(thick, trunkH, thick), bark, lod1);
+                    y.Proxy("Tree_1_LOD1_Crown", lowCrown, treeX, GroundTopY + trunkH + canopy * 0.27f, treeZ,
+                        new Vector3(canopy * 1.18f, canopy * 0.98f, canopy * 1.06f), leafA, lod1);
+                }
             }
 
             // ---------------------------------------------------------------- porch shrubs (smooth spheres, no colliders)
@@ -495,9 +523,9 @@ namespace Underlord.Gameplay
                 if (shrubMat != null)
                 {
                     if (shrubL && y.HasRoom(1))
-                        y.Part("Shrub_L", shrubSphere, -shrubX, GroundTopY + 0.25f, shrubZ, new Vector3(0.58f, 0.52f, 0.58f), shrubMat, false);
+                        y.Detail("Shrub_L", shrubSphere, -shrubX, GroundTopY + 0.25f, shrubZ, new Vector3(0.58f, 0.52f, 0.58f), shrubMat);
                     if (shrubR && y.HasRoom(1))
-                        y.Part("Shrub_R", shrubSphere, shrubX, GroundTopY + 0.25f, shrubZ, new Vector3(0.58f, 0.52f, 0.58f), shrubMat, false);
+                        y.Detail("Shrub_R", shrubSphere, shrubX, GroundTopY + 0.25f, shrubZ, new Vector3(0.58f, 0.52f, 0.58f), shrubMat);
                 }
             }
 
@@ -507,9 +535,9 @@ namespace Underlord.Gameplay
                 float maxMailX = Mathf.Max(0.2f, sideHalf - 0.05f);
                 if (Mathf.Abs(mailX) > maxMailX) mailX = Mathf.Sign(mailX) * maxMailX;
                 float mailZ = frontHalf + 1.15f;
-                y.Part("Mail_Post", cyl12, mailX, GroundTopY + 0.525f, mailZ, new Vector3(0.10f, 1.05f, 0.10f), woodPostMat, false);
+                y.Detail("Mail_Post", cyl12, mailX, GroundTopY + 0.525f, mailZ, new Vector3(0.10f, 1.05f, 0.10f), woodPostMat);
                 Material mailMat = Get(ref _mailBox, HexColor(0x8A3E34), 0.15f, 0.38f, owned);
-                y.Part("Mail_Box", box, mailX, GroundTopY + 1.12f, mailZ, new Vector3(0.26f, 0.24f, 0.44f), mailMat, false);
+                y.Detail("Mail_Box", box, mailX, GroundTopY + 1.12f, mailZ, new Vector3(0.26f, 0.24f, 0.44f), mailMat);
             }
 
             // ---------------------------------------------------------------- trash bins beside the house (smooth cylinder body + lid, no colliders)
@@ -521,8 +549,8 @@ namespace Underlord.Gameplay
                 {
                     if (!y.HasRoom(2)) break;
                     float bz = binZ + i * 0.60f;
-                    y.Part("Bin_" + (i + 1), cyl16, binX, 0.41f, bz, new Vector3(0.46f, 0.82f, 0.46f), binMat, false);
-                    y.Part("BinLid_" + (i + 1), cyl16, binX, 0.875f, bz, new Vector3(0.52f, 0.07f, 0.52f), lidMat, false);
+                    y.Detail("Bin_" + (i + 1), cyl16, binX, 0.41f, bz, new Vector3(0.46f, 0.82f, 0.46f), binMat);
+                    y.Detail("BinLid_" + (i + 1), cyl16, binX, 0.875f, bz, new Vector3(0.52f, 0.07f, 0.52f), lidMat);
                 }
             }
 
@@ -531,7 +559,7 @@ namespace Underlord.Gameplay
             {
                 float plx = ((h >> 7) & 1) == 0 ? 1f : -1f;
                 plx *= Mathf.Min(0.95f, sideHalf * 0.4f);
-                y.Part("PorchLight", box, plx, HouseY + 2.05f, bz1 + 0.05f, new Vector3(0.16f, 0.24f, 0.14f), glowMat, false);
+                y.Detail("PorchLight", box, plx, HouseY + 2.05f, bz1 + 0.05f, new Vector3(0.16f, 0.24f, 0.14f), glowMat);
             }
             if (bx1 - bx0 >= 1.0f && frontHalf > 0.8f)
             {
@@ -540,8 +568,34 @@ namespace Underlord.Gameplay
                 {
                     float nx = ((h >> 12) & 1) == 0 ? -(walkHalf + 0.22f) : (walkHalf + 0.22f);
                     nx = Mathf.Clamp(nx, bx0 + 0.22f, bx1 - 0.22f);
-                    y.Part("HouseNumber", box, nx, HouseY + 1.52f, bz1 + 0.04f, new Vector3(0.36f, 0.22f, 0.05f), numberMat, false);
+                    y.Detail("HouseNumber", box, nx, HouseY + 1.52f, bz1 + 0.04f, new Vector3(0.36f, 0.22f, 0.05f), numberMat);
                 }
+            }
+
+            // ---------------------------------------------------------------- house LODGroup on the house root (parent)
+            // One LODGroup per house lot: LOD0 = yard details + full tree (transition 0.09), LOD1 = low tree proxies
+            // (transition 0.025, then cull). FBX house, lawn, walkway/apron, driveway and fence panels/posts are not
+            // listed in any level -> always visible. Renderers appear in exactly one level; proxies stay activeSelf.
+            Renderer[] lod0Renderers = y.lod0 != null ? y.lod0.ToArray() : new Renderer[0];
+            Renderer[] lod1Renderers = lod1.ToArray();
+            if (lod0Renderers.Length > 0 || lod1Renderers.Length > 0)
+            {
+                LOD[] lods;
+                if (lod1Renderers.Length > 0)
+                {
+                    lods = new LOD[2];
+                    lods[0] = new LOD(LOD0Transition, lod0Renderers);
+                    lods[1] = new LOD(LOD1Transition, lod1Renderers);
+                }
+                else
+                {
+                    lods = new LOD[1];
+                    lods[0] = new LOD(LOD0Transition, lod0Renderers);
+                }
+                LODGroup lg = parent.GetComponent<LODGroup>();
+                if (lg == null) lg = parent.gameObject.AddComponent<LODGroup>();
+                lg.SetLODs(lods);
+                lg.RecalculateBounds();
             }
 
             return true;
@@ -558,6 +612,7 @@ namespace Underlord.Gameplay
             public float cx, cz, rx, rz, fx, fz;
             public Quaternion rot;
             public int parts;
+            public List<Renderer> lod0; // LOD0 detail renderers (hidden by the house LODGroup below LOD0Transition)
 
             public Vector3 World(float lx, float y, float lz)
             {
@@ -582,6 +637,32 @@ namespace Underlord.Gameplay
                 if (collider) go.AddComponent<BoxCollider>();
                 return go;
             }
+
+            /// <summary>One LOD0 yard detail part (same cap as Part) whose renderer is registered for the house LODGroup.</summary>
+            public GameObject Detail(string name, Mesh mesh, float lx, float y, float lz, Vector3 scale, Material mat)
+            {
+                GameObject go = Part(name, mesh, lx, y, lz, scale, mat, false);
+                if (go != null && lod0 != null)
+                {
+                    Renderer r = go.GetComponent<Renderer>();
+                    if (r != null) lod0.Add(r);
+                }
+                return go;
+            }
+
+            /// <summary>One LOD1 tree proxy mesh (TownMeshKit.MeshObject, no collider): NOT counted against MaxYardParts.</summary>
+            public GameObject Proxy(string name, Mesh mesh, float lx, float y, float lz, Vector3 scale, Material mat, List<Renderer> level)
+            {
+                if (mesh == null || mat == null) return null;
+                GameObject go = TownMeshKit.MeshObject(name, mesh, mat, root);
+                if (go == null) return null;
+                Transform t = go.transform;
+                t.SetPositionAndRotation(World(lx, y, lz), rot);
+                t.localScale = scale;
+                Renderer r = go.GetComponent<Renderer>();
+                if (r != null && level != null) level.Add(r);
+                return go;
+            }
         }
 
         private static void FenceSeg(Yard y, Mesh box, string name, float x0, float x1, float z0, float z1, Material mat)
@@ -595,19 +676,22 @@ namespace Underlord.Gameplay
             y.Part(name, box, (x0 + x1) * 0.5f, top - h * 0.5f, (z0 + z1) * 0.5f, size, mat, true);
         }
 
-        // High-poly tree: TaperedCylinder trunk + 3 SmoothSphere crown lobes (two muted greens).
-        private static void BuildTree(Yard y, string name, float lx, float lz, float trunkHeight, float trunkWidth, float canopySize,
+        // High-poly tree: TaperedCylinder trunk + 3 SmoothSphere crown lobes (two muted greens) - all LOD0 details.
+        // Returns true when at least one full-detail tree part was placed (so the LOD1 proxies are only built then).
+        private static bool BuildTree(Yard y, string name, float lx, float lz, float trunkHeight, float trunkWidth, float canopySize,
             float sideBias, Mesh trunkMesh, Mesh sphere, Material bark, Material leafA, Material leafB)
         {
+            bool built = false;
             if (trunkMesh != null)
-                y.Part(name + "_Trunk", trunkMesh, lx, GroundTopY + trunkHeight * 0.5f, lz, new Vector3(trunkWidth, trunkHeight, trunkWidth), bark, false);
-            if (sphere == null) return;
-            y.Part(name + "_CrownA", sphere, lx, GroundTopY + trunkHeight + canopySize * 0.20f, lz,
-                new Vector3(canopySize, canopySize * 0.86f, canopySize), leafA, false);
-            y.Part(name + "_CrownB", sphere, lx + sideBias * canopySize * 0.26f, GroundTopY + trunkHeight + canopySize * 0.46f, lz + canopySize * 0.10f,
-                new Vector3(canopySize * 0.70f, canopySize * 0.62f, canopySize * 0.70f), leafB, false);
-            y.Part(name + "_CrownC", sphere, lx - sideBias * canopySize * 0.30f, GroundTopY + trunkHeight + canopySize * 0.14f, lz - canopySize * 0.12f,
-                new Vector3(canopySize * 0.64f, canopySize * 0.56f, canopySize * 0.64f), leafB, false);
+                built |= y.Detail(name + "_Trunk", trunkMesh, lx, GroundTopY + trunkHeight * 0.5f, lz, new Vector3(trunkWidth, trunkHeight, trunkWidth), bark) != null;
+            if (sphere == null) return built;
+            built |= y.Detail(name + "_CrownA", sphere, lx, GroundTopY + trunkHeight + canopySize * 0.20f, lz,
+                new Vector3(canopySize, canopySize * 0.86f, canopySize), leafA) != null;
+            built |= y.Detail(name + "_CrownB", sphere, lx + sideBias * canopySize * 0.26f, GroundTopY + trunkHeight + canopySize * 0.46f, lz + canopySize * 0.10f,
+                new Vector3(canopySize * 0.70f, canopySize * 0.62f, canopySize * 0.70f), leafB) != null;
+            built |= y.Detail(name + "_CrownC", sphere, lx - sideBias * canopySize * 0.30f, GroundTopY + trunkHeight + canopySize * 0.14f, lz - canopySize * 0.12f,
+                new Vector3(canopySize * 0.64f, canopySize * 0.56f, canopySize * 0.64f), leafB) != null;
+            return built;
         }
 
         private static bool NoOverlap(float ax0, float ax1, float az0, float az1, float bx0, float bx1, float bz0, float bz1)

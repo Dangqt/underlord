@@ -1371,14 +1371,16 @@ namespace Underlord.Core.Tests
                 }
             }
             Assert.AreEqual(1, water, "the bay is one water block");
-            // 30 StreetSpecs (no alley-kind streets in the v4 grid) + the relocated alley-still block (KindAlley, 5..9 x 8.5..24.5)
+            // 30 StreetSpecs (no alley-kind streets in the v5 grid) + the relocated alley-still block (KindAlley, 5..9 x 9.0..25.0)
             Assert.IsTrue(road + alley == plan.streets.Count + 1, "one road/alley block per StreetSpec + relocated alley still (" + (road + alley) + " vs " + (plan.streets.Count + 1) + ")");
-            Assert.AreEqual(plan.streets.Count, road, "one KindRoad block per StreetSpec (v4 has no alley-kind streets)");
+            Assert.AreEqual(plan.streets.Count, road, "one KindRoad block per StreetSpec (v5 has no alley-kind streets)");
             Assert.AreEqual(1, alley, "the relocated alley still is the only KindAlley block");
             Assert.IsTrue(sidewalk >= plan.streets.Count * 2, "1.5 m sidewalk strips each side of every street (two per street)");
-            // v4 compress: 1.5 m sidewalk strips (Main St road z 26..34 -> strips z 24.5..26 and 34..35.5), old 2 m strips gone
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0) < 0.001f && Math.Abs(b.X1 - 120f) < 0.001f && Math.Abs(b.Z0 - 24.5f) < 0.001f && Math.Abs(b.Z1 - 26f) < 0.001f), "v4 Main St south sidewalk strip (0..120 x 24.5..26, 1.5 m)");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0) < 0.001f && Math.Abs(b.X1 - 120f) < 0.001f && Math.Abs(b.Z0 - 34f) < 0.001f && Math.Abs(b.Z1 - 35.5f) < 0.001f), "v4 Main St north sidewalk strip (0..120 x 34..35.5, 1.5 m)");
+            // v5 compress: 1.5 m sidewalk strips (Main St road z 26.5..33.5 -> strips z 25..26.5 and 33.5..35); v4 strips gone
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0) < 0.001f && Math.Abs(b.X1 - 120f) < 0.001f && Math.Abs(b.Z0 - 25f) < 0.001f && Math.Abs(b.Z1 - 26.5f) < 0.001f), "v5 Main St south sidewalk strip (0..120 x 25..26.5, 1.5 m)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0) < 0.001f && Math.Abs(b.X1 - 120f) < 0.001f && Math.Abs(b.Z0 - 33.5f) < 0.001f && Math.Abs(b.Z1 - 35f) < 0.001f), "v5 Main St north sidewalk strip (0..120 x 33.5..35, 1.5 m)");
+            Assert.IsFalse(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0) < 0.001f && Math.Abs(b.X1 - 120f) < 0.001f && Math.Abs(b.Z0 - 24.5f) < 0.001f && Math.Abs(b.Z1 - 26f) < 0.001f), "v4 Main St south sidewalk strip (z 24.5..26) gone");
+            Assert.IsFalse(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0) < 0.001f && Math.Abs(b.X1 - 120f) < 0.001f && Math.Abs(b.Z0 - 34f) < 0.001f && Math.Abs(b.Z1 - 35.5f) < 0.001f), "v4 Main St north sidewalk strip (z 34..35.5) gone");
             Assert.IsFalse(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0) < 0.001f && Math.Abs(b.X1 - 120f) < 0.001f && Math.Abs(b.Z0 - 22f) < 0.001f && Math.Abs(b.Z1 - 24f) < 0.001f), "old 2 m Main St south sidewalk strip (z 22..24) gone");
             Assert.IsFalse(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0) < 0.001f && Math.Abs(b.X1 - 120f) < 0.001f && Math.Abs(b.Z0 - 36f) < 0.001f && Math.Abs(b.Z1 - 38f) < 0.001f), "old 2 m Main St north sidewalk strip (z 36..38) gone");
             // 7 scheme lots + 7 relocated kiosk blocks (diner-gap PackShop, vape, chop, kitchen, press, warehouse, shroom)
@@ -1386,23 +1388,25 @@ namespace Underlord.Core.Tests
             // plan buildings + 5 relocated authored buildings (Spur, Hardware, Motel rooms, Grow room, Car Wash)
             Assert.AreEqual(plan.buildings.Count + 5, building, "one building block per TownBuildingLot + 5 relocated authored buildings");
             Assert.IsTrue(plan.buildings.Count >= 100, "dense plan: " + plan.buildings.Count + " plan buildings");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 5f) < 0.001f && Math.Abs(b.Z0 - 4.5f) < 0.001f && Math.Abs(b.Z1 - 24.5f) < 0.001f), "v4 Rusty Spur footprint (-19..5 x 4.5..24.5) on the map");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 9f) < 0.001f && Math.Abs(b.X1 - 33f) < 0.001f && Math.Abs(b.Z0 - 8.5f) < 0.001f && Math.Abs(b.Z1 - 24.5f) < 0.001f), "v4 Hardware footprint (9..33 x 8.5..24.5) on the map");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 21f) < 0.001f && Math.Abs(b.Z0 - 47.5f) < 0.001f && Math.Abs(b.Z1 - 53.5f) < 0.001f), "v4 Motel rooms footprint (-19..21 x 47.5..53.5) on the map");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 21.7f) < 0.001f && Math.Abs(b.X1 - 24.9f) < 0.001f && Math.Abs(b.Z0 - 50.5f) < 0.001f && Math.Abs(b.Z1 - 55.1f) < 0.001f), "v4 Grow room footprint (21.7..24.9 x 50.5..55.1) on the map");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 55f) < 0.001f && Math.Abs(b.X1 - 83f) < 0.001f && Math.Abs(b.Z0 - 10.5f) < 0.001f && Math.Abs(b.Z1 - 24.5f) < 0.001f), "v4 Car Wash footprint (55..83 x 10.5..24.5) on the map");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "alley" && Math.Abs(b.X0 - 5f) < 0.001f && Math.Abs(b.X1 - 9f) < 0.001f && Math.Abs(b.Z0 - 8.5f) < 0.001f && Math.Abs(b.Z1 - 24.5f) < 0.001f), "v4 alley still footprint (5..9 x 8.5..24.5)");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "lot" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 21f) < 0.001f && Math.Abs(b.Z0 - 35.5f) < 0.001f && Math.Abs(b.Z1 - 44.9f) < 0.001f), "v4 motel court footprint (-19..21 x 35.5..44.9)");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 21f) < 0.001f && Math.Abs(b.Z0 - 44.9f) < 0.001f && Math.Abs(b.Z1 - 47.5f) < 0.001f), "v4 motel walkway footprint (-19..21 x 44.9..47.5)");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 33f) < 0.001f && Math.Abs(b.X1 - 37f) < 0.001f && Math.Abs(b.Z0 - 17.5f) < 0.001f && Math.Abs(b.Z1 - 23.9f) < 0.001f), "v4 diner-gap PackShop kiosk (33..37 x 17.5..23.9)");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 84.2f) < 0.001f && Math.Abs(b.X1 - 88.2f) < 0.001f && Math.Abs(b.Z0 - 17.9f) < 0.001f && Math.Abs(b.Z1 - 23.9f) < 0.001f), "v4 vape kiosk (84.2..88.2 x 17.9..23.9)");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 88.4f) < 0.001f && Math.Abs(b.X1 - 92.8f) < 0.001f && Math.Abs(b.Z0 - 17.5f) < 0.001f && Math.Abs(b.Z1 - 23.9f) < 0.001f), "v4 chop kiosk (88.4..92.8 x 17.5..23.9)");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 93.2f) < 0.001f && Math.Abs(b.X1 - 97.8f) < 0.001f && Math.Abs(b.Z0 - 17.5f) < 0.001f && Math.Abs(b.Z1 - 23.9f) < 0.001f), "v4 kitchen kiosk (93.2..97.8 x 17.5..23.9)");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 98.2f) < 0.001f && Math.Abs(b.X1 - 103f) < 0.001f && Math.Abs(b.Z0 - 17.5f) < 0.001f && Math.Abs(b.Z1 - 23.9f) < 0.001f), "v4 press kiosk (98.2..103 x 17.5..23.9)");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 103.4f) < 0.001f && Math.Abs(b.X1 - 108f) < 0.001f && Math.Abs(b.Z0 - 17.5f) < 0.001f && Math.Abs(b.Z1 - 23.9f) < 0.001f), "v4 warehouse kiosk (103.4..108 x 17.5..23.9)");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 28f) < 0.001f && Math.Abs(b.X1 - 33.2f) < 0.001f && Math.Abs(b.Z0 - 85.5f) < 0.001f && Math.Abs(b.Z1 - 90.7f) < 0.001f), "v4 shroom kiosk (28..33.2 x 85.5..90.7)");
+            // v5 rework footprints (docs/team/ashford-compact-v5-lod-nav.md §A): row_a -25,+3.0; carwash -7,+3.0;
+            // kiosks -7,+3.0; motel+grow -23,-3.0; shroom -4.4,+34.3
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 5f) < 0.001f && Math.Abs(b.Z0 - 5f) < 0.001f && Math.Abs(b.Z1 - 25f) < 0.001f), "v5 Rusty Spur footprint (-19..5 x 5.0..25.0) on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 9f) < 0.001f && Math.Abs(b.X1 - 33f) < 0.001f && Math.Abs(b.Z0 - 9f) < 0.001f && Math.Abs(b.Z1 - 25f) < 0.001f), "v5 Hardware footprint (9..33 x 9.0..25.0) on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 21f) < 0.001f && Math.Abs(b.Z0 - 47f) < 0.001f && Math.Abs(b.Z1 - 53f) < 0.001f), "v5 Motel rooms footprint (-19..21 x 47.0..53.0) on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 21.7f) < 0.001f && Math.Abs(b.X1 - 24.9f) < 0.001f && Math.Abs(b.Z0 - 50f) < 0.001f && Math.Abs(b.Z1 - 54.6f) < 0.001f), "v5 Grow room footprint (21.7..24.9 x 50.0..54.6) on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 55f) < 0.001f && Math.Abs(b.X1 - 83f) < 0.001f && Math.Abs(b.Z0 - 11f) < 0.001f && Math.Abs(b.Z1 - 25f) < 0.001f), "v5 Car Wash footprint (55..83 x 11.0..25.0) on the map");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "alley" && Math.Abs(b.X0 - 5f) < 0.001f && Math.Abs(b.X1 - 9f) < 0.001f && Math.Abs(b.Z0 - 9f) < 0.001f && Math.Abs(b.Z1 - 25f) < 0.001f), "v5 alley still footprint (5..9 x 9.0..25.0)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "lot" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 21f) < 0.001f && Math.Abs(b.Z0 - 35f) < 0.001f && Math.Abs(b.Z1 - 44.4f) < 0.001f), "v5 motel court footprint (-19..21 x 35.0..44.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "sidewalk" && Math.Abs(b.X0 + 19f) < 0.001f && Math.Abs(b.X1 - 21f) < 0.001f && Math.Abs(b.Z0 - 44.4f) < 0.001f && Math.Abs(b.Z1 - 47f) < 0.001f), "v5 motel walkway footprint (-19..21 x 44.4..47.0)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 33f) < 0.001f && Math.Abs(b.X1 - 37f) < 0.001f && Math.Abs(b.Z0 - 18.2f) < 0.001f && Math.Abs(b.Z1 - 24.2f) < 0.001f), "v5 diner-gap PackShop kiosk (33..37 x 18.2..24.2)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 84.2f) < 0.001f && Math.Abs(b.X1 - 88.2f) < 0.001f && Math.Abs(b.Z0 - 18.4f) < 0.001f && Math.Abs(b.Z1 - 24.4f) < 0.001f), "v5 vape kiosk (84.2..88.2 x 18.4..24.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 88.4f) < 0.001f && Math.Abs(b.X1 - 92.8f) < 0.001f && Math.Abs(b.Z0 - 18f) < 0.001f && Math.Abs(b.Z1 - 24.4f) < 0.001f), "v5 chop kiosk (88.4..92.8 x 18.0..24.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 93.2f) < 0.001f && Math.Abs(b.X1 - 97.8f) < 0.001f && Math.Abs(b.Z0 - 18f) < 0.001f && Math.Abs(b.Z1 - 24.4f) < 0.001f), "v5 kitchen kiosk (93.2..97.8 x 18.0..24.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 98.2f) < 0.001f && Math.Abs(b.X1 - 103f) < 0.001f && Math.Abs(b.Z0 - 18f) < 0.001f && Math.Abs(b.Z1 - 24.4f) < 0.001f), "v5 press kiosk (98.2..103 x 18.0..24.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 103.4f) < 0.001f && Math.Abs(b.X1 - 108f) < 0.001f && Math.Abs(b.Z0 - 18f) < 0.001f && Math.Abs(b.Z1 - 24.4f) < 0.001f), "v5 warehouse kiosk (103.4..108 x 18.0..24.4)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 28f) < 0.001f && Math.Abs(b.X1 - 33.2f) < 0.001f && Math.Abs(b.Z0 - 84.5f) < 0.001f && Math.Abs(b.Z1 - 89.7f) < 0.001f), "v5 shroom kiosk (28..33.2 x 84.5..89.7)");
             Assert.IsTrue(lot >= 1, "pier -> lot block");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST W" && Math.Abs(b.Z0 - 26f) < 0.001f && Math.Abs(b.Z1 - 34f) < 0.001f), "Main St West road block (z 26..34, w 8)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST W" && Math.Abs(b.Z0 - 26.5f) < 0.001f && Math.Abs(b.Z1 - 33.5f) < 0.001f), "Main St West road block (z 26.5..33.5, w 7.0)");
             Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk"), "scheme lots are kiosks");
             // pocket lots (GrandTownLayout.pocketLots -> KindLot for parking courts, KindGrass for pocket parks):
             // relational to the live plan (no hardcoded count): every pocket with >= 4 m on both sides has a block
@@ -1423,7 +1427,7 @@ namespace Underlord.Core.Tests
                 pocketBlocksBeforeBuildings++;
             }
             Assert.AreEqual(pockets, pocketBlocksBeforeBuildings, "one map block per live plan pocket lot");
-            Assert.IsTrue(pockets >= 1, "the v4 plan supplies pocket lots (" + pockets + ")");
+            Assert.IsTrue(pockets >= 1, "the v5 plan supplies pocket lots (" + pockets + ")");
             Assert.IsTrue(g.Blocks.Exists(b => b.Kind == MinimapFormat.KindGrass && b.Z0 > g.WorldMinZ && b.Z1 < g.WorldMaxZ && b.X0 > g.WorldMinX && b.X1 < g.WorldMaxX)
                 || !plan.pocketLots.Exists(pk => pk != null && pk.kind == "park"), "a pocket park (if any) is a grass block inside the world");
 
@@ -1440,20 +1444,24 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(waterIdx > 0 && waterIdx < firstRoadIdx, "water painted after ground and before the streets");
             Assert.IsTrue(lastNonBuilding < firstBuilding, "buildings painted last");
 
-            // plan shape (compact v4 grid): 30 streets (25 kept + 5 new level-1 grid streets), 7 lots, 7 places, 5 rework sites
+            // plan shape (compact v5 grid): 30 streets (25 kept + 5 new level-1 grid streets), 7 lots, 7 places, 5 rework sites
             Assert.AreEqual(30, plan.streets.Count, "30 plan streets (25 kept + 5 new level-1 grid streets)");
             Assert.AreEqual(7, plan.schemeLots.Count, "7 scheme lots");
             Assert.AreEqual(7, plan.places.Count, "7 places (6 + water bay)");
             Assert.AreEqual(5, plan.reworkSites.Count, "5 reserved rework sites");
-            // v4 streets: 8 m asphalt on the Main St family / level-1 grid, 9 m Downtown Ave (centres unchanged)
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST" && b.X0 == 0f && b.X1 == 120f && b.Z0 == 26f && b.Z1 == 34f), "Main St (z=30, x 0..120, w 8: z 26..34) road block");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "S ST" && b.X0 == -100f && b.X1 == 250f && b.Z0 == -24f && b.Z1 == -16f), "South Street (z=-20, x -100..250, w 8: z -24..-16) road block labelled S ST");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "N ST" && b.X0 == -100f && b.X1 == 250f && b.Z0 == 76f && b.Z1 == 84f), "North Street (z=80, x -100..250, w 8: z 76..84) road block labelled N ST");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "FOUNDERS AVE" && Math.Abs(b.X0 + 32f) < 0.001f && Math.Abs(b.X1 + 24f) < 0.001f && b.Z0 == -60f && b.Z1 == 110f), "Founders Avenue (x=-28, z -60..110, w 8: x -32..-24) road block");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "CENTER ST" && b.X0 == 40f && b.X1 == 48f && b.Z0 == -60f && b.Z1 == 110f), "Center Street (x=44, z -60..110, w 8: x 40..48) road block");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "E AVE" && b.X0 == 112f && b.X1 == 120f && b.Z0 == -60f && b.Z1 == 110f), "East Avenue (x=116, z -60..110, w 8: x 112..120) road block labelled E AVE");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "DOWNTOWN AVE" && Math.Abs(b.X0 + 104.5f) < 0.001f && Math.Abs(b.X1 + 95.5f) < 0.001f && b.Z0 == -60f && b.Z1 == 110f), "Downtown Avenue (x=-100, z -60..110, w 9: x -104.5..-95.5) road block");
-            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST E" && b.X0 == 120f && b.X1 == 250f && b.Z0 == 26f && b.Z1 == 34f), "Main St East (z=30, x 120..250, w 8: z 26..34) road block");
+            // v5 streets (docs/team/ashford-compact-v5-lod-nav.md §A): Main St family 7 m, South/North/Founders/Center/East
+            // 6 m, Commerce Row / Downtown Ave 7.5 m (centres unchanged)
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST" && b.X0 == 0f && b.X1 == 120f && b.Z0 == 26.5f && b.Z1 == 33.5f), "Main St (z=30, x 0..120, w 7: z 26.5..33.5) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "S ST" && b.X0 == -100f && b.X1 == 250f && b.Z0 == -23f && b.Z1 == -17f), "South Street (z=-20, x -100..250, w 6: z -23..-17) road block labelled S ST");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "N ST" && b.X0 == -100f && b.X1 == 250f && b.Z0 == 77f && b.Z1 == 83f), "North Street (z=80, x -100..250, w 6: z 77..83) road block labelled N ST");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "FOUNDERS AVE" && Math.Abs(b.X0 + 31f) < 0.001f && Math.Abs(b.X1 + 25f) < 0.001f && b.Z0 == -60f && b.Z1 == 110f), "Founders Avenue (x=-28, z -60..110, w 6: x -31..-25) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "CENTER ST" && b.X0 == 41f && b.X1 == 47f && b.Z0 == -60f && b.Z1 == 110f), "Center Street (x=44, z -60..110, w 6: x 41..47) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "E AVE" && b.X0 == 113f && b.X1 == 119f && b.Z0 == -60f && b.Z1 == 110f), "East Avenue (x=116, z -60..110, w 6: x 113..119) road block labelled E AVE");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "DOWNTOWN AVE" && Math.Abs(b.X0 + 103.75f) < 0.001f && Math.Abs(b.X1 + 96.25f) < 0.001f && b.Z0 == -60f && b.Z1 == 110f), "Downtown Avenue (x=-100, z -60..110, w 7.5: x -103.75..-96.25) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "MAIN ST E" && b.X0 == 120f && b.X1 == 250f && b.Z0 == 26.5f && b.Z1 == 33.5f), "Main St East (z=30, x 120..250, w 7: z 26.5..33.5) road block");
+            // v5 foundry/cannery 6.5 m streets + bayfront 7.5 m boulevard (spot checks of the other two width classes)
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "FOUNDRY AVE" && Math.Abs(b.X0 - 246.75f) < 0.001f && Math.Abs(b.X1 - 253.25f) < 0.001f && b.Z0 == -200f && b.Z1 == 110f), "Foundry Avenue (x=250, w 6.5: x 246.75..253.25) road block");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "road" && b.Label == "BAYFRONT" && Math.Abs(b.Z0 + 63.75f) < 0.001f && Math.Abs(b.Z1 + 56.25f) < 0.001f && b.X0 == -260f && b.X1 == 250f), "Bayfront Boulevard (z=-60, w 7.5: z -63.75..-56.25) road block");
             // the 9 removed v2 core streets (Old Town South/North/West, East Street, Founders Spur Ave, 4 lanes) are gone
             string[] removedLabels = { "OLD TOWN S", "OLD TOWN N", "OLD TOWN W", "E ST", "FOUNDERS", "LANE A W", "LANE A E", "LANE B W", "LANE B E" };
             for (int i = 0; i < removedLabels.Length; i++)
@@ -1469,15 +1477,15 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(22, g.Landmarks.Count, "9 Ashford + 7 scheme lots + 6 places");
             float[,] relocated =
             {
-                { 18.6f, 49.5f },   // ashford_motel_hq   motel   -23, -2.5
-                { -4.0f, 18.8f },   // ashford_spur       row_a   -25, +2.5
-                { 35.0f, 23.96f },  // ashford_diner      row_a   -25, +2.5 (diner gap)
-                { 21.0f, 13.05f },  // ashford_hardware   row_a   -25, +2.5
-                { 69.0f, 25.9f },   // ashford_carwash    carwash -7, +2.5
-                { 23.3f, 52.8f },   // ashford_grow       motel   -23, -2.5
-                { 35.0f, 20.1f },   // ashford_pack_shop  row_a   -25, +2.5
-                { 86.2f, 21.7f },   // ashford_vape_kiosk kiosks  -7, +2.5
-                { 90.0f, 21.5f }    // ashford_chop_shop  kiosks  -7, +2.5
+                { 18.6f, 49.0f },   // ashford_motel_hq   motel   -23, -3.0
+                { -4.0f, 19.3f },   // ashford_spur       row_a   -25, +3.0
+                { 35.0f, 24.46f },  // ashford_diner      row_a   -25, +3.0 (diner gap)
+                { 21.0f, 13.55f },  // ashford_hardware   row_a   -25, +3.0
+                { 69.0f, 26.4f },   // ashford_carwash    carwash -7, +3.0
+                { 23.3f, 52.3f },   // ashford_grow       motel   -23, -3.0
+                { 35.0f, 20.6f },   // ashford_pack_shop  row_a   -25, +3.0
+                { 86.2f, 22.2f },   // ashford_vape_kiosk kiosks  -7, +3.0
+                { 90.0f, 22.0f }    // ashford_chop_shop  kiosks  -7, +3.0
             };
             for (int i = 0; i < 9; i++)
             {
@@ -1505,22 +1513,33 @@ namespace Underlord.Core.Tests
             TownReworkSite rsC = plan.reworkSites.Find(x => x.id == "carwash");
             TownReworkSite rsK = plan.reworkSites.Find(x => x.id == "kiosks");
             TownReworkSite rsS = plan.reworkSites.Find(x => x.id == "shroom");
-            Assert.IsNotNull(rsM, "rework site motel"); Assert.IsTrue(rsM.rect.minX == -21f && rsM.rect.minZ == 34.5f && rsM.rect.maxX == 31f && rsM.rect.maxZ == 57f, "v4 motel rect (-21,34.5)-(31,57)");
-            Assert.IsNotNull(rsR, "rework site row_a"); Assert.IsTrue(rsR.rect.minX == -20f && rsR.rect.minZ == 3.5f && rsR.rect.maxX == 38f && rsR.rect.maxZ == 25.5f, "v4 row_a rect (-20,3.5)-(38,25.5)");
-            Assert.IsNotNull(rsC, "rework site carwash"); Assert.IsTrue(rsC.rect.minX == 53f && rsC.rect.minZ == 8f && rsC.rect.maxX == 84f && rsC.rect.maxZ == 25.5f, "v4 carwash rect (53,8)-(84,25.5)");
-            Assert.IsNotNull(rsK, "rework site kiosks"); Assert.IsTrue(rsK.rect.minX == 83f && rsK.rect.minZ == 16f && rsK.rect.maxX == 109f && rsK.rect.maxZ == 25f, "v4 kiosks rect (83,16)-(109,25)");
-            Assert.IsNotNull(rsS, "rework site shroom"); Assert.IsTrue(rsS.rect.minX == 27f && rsS.rect.minZ == 84.5f && rsS.rect.maxX == 34.5f && rsS.rect.maxZ == 92f, "v4 shroom rect (27,84.5)-(34.5,92)");
-            AssertNearRect(g.Find("ashford_motel_hq"), -21f, 34.5f, 31f, 57f, 0f, "motel HQ inside rework site motel");
-            AssertNearRect(g.Find("ashford_grow"), -21f, 34.5f, 31f, 57f, 0f, "grow op inside rework site motel");
-            AssertNearRect(g.Find("ashford_spur"), -20f, 3.5f, 38f, 25.5f, 0f, "Rusty Spur inside rework site row_a");
-            AssertNearRect(g.Find("ashford_hardware"), -20f, 3.5f, 38f, 25.5f, 0f, "Hardware inside rework site row_a");
-            AssertNearRect(g.Find("ashford_pack_shop"), -20f, 3.5f, 38f, 25.5f, 0f, "Pack Shop inside rework site row_a");
-            AssertNearRect(g.Find("ashford_diner"), -20f, 3.5f, 38f, 25.5f, 0f, "Diner at the diner gap inside rework site row_a");
-            AssertNearRect(g.Find("ashford_carwash"), 53f, 8f, 84f, 25.5f, 1.5f, "Car Wash adjacent to rework site carwash (front z=24.5, landmark on the Main St sidewalk)");
-            AssertNearRect(g.Find("ashford_vape_kiosk"), 83f, 16f, 109f, 25f, 0f, "Vape Kiosk inside rework site kiosks");
-            AssertNearRect(g.Find("ashford_chop_shop"), 83f, 16f, 109f, 25f, 0f, "Chop Shop inside rework site kiosks");
-            // the diner is on row_a south of the Main St asphalt (z 26..34), not on the road itself
-            Assert.IsTrue(g.Find("ashford_diner").WorldZ < 26f, "diner stays south of the Main St asphalt");
+            Assert.IsNotNull(rsM, "rework site motel"); Assert.IsTrue(rsM.rect.minX == -21f && rsM.rect.minZ == 34f && rsM.rect.maxX == 31f && rsM.rect.maxZ == 56.5f, "v5 motel rect (-21,34)-(31,56.5)");
+            Assert.IsNotNull(rsR, "rework site row_a"); Assert.IsTrue(rsR.rect.minX == -20f && rsR.rect.minZ == 4f && rsR.rect.maxX == 38f && rsR.rect.maxZ == 26f, "v5 row_a rect (-20,4)-(38,26)");
+            Assert.IsNotNull(rsC, "rework site carwash"); Assert.IsTrue(rsC.rect.minX == 53f && rsC.rect.minZ == 9.5f && rsC.rect.maxX == 84f && rsC.rect.maxZ == 26f, "v5 carwash rect (53,9.5)-(84,26)");
+            Assert.IsNotNull(rsK, "rework site kiosks"); Assert.IsTrue(rsK.rect.minX == 83f && rsK.rect.minZ == 16.5f && rsK.rect.maxX == 109f && rsK.rect.maxZ == 25.5f, "v5 kiosks rect (83,16.5)-(109,25.5)");
+            Assert.IsNotNull(rsS, "rework site shroom"); Assert.IsTrue(rsS.rect.minX == 27f && rsS.rect.minZ == 83.5f && rsS.rect.maxX == 34.5f && rsS.rect.maxZ == 91f, "v5 shroom rect (27,83.5)-(34.5,91)");
+            AssertNearRect(g.Find("ashford_motel_hq"), -21f, 34f, 31f, 56.5f, 0f, "motel HQ inside rework site motel");
+            AssertNearRect(g.Find("ashford_grow"), -21f, 34f, 31f, 56.5f, 0f, "grow op inside rework site motel");
+            AssertNearRect(g.Find("ashford_spur"), -20f, 4f, 38f, 26f, 0f, "Rusty Spur inside rework site row_a");
+            AssertNearRect(g.Find("ashford_hardware"), -20f, 4f, 38f, 26f, 0f, "Hardware inside rework site row_a");
+            AssertNearRect(g.Find("ashford_pack_shop"), -20f, 4f, 38f, 26f, 0f, "Pack Shop inside rework site row_a");
+            AssertNearRect(g.Find("ashford_diner"), -20f, 4f, 38f, 26f, 0f, "Diner at the diner gap inside rework site row_a");
+            AssertNearRect(g.Find("ashford_carwash"), 53f, 9.5f, 84f, 26f, 1.5f, "Car Wash adjacent to rework site carwash (front z=25.0, landmark on the Main St sidewalk)");
+            AssertNearRect(g.Find("ashford_vape_kiosk"), 83f, 16.5f, 109f, 25.5f, 0f, "Vape Kiosk inside rework site kiosks");
+            AssertNearRect(g.Find("ashford_chop_shop"), 83f, 16.5f, 109f, 25.5f, 0f, "Chop Shop inside rework site kiosks");
+            // the diner is on row_a south of the Main St asphalt (z 26.5..33.5), not on the road itself
+            Assert.IsTrue(g.Find("ashford_diner").WorldZ < 26.5f, "diner stays south of the Main St asphalt");
+            // v5 scheme lot rects (front 0.5 m behind the sidewalk back): lot_pack / lot_vapes z 35.5..53.5,
+            // lot_chopshop x 255.25..273.25 (Foundry Ave 6.5 -> east sidewalk back 254.75)
+            SchemeLotSpec packRect = plan.LotById("lot_pack");
+            Assert.IsTrue(packRect.rect.minX == -91f && packRect.rect.minZ == 35.5f && packRect.rect.maxX == -69f && packRect.rect.maxZ == 53.5f, "v5 lot_pack rect (-91..-69, 35.5..53.5)");
+            SchemeLotSpec vapesRect = plan.LotById("lot_vapes");
+            Assert.IsTrue(vapesRect.rect.minX == 70f && vapesRect.rect.minZ == 35.5f && vapesRect.rect.maxX == 92f && vapesRect.rect.maxZ == 53.5f, "v5 lot_vapes rect (70..92, 35.5..53.5)");
+            SchemeLotSpec chopRect = plan.LotById("lot_chopshop");
+            Assert.IsTrue(chopRect.rect.minX == 255.25f && chopRect.rect.minZ == -90f && chopRect.rect.maxX == 273.25f && chopRect.rect.maxZ == -68f, "v5 lot_chopshop rect (255.25..273.25, -90..-68)");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 + 91f) < 0.001f && Math.Abs(b.X1 + 69f) < 0.001f && Math.Abs(b.Z0 - 35.5f) < 0.001f && Math.Abs(b.Z1 - 53.5f) < 0.001f), "v5 lot_pack kiosk block follows the scheme lot rect");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 70f) < 0.001f && Math.Abs(b.X1 - 92f) < 0.001f && Math.Abs(b.Z0 - 35.5f) < 0.001f && Math.Abs(b.Z1 - 53.5f) < 0.001f), "v5 lot_vapes kiosk block follows the scheme lot rect");
+            Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "kiosk" && Math.Abs(b.X0 - 255.25f) < 0.001f && Math.Abs(b.X1 - 273.25f) < 0.001f && Math.Abs(b.Z0 + 90f) < 0.001f && Math.Abs(b.Z1 + 68f) < 0.001f), "v5 lot_chopshop kiosk block follows the scheme lot rect");
             string[] lotIds = { "lot_pack", "lot_vapes", "lot_chopshop", "lot_shroomcellar", "lot_kitchenelixir", "lot_brickpress", "lot_front" };
             string[] lotLabels = { "Pack Shop", "Vapes", "Chop Shop", "Shroom Cellar", "Elixir Lab", "Brick Press", "Front" };
             string[] lotIcons = { "packs", "pods", "parts", "caps", "elixir", "blocks", "envelopes" };

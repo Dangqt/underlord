@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Underlord.Core;
 using UnityEngine;
@@ -64,6 +65,15 @@ namespace Underlord.Gameplay
     /// the single AddComponent&lt;BoxCollider&gt; site in this file. No colliders on decor, no Light components, no
     /// scripts, no per-frame work.
     ///
+    /// Detail LOD (v5, compact v5 spec sec. B): every non-house building gets ONE LODGroup on its kit root
+    /// ("Kit") with a single level (DetailLodTransition = 0.14f, detailRenderers). detailRenderers = every
+    /// child renderer whose part name is NOT essential per
+    /// IsEssentialPart (big shapes, towers' Shaft_* glass, cornices, roofs, parapets, plinths, shop frame +
+    /// display, doors, awnings, upper Win_* / WinFrame_* glass + frames, bay glass, lobby strips, base bands,
+    /// roll doors, spandrels, crown, water tank, mech box); essential renderers are listed in no LOD level so
+    /// Unity keeps them drawn at every distance. lg.SetLODs + lg.RecalculateBounds; that AddComponent&lt;LODGroup&gt;
+    /// in ApplyDetailLod is the only other AddComponent site in the file.
+    ///
     /// Surfaces: wall / roof / plinth / timber materials carry the shared procedural TownTextureLibrary textures
     /// (SurfaceForTheme picks Brick/Stone/Stucco/Siding/Corrugated/Concrete per district theme; roof = Shingle,
     /// plinth = Concrete, timber = Wood). The material cache key includes the surface + tiling, and every material
@@ -121,6 +131,108 @@ namespace Underlord.Gameplay
                 case TownLotKind.Warehouse: BuildWarehouse(c); break;
                 default: BuildTownhouse(c); break; // House lots are built by TownHouseKit (GrandTownBuilder HOUSE_KIT_HOOK); fallback keeps this kit total
             }
+
+            // v5 detail LOD: one LODGroup level on the kit root (compact v5 spec sec. B).
+            ApplyDetailLod(frame);
+        }
+
+        // ------------------------------------------------------------------ detail LOD (v5)
+
+        /// <summary>
+        /// Screen-relative height below which the detail-only parts are switched off (spec sec. B: one level
+        /// at 0.14 holding detailRenderers). Buildings beyond ~55-90 m keep only the big shapes.
+        /// </summary>
+        public const float DetailLodTransition = 0.14f;
+
+        /// <summary>Essential (always-visible) part families: matched on the start of the child renderer name.</summary>
+        private static readonly string[] EssentialPrefixes =
+        {
+            "Shaft_", "Cornice", "Roof", "Parapet", "Win", "Door", "Awning", "RollDoor_", "SpandrelBand",
+            "Crown", "Plinth", "Podium", "Stoop", "Tank"
+        };
+
+        /// <summary>Essential (always-visible) parts matched on the full child renderer name.</summary>
+        private static readonly string[] EssentialExact =
+        {
+            "Body", "ShopFrame", "ShopDisplay", "LobbyGlow", "LobbyGlass", "BayGlass", "BaseBand", "BrickBase",
+            "MechBox", "WaterTank", "Belt", "Eave"
+        };
+
+        private static bool StartsWith(string s, string prefix)
+        {
+            return s.StartsWith(prefix, StringComparison.Ordinal);
+        }
+
+        private static bool IsIn(string s, string[] names)
+        {
+            for (int i = 0; i < names.Length; i++) if (s == names[i]) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Detail-vs-essential classifier (spec sec. B). True = always-visible essential: the big shapes that
+        /// must read at 60+ m - Body / Podium, Shaft_* tower glass tiers, Cornice / PodiumCornice, RoofCap /
+        /// RoofFront / RoofBack / RoofRidge / RoofDeck, Parapet* / ParapetCap / ParapetFront, Plinth /
+        /// PlinthWrap / PodiumBase*, StoopTop / StoopStep, ShopFrame + ShopDisplay, Door / DoorFrame /
+        /// DoorGlass / DoorArch / DoorFanlight, Awning / AwningValance, Win_* glass + WinFrame_* frames,
+        /// BayGlass*, LobbyGlow / LobbyGlass, BaseBand, RollDoor_* leaves, SpandrelBand_*, CrownBase /
+        /// CrownDrum / CrownDome, WaterTank / TankRoof / TankStand, MechBox, Belt, Eave.
+        /// False = detail part hidden when the building is far: SillBand_* / SillWrap_* / PlinthCap / GroundSill,
+        /// GroundFrame_* / GroundWin_*, GableFill*, Chimney / ChimneyCap, RoofUnit_*, Fascia / SignBar,
+        /// ShopMullion_*, ShopSill, DoorStep / DoorMullion, BayBase / BayBody / BayCap, StringCourse /
+        /// StringWrap, EntryStep / EntryCanopy / CanopyEdge, MechLouver, PodiumBay* / PodiumStrip* /
+        /// PodiumSideBay* / PodiumBackBay*, SetbackLedge_*, TierLedge_*, MullionFin*, LobbyMullion_* /
+        /// LobbyDoor / LobbyDoorFrame / LobbyCanopy / CanopyPost / LobbySign, Antenna, Dock / DockStep,
+        /// RollDoorFrame_* / RollDoorRib_*, Vent_* / VentCap_*, and every SideWin* / SideGround* / BackWin* /
+        /// BackGround* / SideHighWin* frame + glass on the side / back faces. Anything not classified essential
+        /// is detail, so a newly added decorative part is hidden at distance automatically while an unlisted
+        /// renderer would otherwise stay drawn forever.
+        /// </summary>
+        public static bool IsEssentialPart(string partName)
+        {
+            if (string.IsNullOrEmpty(partName)) return false;
+            // detail parts that share a prefix with an essential family
+            if (StartsWith(partName, "RoofUnit")) return false;        // RoofUnit_<a> / RoofUnit
+            if (StartsWith(partName, "PodiumBay")) return false;       // PodiumBayFrame_<s> / PodiumBay_<s> / PodiumBayAwning_<s>
+            if (StartsWith(partName, "PodiumStrip")) return false;     // PodiumStripL/R / PodiumStripBack
+            if (StartsWith(partName, "PodiumSideBay")) return false;
+            if (StartsWith(partName, "PodiumBackBay")) return false;
+            if (partName == "PlinthCap") return false;
+            if (partName == "DoorStep" || partName == "DoorMullion") return false;
+            if (StartsWith(partName, "ShopMullion") || partName == "ShopSill") return false;
+            if (StartsWith(partName, "MechLouver")) return false;
+            // essential exact + family matches
+            if (IsIn(partName, EssentialExact)) return true;
+            for (int i = 0; i < EssentialPrefixes.Length; i++)
+                if (StartsWith(partName, EssentialPrefixes[i])) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Adds ONE LODGroup level to the kit root (spec sec. B): a single level at DetailLodTransition holding
+        /// detailRenderers, where detailRenderers = every child renderer whose part name is NOT essential
+        /// (IsEssentialPart false).
+        /// Essential renderers are listed in no LOD level, so Unity keeps drawing them at every distance.
+        /// The LODGroup lives on the kit root (the child "Kit" group this kit creates under the per-building
+        /// root); no collider, material or geometry is added.
+        /// </summary>
+        private static void ApplyDetailLod(GameObject root)
+        {
+            if (root == null) return;
+            Renderer[] all = root.GetComponentsInChildren<Renderer>(true);
+            if (all == null || all.Length == 0) return;
+            List<Renderer> detailRenderers = new List<Renderer>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Renderer r = all[i];
+                if (r == null) continue;
+                if (IsEssentialPart(r.gameObject.name)) continue;
+                detailRenderers.Add(r);
+            }
+            if (detailRenderers.Count == 0) return;
+            LODGroup lg = root.AddComponent<LODGroup>();
+            lg.SetLODs(new LOD[] { new LOD(DetailLodTransition, detailRenderers.ToArray()) });
+            lg.RecalculateBounds();
         }
 
         // ------------------------------------------------------------------ context

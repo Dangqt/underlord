@@ -45,17 +45,17 @@ namespace Underlord.Gameplay
         private const string LitShaderName = "Universal Render Pipeline/Lit";
 
         // 5 grounded street-corner placements along City_Ashford's sidewalks (clear of buildings & lanes).
-        // ASHFORD COMPACT LAYOUT v4 (2026-12-30, docs/team/ashford-compact-v4.md §4): sidewalk corners of the v4
-        // grid. Main St asphalt is z 26..34 (sidewalks z 24.5..26 and 34..35.5); NS street asphalt:
-        // Founders Ave x -32..-24, Center St x 40..48, East Ave x 112..120. Totem footprint is 1.06 x 1.06 m.
-        // Main St south mid-line z = 25.2, north mid-line z = 34.8.
+        // ASHFORD COMPACT LAYOUT v5 (2026-12-30, docs/team/ashford-compact-v5-lod-nav.md §A): sidewalk corners of the v5
+        // grid. Main St asphalt is z 26.5..33.5 (sidewalks z 25.0..26.5 and 33.5..35.0); NS street asphalt:
+        // Founders Ave x -31..-25, Center St x 41..47, East Ave x 113..119. Totem footprint is 1.06 x 1.06 m.
+        // Main St south mid-line z = 25.75, north mid-line z = 34.25.
         private static readonly Vector3[] AshfordCornerPositions =
         {
-            new Vector3(-20.5f, 0f, 25.2f),  // District 1: Main St West south sidewalk just east of Founders Ave (asphalt -32..-24)
-            new Vector3(36.5f, 0f, 25.2f),   // District 2: Main St south sidewalk west of Center St (asphalt 40..48)
-            new Vector3(51.5f, 0f, 25.2f),   // District 3: Main St south sidewalk east of Center St, west of Car Wash (53..84)
-            new Vector3(110.0f, 0f, 25.2f),  // District 4: East Ave west sidewalk (band 110.5..112), on the Main St south sidewalk band
-            new Vector3(30.0f, 0f, 34.8f)    // District 5: Main St north sidewalk (z 34..35.5) in front of the motel court (rework site -21..31, 34.5..57)
+            new Vector3(-20.5f, 0f, 25.75f),  // District 1: Main St West south sidewalk just east of Founders Ave (asphalt -31..-25)
+            new Vector3(36.5f, 0f, 25.75f),   // District 2: Main St south sidewalk west of Center St (asphalt 41..47)
+            new Vector3(51.5f, 0f, 25.75f),   // District 3: Main St south sidewalk east of Center St, west of Car Wash (55..83)
+            new Vector3(110.0f, 0f, 25.75f),  // District 4: East Ave west sidewalk (band 111.5..113), on the Main St south sidewalk band
+            new Vector3(30.0f, 0f, 34.25f)    // District 5: Main St north sidewalk (z 33.5..35.0) in front of the motel court (rework site -21..31, 34..56.5)
         };
 
         private static readonly float[] AshfordCornerYaws = { 0f, 0f, 180f, 0f, 0f };

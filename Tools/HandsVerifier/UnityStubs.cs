@@ -654,6 +654,15 @@ namespace UnityEngine.UI
 
 namespace Underlord.Gameplay
 {
+    /// <summary>
+    /// HARNESS STUB of GrandTownBuilder: AmbientTownAtmosphere only reads the static Instance (null in the
+    /// harness, so the legacy silhouettes still build and the dusk/tick tests stay meaningful).
+    /// </summary>
+    public class GrandTownBuilder : UnityEngine.MonoBehaviour
+    {
+        public static GrandTownBuilder Instance;
+    }
+
     /// <summary>HARNESS STUB of DayNightLightingRig (real: Scripts/Gameplay/Presentation/DayNightLightingRig.cs, needs URP/rendering). Only TimeOfDay01 is read by AmbientTownAtmosphere.</summary>
     public class DayNightLightingRig : UnityEngine.MonoBehaviour
     {

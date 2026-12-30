@@ -8,33 +8,47 @@ namespace Underlord.Gameplay
 {
     /// <summary>
     /// Street-level dressing for the Ashford Grand Town plan (GrandTownLayout) — round 3 "clean look, simplified
-    /// colours, no flashing lights, high-poly models".
+    /// colours, no flashing lights, high-poly models" refitted to the compact v5 street widths (6 / 6.5 / 7 / 7.5 m
+    /// asphalt, 1.5 m sidewalks) with LODGroup culling (docs/team/ashford-compact-v5-lod-nav.md §A / §B).
     ///
     /// What is built (everything is placed at world coordinates under the parent, deterministic from the layout and
     /// seed via a local Hash01):
     ///   - street trees along Main St (West / Main / East) and the main avenues / boulevard only, alternating sides;
-    ///     high-poly: tapered 14-side smooth trunk + 2-3 SmoothSphere(18, 12) crown lobes in two muted greens;
+    ///     high-poly: tapered 14-side smooth trunk + 2-3 SmoothSphere(18, 12) crown lobes in two muted greens; each
+    ///     tree root carries a LODGroup: LOD0 = trunk + crown lobes (0.10), LOD1 = TaperedCylinder(8, 0.62) low trunk
+    ///     + one SmoothSphere(10, 6) canopy envelope (0.025), then culled;
     ///   - a quiet set of sidewalk furniture (benches, hydrants, trash cans, mailboxes) in a muted palette, built
     ///     from TownMeshKit smooth cylinders / smooth spheres / beveled boxes; benches may pair with a matching bin;
+    ///     every small prop root (bench, hydrant, bin, mailbox, bus shelter, STOP sign, street-name pole) carries a
+    ///     single-level LODGroup: all its renderers in LOD0 with transition 0.05, then culled;
     ///   - a small number of planters with a smooth bush or low rounded hedges along the back edge of sidewalks;
     ///   - static mast-arm traffic signals at exactly four major intersections (Main St x Founders Ave, Main St x
     ///     Center St, Main St x East Ave, Main St West x Downtown Ave), two masts each: smooth pole, beveled arm,
     ///     beveled head, three lenses — green STEADY on the east-west axis, red STEADY on the north-south axis, the
-    ///     unlit lenses dark; nothing pulses, blinks or animates;
-    ///   - zebra crosswalks (every leg of every intersection of two streets with width >= 8 m, away from places)
-    ///     and a stop bar across each approach lane (all on the road top, clipped to asphalt);
+    ///     unlit lenses dark; nothing pulses, blinks or animates. The arm reaches the near-lane centre (v5 lane
+    ///     offset = half - 1.5 m), so the head hangs over the lane on every road width;
+    ///   - zebra crosswalks: every leg of every intersection of two non-alley streets of at least 6 m asphalt width
+    ///     (away from places) and a stop bar across each approach lane (all on the road top, clipped to asphalt).
+    ///     The zebra span is width - 2 m (1 m kerb margin each side); bars are 0.58 m wide with a gap of at least
+    ///     0.38 m and the count is the number of (bar + min gap) pitches that fit in the span (3..5) — a 6 m road
+    ///     gets 4 bars on a 1.00 m pitch inside its 4 m span;
     ///   - clean street-name signs at major intersections: smooth post + beveled crossbar + borderless deep-green
     ///     blades (one blade per street direction: the pole's street on axis 0, the crossing street on axis 1); each
     ///     blade's face plate is a 0.05-thick plate rendered in the transparent queue (renderQueue 3000) with the two
     ///     legacy TextMesh labels set proud on the side each one reads from (yaw 0 / 180 or -90 / +90), so the opaque
     ///     face sorts between the two labels and hides the far label's glyphs (legacy TextMesh draws through geometry);
     ///   - STOP signs (beveled muted-red octagon plate + cream STOP label) on the minor approach of unequal,
-    ///     non-signalised crossings;
-    ///   - at most two bus shelters (beveled roof, smooth posts, tinted panes, timber seat, navy BUS plate);
-    ///   - high-poly parked cars along the kerb lane of every non-alley street: TownMeshKit.CarShell() sedan body
-    ///     (one MeshRenderer, paint + glass), SmoothCylinder(24) wheels, hubcaps, beveled bumpers, dark grille,
-    ///     small beveled warm headlights / muted red taillights, small mirrors; four muted paints only; the kerb
-    ///     facing yaw rule keeps each car facing its adjacent lane's traffic direction; BoxCollider on the car root;
+    ///     non-signalised crossings (the narrower road when the half widths differ by more than 0.25 m);
+    ///   - at most two bus shelters, only on boulevards of at least 7.5 m asphalt (beveled roof, smooth posts,
+    ///     tinted panes, timber seat, navy BUS plate);
+    ///   - high-poly parked cars on kerb-parking roads only: width >= 6.5 m and NOT a TownTraffic loop street
+    ///     (Main St West / Main St / Main St East / South Street / North Street / Founders Avenue / Center Street /
+    ///     East Avenue / Downtown Avenue). TownMeshKit.CarShell() sedan body (one MeshRenderer, paint + glass),
+    ///     SmoothCylinder(24) wheels, hubcaps, beveled bumpers, dark grille, small beveled warm headlights / muted
+    ///     red taillights, small mirrors; four muted paints only; the kerb facing yaw rule keeps each car facing its
+    ///     adjacent lane's traffic direction; BoxCollider on the car root. Each car root carries a LODGroup whose
+    ///     LOD0 (0.10) holds the 13 small detail parts (hubcaps, bumpers, grille, lights, mirrors); the CarShell
+    ///     body and the 4 wheels are in no LOD level, so the low-poly silhouette stays drawn at any distance;
     ///   - short, light parking-lane marks only beside parked cars that actually exist.
     ///
     /// Removed in round 3 (clutter cut): utility poles + wires, parking meters, bollards, news boxes, phone booths,
@@ -46,41 +60,52 @@ namespace Underlord.Gameplay
     /// rework sites or on district gate pillars / arches. Every mesh is built through TownMeshKit.MeshObject (no
     /// engine primitive game objects); colliders are BoxColliders on the whitelist only: parked-car root, bench seat,
     /// hydrant barrel, street-name / stop-sign post, signal pole, bus-shelter front posts and mailbox post.
-    /// No Light components, no Update loops, no per-frame allocations. Materials are cached by colour / surface /
-    /// emissive and each is added to owned exactly once.
+    /// Colliders stay on the group roots / solid parts and are unaffected by LOD. No Light components, no Update
+    /// loops, no per-frame allocations. Materials are cached by colour / surface / emissive and each is added to
+    /// owned exactly once (the low LOD meshes reuse the same materials and TownMeshKit cache).
     /// </summary>
     public static class TownStreetFurniture
     {
         private const float SidewalkTopY = 0.10f;
         private const float RoadTopY = 0.03f;
-        // Compact town v4: 1.5 m sidewalk bands everywhere (was 2.0 m); road widths 8 m (avenues / streets) and 9 m
-        // (boulevards).
+        // Compact town v5: 1.5 m sidewalk bands everywhere; asphalt widths 6.0 m (core grid), 6.5 m (outer),
+        // 7.0 m (Main St family) and 7.5 m (boulevards). All width-dependent math below reads s.width — no width
+        // is hard-coded outside these tunables.
         private const float SidewalkWidth = 1.5f;
         private const float StripeTopY = 0.045f;
         private const float ReworkClearance = 3.0f;
 
         // Intersections (crosswalks, stop bars, signals, street-name poles, STOP signs) exist wherever two non-alley
-        // streets of at least this asphalt width cross. v4: every street is 8 m or 9 m (was 10 / 12 / 14 m).
-        private const float MinIntersectionWidth = 8f;
+        // streets of at least this asphalt width cross. v5: the narrowest road is 6.0 m (core grid), so every
+        // junction of two non-alley streets qualifies.
+        private const float MinIntersectionWidth = 6f;
 
         // Signal masts: the corner pole stands this far in from the kerb on its sidewalk band (0.8 m pole base half
         // 0.21 fits the 1.5 m band with 0.29 m to the back edge), this far along past the crossing street's sidewalk
-        // cut, and the arm reaches from the pole to the centre of the near lane (half the road half-width).
+        // cut, and the arm reaches from the pole to the centre of the near lane. v5 lane centre sits half - 1.5 m
+        // from the road centreline (the TownTraffic lane offset rule: 6.0 -> 1.5, 6.5 -> 1.75, 7.0 -> 2.0,
+        // 7.5 -> 2.25). The pole is half + SignalPoleInset from the centreline, the head hangs SignalHeadLead back
+        // from the arm tip, so head centre = half + Inset - (Inset + LaneInset) = half - 1.5 exactly, independent of
+        // the road width: the head (0.42 m deep) spans half - 1.71 .. half - 1.29, over the lane and inside asphalt.
         private const float SignalPoleInset = 1.0f;
         private const float SignalPoleCornerGap = 0.8f;
-        private const float SignalLaneCentreFactor = 0.5f;
+        private const float SignalLaneInset = 1.5f;
+        private const float SignalHeadLead = 0.15f;
 
         // Sidewalk prop band (bandPos from the kerb): props stay 0.2 m off the kerb and 0.2 m off the building line
         // (bandPos 0.2 .. 1.3 on the 1.5 m sidewalk).
         private const float PropBandKerbMargin = 0.2f;
 
-        // Two-way STOP sign rule: the narrower road of an unequal crossing (half-width difference above this — v4
-        // distinguishes 8 m streets, half 4.0, from 9 m boulevards, half 4.5).
+        // Two-way STOP sign rule: the narrower road of an unequal crossing (half-width difference above this).
+        // Equal widths get none; 6 vs 7 / 7.5 m (half difference 0.5 m) and 6.5 vs 7.5 m (0.5 m) qualify; 6 vs 6.5
+        // (0.25 m) and 7 vs 7.5 (0.25 m) stay all-way.
         private const float StopMinorHalfGap = 0.25f;
 
         // Bus shelter: 1.50 m deep roof; placed so the roof back edge sits on the back edge of the 1.5 m sidewalk
-        // (front posts 0.22 m off the kerb, back posts 1.32 m in, roof 0.01 .. 1.51 m from the kerb).
+        // (front posts 0.22 m off the kerb, back posts 1.32 m in, roof 0.01 .. 1.51 m from the kerb). v5: only
+        // boulevards 7.5 m and wider carry one (the 6 / 6.5 / 7 m roads never do).
         private const float ShelterBandDepth = 0.80f;
+        private const float ShelterMinRoadWidth = 7.5f;
 
         // SpotAllowed clearance radii for trees (bandPos 0.85 -> 0.75 m from the v4 front wall at 1.6 m) and
         // greenery (back edge bandPos 1.22 -> 0.38 m from the wall): the old 1.1 / 0.9 radii (building margin
@@ -97,7 +122,21 @@ namespace Underlord.Gameplay
         private const float SmallTextCharSize = 0.05f;
         private const float BusTextCharSize = 0.075f;
 
-        // Round-3 hard caps (clean look: cut clutter, muted palette, high-poly models).
+        // Zebra crosswalk bars (v5): span = road width - 2 * CrosswalkKerbMargin (1 m kerb margin each side). Bars
+        // are CrosswalkBarWidth wide and at least CrosswalkMinGap apart; the bar count is the number of
+        // (bar + min gap) pitches that fit in the span, clamped to 3..5, and the bar narrows (>= 0.40 m) only when
+        // a pitch cannot hold a full 0.58 m bar. Resulting pitches: 6.0 m -> 4 bars @ 1.000 (gap 0.42),
+        // 6.5 -> 4 @ 1.125, 7.0 -> 5 @ 1.000, 7.5 -> 5 @ 1.100; outer bar edge stays >= 1.21 m from the centreline
+        // (>= 1.21 m kerb clearance on a 6 m road: 1.79 m from the centreline, half 3.0).
+        private const float CrosswalkKerbMargin = 1.0f;
+        private const float CrosswalkBarWidth = 0.58f;
+        private const float CrosswalkMinGap = 0.38f;
+        private const float CrosswalkMinBarWidth = 0.40f;
+        private const int CrosswalkMinBars = 3;
+        private const int CrosswalkMaxBars = 5;
+        private const float CrosswalkLength = 2.0f;
+
+        // Round-3 hard caps (clean look: cut clutter, muted palette, high-poly models); v5 cap for parked cars.
         private const int MaxTrees = 150;
         private const int MaxGreenery = 32;
         private const int MaxBenches = 24;
@@ -108,17 +147,33 @@ namespace Underlord.Gameplay
         private const int MaxStopSigns = 10;
         private const int MaxBusStops = 2;
         private const int MaxTextLabels = 70;
-        private const int MaxParkedCars = 52;
+        private const int MaxParkedCars = 42;
         private const int MaxParkingLineSides = 8;
         private const int MaxParkingLines = 24;
         private const int MaxLinesPerSide = 3;
 
-        // Parked cars (CarShell sedans): kerb-lane slot pitch, selection chance per slot and hard cap.
+        // Parked cars (CarShell sedans): kerb-lane slot pitch, selection chance per slot and hard cap. v5: cars only
+        // park on kerb-parking roads (width >= 6.5 m, kerb offset half - 1.25 m keeps the 1.82 m body inside the
+        // asphalt with 0.34 m to the kerb) that carry NO TownTraffic loop, so they never block the moving cars.
         private const float CarPitch = 7.5f;
         private const float CarSlotChance = 0.045f;
+        private const float CarMinRoadWidth = 6.5f;
 
         // The four signalised crossings: the east-west Main St pieces x these north-south streets.
         private static readonly string[] SignalCrossStreets = { "Founders Avenue", "Center Street", "East Avenue", "Downtown Avenue" };
+
+        // TownTraffic loop streets (TownTraffic.cs BuildLoop: Loop A "Main St" / "East Avenue" / "North Street" /
+        // "Center Street"; Loop B "Main St" / "Center Street" / "North Street" / "Founders Avenue"; Loop C
+        // "South Street" / "Center Street" / "Main St" / "Founders Avenue"; Loop D "South Street" / "Downtown Avenue" /
+        // "Main St West" / "Founders Avenue" — plus the Main St East continuation of the Main St axis). No parked
+        // car may sit on these; loop cars drive the lane centre half - 1.5 m that the parked cars would occupy.
+        private static readonly string[] CarExcludedStreets = { "Main St West", "Main St", "Main St East", "South Street", "North Street", "Founders Avenue", "Center Street", "East Avenue", "Downtown Avenue" };
+
+        // LOD (docs/team/ashford-compact-v5-lod-nav.md §B): Unity LODGroup screen-relative transition heights.
+        private const float TreeLod0Transition = 0.10f;    // full trunk + crown lobes -> low trunk + low canopy
+        private const float TreeLod1Transition = 0.025f;   // low tree -> culled
+        private const float CarDetailTransition = 0.10f;   // 13 small detail parts -> only body + 4 wheels stay
+        private const float PropLodTransition = 0.05f;     // single-level small props -> culled beyond it
 
         private static readonly Vector3 WheelEuler = new Vector3(0f, 0f, 90f);
 
@@ -148,6 +203,7 @@ namespace Underlord.Gameplay
 
             // Shared high-poly meshes (TownMeshKit, cached once per Build call).
             public Mesh bev, bevRound, bevSharp, flat, cyl12, cyl14, cyl16, cyl20, cyl24, sph18, sph16, sphLens, trunk, carShell;
+            public Mesh trunkLow, sphLow;
 
             // Calm, muted palette.
             public Material bark, leafA, leafB, hedge, planterStone, wood, iron, signalHead;
@@ -164,7 +220,7 @@ namespace Underlord.Gameplay
             public int[] interEwIdx, interNsIdx;
 
             public int trees, greenery, signals, crosswalkLegs, stripes, benches, hydrants, trashCans, mailboxes, namePoles, cars, stopSigns, busStops;
-            public int stopBars, parkingLines, textLabels, objects, colliders;
+            public int stopBars, parkingLines, textLabels, objects, colliders, lodGroups;
         }
 
         // ------------------------------------------------------------------ entry point
@@ -249,10 +305,10 @@ namespace Underlord.Gameplay
             BuildParkingLines(c, roadRoot);
 
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
-                "[TownStreetFurniture] built: {0} trees, {1} greenery, {2} signals, {3} crosswalk legs ({4} stripes), {5} benches, {6} hydrants, {7} trash cans, {8} mailboxes, {9} street-name poles, {10} parked cars, {11} stop signs, {12} bus shelters, {13} stop bars, {14} parking lines, {15} text labels, {16} mesh objects, {17} colliders",
+                "[TownStreetFurniture] built: {0} trees, {1} greenery, {2} signals, {3} crosswalk legs ({4} stripes), {5} benches, {6} hydrants, {7} trash cans, {8} mailboxes, {9} street-name poles, {10} parked cars, {11} stop signs, {12} bus shelters, {13} stop bars, {14} parking lines, {15} text labels, {16} mesh objects, {17} colliders, {18} LOD groups",
                 c.trees, c.greenery, c.signals, c.crosswalkLegs, c.stripes, c.benches, c.hydrants, c.trashCans,
                 c.mailboxes, c.namePoles, c.cars, c.stopSigns, c.busStops, c.stopBars, c.parkingLines,
-                c.textLabels, c.objects, c.colliders));
+                c.textLabels, c.objects, c.colliders, c.lodGroups));
         }
 
         private static Font LoadFont()
@@ -451,6 +507,10 @@ namespace Underlord.Gameplay
             c.sphLens = TownMeshKit.SmoothSphere(10, 6);
             c.trunk = TownMeshKit.TaperedCylinder(14, 0.62f);
             c.carShell = TownMeshKit.CarShell();
+            // v5 LOD meshes (same TownMeshKit cache + materials, no new geometry authored): low tree trunk 8 sides
+            // and a single 10 x 6 canopy sphere.
+            c.trunkLow = TownMeshKit.TaperedCylinder(8, 0.62f);
+            c.sphLow = TownMeshKit.SmoothSphere(10, 6);
         }
 
         // ------------------------------------------------------------------ layout precomputation
@@ -914,10 +974,12 @@ namespace Underlord.Gameplay
             AddCollider(pole);
             BoxR(c, g, "PoleBase", 0f, 0.15f, 0f, 0.42f, 0.30f, 0.42f, c.signalHead);
             float half = ewStreet ? hE : hN;              // half width of the road the arm reaches over
-            // Pole -> head: pole inset (1.0 m) + half the road half-width -> the head hangs on the centre of the near
-            // lane (8 m road: pole 5.0 m from the centreline, arm 3.0 m, head centre at 2.15 m over the 2.0 m lane
-            // centre; 9 m road: pole 5.5, arm 3.25, head 2.40 vs lane centre 2.25) — over the asphalt, never the kerb.
-            float reach = SignalPoleInset + half * SignalLaneCentreFactor;
+            // v5: pole sits half + SignalPoleInset from the centreline; the arm runs SignalPoleInset +
+            // SignalLaneInset + SignalHeadLead long and the head hangs SignalHeadLead back from its tip, so the
+            // head centre sits exactly at half - 1.5 m from the centreline = the near-lane centre (TownTraffic lane
+            // offset rule) on every road width: 6 m -> 1.50, 6.5 -> 1.75, 7.0 -> 2.00, 7.5 -> 2.25. The 0.42 m
+            // deep head spans half - 1.71 .. half - 1.29, over the asphalt and clear of the kerb.
+            float reach = SignalPoleInset + SignalLaneInset + SignalHeadLead;
             float ax = ewStreet ? 0f : -sx;               // direction toward the road centre (X for NS streets)
             float az = ewStreet ? -sz : 0f;               // direction toward the road centre (Z for EW streets)
             float hx = ax * (reach - 0.15f), hz = az * (reach - 0.15f);
@@ -1002,6 +1064,26 @@ namespace Underlord.Gameplay
             c.stopBars++;
         }
 
+        /// <summary>Zebra bar layout across a crossing road of the given asphalt width: bars evenly spread over the
+        /// span (width - 2 * CrosswalkKerbMargin, centred on the road) at pitch = span / n, n = number of
+        /// (CrosswalkBarWidth + CrosswalkMinGap) pitches that fit, clamped to CrosswalkMinBars..CrosswalkMaxBars; the
+        /// bar narrows (never below CrosswalkMinBarWidth) only when a pitch cannot hold a full 0.58 m bar. Returns 0
+        /// (and zeroes the outs) when even the minimum bars do not fit.</summary>
+        private static int CrosswalkBars(float width, out float span, out float pitch, out float barWidth)
+        {
+            span = width - 2f * CrosswalkKerbMargin;
+            pitch = 0f;
+            barWidth = 0f;
+            if (span <= 0f) return 0;
+            int n = Mathf.Clamp(Mathf.FloorToInt(span / (CrosswalkBarWidth + CrosswalkMinGap)), CrosswalkMinBars, CrosswalkMaxBars);
+            float p = span / n;
+            float b = Mathf.Min(CrosswalkBarWidth, p - CrosswalkMinGap);
+            if (b < CrosswalkMinBarWidth) return 0;
+            pitch = p;
+            barWidth = b;
+            return n;
+        }
+
         private static void CrosswalkAcrossNS(Ctx c, Transform root, Transform roadRoot, float ix, float iz, float cz)
         {
             List<StreetSpec> streets = c.L.streets;
@@ -1016,16 +1098,17 @@ namespace Underlord.Gameplay
                 break;
             }
             if (hit == null) return;
-            float span = hit.width - 2.0f; // clipped to road width minus 2 m
-            if (span < 4f) return;
-            int n = Mathf.Clamp(Mathf.RoundToInt(span / 1.6f), 4, 5);
+            // v5: span = road width - 2 m (1 m kerb margin each side); 4 bars @ 1.00 m on a 6 m road.
+            int n = CrosswalkBars(hit.width, out float span, out float pitch, out float barW);
+            if (n <= 0) return;
+            float halfBar = barW * 0.5f;
             bool any = false;
             for (int s = 0; s < n; s++)
             {
-                float off = -span * 0.5f + (s + 0.5f) * (span / n);
+                float off = -span * 0.5f + (s + 0.5f) * pitch;
                 float sx = ix + off;
-                if (StripeBlocked(c, sx - 0.3f, cz - 1.0f, sx + 0.3f, cz + 1.0f)) continue;
-                Flat(c, root, "XWalkStripe", sx, StripeTopY - 0.015f, cz, 0.58f, 0.03f, 2.0f, c.marking);
+                if (StripeBlocked(c, sx - halfBar, cz - 1.0f, sx + halfBar, cz + 1.0f)) continue;
+                Flat(c, root, "XWalkStripe", sx, StripeTopY - 0.015f, cz, barW, 0.03f, CrosswalkLength, c.marking);
                 c.stripes++;
                 any = true;
             }
@@ -1050,16 +1133,16 @@ namespace Underlord.Gameplay
                 break;
             }
             if (hit == null) return;
-            float span = hit.width - 2.0f;
-            if (span < 4f) return;
-            int n = Mathf.Clamp(Mathf.RoundToInt(span / 1.6f), 4, 5);
+            int n = CrosswalkBars(hit.width, out float span, out float pitch, out float barW);
+            if (n <= 0) return;
+            float halfBar = barW * 0.5f;
             bool any = false;
             for (int s = 0; s < n; s++)
             {
-                float off = -span * 0.5f + (s + 0.5f) * (span / n);
+                float off = -span * 0.5f + (s + 0.5f) * pitch;
                 float sz = iz + off;
-                if (StripeBlocked(c, cx - 1.0f, sz - 0.3f, cx + 1.0f, sz + 0.3f)) continue;
-                Flat(c, root, "XWalkStripe", cx, StripeTopY - 0.015f, sz, 2.0f, 0.03f, 0.58f, c.marking);
+                if (StripeBlocked(c, cx - 1.0f, sz - halfBar, cx + 1.0f, sz + halfBar)) continue;
+                Flat(c, root, "XWalkStripe", cx, StripeTopY - 0.015f, sz, CrosswalkLength, 0.03f, barW, c.marking);
                 c.stripes++;
                 any = true;
             }
@@ -1126,36 +1209,54 @@ namespace Underlord.Gameplay
             }
         }
 
-        /// <summary>High-poly tree: 14-side tapered smooth trunk (0.34 m, 2.6-3.1 m tall) + 2-3 SmoothSphere(18, 12)
-        /// crown lobes (2.4-3.2 m across, slightly flattened vertically).</summary>
+        /// <summary>High-poly tree with a root LODGroup: LOD0 = 14-side tapered smooth trunk (0.34 m, 2.6-3.1 m
+        /// tall) + 2-3 SmoothSphere(18, 12) crown lobes (2.4-3.2 m across, slightly flattened vertically) at
+        /// TreeLod0Transition; LOD1 = low 8-side trunk TaperedCylinder(8, 0.62) + one SmoothSphere(10, 6) canopy
+        /// envelope sized to the bounding box of the high crown lobes at TreeLod1Transition, then culled. All LOD1
+        /// renderers are children of the tree root (the LODGroup's GameObject) and reuse the same materials.</summary>
         private static void BuildTree(Ctx c, Transform g, int variant, Material leaf)
         {
+            Renderer[] hi = new Renderer[4];
+            Renderer[] lo = new Renderer[2];
+            int hn = 0, ln = 0;
+            float h, lowY, lowSx, lowSy, lowSz;
             if (variant == 0)
             {
-                // Broad street tree: 2.9 m trunk, 3 crown lobes.
-                float h = 2.9f;
-                Part(c, g, "Trunk", c.trunk, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f);
-                Part(c, g, "CrownA", c.sph18, leaf, 0f, h + 0.95f, 0f, 3.2f, 2.8f, 3.2f);
-                Part(c, g, "CrownB", c.sph18, leaf, -0.74f, h + 0.42f, 0.26f, 2.6f, 2.3f, 2.6f);
-                Part(c, g, "CrownC", c.sph18, leaf, 0.68f, h + 0.58f, -0.30f, 2.5f, 2.2f, 2.5f);
+                // Broad street tree: 2.9 m trunk, 3 crown lobes. Canopy box: x -2.04..1.93, y h-0.73..h+2.35,
+                // z -1.60..1.56 -> low canopy centroid (0, h + 0.81, 0), envelope 4.1 x 3.1 x 3.2 m.
+                h = 2.9f;
+                hn = CollectRenderer(hi, hn, Part(c, g, "Trunk", c.trunk, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownA", c.sph18, leaf, 0f, h + 0.95f, 0f, 3.2f, 2.8f, 3.2f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownB", c.sph18, leaf, -0.74f, h + 0.42f, 0.26f, 2.6f, 2.3f, 2.6f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownC", c.sph18, leaf, 0.68f, h + 0.58f, -0.30f, 2.5f, 2.2f, 2.5f));
+                lowY = h + 0.81f; lowSx = 4.1f; lowSy = 3.1f; lowSz = 3.2f;
             }
             else if (variant == 1)
             {
-                // Compact ornamental tree: 2.6 m trunk, 2 crown lobes.
-                float h = 2.6f;
-                Part(c, g, "Trunk", c.trunk, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f);
-                Part(c, g, "CrownA", c.sph18, leaf, 0f, h + 0.80f, 0f, 2.8f, 2.5f, 2.8f);
-                Part(c, g, "CrownB", c.sph18, leaf, 0.12f, h + 1.64f, -0.10f, 2.4f, 2.2f, 2.4f);
+                // Compact ornamental tree: 2.6 m trunk, 2 crown lobes. Canopy box x/z +-1.40, y h-0.45..h+2.74
+                // -> low canopy centroid (0, h + 1.15, 0), envelope 2.8 x 3.2 x 2.8 m.
+                h = 2.6f;
+                hn = CollectRenderer(hi, hn, Part(c, g, "Trunk", c.trunk, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownA", c.sph18, leaf, 0f, h + 0.80f, 0f, 2.8f, 2.5f, 2.8f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownB", c.sph18, leaf, 0.12f, h + 1.64f, -0.10f, 2.4f, 2.2f, 2.4f));
+                lowY = h + 1.15f; lowSx = 2.8f; lowSy = 3.2f; lowSz = 2.8f;
             }
             else
             {
-                // Tall avenue tree: 3.1 m trunk, 3 stacked crown lobes.
-                float h = 3.1f;
-                Part(c, g, "Trunk", c.trunk, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f);
-                Part(c, g, "CrownA", c.sph18, leaf, 0f, h + 0.72f, 0f, 2.8f, 2.4f, 2.8f);
-                Part(c, g, "CrownB", c.sph18, leaf, 0f, h + 1.58f, 0f, 2.6f, 2.3f, 2.6f);
-                Part(c, g, "CrownC", c.sph18, leaf, 0f, h + 2.30f, 0f, 2.4f, 2.1f, 2.4f);
+                // Tall avenue tree: 3.1 m trunk, 3 stacked crown lobes. Canopy box x/z +-1.40, y h-0.48..h+3.35
+                // -> low canopy centroid (0, h + 1.44, 0), envelope 2.8 x 3.9 x 2.8 m.
+                h = 3.1f;
+                hn = CollectRenderer(hi, hn, Part(c, g, "Trunk", c.trunk, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownA", c.sph18, leaf, 0f, h + 0.72f, 0f, 2.8f, 2.4f, 2.8f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownB", c.sph18, leaf, 0f, h + 1.58f, 0f, 2.6f, 2.3f, 2.6f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownC", c.sph18, leaf, 0f, h + 2.30f, 0f, 2.4f, 2.1f, 2.4f));
+                lowY = h + 1.44f; lowSx = 2.8f; lowSy = 3.9f; lowSz = 2.8f;
             }
+            // LOD1 (light): low 8-side trunk (same height / radius) + one SmoothSphere(10, 6) scaled to the canopy.
+            ln = CollectRenderer(lo, ln, Part(c, g, "TrunkLow", c.trunkLow, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f));
+            ln = CollectRenderer(lo, ln, Part(c, g, "CrownLow", c.sphLow, leaf, 0f, lowY, 0f, lowSx, lowSy, lowSz));
+            LOD[] levels = BuildTwoLevelLods(hi, hn, lo, ln, TreeLod0Transition, TreeLod1Transition);
+            if (levels != null) ApplyLods(AddLodGroup(c, g), levels);
         }
 
         // ------------------------------------------------------------------ sidewalk furniture
@@ -1200,6 +1301,7 @@ namespace Underlord.Gameplay
                     BoxR(c, g, "Back", 0f, 0.85f, -0.26f, 1.90f, 0.48f, 0.08f, c.wood);
                     BoxR(c, g, "LegL", -0.82f, 0.225f, 0f, 0.10f, 0.45f, 0.50f, c.iron);
                     BoxR(c, g, "LegR", 0.82f, 0.225f, 0f, 0.10f, 0.45f, 0.50f, c.iron);
+                    ApplyPropLod(c, g);
                     c.benches++;
                     // Tidy pairing: a matching bin 1.95 m along the same sidewalk when the spot is free.
                     if (c.trashCans < MaxTrashCans && Hash01(salt + slot, 21, c.seed) < 0.6f)
@@ -1220,6 +1322,7 @@ namespace Underlord.Gameplay
                     Part(c, g, "Dome", c.sph16, c.mutedRed, 0f, 0.52f, 0f, 0.32f, 0.24f, 0.32f);
                     BoxR(c, g, "Nubs", 0f, 0.36f, 0f, 0.56f, 0.12f, 0.14f, c.mutedRed);
                     Part(c, g, "Cap", c.cyl12, c.mutedRed, 0f, 0.66f, 0f, 0.15f, 0.10f, 0.15f);
+                    ApplyPropLod(c, g);
                     c.hydrants++;
                 }
                 else if (type == 2)
@@ -1234,6 +1337,7 @@ namespace Underlord.Gameplay
                     BoxR(c, g, "Box", 0f, 1.27f, 0f, 0.46f, 0.34f, 0.36f, c.mailNavy);
                     BoxR(c, g, "Lid", 0f, 1.46f, 0f, 0.50f, 0.08f, 0.40f, c.mailNavy);
                     BoxS(c, g, "Label", 0f, 1.29f, 0.185f, 0.26f, 0.11f, 0.02f, c.trimWhite);
+                    ApplyPropLod(c, g);
                     c.mailboxes++;
                 }
                 AddOcc(c, si, side, p, half);
@@ -1246,6 +1350,7 @@ namespace Underlord.Gameplay
             Transform g = Group(root, "TrashCan_" + c.trashCans, new Vector3(x, SidewalkTopY, z), alongYaw);
             Part(c, g, "Body", c.cyl16, c.trashBody, 0f, 0.40f, 0f, 0.46f, 0.80f, 0.46f);
             Part(c, g, "Rim", c.cyl16, c.iron, 0f, 0.80f, 0f, 0.52f, 0.08f, 0.52f);
+            ApplyPropLod(c, g);
             c.trashCans++;
         }
 
@@ -1284,6 +1389,7 @@ namespace Underlord.Gameplay
                     string other = onEw ? nsName : ewName;
                     if (!string.IsNullOrEmpty(own)) NameBlade(c, g, own, 2.86f, 0, PlateWidthFor(own));
                     if (!string.IsNullOrEmpty(other)) NameBlade(c, g, other, 2.50f, 1, PlateWidthFor(other));
+                    ApplyPropLod(c, g);
                     AddOcc(c, si, side, along, 0.45f);
                     c.namePoles++;
                     placed = true;
@@ -1339,8 +1445,10 @@ namespace Underlord.Gameplay
             for (int si = 0; si < c.L.streets.Count && built < MaxBusStops; si++)
             {
                 StreetSpec s = c.L.streets[si];
-                // v4: boulevards are 9 m wide (were 14 m); only the widest streets carry a shelter.
-                if (s.kind == StreetKind.Alley || s.kind == StreetKind.Highway || s.width < 9f) continue;
+                // v5: only boulevards of at least 7.5 m asphalt carry a shelter (6 / 6.5 / 7 m roads never do). On
+                // exactly 7.5 m the bandPos (SidewalkWidth - 0.80 = 0.70) still keeps the 1.50 m roof inside the
+                // 1.5 m sidewalk band: roof 0.01 .. 1.51 m from the kerb, front posts at 0.22 m, back posts at 1.32 m.
+                if (s.kind == StreetKind.Alley || s.kind == StreetKind.Highway || s.width < ShelterMinRoadWidth) continue;
                 float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
                 float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
                 float len = a1 - a0;
@@ -1388,6 +1496,7 @@ namespace Underlord.Gameplay
             // Labels 7 mm proud of the 0.07-thick face on the side each one reads from (yaw -90 -> +X, +90 -> -X).
             Label(c, g, "BusText", bus, 2.05f + 0.042f, 2.16f, -0.50f, -90f, BusTextCharSize, fit);
             Label(c, g, "BusTextBack", bus, 2.05f - 0.042f, 2.16f, -0.50f, 90f, BusTextCharSize, fit);
+            ApplyPropLod(c, g);
         }
 
         // ------------------------------------------------------------------ stop signs
@@ -1446,6 +1555,7 @@ namespace Underlord.Gameplay
             // Proud at z = -0.03 on the traffic-facing side of the 0.05-thick PlateFace (-0.025); yaw 0 reads from
             // local -Z (= the oncoming lane, see BuildStopSigns).
             Label(c, g, "StopText", stop, 0f, 2.18f, -0.03f, 0f, SmallTextCharSize, fit);
+            ApplyPropLod(c, g);
         }
 
         // ------------------------------------------------------------------ parked cars (high-poly CarShell sedans)
@@ -1477,10 +1587,23 @@ namespace Underlord.Gameplay
             return true;
         }
 
+        /// <summary>v5 kerb-parking rule: parked cars only on roads at least 6.5 m wide (kerb offset half - 1.25 m
+        /// keeps the 0.91 m half-width body 0.34 m clear of the kerb) that are NOT TownTraffic loop streets (the
+        /// loops drive their moving cars along the lane centre half - 1.5 m that a parked car would occupy).</summary>
+        private static bool CarStreet(StreetSpec s)
+        {
+            if (s == null || s.kind == StreetKind.Alley || s.width < CarMinRoadWidth) return false;
+            string n = s.name;
+            if (string.IsNullOrEmpty(n)) return true;
+            for (int i = 0; i < CarExcludedStreets.Length; i++)
+                if (string.Equals(n, CarExcludedStreets[i], StringComparison.Ordinal)) return false;
+            return true;
+        }
+
         private static void BuildCars(Ctx c, Transform root, int si)
         {
             StreetSpec s = c.L.streets[si];
-            if (s.kind == StreetKind.Alley) return;
+            if (!CarStreet(s)) return;
             float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
             float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
             float len = a1 - a0;
@@ -1517,7 +1640,10 @@ namespace Underlord.Gameplay
         /// <summary>High-poly parked sedan, local +Z = front, root at the road top:
         /// one CarShell MeshRenderer (submesh 0 paint, submesh 1 glass) + 4 SmoothCylinder(24) wheels + 4 hubcaps +
         /// 2 beveled bumpers + beveled grille + 2 beveled warm-white headlights + 2 beveled muted-red taillights +
-        /// 2 small beveled mirrors = 18 renderers; BoxCollider (1.82 x 1.44 x 4.42 at y 0.72) on the car root.</summary>
+        /// 2 small beveled mirrors = 18 renderers; BoxCollider (1.82 x 1.44 x 4.42 at y 0.72) on the car root.
+        /// Root LODGroup: LOD0 (CarDetailTransition) = the 13 small detail renderers (4 hubcaps, 2 bumpers, grille,
+        /// 2 headlights, 2 taillights, 2 mirrors); the CarShell body and the 4 wheels are in NO LOD level, so the
+        /// low-poly silhouette (body + wheels) stays drawn at any distance. Every renderer is in at most one level.</summary>
         private static void BuildCar(Ctx c, Transform g, int colour)
         {
             int idx = colour & 3;
@@ -1528,25 +1654,30 @@ namespace Underlord.Gameplay
             col.center = new Vector3(0f, 0.72f, 0f);
             col.size = new Vector3(1.82f, 1.44f, 4.42f);
             c.colliders++;
-            // 4 smooth tyres (axis along X) + 4 hubcaps proud on the outer face.
+            Renderer[] detail = new Renderer[13];
+            int dn = 0;
+            // 4 smooth tyres (axis along X, never in a LOD level) + 4 hubcaps proud on the outer face (LOD0).
             for (int wx = -1; wx <= 1; wx += 2)
             {
                 for (int wz = -1; wz <= 1; wz += 2)
                 {
                     PartRot(c, g, "Wheel", c.cyl24, c.tire, wx * 0.80f, 0.31f, wz * 1.38f, 0.62f, 0.22f, 0.62f, WheelEuler);
-                    PartRot(c, g, "Hubcap", c.cyl20, c.hub, wx * 0.905f, 0.31f, wz * 1.38f, 0.34f, 0.04f, 0.34f, WheelEuler);
+                    dn = CollectRenderer(detail, dn, PartRot(c, g, "Hubcap", c.cyl20, c.hub, wx * 0.905f, 0.31f, wz * 1.38f, 0.34f, 0.04f, 0.34f, WheelEuler));
                 }
             }
-            // Beveled body-colour bumpers, dark grille, small beveled warm headlights / muted red taillights, mirrors.
-            BoxR(c, g, "BumperF", 0f, 0.46f, 2.23f, 1.86f, 0.16f, 0.18f, body);
-            BoxR(c, g, "BumperR", 0f, 0.46f, -2.23f, 1.86f, 0.16f, 0.18f, body);
-            BoxR(c, g, "Grille", 0f, 0.665f, 2.235f, 0.66f, 0.13f, 0.06f, c.iron);
-            BoxR(c, g, "Headlight", -0.44f, 0.665f, 2.232f, 0.26f, 0.11f, 0.06f, c.lampWarm);
-            BoxR(c, g, "Headlight", 0.44f, 0.665f, 2.232f, 0.26f, 0.11f, 0.06f, c.lampWarm);
-            BoxR(c, g, "Taillight", -0.45f, 0.67f, -2.232f, 0.28f, 0.10f, 0.06f, c.lampRed);
-            BoxR(c, g, "Taillight", 0.45f, 0.67f, -2.232f, 0.28f, 0.10f, 0.06f, c.lampRed);
-            BoxR(c, g, "Mirror", -0.86f, 0.94f, 0.78f, 0.16f, 0.09f, 0.12f, body);
-            BoxR(c, g, "Mirror", 0.86f, 0.94f, 0.78f, 0.16f, 0.09f, 0.12f, body);
+            // Beveled body-colour bumpers, dark grille, small beveled warm headlights / muted red taillights, mirrors
+            // (all LOD0 detail parts: 4 hubcaps + 2 + 1 + 2 + 2 + 2 = 13).
+            dn = CollectRenderer(detail, dn, BoxR(c, g, "BumperF", 0f, 0.46f, 2.23f, 1.86f, 0.16f, 0.18f, body));
+            dn = CollectRenderer(detail, dn, BoxR(c, g, "BumperR", 0f, 0.46f, -2.23f, 1.86f, 0.16f, 0.18f, body));
+            dn = CollectRenderer(detail, dn, BoxR(c, g, "Grille", 0f, 0.665f, 2.235f, 0.66f, 0.13f, 0.06f, c.iron));
+            dn = CollectRenderer(detail, dn, BoxR(c, g, "Headlight", -0.44f, 0.665f, 2.232f, 0.26f, 0.11f, 0.06f, c.lampWarm));
+            dn = CollectRenderer(detail, dn, BoxR(c, g, "Headlight", 0.44f, 0.665f, 2.232f, 0.26f, 0.11f, 0.06f, c.lampWarm));
+            dn = CollectRenderer(detail, dn, BoxR(c, g, "Taillight", -0.45f, 0.67f, -2.232f, 0.28f, 0.10f, 0.06f, c.lampRed));
+            dn = CollectRenderer(detail, dn, BoxR(c, g, "Taillight", 0.45f, 0.67f, -2.232f, 0.28f, 0.10f, 0.06f, c.lampRed));
+            dn = CollectRenderer(detail, dn, BoxR(c, g, "Mirror", -0.86f, 0.94f, 0.78f, 0.16f, 0.09f, 0.12f, body));
+            dn = CollectRenderer(detail, dn, BoxR(c, g, "Mirror", 0.86f, 0.94f, 0.78f, 0.16f, 0.09f, 0.12f, body));
+            Renderer[] lvl0 = TrimRenderers(detail, dn);
+            if (lvl0 != null) ApplyLods(AddLodGroup(c, g), new LOD[] { new LOD(CarDetailTransition, lvl0) });
         }
 
         // ------------------------------------------------------------------ simple parking lines (beside real parked cars)
@@ -1589,6 +1720,83 @@ namespace Underlord.Gameplay
                     if (laid > 0) sides++;
                 }
             }
+        }
+
+        // ------------------------------------------------------------------ LOD helpers (Unity LODGroup)
+
+        /// <summary>Adds a LODGroup to the group root (all renderers of a level are children of the LODGroup's own
+        /// GameObject) and counts it. Null-safe: returns null when the group is missing.</summary>
+        private static LODGroup AddLodGroup(Ctx c, Transform group)
+        {
+            if (group == null) return null;
+            LODGroup lg = group.gameObject.AddComponent<LODGroup>();
+            if (lg == null) return null;
+            c.lodGroups++;
+            return lg;
+        }
+
+        /// <summary>Applies the level table (ordered from the highest transition to the lowest) and recalculates
+        /// the group bounds. No LODGroup or empty table -> no-op.</summary>
+        private static void ApplyLods(LODGroup lg, LOD[] levels)
+        {
+            if (lg == null || levels == null || levels.Length == 0) return;
+            lg.SetLODs(levels);
+            lg.RecalculateBounds();
+        }
+
+        /// <summary>Two-level table: LOD0 = hi[0..hn) at t0, LOD1 = lo[0..ln) at t1, then culled. Falls back to a
+        /// single LOD0 level when LOD1 is empty and to null when LOD0 is empty.</summary>
+        private static LOD[] BuildTwoLevelLods(Renderer[] hi, int hn, Renderer[] lo, int ln, float t0, float t1)
+        {
+            Renderer[] lvl0 = TrimRenderers(hi, hn);
+            if (lvl0 == null) return null;
+            Renderer[] lvl1 = TrimRenderers(lo, ln);
+            if (lvl1 == null) return new LOD[] { new LOD(t0, lvl0) };
+            return new LOD[] { new LOD(t0, lvl0), new LOD(t1, lvl1) };
+        }
+
+        /// <summary>Collects a part's Renderer into a fixed array (returns the new count; no-op for null parts).</summary>
+        private static int CollectRenderer(Renderer[] arr, int count, GameObject go)
+        {
+            if (go == null || arr == null || count >= arr.Length) return count;
+            Renderer r = go.GetComponent<Renderer>();
+            if (r == null) return count;
+            arr[count] = r;
+            return count + 1;
+        }
+
+        /// <summary>Exact-length copy of the first count renderers, or null when none were collected.</summary>
+        private static Renderer[] TrimRenderers(Renderer[] arr, int count)
+        {
+            if (arr == null || count <= 0) return null;
+            if (count == arr.Length) return arr;
+            Renderer[] trimmed = new Renderer[count];
+            Array.Copy(arr, trimmed, count);
+            return trimmed;
+        }
+
+        /// <summary>Single-level LODGroup for a small prop (bench, hydrant, bin, mailbox, street-name pole, STOP
+        /// sign, bus shelter): every direct child renderer (mesh parts + legacy TextMesh labels) goes into LOD0 with
+        /// PropLodTransition, so nothing stays always visible and the whole prop culls beyond that screen height.</summary>
+        private static void ApplyPropLod(Ctx c, Transform group)
+        {
+            if (group == null) return;
+            int n = group.childCount;
+            if (n <= 0) return;
+            Renderer[] all = new Renderer[n];
+            int k = 0;
+            for (int i = 0; i < n; i++)
+            {
+                Transform ch = group.GetChild(i);
+                if (ch == null) continue;
+                Renderer r = ch.GetComponent<Renderer>();
+                if (r != null) all[k++] = r;
+            }
+            Renderer[] lvl0 = TrimRenderers(all, k);
+            if (lvl0 == null) return;
+            LODGroup lg = AddLodGroup(c, group);
+            if (lg == null) return;
+            ApplyLods(lg, new LOD[] { new LOD(PropLodTransition, lvl0) });
         }
 
         // ------------------------------------------------------------------ mesh objects (TownMeshKit)

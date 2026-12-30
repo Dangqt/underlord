@@ -696,18 +696,40 @@ namespace Underlord.EditorTools
             System.Reflection.MethodInfo build = typeof(Underlord.Gameplay.GrandTownBuilder).GetMethod("Build",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             if (build != null) build.Invoke(builder, null);
+            {
+                // LOD read-out: how many LODGroups the town built + how many renderers sit in each level.
+                LODGroup[] groups = UnityEngine.Object.FindObjectsByType<LODGroup>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                int oneLevel = 0, twoLevel = 0, bad = 0, lod0Renderers = 0, lod1Renderers = 0, zeroDrawn = 0;
+                for (int gi = 0; gi < groups.Length; gi++)
+                {
+                    LODGroup lg = groups[gi];
+                    if (lg == null) continue;
+                    LOD[] lods = lg.GetLODs();
+                    if (lods == null || lods.Length == 0) { bad++; continue; }
+                    int live = 0;
+                    for (int li = 0; li < lods.Length; li++) live += lods[li].renderers != null ? lods[li].renderers.Length : 0;
+                    int all = lg.GetComponentsInChildren<Renderer>(true).Length;
+                    if (live == 0) bad++;
+                    if (all - live == 0) zeroDrawn++;
+                    if (lods.Length == 1) oneLevel++; else if (lods.Length == 2) twoLevel++;
+                    if (lods.Length >= 1 && lods[0].renderers != null) lod0Renderers += lods[0].renderers.Length;
+                    if (lods.Length >= 2 && lods[1].renderers != null) lod1Renderers += lods[1].renderers.Length;
+                }
+                Debug.Log("[RenderProbe] lod groups=" + groups.Length + " oneLevel=" + oneLevel + " twoLevel=" + twoLevel +
+                    " bad=" + bad + " lod0Renderers=" + lod0Renderers + " lod1Renderers=" + lod1Renderers + " allInLod0=" + zeroDrawn);
+            }
             Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.52f);
             string[] names = { "top_core", "top_wide", "aerial_sw", "aerial_se", "main_st_east", "main_st_spur", "motel_court", "kiosk_strip" };
             Vector3[] pos = {
                 new Vector3(35f, 90f, 30f), new Vector3(35f, 220f, 35f),
                 new Vector3(-50f, 55f, -70f), new Vector3(150f, 60f, -75f),
                 new Vector3(2f, 1.75f, 31.5f), new Vector3(-46f, 1.75f, 32f),
-                new Vector3(30f, 1.9f, 42f), new Vector3(46f, 1.7f, 29.5f) };
+                new Vector3(30f, 1.9f, 41f), new Vector3(46f, 1.7f, 29.5f) };
             Vector3[] look = {
                 new Vector3(35f, 0f, 30f), new Vector3(35f, 0f, 35f),
                 new Vector3(40f, 0f, 30f), new Vector3(50f, 0f, 30f),
                 new Vector3(90f, 2.4f, 30f), new Vector3(24f, 2.3f, 26.5f),
-                new Vector3(4f, 2.6f, 49.5f), new Vector3(86f, 2.2f, 17f) };
+                new Vector3(4f, 2.6f, 48.5f), new Vector3(86f, 2.2f, 17f) };
             float[] fov = { 40f, 40f, 55f, 55f, 62f, 66f, 64f, 64f };
             bool[] ortho = { true, true, false, false, false, false, false, false };
             float[] orthoSize = { 46f, 125f, 0f, 0f, 0f, 0f, 0f, 0f };

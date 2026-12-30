@@ -3,15 +3,17 @@ using System.Collections.Generic;
 
 namespace Underlord.Core
 {
-    // Pure, deterministic layout contract for the base town, v4 compact regular street grid
-    // (v3 layout spec + compact v4 pass in docs/team): the old 120x60 authored block
-    // (x0..120, z0..60) is DISSOLVED; its gameplay buildings sit in the reserved reworkSites along
-    // Main St and North Street (see BaseTownRework). Level-1 core grid: north-south Founders
-    // Avenue (x=-28), Center Street (x=44), East Avenue (x=116) every 72 m, crossed by South
-    // Street (z=-20), Main St (z=30) and North Street (z=80) every 50 m; Commerce Row closes the
-    // core at z=110. v4 compact: centre lines unchanged, asphalt widths 8 m (9 m for the eight
-    // wide avenues/boulevards), lot clearance 1.6 m (front wall 0.1 m behind the 1.5 m sidewalk),
-    // corner clearance 1.6 m, up to MaxRows 5 rows, pockets capped at PocketReserveCap 6.
+    // Pure, deterministic layout contract for the base town, v5 compact regular street grid
+    // (v3 layout spec + the compact v4/v5 passes in docs/team/compact-v5-lod-nav.md §A):
+    // the old 120x60 authored block (x0..120, z0..60) is DISSOLVED; its gameplay buildings sit in
+    // the reserved reworkSites along Main St and North Street (see BaseTownRework). Level-1 core
+    // grid: north-south Founders Avenue (x=-28), Center Street (x=44), East Avenue (x=116) every
+    // 72 m, crossed by South Street (z=-20), Main St (z=30) and North Street (z=80) every 50 m;
+    // Commerce Row closes the core at z=110. v5 compact: centre lines unchanged, asphalt widths
+    // 7 m (Main St family), 6 m (South/North St + the 3 core avenues), 7.5 m (eight wide
+    // avenues/boulevards), 6.5 m (the other 14 streets); sidewalks stay 1.5 m, lot clearance
+    // 1.6 m (front wall 0.1 m behind the 1.5 m sidewalk), corner clearance 1.6 m, up to MaxRows
+    // 5 rows, pockets capped at PocketReserveCap 6.
     // Conventions: world X/Z metres, yaw in degrees where 0 = facing +Z, 90 = +X, 180 = -Z, 270 = -X.
     // Filler buildings come from a regular block-filling lot generator: a frontage row on the
     // street sides of every block (north-south rows anchor the block corners, east-west rows fill
@@ -299,11 +301,11 @@ namespace Underlord.Core
             // 0 Old Town (authored block + a margin ring), 1 Downtown, 2 Motel Row, 3 Cannery Row, 4 Foundry, 5 Hillside, 6 Skyline
             AddDistrict(L, "old_town", "Old Town Main St", "oldtown", 1, new TownRect(0f, -60f, 120f, 110f), 60f, 30f, 90f, 12f, true);
             AddDistrict(L, "downtown", "Downtown Commercial", "downtown", 1, new TownRect(-100f, -60f, 0f, 110f), -3f, 30f, 270f, 12f, true);
-            AddDistrict(L, "motel_row", "Motel Row", "motel", 2, new TownRect(120f, -60f, 250f, 110f), 140f, 30f, 90f, 8f, true);
-            AddDistrict(L, "cannery", "Cannery Row Waterfront", "waterfront", 3, new TownRect(-260f, -200f, 250f, -60f), -100f, -62f, 180f, 9f, false);
-            AddDistrict(L, "foundry", "Industrial Foundry", "industrial", 4, new TownRect(250f, -200f, 380f, 110f), 252f, 30f, 90f, 8f, true);
-            AddDistrict(L, "hillside", "Hillside Suburbs", "suburb", 5, new TownRect(-260f, -60f, -100f, 260f), -102f, 30f, 270f, 8f, true);
-            AddDistrict(L, "skyline", "Financial Skyline", "financial", 6, new TownRect(-100f, 110f, 380f, 260f), 170f, 120f, 0f, 8f, false);
+            AddDistrict(L, "motel_row", "Motel Row", "motel", 2, new TownRect(120f, -60f, 250f, 110f), 140f, 30f, 90f, 7f, true);
+            AddDistrict(L, "cannery", "Cannery Row Waterfront", "waterfront", 3, new TownRect(-260f, -200f, 250f, -60f), -100f, -62f, 180f, 7.5f, false);
+            AddDistrict(L, "foundry", "Industrial Foundry", "industrial", 4, new TownRect(250f, -200f, 380f, 110f), 252f, 30f, 90f, 6.5f, true);
+            AddDistrict(L, "hillside", "Hillside Suburbs", "suburb", 5, new TownRect(-260f, -60f, -100f, 260f), -102f, 30f, 270f, 6.5f, true);
+            AddDistrict(L, "skyline", "Financial Skyline", "financial", 6, new TownRect(-100f, 110f, 380f, 260f), 170f, 120f, 0f, 6.5f, false);
         }
 
         private static void AddStreet(GrandTownLayout L, string name, StreetKind kind, int lvl, bool ew, float c, float a, float b, float w)
@@ -329,38 +331,40 @@ namespace Underlord.Core
         private static void BuildStreets(GrandTownLayout L)
         {
             // East-west (v3: the 9 old core streets are gone; South Street / North Street join the
-            // level-1 grid at z = -20 / 80, 50 m either side of Main St).
-            AddStreet(L, "Main St West", StreetKind.Avenue, 1, true, 30f, -100f, 0f, 8f);
-            AddStreet(L, "Main St", StreetKind.Avenue, 1, true, 30f, 0f, 120f, 8f);
-            AddStreet(L, "Main St East", StreetKind.Avenue, 2, true, 30f, 120f, 250f, 8f);
-            AddStreet(L, "South Street", StreetKind.Street, 1, true, -20f, -100f, 250f, 8f);
-            AddStreet(L, "North Street", StreetKind.Street, 1, true, 80f, -100f, 250f, 8f);
-            AddStreet(L, "Hillside Road", StreetKind.Street, 5, true, 30f, -260f, -100f, 8f);
-            AddStreet(L, "Foundry Road", StreetKind.Highway, 4, true, 30f, 250f, 380f, 8f);
-            AddStreet(L, "Bayfront Boulevard", StreetKind.Boulevard, 3, true, -60f, -260f, 250f, 9f);
-            AddStreet(L, "Waterfront Drive", StreetKind.Waterfront, 3, true, -150f, -260f, 380f, 8f);
-            AddStreet(L, "Foundry Spine", StreetKind.Street, 4, true, -100f, 250f, 380f, 8f);
-            AddStreet(L, "Commerce Row", StreetKind.Avenue, 1, true, 110f, -100f, 120f, 9f);
-            AddStreet(L, "Motel Strip", StreetKind.Street, 2, true, 110f, 120f, 250f, 9f);
-            AddStreet(L, "Foundry Crossing", StreetKind.Street, 4, true, 110f, 250f, 380f, 9f);
-            AddStreet(L, "Hillside Crescent", StreetKind.Street, 5, true, 110f, -260f, -100f, 9f);
-            AddStreet(L, "Skyline Avenue", StreetKind.Avenue, 6, true, 190f, -100f, 380f, 8f);
+            // level-1 grid at z = -20 / 80, 50 m either side of Main St). v5 widths (§A table):
+            // Main St family 7 m, South/North Street 6 m, eight wide avenues/boulevards 7.5 m,
+            // the other 14 streets 6.5 m; centres, spans, kinds and levels unchanged.
+            AddStreet(L, "Main St West", StreetKind.Avenue, 1, true, 30f, -100f, 0f, 7f);
+            AddStreet(L, "Main St", StreetKind.Avenue, 1, true, 30f, 0f, 120f, 7f);
+            AddStreet(L, "Main St East", StreetKind.Avenue, 2, true, 30f, 120f, 250f, 7f);
+            AddStreet(L, "South Street", StreetKind.Street, 1, true, -20f, -100f, 250f, 6f);
+            AddStreet(L, "North Street", StreetKind.Street, 1, true, 80f, -100f, 250f, 6f);
+            AddStreet(L, "Hillside Road", StreetKind.Street, 5, true, 30f, -260f, -100f, 6.5f);
+            AddStreet(L, "Foundry Road", StreetKind.Highway, 4, true, 30f, 250f, 380f, 6.5f);
+            AddStreet(L, "Bayfront Boulevard", StreetKind.Boulevard, 3, true, -60f, -260f, 250f, 7.5f);
+            AddStreet(L, "Waterfront Drive", StreetKind.Waterfront, 3, true, -150f, -260f, 380f, 6.5f);
+            AddStreet(L, "Foundry Spine", StreetKind.Street, 4, true, -100f, 250f, 380f, 6.5f);
+            AddStreet(L, "Commerce Row", StreetKind.Avenue, 1, true, 110f, -100f, 120f, 7.5f);
+            AddStreet(L, "Motel Strip", StreetKind.Street, 2, true, 110f, 120f, 250f, 7.5f);
+            AddStreet(L, "Foundry Crossing", StreetKind.Street, 4, true, 110f, 250f, 380f, 7.5f);
+            AddStreet(L, "Hillside Crescent", StreetKind.Street, 5, true, 110f, -260f, -100f, 7.5f);
+            AddStreet(L, "Skyline Avenue", StreetKind.Avenue, 6, true, 190f, -100f, 380f, 6.5f);
             // North-south
-            AddStreet(L, "Pier Road", StreetKind.Street, 3, false, -200f, -200f, -60f, 8f);
-            AddStreet(L, "Hillside Way", StreetKind.Street, 5, false, -200f, -60f, 260f, 8f);
-            AddStreet(L, "Dock Avenue", StreetKind.Avenue, 3, false, -100f, -200f, -60f, 9f);
-            AddStreet(L, "Downtown Avenue", StreetKind.Avenue, 1, false, -100f, -60f, 110f, 9f);
-            AddStreet(L, "Hillside Spine", StreetKind.Street, 5, false, -100f, 110f, 260f, 9f);
-            AddStreet(L, "Founders Avenue", StreetKind.Street, 1, false, -28f, -60f, 110f, 8f);
-            AddStreet(L, "Center Street", StreetKind.Street, 1, false, 44f, -60f, 110f, 8f);
-            AddStreet(L, "East Avenue", StreetKind.Street, 1, false, 116f, -60f, 110f, 8f);
-            AddStreet(L, "Cannery Road", StreetKind.Street, 3, false, 170f, -200f, -60f, 8f);
-            AddStreet(L, "Motel Row Avenue", StreetKind.Avenue, 2, false, 170f, -60f, 110f, 8f);
-            AddStreet(L, "Tower Avenue", StreetKind.Avenue, 6, false, 170f, 110f, 260f, 8f);
-            AddStreet(L, "Foundry Avenue", StreetKind.Avenue, 4, false, 250f, -200f, 110f, 8f);
-            AddStreet(L, "Skyline East Avenue", StreetKind.Avenue, 6, false, 250f, 110f, 260f, 8f);
-            AddStreet(L, "Smelter Street", StreetKind.Street, 4, false, 330f, -200f, 110f, 8f);
-            AddStreet(L, "Exchange Street", StreetKind.Street, 6, false, 330f, 110f, 260f, 8f);
+            AddStreet(L, "Pier Road", StreetKind.Street, 3, false, -200f, -200f, -60f, 6.5f);
+            AddStreet(L, "Hillside Way", StreetKind.Street, 5, false, -200f, -60f, 260f, 6.5f);
+            AddStreet(L, "Dock Avenue", StreetKind.Avenue, 3, false, -100f, -200f, -60f, 7.5f);
+            AddStreet(L, "Downtown Avenue", StreetKind.Avenue, 1, false, -100f, -60f, 110f, 7.5f);
+            AddStreet(L, "Hillside Spine", StreetKind.Street, 5, false, -100f, 110f, 260f, 7.5f);
+            AddStreet(L, "Founders Avenue", StreetKind.Street, 1, false, -28f, -60f, 110f, 6f);
+            AddStreet(L, "Center Street", StreetKind.Street, 1, false, 44f, -60f, 110f, 6f);
+            AddStreet(L, "East Avenue", StreetKind.Street, 1, false, 116f, -60f, 110f, 6f);
+            AddStreet(L, "Cannery Road", StreetKind.Street, 3, false, 170f, -200f, -60f, 6.5f);
+            AddStreet(L, "Motel Row Avenue", StreetKind.Avenue, 2, false, 170f, -60f, 110f, 6.5f);
+            AddStreet(L, "Tower Avenue", StreetKind.Avenue, 6, false, 170f, 110f, 260f, 6.5f);
+            AddStreet(L, "Foundry Avenue", StreetKind.Avenue, 4, false, 250f, -200f, 110f, 6.5f);
+            AddStreet(L, "Skyline East Avenue", StreetKind.Avenue, 6, false, 250f, 110f, 260f, 6.5f);
+            AddStreet(L, "Smelter Street", StreetKind.Street, 4, false, 330f, -200f, 110f, 6.5f);
+            AddStreet(L, "Exchange Street", StreetKind.Street, 6, false, 330f, 110f, 260f, 6.5f);
         }
 
         private static void AddPlace(GrandTownLayout L, string id, string name, PlaceKind kind, TownRect r)
@@ -436,20 +440,20 @@ namespace Underlord.Core
             L.reworkSites.Add(site);
         }
 
-        // Reserved footprints for the relocated authored base-town landmarks, v3 grid
-        // (v3 layout spec in docs/team; translation-only, see BaseTownRework):
-        //   row_a   : x -20..38,  z 3.5..25.5 (Spur + alley still + Hardware + diner gap, south side of Main St)
-        //   carwash : x 53..84,   z 8..25.5   (Car Wash, south side of Main St)
-        //   kiosks  : x 83..109,  z 16..25    (vape / chop / kitchen / press / warehouse strip, south side of Main St)
-        //   motel   : x -21..31,  z 34.5..57  (motel court + grow room, north side of Main St)
-        //   shroom  : x 27..34.5, z 84.5..92  (Shroom Cellar, north side of North Street)
+        // Reserved footprints for the relocated authored base-town landmarks, v5 grid
+        // (compact-v5-lod-nav spec §A; translation-only, see BaseTownRework):
+        //   row_a   : x -20..38,  z 4.0..26.0 (Spur + alley still + Hardware + diner gap, south side of Main St)
+        //   carwash : x 53..84,   z 9.5..26.0 (Car Wash, south side of Main St)
+        //   kiosks  : x 83..109,  z 16.5..25.5 (vape / chop / kitchen / press / warehouse strip, south side of Main St)
+        //   motel   : x -21..31,  z 34.0..56.5 (motel court + grow room, north side of Main St)
+        //   shroom  : x 27..34.5, z 83.5..91.0 (Shroom Cellar, north side of North Street)
         private static void BuildReworkSites(GrandTownLayout L)
         {
-            AddReworkSite(L, "row_a", -20f, 3.5f, 38f, 25.5f);
-            AddReworkSite(L, "carwash", 53f, 8f, 84f, 25.5f);
-            AddReworkSite(L, "kiosks", 83f, 16f, 109f, 25f);
-            AddReworkSite(L, "motel", -21f, 34.5f, 31f, 57f);
-            AddReworkSite(L, "shroom", 27f, 84.5f, 34.5f, 92f);
+            AddReworkSite(L, "row_a", -20f, 4f, 38f, 26f);
+            AddReworkSite(L, "carwash", 53f, 9.5f, 84f, 26f);
+            AddReworkSite(L, "kiosks", 83f, 16.5f, 109f, 25.5f);
+            AddReworkSite(L, "motel", -21f, 34f, 31f, 56.5f);
+            AddReworkSite(L, "shroom", 27f, 83.5f, 34.5f, 91f);
         }
 
         private static bool OverlapsAnyReworkSite(GrandTownLayout L, TownRect r, float margin)
@@ -1773,8 +1777,12 @@ namespace Underlord.Core
         }
 
         private const float FrontageRoom = 11.1f;   // 1.6 clearance + 9 m shallowest frontage lot + slack
+        // v5: a court side whose free room is in (BadSideMin, BadSideMax) is a dead slot: too narrow
+        // for a frontage row plus a back-fill row (LadderMin 9 + LadderStep 2.6 = 11.6 m). Keeping
+        // pocket courts out of such positions stops a court from splitting a block's row band and
+        // stranding 3-8 m strips along the rest of the street side (core empty 6.15 % -> 5.47 %).
         private const float BadSideMin = 0.6f;
-        private const float BadSideMax = 8.6f;
+        private const float BadSideMax = 11.6f;
 
         private static bool FrontageRoomOk(GrandTownLayout L, TownRect r)
         {

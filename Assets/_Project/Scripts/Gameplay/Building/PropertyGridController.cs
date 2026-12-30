@@ -155,33 +155,33 @@ namespace Underlord.Gameplay
             }
 
             // Default: City_Ashford walkable interiors (matching AshfordGreyboxBuilder + GrowRoomBuilder).
-            // ASHFORD COMPACT LAYOUT v4 (2026-12-30, docs/team/ashford-compact-v4.md §4): the authored clusters are
+            // ASHFORD COMPACT LAYOUT v5 (2026-12-30, docs/team/ashford-compact-v5-lod-nav.md §A): the authored clusters are
             // relocated translation-only onto Main St (see BaseTownRework), so every interior zone origin is
-            // translated by its v4 cluster delta (Motel Room + Grow Room: motel -23, -2.5; Rusty Spur + Hardware
-            // Store: row_a -25, +2.5). Grid sizes / floor heights are unchanged.
+            // translated by its v5 cluster delta (Motel Room + Grow Room: motel -23, -3.0; Rusty Spur + Hardware
+            // Store: row_a -25, +3.0). Grid sizes / floor heights are unchanged.
             _zones.Add(new BuildZone
             {
                 siteId = FurnitureCatalog.MotelRoomSiteId,
                 displayName = "Motel Room",
-                originX = 16.4f, originZ = 48.1f, floorY = 0.10f, gridW = 4, gridD = 5   // motel: old 16.4, 50.6 → dz -2.5
+                originX = 16.4f, originZ = 47.6f, floorY = 0.10f, gridW = 4, gridD = 5   // motel: old 16.4, 50.6 → dz -3.0
             });
             _zones.Add(new BuildZone
             {
                 siteId = "ashford_spur",
                 displayName = "The Rusty Spur",
-                originX = -17.0f, originZ = 14.5f, floorY = 0.10f, gridW = 20, gridD = 9   // row_a: old -17.0, 12.0 → dz +2.5
+                originX = -17.0f, originZ = 15.0f, floorY = 0.10f, gridW = 20, gridD = 9   // row_a: old -17.0, 12.0 → dz +3.0
             });
             _zones.Add(new BuildZone
             {
                 siteId = "ashford_grow",
                 displayName = "Grow Room",
-                originX = 21.8f, originZ = 50.7f, floorY = 0.02f, gridW = 3, gridD = 4   // motel: old 21.8, 53.2 → dz -2.5
+                originX = 21.8f, originZ = 50.2f, floorY = 0.02f, gridW = 3, gridD = 4   // motel: old 21.8, 53.2 → dz -3.0
             });
             _zones.Add(new BuildZone
             {
                 siteId = "ashford_hardware",
                 displayName = "Hardware Store",
-                originX = 11.0f, originZ = 8.5f, floorY = 0.10f, gridW = 20, gridD = 14   // row_a: old 11.0, 6.0 → dz +2.5
+                originX = 11.0f, originZ = 9.0f, floorY = 0.10f, gridW = 20, gridD = 14   // row_a: old 11.0, 6.0 → dz +3.0
             });
         }
 

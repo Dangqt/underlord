@@ -20,7 +20,7 @@ namespace Underlord.UI
     ///   post volumes, never touches Time.timeScale and never forces the time of day: the live
     ///   DayNightLightingRig keeps whatever look the scene is in.
     ///   - Dolly: ping-pong x 104 -> 92 over 36 s (smoothstep), z drift +/-0.4 m (sin, 2 cycles per
-    ///     loop), y 1.7, always looking at (76, 2.2, 28.6) across Main St toward the kiosk strip.
+    ///     loop), y 1.7 (Main St v5 asphalt z 26.5..33.5), always looking at (76, 2.2, 28.2) across Main St toward the kiosk strip.
     ///   - Mouse parallax: yaw +/-1.5 deg, pitch +/-0.8 deg from Input.mousePosition, damped at
     ///     ~3/s; disabled when AccessibilityState.CameraBob is false (reduced motion) and under
     ///     New-only input handling (legacy Input.mousePosition is read under ENABLE_LEGACY_INPUT_MANAGER).
@@ -72,10 +72,10 @@ namespace Underlord.UI
         public const float CameraY = 1.7f;
         public const float DollyNearX = 104f;
         public const float DollyFarX = 92f;
-        public const float DollyZ = 33f;
+        public const float DollyZ = 32.4f;
         public const float DollyZDrift = 0.4f;
         public const float DollyPeriod = 36f;
-        public static readonly Vector3 LookTarget = new Vector3(76f, 2.2f, 28.6f);
+        public static readonly Vector3 LookTarget = new Vector3(76f, 2.2f, 28.2f);
 
         public const float ParallaxYawDeg = 1.5f;
         public const float ParallaxPitchDeg = 0.8f;
@@ -158,7 +158,7 @@ namespace Underlord.UI
             return phase < 0.5f ? phase * 2f : (1f - phase) * 2f;
         }
 
-        /// <summary>Dolly camera position at <paramref name="seconds"/>: x 104 -> 92 (smoothstep ping-pong, 36 s), z 33 +/- 0.4, y 1.7.</summary>
+        /// <summary>Dolly camera position at <paramref name="seconds"/>: x 104 -> 92 (smoothstep ping-pong, 36 s), z 32.4 +/- 0.4, y 1.7.</summary>
         public static Vector3 CameraPositionAt(float seconds)
         {
             float t = seconds <= 0f ? 0f : seconds;

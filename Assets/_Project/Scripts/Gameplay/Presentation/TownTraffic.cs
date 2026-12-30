@@ -7,40 +7,43 @@ using UnityEngine.SceneManagement;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Ashford compact-layout traffic v4 (visual only, runtime-built, no assets on disk).
+    /// Ashford compact-layout traffic v5 (visual only, runtime-built, no assets on disk).
     ///   * Self-bootstraps on Ashford scenes (active scene name contains "Ashford", case-insensitive):
     ///     root GameObject "TownTraffic", component on the same GameObject.
-    ///   * FOUR closed right-hand-traffic loops on the v4 regular street grid, lane offset 2.4 m to the
-    ///     RIGHT of the driving direction (street widths read from GrandTownPlan.Build("ashford", 1234):
-    ///     compact v4 roads are 8 m (Main St family, South/North/Founders/Center/East) or 9 m (Downtown Ave),
-    ///     so LaneOffset 2.4 is never clamped — min(2.4, half - LaneKerbClearance 1.2) = 2.4 on both;
+    ///   * FOUR closed right-hand-traffic loops on the v5 regular street grid (docs/team/ashford-compact-v5-lod-nav.md
+    ///     §A), lane offset = half - 1.5 m per street to the RIGHT of the driving direction (street widths read
+    ///     from GrandTownPlan.Build("ashford", 1234): compact v5 roads are 6.0 m (South/North/Founders/Center/
+    ///     East -> offset 1.5), 7.0 m (Main St family -> offset 2.0) and 7.5 m (Downtown Ave -> offset 2.25);
     ///     lane corner i = centre[i] + right(incoming leg) * off + right(outgoing leg) * off,
     ///     right(forward) = (forward.z, -forward.x)):
     ///       Loop A (block C3 x R3, 0): Main St east (44,30)->(116,30) | East Avenue south (116,30)->(116,80)
     ///                                  | North Street west (116,80)->(44,80) | Center Street north (44,80)->(44,30)
-    ///                                  lane corners (41.6,27.6) (118.4,27.6) (118.4,82.4) (41.6,82.4) = 263.2 m
+    ///                                  lane corners (42.5,28.0) (117.5,28.0) (117.5,81.5) (42.5,81.5) = 257.0 m
     ///       Loop B (block C2 x R3, 1): Main St east (-28,30)->(44,30) | Center Street south (44,30)->(44,80)
     ///                                  | North Street west (44,80)->(-28,80) | Founders Avenue north (-28,80)->(-28,30)
-    ///                                  lane corners (-30.4,27.6) (46.4,27.6) (46.4,82.4) (-30.4,82.4) = 263.2 m
+    ///                                  lane corners (-29.5,28.0) (45.5,28.0) (45.5,81.5) (-29.5,81.5) = 257.0 m
     ///       Loop C (block C2 x R2, 2): South Street east (-28,-20)->(44,-20) | Center Street south (44,-20)->(44,30)
     ///                                  | Main St west (44,30)->(-28,30) | Founders Avenue north (-28,30)->(-28,-20)
-    ///                                  lane corners (-30.4,-22.4) (46.4,-22.4) (46.4,32.4) (-30.4,32.4) = 263.2 m
+    ///                                  lane corners (-29.5,-21.5) (45.5,-21.5) (45.5,32.0) (-29.5,32.0) = 257.0 m
     ///       Loop D (block C1 x R2, 3): South Street west (-28,-20)->(-100,-20) | Downtown Avenue south (-100,-20)->(-100,30)
     ///                                  | Main St West east (-100,30)->(-28,30) | Founders Avenue north (-28,30)->(-28,-20)
-    ///                                  lane corners (-30.4,-17.6) (-97.6,-17.6) (-97.6,27.6) (-30.4,27.6) = 224.8 m
-    ///     Compact v4 lane fit (checked offline): every leg is inside the asphalt — on an 8 m road the lane
-    ///     centre is 1.6 m from the kerb and the car outer edge (lane 2.4 + half body width 0.91 = 3.31 m from
-    ///     the centreline) leaves 0.69 m to the kerb at half-width 4.0 m; on Downtown Ave (9 m, half 4.5) 1.19 m.
-    ///     Clear of the 5 v4 reworkSites: the closest lanes are the Main St lanes (z 27.6 / 32.4) beside row_a
-    ///     (-20..38 x 3.5..25.5), carwash (53..84 x 8..25.5), kiosks (83..109 x 16..25) and motel (-21..31 x
-    ///     34.5..57), 2.1 m from lane centre to rect edge (car edge 1.19 m clear), and Loop B's North Street
-    ///     lane (z 82.4) beside shroom (27..34.5 x 84.5..92), also 2.1 m; Center/East lanes are >= 3.6 m clear
-    ///     of row_a/kiosks and Loop D's Founders Avenue lane (x -30.4) is 10.4 m from row_a. Clear of every locked-district gate barrier:
-    ///     motel_row gate (140,30) is 21.7 m from the nearest lane corner (118.4,27.6); cannery gate
-    ///     (-100,-62) is 44.4 m south of Loop D's lowest lane z = -17.6; foundry gate (252,30) is 133.6 m
-    ///     east; skyline gate (170,120) is 63.8 m north-east of Loop A's corner (118.4,82.4); hillside
-    ///     gate (-102,30) sits on Hillside Road at x = -102, 5.0 m from Loop D's corner (-97.6,27.6).
-    ///     Main St East (unlockLevel 2) carries no car, and no loop reaches x > 118.4.
+    ///                                  lane corners (-29.5,-18.5) (-97.75,-18.5) (-97.75,28.0) (-29.5,28.0) = 229.5 m
+    ///                                  (Downtown Ave 7.5 m -> offset 2.25 -> east lane x = -97.75)
+    ///     Compact v5 lane fit (checked offline): every leg is inside the asphalt — the lane centre sits
+    ///     (half - 1.5) m from the centreline and the car outer edge (offset + half body width 0.91) = half -
+    ///     0.59 m from the centreline, i.e. 0.59 m clear of the kerb on every street width (6.0 -> edge 2.41 of
+    ///     half 3.0; 6.5 -> 2.66 of 3.25; 7.0 -> 2.91 of 3.5; 7.5 -> 3.16 of 3.75).
+    ///     Clear of the 5 v5 reworkSites: the closest lanes are the Main St lanes (z 28.0 / 32.0) beside row_a
+    ///     (-20..38 x 4..26), carwash (53..84 x 9.5..26), kiosks (83..109 x 16.5..25.5) and motel (-21..31 x
+    ///     34..56.5): lane centre to rect edge 2.0 m (car edge 1.09 m clear), and Loop B's North Street lane
+    ///     (z 81.5) beside shroom (27..34.5 x 83.5..91), also 2.0 m; Center/East lanes are >= 3.59 m clear of
+    ///     row_a/kiosks (Center x 42.5 vs row_a maxX 38, East x 114.5 vs kiosks maxX 109) and Loop D's Founders
+    ///     Avenue lane (x -29.5) is 9.5 m from row_a. Clear of every locked-district gate barrier: motel_row
+    ///     gate (140,30) is 22.6 m from the nearest lane corner (117.5,28.0); cannery gate (-100,-62) is 43.5 m
+    ///     south of Loop D's lowest lane z = -18.5; foundry gate (252,30) is 134.5 m east; skyline gate (170,120)
+    ///     is 65.1 m north-east of Loop A's corner (117.5,81.5); hillside gate (-102,30) sits on Hillside Road
+    ///     at x = -102, 4.7 m from Loop D's corner (-97.75,28.0). Main St East (unlockLevel 2) carries no car,
+    ///     and no loop reaches x > 117.75.
     ///   * 3 compact 4-door sedans per loop (12 total), spaced evenly by arc length along the loop
     ///     perimeter, constant deterministic speed per car, starting phase offset per loop.
     ///   * Car model (round 3 "clean look, high poly"): shared high-poly TownMeshKit meshes instead of
@@ -78,10 +81,9 @@ namespace Underlord.Gameplay
         public const int LoopC = 2;
         public const int LoopD = 3;
 
-        /// <summary>Lane centre offset from the street centreline, metres to the RIGHT of travel.</summary>
-        public const float LaneOffset = 2.4f;
-        /// <summary>Minimum gap kept between the lane centre and the kerb, metres.</summary>
-        public const float LaneKerbClearance = 1.2f;
+        /// <summary>Gap kept between the lane centre and the street kerb (compact v5): lane offset = half - 1.5,
+        /// so 6.0 -> 1.5, 6.5 -> 1.75, 7.0 -> 2.0, 7.5 -> 2.25 m to the RIGHT of travel.</summary>
+        public const float LaneKerbClearance = 1.5f;
 
         public const float RoadTopY = 0.03f;
         public const float YawDegPerSec = 6f * 57.29578f; // 6 rad/s angular lerp at corners
@@ -308,21 +310,25 @@ namespace Underlord.Gameplay
 
             _loops = new Loop[LoopCount];
             // Loop A (block C3 x R3): Main St E -> East Avenue S -> North Street W -> Center Street N.
+            // v5 lane corners (42.5,28.0) (117.5,28.0) (117.5,81.5) (42.5,81.5).
             _loops[LoopA] = BuildLoop(
                 new[] { new Vector2(44f, 30f), new Vector2(116f, 30f), new Vector2(116f, 80f), new Vector2(44f, 80f) },
                 new[] { "Main St", "East Avenue", "North Street", "Center Street" },
                 plan);
             // Loop B (block C2 x R3): Main St E -> Center Street S -> North Street W -> Founders Avenue N.
+            // v5 lane corners (-29.5,28.0) (45.5,28.0) (45.5,81.5) (-29.5,81.5).
             _loops[LoopB] = BuildLoop(
                 new[] { new Vector2(-28f, 30f), new Vector2(44f, 30f), new Vector2(44f, 80f), new Vector2(-28f, 80f) },
                 new[] { "Main St", "Center Street", "North Street", "Founders Avenue" },
                 plan);
             // Loop C (block C2 x R2): South Street E -> Center Street S -> Main St W -> Founders Avenue N.
+            // v5 lane corners (-29.5,-21.5) (45.5,-21.5) (45.5,32.0) (-29.5,32.0).
             _loops[LoopC] = BuildLoop(
                 new[] { new Vector2(-28f, -20f), new Vector2(44f, -20f), new Vector2(44f, 30f), new Vector2(-28f, 30f) },
                 new[] { "South Street", "Center Street", "Main St", "Founders Avenue" },
                 plan);
             // Loop D (block C1 x R2): South Street W -> Downtown Avenue S -> Main St West E -> Founders Avenue N.
+            // v5 lane corners (-29.5,-18.5) (-97.75,-18.5) (-97.75,28.0) (-29.5,28.0) (Downtown Ave 7.5 m -> offset 2.25).
             _loops[LoopD] = BuildLoop(
                 new[] { new Vector2(-28f, -20f), new Vector2(-100f, -20f), new Vector2(-100f, 30f), new Vector2(-28f, 30f) },
                 new[] { "South Street", "Downtown Avenue", "Main St West", "Founders Avenue" },
@@ -441,7 +447,8 @@ namespace Underlord.Gameplay
             {
                 StreetSpec s = plan != null && streets[i] != null ? plan.StreetByName(streets[i]) : null;
                 float half = s != null ? s.width * 0.5f : 6f;
-                off[i] = Mathf.Clamp(Mathf.Min(LaneOffset, half - LaneKerbClearance), 1.6f, 3.0f);
+                // Compact v5: lane offset = street half-width - 1.5 m (6.0 -> 1.5, 6.5 -> 1.75, 7.0 -> 2.0, 7.5 -> 2.25).
+                off[i] = Mathf.Max(0.75f, half - LaneKerbClearance);
                 Vector2 d = centre[(i + 1) % n] - centre[i];
                 float mag = d.magnitude;
                 d = mag > 0.0001f ? d / mag : new Vector2(1f, 0f);

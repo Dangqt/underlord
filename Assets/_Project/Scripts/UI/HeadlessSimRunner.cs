@@ -56,15 +56,15 @@ namespace Underlord.UI
         // docs/playtest/agent-run.md (AgentPlaythroughPlayModeTests): stand + look that makes the real
         // PlayerInteractor 3 m raycast hit the station collider on the Interactable layer.
 
-        // ASHFORD COMPACT LAYOUT v4 (2026-12-30, docs/team/ashford-compact-v4.md §4): measured anchors translated
-        // by the v4 cluster deltas (translation-only relocation, see BaseTownRework; row_a -25, +2.5; motel -23, -2.5):
-        //   row_a (-25, +2.5): HardwareCounter (21, 14.6), Still_Interactable (7.2, 14.5), SaleCounter (old Spur) (-4, 18.8)
-        //   motel (-23, -2.5): Bed (motel room) (19.4, 52.1)
+        // ASHFORD COMPACT LAYOUT v5 (2026-12-30, docs/team/ashford-compact-v5-lod-nav.md §A): measured anchors translated
+        // by the v5 cluster deltas (translation-only relocation, see BaseTownRework; row_a -25, +3.0; motel -23, -3.0):
+        //   row_a (-25, +3.0): HardwareCounter (21, 15.1), Still_Interactable (7.2, 15.0), SaleCounter (old Spur) (-4, 19.3)
+        //   motel (-23, -3.0): Bed (motel room) (19.4, 51.6)
         // Yaw / pitch hints are unchanged (pure translation).
-        private static readonly Vector3 CounterAnchor = new Vector3(21f, 0.10f, 14.6f);      // row_a (-25,+2.5) · yaw 180.0 pitch +14 → HardwareCounter 1.86 m
-        private static readonly Vector3 StillAnchor = new Vector3(7.2f, 0.10f, 14.5f);      // row_a (-25,+2.5) · yaw 92.9  pitch 0   → Still_Interactable 0.55 m
-        private static readonly Vector3 TillAnchor = new Vector3(-4f, 0.13f, 18.8f);        // row_a (-25,+2.5) · yaw 180.0 pitch +16 → SaleCounter 1.56 m
-        private static readonly Vector3 BedAnchor = new Vector3(19.4f, 0.13f, 52.1f);       // motel (-23,-2.5) · yaw 265.6 pitch +18 → Bed 2.94 m
+        private static readonly Vector3 CounterAnchor = new Vector3(21f, 0.10f, 15.1f);      // row_a (-25,+3.0) · yaw 180.0 pitch +14 → HardwareCounter 1.86 m
+        private static readonly Vector3 StillAnchor = new Vector3(7.2f, 0.10f, 15.0f);      // row_a (-25,+3.0) · yaw 92.9  pitch 0   → Still_Interactable 0.55 m
+        private static readonly Vector3 TillAnchor = new Vector3(-4f, 0.13f, 19.3f);        // row_a (-25,+3.0) · yaw 180.0 pitch +16 → SaleCounter 1.56 m
+        private static readonly Vector3 BedAnchor = new Vector3(19.4f, 0.13f, 51.6f);       // motel (-23,-3.0) · yaw 265.6 pitch +18 → Bed 2.94 m
 
         private const float CounterYaw = 180.0f, CounterPitch = 14.0f;
         private const float StillYaw = 92.9f, StillPitch = 0.0f;
