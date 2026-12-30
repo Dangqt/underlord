@@ -89,7 +89,8 @@ namespace Underlord.UI
         private readonly List<string> _selectedIngredients = new List<string>();
         private readonly List<string> _consumedIngredients = new List<string>();
 
-        // Make phase state
+        // Make phase state (delegated to 8 genuinely distinct hands-on item minigames)
+        private readonly ItemThemedMinigames _themedMake = new ItemThemedMinigames();
         private MakeMode _makeMode = MakeMode.HoldFill;
         private float _fill01;
         private bool _fillHeld;
@@ -318,81 +319,18 @@ namespace Underlord.UI
             _statusError = "";
             _makeScore01 = 0.8f;
             _makeRating = "";
-
-            if (_makeMode == MakeMode.HoldFill)
-            {
-                _fill01 = 0f;
-                _fillHeld = false;
-                _mouseHoldActive = false;
-                _fillStarted = false;
-                _fillZoneMin = 0.60f;
-                _fillZoneMax = 0.84f;
-            }
-            else
-            {
-                _sortRound = 0;
-                _sortHits = 0;
-                _sortActiveSlot = UnityEngine.Random.Range(0, 4);
-                _sortTimerMax = 1.65f;
-                _sortTimer = _sortTimerMax;
-            }
-
+            _themedMake.Begin(_selectedProductId);
             _stage = Stage.Make;
         }
 
         private void UpdateMakePhase(float udt)
         {
-            if (_makeMode == MakeMode.HoldFill)
+            _themedMake.Tick(udt);
+            if (_themedMake.IsCompleted)
             {
-                if (_mouseHoldActive && !Input.GetMouseButton(0))
-                {
-                    _mouseHoldActive = false;
-                }
-
-                bool keyDown = Input.GetKeyDown(KeyCode.Space);
-                bool held = Input.GetKey(KeyCode.Space) || _mouseHoldActive;
-
-                if (keyDown || _mouseHoldActive)
-                {
-                    _fillHeld = true;
-                    _fillStarted = true;
-                }
-
-                if (_fillHeld && held)
-                {
-                    _fill01 += 0.56f * udt;
-                    if (_fill01 >= 1.0f)
-                    {
-                        _fill01 = 1.0f;
-                        _fillHeld = false;
-                        _mouseHoldActive = false;
-                        FinishHoldFill();
-                    }
-                }
-                else if (!held && _fillStarted)
-                {
-                    _fillHeld = false;
-                    _mouseHoldActive = false;
-                    FinishHoldFill();
-                }
-            }
-            else
-            {
-                _sortTimer -= udt;
-                int picked = -1;
-                if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) picked = 0;
-                else if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) picked = 1;
-                else if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) picked = 2;
-                else if (Input.GetKeyDown(KeyCode.Alpha4) || Input.GetKeyDown(KeyCode.Keypad4)) picked = 3;
-
-                if (picked >= 0)
-                {
-                    ResolveSortPick(picked);
-                }
-                else if (_sortTimer <= 0f)
-                {
-                    ResolveSortPick(-1);
-                }
+                _makeScore01 = _themedMake.Score01;
+                _makeRating = _themedMake.Rating;
+                BeginMixPhase();
             }
         }
 
@@ -718,7 +656,15 @@ namespace Underlord.UI
             switch (_stage)
             {
                 case Stage.Prepare: DrawPrepareUI(body, gm); break;
-                case Stage.Make: DrawMakeUI(body, activeSteps); break;
+                case Stage.Make:
+                    _themedMake.Draw(body, _whiteTex, _titleStyle, _bodyStyle, _centerBoldStyle, _smallStyle);
+                    if (_themedMake.IsCompleted)
+                    {
+                        _makeScore01 = _themedMake.Score01;
+                        _makeRating = _themedMake.Rating;
+                        BeginMixPhase();
+                    }
+                    break;
                 case Stage.Mix: DrawMixUI(body, activeSteps); break;
                 case Stage.Result: DrawResultUI(body); break;
             }
