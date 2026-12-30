@@ -297,6 +297,22 @@ namespace Underlord.UI
             GUI.color = Color.white;
         }
 
+        private bool IsHovered(Rect r)
+        {
+            return Event.current != null && r.Contains(Event.current.mousePosition);
+        }
+
+        private void DrawHoverFrame(Rect r, bool hovered)
+        {
+            if (!hovered) return;
+            DrawRect(r, new Color(1f, 0.94f, 0.72f, 0.16f));
+            Color rim = new Color(1f, 0.90f, 0.48f, 0.98f);
+            DrawRect(new Rect(r.x, r.y, r.width, 2f), rim);
+            DrawRect(new Rect(r.x, r.yMax - 2f, r.width, 2f), rim);
+            DrawRect(new Rect(r.x, r.y, 2f, r.height), rim);
+            DrawRect(new Rect(r.xMax - 2f, r.y, 2f, r.height), rim);
+        }
+
         private void OnGUI()
         {
             if (!_isOpen) return;
@@ -319,7 +335,9 @@ namespace Underlord.UI
             GUI.Label(new Rect(px + 20f, py + 42f, 520f, 22f),
                 "Cash: $" + p.dirtyCash + " Dirty  ·  $" + p.cleanCash + " Clean   |   Product Line: " + _productId.ToUpperInvariant(), _smallStyle);
 
-            if (GUI.Button(new Rect(px + pw - 260f, py + 16f, 160f, 28f), "[C] Process Bench", _btnStyle))
+            Rect benchBtn = new Rect(px + pw - 260f, py + 16f, 160f, 28f);
+            bool hoverBench = IsHovered(benchBtn);
+            if (GUI.Button(benchBtn, "[C] Process Bench", _btnStyle))
             {
                 string prod = _productId;
                 Close();
@@ -327,11 +345,16 @@ namespace Underlord.UI
                     ScheduleCraftingWorkbench.Instance.OpenForProduct(prod);
                 return;
             }
-            if (GUI.Button(new Rect(px + pw - 92f, py + 16f, 74f, 28f), "[Esc]", _btnStyle))
+            DrawHoverFrame(benchBtn, hoverBench);
+
+            Rect closeBtn = new Rect(px + pw - 92f, py + 16f, 74f, 28f);
+            bool hoverClose = IsHovered(closeBtn);
+            if (GUI.Button(closeBtn, "[Esc]", _btnStyle))
             {
                 Close();
                 return;
             }
+            DrawHoverFrame(closeBtn, hoverClose);
 
             float leftW = (pw - 56f) * 0.52f;
             float rightX = px + 20f + leftW + 16f;
@@ -348,13 +371,17 @@ namespace Underlord.UI
                 FurnitureItemDef fdef = FurnitureCatalog.Find(_featuredFurnitureIds[i]);
                 if (fdef == null) continue;
                 Rect row = new Rect(px + 20f, y, leftW, 42f);
-                DrawRect(row, new Color(0.14f, 0.16f, 0.13f, 0.95f));
+                Rect buyBtn = new Rect(row.x + row.width - 82f, row.y + 7f, 74f, 28f);
+                bool hoverRow = IsHovered(row);
+                bool hoverBuy = IsHovered(buyBtn);
+                DrawRect(row, hoverRow ? new Color(0.20f, 0.23f, 0.18f, 0.98f) : new Color(0.14f, 0.16f, 0.13f, 0.95f));
                 GUI.Label(new Rect(row.x + 10f, row.y + 4f, row.width - 96f, 18f), fdef.DisplayName + " (Owned: " + gm.GetFurnitureCount(fdef.Id) + ")", _bodyStyle);
                 GUI.Label(new Rect(row.x + 10f, row.y + 22f, row.width - 96f, 16f), fdef.Category + " · Place indoors with [B]", _smallStyle);
-                if (GUI.Button(new Rect(row.x + row.width - 82f, row.y + 7f, 74f, 28f), "Buy $" + fdef.Cost, _btnStyle))
+                if (GUI.Button(buyBtn, "Buy $" + fdef.Cost, _btnStyle))
                 {
                     BuyFurniture(gm, fdef);
                 }
+                DrawHoverFrame(buyBtn, hoverBuy);
                 y += 46f;
             }
 
@@ -367,15 +394,19 @@ namespace Underlord.UI
                 if (ing == null || string.IsNullOrEmpty(ing.id)) continue;
                 int cost = Mathf.Max(6, ing.valueAdd > 0 ? ing.valueAdd * 2 : 10);
                 Rect row = new Rect(px + 20f, y, leftW, 38f);
-                DrawRect(row, new Color(0.14f, 0.12f, 0.11f, 0.95f));
+                Rect buyBtn = new Rect(row.x + row.width - 82f, row.y + 5f, 74f, 28f);
+                bool hoverRow = IsHovered(row);
+                bool hoverBuy = IsHovered(buyBtn);
+                DrawRect(row, hoverRow ? new Color(0.21f, 0.19f, 0.16f, 0.98f) : new Color(0.14f, 0.12f, 0.11f, 0.95f));
                 GUI.Label(new Rect(row.x + 10f, row.y + 3f, row.width - 96f, 18f),
                     (string.IsNullOrEmpty(ing.displayName) ? ing.id : ing.displayName) + " (x" + gm.GetIngredientCount(ing.id) + ")", _bodyStyle);
                 GUI.Label(new Rect(row.x + 10f, row.y + 20f, row.width - 96f, 16f),
                     "Mix-in: +$" + ing.valueAdd + " value · " + (ing.effectId ?? "base"), _smallStyle);
-                if (GUI.Button(new Rect(row.x + row.width - 82f, row.y + 5f, 74f, 28f), "Buy $" + cost, _btnStyle))
+                if (GUI.Button(buyBtn, "Buy $" + cost, _btnStyle))
                 {
                     BuyIngredient(gm, ing);
                 }
+                DrawHoverFrame(buyBtn, hoverBuy);
                 y += 42f;
                 shownIng++;
             }
@@ -392,16 +423,20 @@ namespace Underlord.UI
                 if (st == null || st.count <= 0 || !string.Equals(st.productId, _productId, StringComparison.Ordinal)) continue;
                 MixResult eval = MixCalculator.EvaluateAtTick(st.ToMixedBatch(), gm.Config, gm.Catalog, gm.State.tickIndex);
                 Rect row = new Rect(rightX, sy, rightW, 44f);
-                DrawRect(row, new Color(0.16f, 0.14f, 0.11f, 0.95f));
+                Rect sellBtn = new Rect(row.x + row.width - 82f, row.y + 8f, 74f, 28f);
+                bool hoverRow = IsHovered(row);
+                bool hoverSell = IsHovered(sellBtn);
+                DrawRect(row, hoverRow ? new Color(0.23f, 0.20f, 0.16f, 0.98f) : new Color(0.16f, 0.14f, 0.11f, 0.95f));
                 string title = _productId.ToUpperInvariant() + " x" + st.count + "  (Q" + st.qualityPercent + "%)";
                 string sub = "$" + eval.price + "/unit" + (!string.IsNullOrEmpty(eval.dominantEffectId) ? " · " + eval.dominantEffectId : "");
                 GUI.Label(new Rect(row.x + 10f, row.y + 4f, row.width - 94f, 18f), title, _bodyStyle);
                 GUI.Label(new Rect(row.x + 10f, row.y + 23f, row.width - 94f, 16f), sub, _smallStyle);
-                if (GUI.Button(new Rect(row.x + row.width - 82f, row.y + 8f, 74f, 28f), "Sell 1", _btnStyle))
+                if (GUI.Button(sellBtn, "Sell 1", _btnStyle))
                 {
                     SellOneFromStack(gm, st);
                     break;
                 }
+                DrawHoverFrame(sellBtn, hoverSell);
                 sy += 48f;
                 matchCount++;
             }
@@ -415,11 +450,13 @@ namespace Underlord.UI
             else
             {
                 Rect sellAllBtn = new Rect(rightX, py + ph - 82f, rightW, 38f);
-                DrawRect(sellAllBtn, new Color(0.24f, 0.68f, 0.38f, 0.95f));
+                bool hoverSellAll = IsHovered(sellAllBtn);
+                DrawRect(sellAllBtn, hoverSellAll ? new Color(0.32f, 0.80f, 0.46f, 0.98f) : new Color(0.24f, 0.68f, 0.38f, 0.95f));
                 if (GUI.Button(sellAllBtn, "SELL ALL " + _productId.ToUpperInvariant() + " AT COUNTER", _btnStyle))
                 {
                     SellAllMatching(gm);
                 }
+                DrawHoverFrame(sellAllBtn, hoverSellAll);
             }
 
             // Bottom feedback bar

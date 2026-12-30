@@ -425,6 +425,22 @@ namespace Underlord.UI
             GUI.color = Color.white;
         }
 
+        private bool IsHovered(Rect r)
+        {
+            return Event.current != null && r.Contains(Event.current.mousePosition);
+        }
+
+        private void DrawHoverFrame(Rect r, bool hovered, Color? tintOverride = null)
+        {
+            if (!hovered) return;
+            DrawRect(r, tintOverride ?? new Color(1f, 0.94f, 0.72f, 0.16f));
+            Color rim = new Color(1f, 0.90f, 0.48f, 0.98f);
+            DrawRect(new Rect(r.x, r.y, r.width, 2f), rim);
+            DrawRect(new Rect(r.x, r.yMax - 2f, r.width, 2f), rim);
+            DrawRect(new Rect(r.x, r.y, 2f, r.height), rim);
+            DrawRect(new Rect(r.xMax - 2f, r.y, 2f, r.height), rim);
+        }
+
         private void OnGUI()
         {
             if (!_isOpen) return;
@@ -449,11 +465,14 @@ namespace Underlord.UI
 
             // Header bar + 3-Step Pipeline Pills (1. PREPARE -> 2. CRAFT TASK -> 3. DONE)
             GUI.Label(new Rect(px + 20f, py + 12f, 480f, 30f), "CRAFTING & MIXING BENCH", _titleStyle);
-            if (GUI.Button(new Rect(px + pw - 96f, py + 12f, 78f, 28f), "[Esc] Close", _buttonStyle))
+            Rect closeHeaderBtn = new Rect(px + pw - 96f, py + 12f, 78f, 28f);
+            bool hoverCloseHeader = IsHovered(closeHeaderBtn);
+            if (GUI.Button(closeHeaderBtn, "[Esc] Close", _buttonStyle))
             {
                 Close(true);
                 return;
             }
+            DrawHoverFrame(closeHeaderBtn, hoverCloseHeader);
 
             float pillW = (pw - 60f) / 3f;
             DrawStepPill(new Rect(px + 20f, py + 48f, pillW, 28f), "1. PREPARE", _stage == Stage.Prepare, _stage > Stage.Prepare, trim);
@@ -512,8 +531,12 @@ namespace Underlord.UI
                 bool sel = string.Equals(p.id, _selectedProductId, StringComparison.Ordinal);
                 ProductRecipeSteps st = StepsFor(p.id);
                 Rect row = new Rect(area.x, rowY, leftW, 40f);
-                DrawRect(row, sel ? new Color(0.22f, 0.20f, 0.16f, 0.96f) : new Color(0.13f, 0.12f, 0.12f, 0.92f));
-                DrawRect(new Rect(row.x, row.y, sel ? 5f : 3f, row.height), sel ? st.accentColor : new Color(st.accentColor.r, st.accentColor.g, st.accentColor.b, 0.45f));
+                bool hoverRow = IsHovered(row);
+                DrawRect(row, sel
+                    ? new Color(0.24f, 0.22f, 0.17f, 0.98f)
+                    : (hoverRow ? new Color(0.20f, 0.19f, 0.17f, 0.96f) : new Color(0.13f, 0.12f, 0.12f, 0.92f)));
+                DrawRect(new Rect(row.x, row.y, sel ? 5f : 3f, row.height), sel ? st.accentColor : new Color(st.accentColor.r, st.accentColor.g, st.accentColor.b, hoverRow ? 0.90f : 0.45f));
+                DrawHoverFrame(row, hoverRow);
 
                 if (GUI.Button(row, "", GUIStyle.none))
                 {
@@ -544,9 +567,15 @@ namespace Underlord.UI
             }
             DrawRect(new Rect(rightX, area.y + 26f, rightW, 28f), new Color(0.14f, 0.13f, 0.12f, 0.95f));
             GUI.Label(new Rect(rightX + 10f, area.y + 32f, rightW - 86f, 20f), orderText, _smallStyle);
-            if (_selectedIngredients.Count > 0 && GUI.Button(new Rect(rightX + rightW - 72f, area.y + 28f, 68f, 24f), "Clear", _buttonStyle))
+            if (_selectedIngredients.Count > 0)
             {
-                _selectedIngredients.Clear();
+                Rect clearBtn = new Rect(rightX + rightW - 72f, area.y + 28f, 68f, 24f);
+                bool hoverClear = IsHovered(clearBtn);
+                if (GUI.Button(clearBtn, "Clear", _buttonStyle))
+                {
+                    _selectedIngredients.Clear();
+                }
+                DrawHoverFrame(clearBtn, hoverClear);
             }
 
             // Stocked ingredients grid
@@ -565,12 +594,17 @@ namespace Underlord.UI
                 int avail = owned - alreadyUsed;
 
                 Rect cell = new Rect(rightX + col * (cellW + 8f), iy, cellW, 42f);
-                DrawRect(cell, avail > 0 ? new Color(0.15f, 0.14f, 0.13f, 0.95f) : new Color(0.10f, 0.09f, 0.09f, 0.65f));
+                bool canPick = avail > 0 && _selectedIngredients.Count < maxIng;
+                bool hoverCell = canPick && IsHovered(cell);
+                DrawRect(cell, avail > 0
+                    ? (hoverCell ? new Color(0.24f, 0.22f, 0.18f, 0.98f) : new Color(0.15f, 0.14f, 0.13f, 0.95f))
+                    : new Color(0.10f, 0.09f, 0.09f, 0.65f));
+                DrawHoverFrame(cell, hoverCell);
                 string label = (string.IsNullOrEmpty(ing.displayName) ? ing.id : ing.displayName) + "  (x" + Mathf.Max(0, avail) + ")";
                 GUI.Label(new Rect(cell.x + 8f, cell.y + 4f, cell.width - 14f, 18f), label, _bodyStyle);
                 GUI.Label(new Rect(cell.x + 8f, cell.y + 22f, cell.width - 14f, 16f), "+$" + ing.valueAdd + " · " + (ing.effectId ?? "base"), _smallStyle);
 
-                if (avail > 0 && _selectedIngredients.Count < maxIng && GUI.Button(cell, "", GUIStyle.none))
+                if (canPick && GUI.Button(cell, "", GUIStyle.none))
                 {
                     _selectedIngredients.Add(ing.id);
                     _statusError = "";
@@ -600,7 +634,9 @@ namespace Underlord.UI
 
             // Big Start Craft Task button
             Rect startBtn = new Rect(rightX, area.y + area.height - 42f, rightW, 40f);
-            DrawRect(startBtn, new Color(0.24f, 0.68f, 0.38f, 0.95f));
+            bool hoverStart = IsHovered(startBtn);
+            DrawRect(startBtn, hoverStart ? new Color(0.32f, 0.80f, 0.46f, 0.98f) : new Color(0.24f, 0.68f, 0.38f, 0.95f));
+            DrawHoverFrame(startBtn, hoverStart);
             if (GUI.Button(startBtn, "START CRAFT TASK  →", _centerBoldStyle))
             {
                 BeginCraftTask();
@@ -616,7 +652,9 @@ namespace Underlord.UI
             GUI.Label(new Rect(area.x + 40f, area.y + 135f, area.width - 80f, 84f), _resultDetail, _resultDetailStyle);
 
             Rect againBtn = new Rect(area.x + area.width * 0.5f - 230f, area.y + 255f, 215f, 48f);
-            DrawRect(againBtn, new Color(0.24f, 0.68f, 0.38f, 0.95f));
+            bool hoverAgain = IsHovered(againBtn);
+            DrawRect(againBtn, hoverAgain ? new Color(0.32f, 0.80f, 0.46f, 0.98f) : new Color(0.24f, 0.68f, 0.38f, 0.95f));
+            DrawHoverFrame(againBtn, hoverAgain);
             if (GUI.Button(againBtn, "Craft Another", _centerBoldStyle))
             {
                 _selectedIngredients.Clear();
@@ -626,7 +664,9 @@ namespace Underlord.UI
             }
 
             Rect closeBtn = new Rect(area.x + area.width * 0.5f + 15f, area.y + 255f, 215f, 48f);
-            DrawRect(closeBtn, new Color(0.24f, 0.22f, 0.20f, 0.95f));
+            bool hoverDone = IsHovered(closeBtn);
+            DrawRect(closeBtn, hoverDone ? new Color(0.34f, 0.31f, 0.28f, 0.98f) : new Color(0.24f, 0.22f, 0.20f, 0.95f));
+            DrawHoverFrame(closeBtn, hoverDone);
             if (GUI.Button(closeBtn, "[Esc] Done", _centerBoldStyle))
             {
                 Close(false);

@@ -124,6 +124,11 @@ namespace Underlord.UI
         private float _press01;
         private bool _draggingPressHandle;
 
+        // Hover tooltip state (reset each Draw pass)
+        private string _hoverPillText;
+        private Color _hoverPillAccent = new Color(1f, 0.88f, 0.36f, 1f);
+        private GUIStyle _pillLabelStyle;
+
         public bool IsCompleted { get { return _completed; } }
         public float Score01 { get { return _score01; } }
         public string Rating { get { return _rating; } }
@@ -339,6 +344,9 @@ namespace Underlord.UI
 
         public void Draw(Rect area, Texture2D whiteTex, Texture2D circleTex, GUIStyle titleStyle, GUIStyle bodyStyle, GUIStyle centerBold, GUIStyle smallStyle)
         {
+            _hoverPillText = null;
+            _hoverPillAccent = new Color(1f, 0.88f, 0.36f, 1f);
+
             switch (_productId)
             {
                 case "packs": DrawPacks(area, whiteTex, circleTex, titleStyle, bodyStyle, centerBold, smallStyle); break;
@@ -353,6 +361,48 @@ namespace Underlord.UI
             }
 
             DrawParticles(whiteTex, circleTex);
+            DrawHoverTooltipPill(whiteTex, smallStyle);
+        }
+
+        private void SetHoverPill(string text, Color accent)
+        {
+            _hoverPillText = text;
+            _hoverPillAccent = accent;
+        }
+
+        private void DrawHoverTooltipPill(Texture2D tex, GUIStyle fallbackStyle)
+        {
+            if (string.IsNullOrEmpty(_hoverPillText) || Event.current == null) return;
+            if (_pillLabelStyle == null)
+            {
+                _pillLabelStyle = new GUIStyle(fallbackStyle != null ? fallbackStyle : GUI.skin.label)
+                {
+                    fontSize = 12,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter,
+                    wordWrap = false
+                };
+                _pillLabelStyle.normal.textColor = new Color(1f, 0.98f, 0.92f, 1f);
+            }
+
+            GUIContent content = new GUIContent(_hoverPillText);
+            Vector2 sz = _pillLabelStyle.CalcSize(content);
+            float w = Mathf.Max(84f, sz.x + 22f);
+            float h = 26f;
+
+            Vector2 mp = Event.current.mousePosition;
+            float px = mp.x + 16f;
+            float py = mp.y - 24f;
+            if (px + w > Screen.width - 8f) px = mp.x - w - 12f;
+            if (py < 8f) py = mp.y + 18f;
+            if (py + h > Screen.height - 8f) py = Screen.height - h - 8f;
+
+            Rect pill = new Rect(px, py, w, h);
+            // Crisp dark outer outline + dark fill + glowing accent rim
+            Box(tex, new Rect(pill.x - 2f, pill.y - 2f, pill.width + 4f, pill.height + 4f), new Color(0.02f, 0.02f, 0.03f, 0.94f));
+            Box(tex, pill, new Color(0.07f, 0.08f, 0.11f, 0.96f));
+            Outline(tex, pill, _hoverPillAccent, 2f);
+            GUI.Label(pill, content, _pillLabelStyle);
         }
 
         // ================================================================== 1. PACKS
@@ -450,10 +500,14 @@ namespace Underlord.UI
                 if (_cardStashed[i] || _draggingCard == i) continue;
                 Rect baseCard = PackCardRect(stage, i);
                 bool hovered = _subStep == 0 && _draggingCard < 0 && baseCard.Contains(mp);
-                Rect drawRect = hovered ? new Rect(baseCard.x, baseCard.y - 9f, baseCard.width, baseCard.height) : baseCard;
+                Rect drawRect = hovered ? new Rect(baseCard.x, baseCard.y - 6f, baseCard.width, baseCard.height) : baseCard;
+                if (hovered)
+                {
+                    SetHoverPill("DRAG INTO BAG →", new Color(1f, 0.88f, 0.36f, 1f));
+                }
                 DrawCollectibleCard(tex, circ, drawRect, i, hovered, centerBold);
 
-                if (_subStep == 0 && e != null && e.type == EventType.MouseDown && e.button == 0 && drawRect.Contains(mp))
+                if (_subStep == 0 && e != null && e.type == EventType.MouseDown && e.button == 0 && (drawRect.Contains(mp) || baseCard.Contains(mp)))
                 {
                     _draggingCard = i;
                     _dragOffset = mp - new Vector2(drawRect.x, drawRect.y);
@@ -495,6 +549,11 @@ namespace Underlord.UI
                 float ironX = Mathf.Lerp(topSeam.x - 16f, topSeam.xMax - 12f, _seal01);
                 float ironY = topSeam.y - 34f;
                 Rect ironHit = new Rect(ironX - 18f, ironY - 12f, 70f, 78f);
+                bool hoverIron = ironHit.Contains(mp);
+                if (hoverIron && !_draggingIron)
+                {
+                    SetHoverPill("DRAG RIGHT TO SEAL →", new Color(1f, 0.56f, 0.14f, 1f));
+                }
 
                 // Guide arrow across top seam
                 if (_seal01 < 0.85f)
@@ -505,12 +564,20 @@ namespace Underlord.UI
                     GUI.color = Color.white;
                 }
 
+                // Bright orange hover halo around heat-sealer iron
+                if (hoverIron || _draggingIron)
+                {
+                    Rect ironGlow = new Rect(ironX - 7f, ironY - 15f, 46f, 64f);
+                    Box(tex, ironGlow, new Color(1f, 0.52f, 0.10f, 0.24f));
+                    Outline(tex, ironGlow, new Color(1f, 0.68f, 0.18f, 1f), 2f);
+                }
+
                 // Heat-Sealer Iron graphic (insulated grip + steel body + glowing hot tip)
-                Box(tex, new Rect(ironX + 2f, ironY - 10f, 28f, 24f), new Color(0.20f, 0.22f, 0.26f, 1f));
-                Box(tex, new Rect(ironX - 2f, ironY + 12f, 36f, 18f), new Color(0.68f, 0.72f, 0.78f, 1f));
+                Box(tex, new Rect(ironX + 2f, ironY - 10f, 28f, 24f), hoverIron || _draggingIron ? new Color(0.34f, 0.28f, 0.24f, 1f) : new Color(0.20f, 0.22f, 0.26f, 1f));
+                Box(tex, new Rect(ironX - 2f, ironY + 12f, 36f, 18f), hoverIron || _draggingIron ? new Color(0.96f, 0.78f, 0.56f, 1f) : new Color(0.68f, 0.72f, 0.78f, 1f));
                 float glow = 0.80f + 0.20f * Mathf.Sin(_animTime * 18f);
-                Box(tex, new Rect(ironX, ironY + 30f, 32f, 14f), new Color(1f, 0.42f, 0.10f, glow));
-                Circle(circ, ironX + 16f, ironY + 42f, _draggingIron ? 12f : 7f, new Color(1f, 0.78f, 0.24f, 0.65f));
+                Box(tex, new Rect(ironX, ironY + 30f, 32f, 14f), new Color(1f, hoverIron ? 0.54f : 0.42f, 0.10f, glow));
+                Circle(circ, ironX + 16f, ironY + 42f, (_draggingIron || hoverIron) ? 14f : 7f, new Color(1f, 0.78f, 0.24f, hoverIron ? 0.85f : 0.65f));
 
                 if (e != null)
                 {
@@ -557,7 +624,16 @@ namespace Underlord.UI
         private void DrawCollectibleCard(Texture2D tex, Texture2D circ, Rect r, int idx, bool lifted, GUIStyle centerBold)
         {
             Color col = CardColors[idx];
-            Box(tex, new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), lifted ? Color.white : new Color(1f, 0.90f, 0.56f, 0.90f));
+            if (lifted)
+            {
+                // Bright glowing gold/white hover rim
+                Box(tex, new Rect(r.x - 5f, r.y - 5f, r.width + 10f, r.height + 10f), new Color(1f, 0.86f, 0.34f, 0.42f));
+                Box(tex, new Rect(r.x - 3f, r.y - 3f, r.width + 6f, r.height + 6f), Color.white);
+            }
+            else
+            {
+                Box(tex, new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), new Color(1f, 0.90f, 0.56f, 0.90f));
+            }
             VGrad(tex, r, col, new Color(col.r * 0.45f, col.g * 0.45f, col.b * 0.50f, 1f), 6);
 
             // Inner artwork window
@@ -691,21 +767,32 @@ namespace Underlord.UI
                 float pitchY = neck.y - 72f + _pitcherTilt01 * 18f;
                 Rect pitcherHit = new Rect(pitchX - 18f, pitchY - 14f, 170f, 134f);
                 bool hoverPitcher = pitcherHit.Contains(mp);
+                if (hoverPitcher && !_holdingPitcher)
+                {
+                    SetHoverPill("HOLD TO POUR", new Color(1f, 0.80f, 0.30f, 1f));
+                }
 
                 // Pitcher rotated visually via GUIUtility.RotateAroundPivot
                 Matrix4x4 prevMat = GUI.matrix;
                 Vector2 pivot = new Vector2(pitchX + 110f, pitchY + 46f);
                 GUIUtility.RotateAroundPivot(_pitcherTilt01 * 38f, pivot);
 
+                if (hoverPitcher || _holdingPitcher)
+                {
+                    Rect glowR = new Rect(pitchX + 3f, pitchY + 3f, 110f, 98f);
+                    Box(tex, glowR, new Color(1f, 0.82f, 0.32f, 0.25f));
+                    Outline(tex, glowR, new Color(1f, 0.88f, 0.42f, 1f), 2.5f);
+                }
+
                 // Handle
-                Outline(tex, new Rect(pitchX - 16f, pitchY + 20f, 26f, 56f), new Color(0.86f, 0.50f, 0.22f, 1f), 5f);
+                Outline(tex, new Rect(pitchX - 16f, pitchY + 20f, 26f, 56f), hoverPitcher ? new Color(1f, 0.72f, 0.34f, 1f) : new Color(0.86f, 0.50f, 0.22f, 1f), 5f);
                 // Copper pot body
                 HGrad(tex, new Rect(pitchX + 8f, pitchY + 8f, 100f, 88f), new Color(0.54f, 0.24f, 0.10f, 1f), new Color(0.94f, 0.58f, 0.28f, 1f), 10);
                 // Spout
                 Box(tex, new Rect(pitchX + 102f, pitchY + 14f, 34f, 18f), new Color(0.88f, 0.52f, 0.24f, 1f));
                 // Rivet band
                 Box(tex, new Rect(pitchX + 8f, pitchY + 48f, 100f, 8f), new Color(0.36f, 0.16f, 0.06f, 1f));
-                Outline(tex, new Rect(pitchX + 8f, pitchY + 8f, 100f, 88f), hoverPitcher || _holdingPitcher ? new Color(1f, 0.90f, 0.50f, 1f) : new Color(0.45f, 0.22f, 0.10f, 0.9f), 2f);
+                Outline(tex, new Rect(pitchX + 8f, pitchY + 8f, 100f, 88f), hoverPitcher || _holdingPitcher ? new Color(1f, 0.94f, 0.62f, 1f) : new Color(0.45f, 0.22f, 0.10f, 0.9f), hoverPitcher || _holdingPitcher ? 3f : 2f);
                 GUI.Label(new Rect(pitchX + 8f, pitchY + 20f, 100f, 28f), _holdingPitcher ? "POURING!" : "HOLD\nPITCHER", centerBold);
 
                 GUI.matrix = prevMat;
@@ -740,6 +827,11 @@ namespace Underlord.UI
                 float corkY = Mathf.Lerp(corkTopY, corkBotY, _cork01);
                 Rect corkRect = new Rect(cx - 26f, corkY, 52f, 38f);
                 Rect corkHit = new Rect(corkRect.x - 16f, corkRect.y - 12f, corkRect.width + 32f, corkRect.height + 24f);
+                bool hoverCork = corkHit.Contains(mp);
+                if (hoverCork && !_draggingCork)
+                {
+                    SetHoverPill("DRAG DOWN TO CORK", new Color(1f, 0.92f, 0.64f, 1f));
+                }
 
                 // Downward guide arrow
                 float pulse = 0.6f + 0.4f * Mathf.Sin(_animTime * 8f);
@@ -747,11 +839,18 @@ namespace Underlord.UI
                 GUI.Label(new Rect(cx - 110f, corkTopY - 26f, 220f, 24f), "▼ DRAG CORK DOWN ▼", centerBold);
                 GUI.color = Color.white;
 
+                if (hoverCork || _draggingCork)
+                {
+                    Rect corkGlow = new Rect(corkRect.x - 4f, corkRect.y - 4f, corkRect.width + 8f, corkRect.height + 8f);
+                    Box(tex, corkGlow, new Color(1f, 0.92f, 0.64f, 0.30f));
+                    Outline(tex, corkGlow, new Color(1f, 0.94f, 0.72f, 1f), 2f);
+                }
+
                 // Wooden cork with wood grain
                 HGrad(tex, corkRect, new Color(0.58f, 0.38f, 0.18f, 1f), new Color(0.84f, 0.62f, 0.34f, 1f), 6);
                 Box(tex, new Rect(corkRect.x + 8f, corkRect.y + 6f, 4f, corkRect.height - 12f), new Color(0.45f, 0.28f, 0.12f, 0.6f));
                 Box(tex, new Rect(corkRect.x + 28f, corkRect.y + 10f, 3f, corkRect.height - 16f), new Color(0.45f, 0.28f, 0.12f, 0.6f));
-                Outline(tex, corkRect, _draggingCork || corkHit.Contains(mp) ? Color.white : new Color(0.42f, 0.24f, 0.10f, 1f), 2f);
+                Outline(tex, corkRect, _draggingCork || hoverCork ? new Color(1f, 0.95f, 0.76f, 1f) : new Color(0.42f, 0.24f, 0.10f, 1f), 2f);
                 GUI.Label(corkRect, "CORK", centerBold);
 
                 if (e != null)
@@ -855,8 +954,13 @@ namespace Underlord.UI
                 }
 
                 bool hovered = lr.Contains(mp);
-                Color leafFill = hovered ? new Color(0.84f, 0.94f, 0.30f, 1f) : new Color(0.66f, 0.76f, 0.22f, 1f);
-                Box(tex, new Rect(lr.x - 2f, lr.y - 2f, lr.width + 4f, lr.height + 4f), hovered ? Color.white : new Color(0.95f, 0.88f, 0.36f, 0.85f));
+                if (hovered)
+                {
+                    SetHoverPill("✂ SNIP LEAF", new Color(0.82f, 1f, 0.30f, 1f));
+                    Box(tex, new Rect(lr.x - 5f, lr.y - 5f, lr.width + 10f, lr.height + 10f), new Color(0.86f, 1f, 0.32f, 0.34f));
+                }
+                Color leafFill = hovered ? new Color(0.90f, 0.98f, 0.34f, 1f) : new Color(0.66f, 0.76f, 0.22f, 1f);
+                Box(tex, new Rect(lr.x - 2f, lr.y - 2f, lr.width + 4f, lr.height + 4f), hovered ? new Color(1f, 0.98f, 0.68f, 1f) : new Color(0.95f, 0.88f, 0.36f, 0.85f));
                 Box(tex, lr, leafFill);
                 // Leaf central vein
                 Box(tex, new Rect(lr.x + 8f, lr.y + 16f, lr.width - 16f, 3f), new Color(0.44f, 0.54f, 0.14f, 0.90f));
@@ -1026,7 +1130,18 @@ namespace Underlord.UI
 
                 Rect handleRect = new Rect(cx - 34f, handleY, 68f, 18f);
                 Rect handleHit = new Rect(handleRect.x - 18f, handleRect.y - 16f, handleRect.width + 36f, handleRect.height + 34f);
-                Box(tex, handleRect, _draggingPlunger || handleHit.Contains(mp) ? new Color(0.32f, 0.96f, 1f, 1f) : new Color(0.76f, 0.84f, 0.92f, 1f));
+                bool hoverPlunger = handleHit.Contains(mp);
+                if (hoverPlunger && !_draggingPlunger)
+                {
+                    SetHoverPill("↓ DRAG PLUNGER DOWN", new Color(0.20f, 0.96f, 1f, 1f));
+                }
+                if (hoverPlunger || _draggingPlunger)
+                {
+                    Rect pGlow = new Rect(handleRect.x - 5f, handleRect.y - 5f, handleRect.width + 10f, handleRect.height + 10f);
+                    Box(tex, pGlow, new Color(0.18f, 0.94f, 1f, 0.32f));
+                    Outline(tex, pGlow, new Color(0.32f, 0.98f, 1f, 1f), 2f);
+                }
+                Box(tex, handleRect, _draggingPlunger || hoverPlunger ? new Color(0.32f, 0.96f, 1f, 1f) : new Color(0.76f, 0.84f, 0.92f, 1f));
                 Outline(tex, handleRect, Color.white, 1.5f);
 
                 GUI.Label(new Rect(cx + 46f, handleY - 2f, 190f, 24f), "◄ DRAG PLUNGER DOWN", small);
@@ -1065,16 +1180,28 @@ namespace Underlord.UI
                 float capY = Mathf.Lerp(capTopY, capBotY, _cap01);
                 Rect capRect = new Rect(podX - 2f, capY, podW + 4f, 34f);
                 Rect capHit = new Rect(capRect.x - 16f, capRect.y - 14f, capRect.width + 32f, capRect.height + 28f);
+                bool hoverCap = capHit.Contains(mp);
+                if (hoverCap && !_draggingCap)
+                {
+                    SetHoverPill("↓ DRAG TO SNAP", new Color(0.24f, 0.96f, 1f, 1f));
+                }
 
                 float pulse = 0.6f + 0.4f * Mathf.Sin(_animTime * 9f);
                 GUI.color = new Color(0.32f, 0.96f, 1f, pulse);
                 GUI.Label(new Rect(cx - 120f, capTopY - 26f, 240f, 24f), "▼ DRAG CAP DOWN TO SNAP ▼", centerBold);
                 GUI.color = Color.white;
 
+                if (hoverCap || _draggingCap)
+                {
+                    Rect cGlow = new Rect(capRect.x - 5f, capRect.y - 5f, capRect.width + 10f, capRect.height + 10f);
+                    Box(tex, cGlow, new Color(0.20f, 0.94f, 1f, 0.28f));
+                    Outline(tex, cGlow, new Color(0.36f, 0.98f, 1f, 1f), 2f);
+                }
+
                 VGrad(tex, capRect, new Color(0.22f, 0.24f, 0.28f, 1f), new Color(0.08f, 0.09f, 0.12f, 1f), 6);
                 // Ergonomic mouthpiece lip
                 Box(tex, new Rect(cx - 34f, capRect.y - 12f, 68f, 14f), new Color(0.14f, 0.15f, 0.19f, 1f));
-                Outline(tex, capRect, _draggingCap || capHit.Contains(mp) ? new Color(0.32f, 0.96f, 1f, 1f) : new Color(0.45f, 0.50f, 0.58f, 0.9f), 2f);
+                Outline(tex, capRect, _draggingCap || hoverCap ? new Color(0.32f, 0.96f, 1f, 1f) : new Color(0.45f, 0.50f, 0.58f, 0.9f), 2f);
                 GUI.Label(capRect, "MOUTHPIECE CAP", centerBold);
 
                 if (e != null)
@@ -1183,6 +1310,17 @@ namespace Underlord.UI
                 Rect hit = new Rect(bx - 36f, by - 36f, 72f, 72f);
                 bool hovered = hit.Contains(mp);
                 bool active = _activeBolt == i;
+                if (hovered && !active)
+                {
+                    SetHoverPill("HOLD TO UNBOLT", new Color(1f, 0.64f, 0.16f, 1f));
+                }
+
+                // Hot amber hover glow around rusted bolt
+                if (hovered || active)
+                {
+                    Circle(circ, bx, by, 34f, new Color(1f, 0.58f, 0.12f, active ? 0.42f : 0.30f));
+                    Circle(circ, bx, by, 27f, new Color(1f, 0.80f, 0.28f, 0.36f));
+                }
 
                 // Spawn flying orange sparks while wrenching
                 if (active && _boltSparkTimer <= 0f)
@@ -1194,7 +1332,7 @@ namespace Underlord.UI
                 // Rotating rusted hex bolt graphic
                 float angle = prog * 540f;
                 float backingOut = prog * 6f;
-                Color rustCol = Color.Lerp(new Color(0.56f, 0.26f, 0.12f, 1f), new Color(1f, 0.72f, 0.24f, 1f), prog);
+                Color rustCol = Color.Lerp(hovered ? new Color(0.86f, 0.46f, 0.16f, 1f) : new Color(0.56f, 0.26f, 0.12f, 1f), new Color(1f, 0.72f, 0.24f, 1f), prog);
                 Matrix4x4 bm = GUI.matrix;
                 GUIUtility.RotateAroundPivot(angle, new Vector2(bx, by - backingOut));
                 Box(tex, new Rect(bx - 20f, by - backingOut - 20f, 40f, 40f), rustCol);
@@ -1297,11 +1435,17 @@ namespace Underlord.UI
                 float capR = Mathf.Lerp(8f, 28f, grow01);
                 Color capCol = i % 2 == 0 ? new Color(0.22f, 0.94f, 0.98f, 1f) : new Color(0.72f, 0.36f, 1f, 1f);
 
-                DrawGlowingMushroom(tex, circ, mx, tray.y + 6f, stemH, capR, capCol, _subStep == 1);
+                Rect capHit = new Rect(mx - capR - 8f, tray.y + 6f - stemH - capR - 8f, (capR + 8f) * 2f, (capR + 8f) * 2f);
+                bool hoverCap = _subStep == 1 && _draggingCapIdx < 0 && capHit.Contains(mp);
+                if (hoverCap)
+                {
+                    SetHoverPill("DRAG TO JAR", new Color(0.56f, 0.80f, 1f, 1f));
+                }
+
+                DrawGlowingMushroom(tex, circ, mx, tray.y + 6f, stemH, capR, capCol, _subStep == 1, hoverCap);
 
                 if (_subStep == 1)
                 {
-                    Rect capHit = new Rect(mx - capR - 8f, tray.y + 6f - stemH - capR - 8f, (capR + 8f) * 2f, (capR + 8f) * 2f);
                     if (e != null && e.type == EventType.MouseDown && e.button == 0 && capHit.Contains(mp))
                     {
                         _draggingCapIdx = i;
@@ -1338,15 +1482,27 @@ namespace Underlord.UI
                 float by = stage.y + 38f;
                 Rect bottleRect = new Rect(bx - 28f, by, 56f, 76f);
                 Rect bottleHit = new Rect(bottleRect.x - 22f, bottleRect.y - 16f, bottleRect.width + 44f, bottleRect.height + 32f);
+                bool hoverBottle = bottleHit.Contains(mp);
+                if (hoverBottle && !_draggingBottle)
+                {
+                    SetHoverPill("SWEEP TO MIST", new Color(0.24f, 0.94f, 1f, 1f));
+                }
 
                 // Guide text
                 GUI.Label(new Rect(tray.x, stage.y + 10f, tray.width, 22f), "◄  DRAG MIST SPRAY BOTTLE ACROSS TRAY  ►", centerBold);
+
+                if (hoverBottle || _draggingBottle)
+                {
+                    Rect bGlow = new Rect(bottleRect.x - 5f, bottleRect.y - 18f, bottleRect.width + 10f, bottleRect.height + 23f);
+                    Box(tex, bGlow, new Color(0.20f, 0.92f, 1f, 0.24f));
+                    Outline(tex, bGlow, new Color(0.36f, 0.98f, 1f, 1f), 2f);
+                }
 
                 // Bottle trigger nozzle + body
                 Box(tex, new Rect(bx - 12f, by - 14f, 24f, 16f), new Color(0.84f, 0.88f, 0.94f, 1f));
                 Box(tex, new Rect(bx - 26f, by - 12f, 16f, 8f), new Color(0.24f, 0.90f, 0.98f, 1f));
                 VGrad(tex, bottleRect, new Color(0.24f, 0.78f, 0.94f, 0.95f), new Color(0.14f, 0.44f, 0.72f, 0.95f), 6);
-                Outline(tex, bottleRect, _draggingBottle || bottleHit.Contains(mp) ? Color.white : new Color(0.45f, 0.92f, 1f, 0.9f), 2f);
+                Outline(tex, bottleRect, _draggingBottle || hoverBottle ? Color.white : new Color(0.45f, 0.92f, 1f, 0.9f), 2f);
                 GUI.Label(bottleRect, "MIST", centerBold);
 
                 if (e != null)
@@ -1386,12 +1542,17 @@ namespace Underlord.UI
             }
         }
 
-        private void DrawGlowingMushroom(Texture2D tex, Texture2D circ, float cx, float baseY, float stemH, float capR, Color capCol, bool ready)
+        private void DrawGlowingMushroom(Texture2D tex, Texture2D circ, float cx, float baseY, float stemH, float capR, Color capCol, bool ready, bool hovered)
         {
             Box(tex, new Rect(cx - 6f, baseY - stemH, 12f, stemH), new Color(0.88f, 0.90f, 0.96f, 0.95f));
+            if (hovered)
+            {
+                Circle(circ, cx, baseY - stemH, capR * 1.75f, new Color(0.54f, 0.74f, 1f, 0.40f));
+                Circle(circ, cx, baseY - stemH, capR * 1.25f, new Color(0.86f, 0.96f, 1f, 0.55f));
+            }
             float pulse = ready ? (0.28f + 0.14f * Mathf.Sin(_animTime * 7f)) : 0.16f;
             Circle(circ, cx, baseY - stemH, capR * 1.45f, new Color(capCol.r, capCol.g, capCol.b, pulse));
-            Circle(circ, cx, baseY - stemH, capR, capCol);
+            Circle(circ, cx, baseY - stemH, capR, hovered ? Color.Lerp(capCol, Color.white, 0.28f) : capCol);
             Circle(circ, cx - capR * 0.32f, baseY - stemH - capR * 0.22f, capR * 0.18f, new Color(0.95f, 1f, 1f, 0.90f));
             Circle(circ, cx + capR * 0.28f, baseY - stemH - capR * 0.12f, capR * 0.14f, new Color(0.95f, 1f, 1f, 0.85f));
         }
@@ -1493,8 +1654,21 @@ namespace Underlord.UI
             float knobX = sliderTrack.x + sliderTrack.width * _dial01;
             Rect knob = new Rect(knobX - 22f, sliderTrack.y - 11f, 44f, 42f);
             Rect sliderHit = new Rect(sliderTrack.x - 20f, sliderTrack.y - 18f, sliderTrack.width + 40f, 56f);
+            bool hoverDial = sliderHit.Contains(mp) || knob.Contains(mp);
+            Color dialGlowCol = Color.Lerp(new Color(0.24f, 0.86f, 1f, 1f), new Color(1f, 0.54f, 0.18f, 1f), _dial01);
+            if (hoverDial && !_draggingDial)
+            {
+                SetHoverPill("DRAG HEAT DIAL", dialGlowCol);
+            }
+            if (hoverDial || _draggingDial)
+            {
+                Outline(tex, new Rect(sliderTrack.x - 2f, sliderTrack.y - 2f, sliderTrack.width + 4f, sliderTrack.height + 4f), dialGlowCol, 2f);
+                Rect kGlow = new Rect(knob.x - 4f, knob.y - 4f, knob.width + 8f, knob.height + 8f);
+                Box(tex, kGlow, new Color(dialGlowCol.r, dialGlowCol.g, dialGlowCol.b, 0.34f));
+                Outline(tex, kGlow, dialGlowCol, 2f);
+            }
 
-            Box(tex, knob, _draggingDial || knob.Contains(mp) ? new Color(1f, 0.84f, 0.34f, 1f) : new Color(0.86f, 0.88f, 0.92f, 1f));
+            Box(tex, knob, _draggingDial || hoverDial ? new Color(1f, 0.84f, 0.34f, 1f) : new Color(0.86f, 0.88f, 0.92f, 1f));
             Outline(tex, knob, Color.white, 2f);
             GUI.Label(new Rect(stage.x, sliderTrack.y - 30f, stage.width, 22f),
                 "BUNSEN HEAT DIAL: " + Mathf.RoundToInt(_dial01 * 100f) + "%   (DRAG SLIDER LEFT / RIGHT)", centerBold);
@@ -1605,8 +1779,15 @@ namespace Underlord.UI
                 // Scoop graphic (either resting in bin or following cursor)
                 Vector2 scoopCenter = _draggingScoop ? _scoopPos : new Vector2(bin.x + bin.width * 0.5f, bin.y + 42f);
                 Rect scoopHit = new Rect(scoopCenter.x - 42f, scoopCenter.y - 32f, 84f, 64f);
-                Box(tex, new Rect(scoopCenter.x - 36f, scoopCenter.y - 6f, 44f, 12f), new Color(0.62f, 0.66f, 0.72f, 1f)); // Handle
-                Circle(circ, scoopCenter.x + 16f, scoopCenter.y, 20f, new Color(0.80f, 0.84f, 0.88f, 1f)); // Scoop bowl
+                bool hoverScoop = !_draggingScoop && (scoopHit.Contains(mp) || bin.Contains(mp));
+                if (hoverScoop)
+                {
+                    SetHoverPill("DRAG SCOOP TO MOLD", new Color(1f, 0.92f, 0.54f, 1f));
+                    Outline(tex, new Rect(bin.x - 2f, bin.y - 2f, bin.width + 4f, bin.height + 4f), new Color(1f, 0.92f, 0.54f, 1f), 2.5f);
+                    Circle(circ, scoopCenter.x + 12f, scoopCenter.y, 32f, new Color(1f, 0.94f, 0.62f, 0.34f));
+                }
+                Box(tex, new Rect(scoopCenter.x - 36f, scoopCenter.y - 6f, 44f, 12f), hoverScoop ? new Color(0.96f, 0.92f, 0.74f, 1f) : new Color(0.62f, 0.66f, 0.72f, 1f)); // Handle
+                Circle(circ, scoopCenter.x + 16f, scoopCenter.y, 20f, hoverScoop ? Color.white : new Color(0.80f, 0.84f, 0.88f, 1f)); // Scoop bowl
                 Circle(circ, scoopCenter.x + 16f, scoopCenter.y - 4f, 14f, Color.white); // Heaping white powder
                 if (!_draggingScoop)
                 {
@@ -1653,8 +1834,19 @@ namespace Underlord.UI
                 float handleY = trackTop + trackH * _press01;
                 Rect handle = new Rect(trackX - 44f, handleY - 18f, 88f, 36f);
                 Rect handleHit = new Rect(handle.x - 16f, handle.y - 16f, handle.width + 32f, handle.height + 32f);
+                bool hoverLever = handleHit.Contains(mp);
+                if (hoverLever && !_draggingPressHandle)
+                {
+                    SetHoverPill("↓ PULL PRESS LEVER", new Color(1f, 0.74f, 0.22f, 1f));
+                }
+                if (hoverLever || _draggingPressHandle)
+                {
+                    Rect hGlow = new Rect(handle.x - 5f, handle.y - 5f, handle.width + 10f, handle.height + 10f);
+                    Box(tex, hGlow, new Color(1f, 0.68f, 0.16f, 0.34f));
+                    Outline(tex, hGlow, new Color(1f, 0.82f, 0.26f, 1f), 2.5f);
+                }
 
-                Box(tex, handle, _draggingPressHandle || handleHit.Contains(mp) ? new Color(1f, 0.36f, 0.24f, 1f) : new Color(0.86f, 0.24f, 0.18f, 1f));
+                Box(tex, handle, _draggingPressHandle || hoverLever ? new Color(1f, 0.42f, 0.22f, 1f) : new Color(0.86f, 0.24f, 0.18f, 1f));
                 Outline(tex, handle, new Color(1f, 0.86f, 0.34f, 1f), 2f);
                 GUI.Label(handle, "PRESS ▼", centerBold);
 

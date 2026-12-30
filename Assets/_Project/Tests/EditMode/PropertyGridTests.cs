@@ -154,5 +154,60 @@ namespace Underlord.Tests.EditMode
             Assert.AreEqual(metro.buildings.Count, metro2.buildings.Count);
             Assert.AreEqual(metro.buildings[0].height, metro2.buildings[0].height, 0.0001f);
         }
+
+        [Test]
+        public void F1CityGenerator_GeneratesMultiStreetNetwork_AndAllFiveLevelGatedDistricts()
+        {
+            string[] cityIds = { "red_mesa", "millport", "cedar_crest", "new_york" };
+            int[] tiers = { 2, 3, 6, 8 };
+
+            for (int c = 0; c < cityIds.Length; c++)
+            {
+                GeneratedCityLayout layout = F1CityGenerator.Generate(cityIds[c], tiers[c]);
+                GeneratedCityLayout repeat = F1CityGenerator.Generate(cityIds[c], tiers[c]);
+
+                // Multi-street network: multiple East-West avenues AND multiple North-South cross streets
+                int ewCount = 0;
+                int nsCount = 0;
+                for (int r = 0; r < layout.roads.Count; r++)
+                {
+                    if (layout.roads[r].isEastWest) ewCount++;
+                    else nsCount++;
+                }
+                Assert.IsTrue(ewCount >= 3, cityIds[c] + " should have at least 3 East-West avenues");
+                Assert.IsTrue(nsCount >= 3, cityIds[c] + " should have at least 3 North-South cross streets");
+                Assert.AreEqual(layout.roads.Count, repeat.roads.Count);
+
+                // All 5 level-gated districts defined and populated with buildings
+                Assert.AreEqual(5, layout.districts.Count);
+                HashSet<int> levelsPresent = new HashSet<int>();
+                for (int i = 0; i < layout.buildings.Count; i++)
+                {
+                    CityBuildingSpec b = layout.buildings[i];
+                    Assert.IsTrue(b.districtUnlockLevel >= 1 && b.districtUnlockLevel <= 5, "districtUnlockLevel in 1..5");
+                    Assert.IsFalse(string.IsNullOrEmpty(b.districtName), "districtName must be set");
+                    levelsPresent.Add(b.districtUnlockLevel);
+
+                    // Central Town Square Plaza (|gx|<=1 && |gz|<=1) stays open
+                    float distFromPlazaCenter = System.Math.Max(System.Math.Abs(b.worldX), System.Math.Abs(b.worldZ));
+                    Assert.IsTrue(distFromPlazaCenter > layout.sizeSpec.lotSize * 1.1f, "plaza center must stay open");
+                }
+
+                for (int lv = 1; lv <= 5; lv++)
+                {
+                    Assert.IsTrue(levelsPresent.Contains(lv), cityIds[c] + " missing buildings for district unlock level " + lv);
+                    Assert.AreEqual(lv, layout.districts[lv - 1].unlockLevel);
+                    Assert.IsTrue(layout.districts[lv - 1].buildingCount > 0, cityIds[c] + " district " + lv + " buildingCount > 0");
+                }
+
+                // Determinism of building district tags
+                Assert.AreEqual(layout.buildings.Count, repeat.buildings.Count);
+                for (int i = 0; i < layout.buildings.Count; i++)
+                {
+                    Assert.AreEqual(layout.buildings[i].districtUnlockLevel, repeat.buildings[i].districtUnlockLevel);
+                    Assert.AreEqual(layout.buildings[i].districtName, repeat.buildings[i].districtName);
+                }
+            }
+        }
     }
 }

@@ -436,6 +436,22 @@ namespace Underlord.UI
             GUI.color = Color.white;
         }
 
+        private bool IsHovered(Rect r)
+        {
+            return Event.current != null && r.Contains(Event.current.mousePosition);
+        }
+
+        private void DrawHoverFrame(Rect r, bool hovered)
+        {
+            if (!hovered) return;
+            DrawRect(r, new Color(1f, 0.94f, 0.72f, 0.16f));
+            Color rim = new Color(1f, 0.90f, 0.48f, 0.98f);
+            DrawRect(new Rect(r.x, r.y, r.width, 2f), rim);
+            DrawRect(new Rect(r.x, r.yMax - 2f, r.width, 2f), rim);
+            DrawRect(new Rect(r.x, r.y, 2f, r.height), rim);
+            DrawRect(new Rect(r.xMax - 2f, r.y, 2f, r.height), rim);
+        }
+
         private void OnGUI()
         {
             if (!_isOpen) return;
@@ -490,11 +506,14 @@ namespace Underlord.UI
             _subtitleStyle.normal.textColor = ownerColor;
             GUI.Label(new Rect(px + 20f, py + 43f, pw - 120f, 22f), ownerBanner, _subtitleStyle);
 
-            if (GUI.Button(new Rect(px + pw - 90f, py + 18f, 70f, 30f), "[Esc]", _btnStyle))
+            Rect closeBtn = new Rect(px + pw - 90f, py + 18f, 70f, 30f);
+            bool hoverClose = IsHovered(closeBtn);
+            if (GUI.Button(closeBtn, "[Esc]", _btnStyle))
             {
                 Close();
                 return;
             }
+            DrawHoverFrame(closeBtn, hoverClose);
 
             // Cash Stat Strip (3 cards: Dirty Cash, Clean Cash, Lifetime Laundered)
             float stripY = py + 86f;
@@ -569,36 +588,44 @@ namespace Underlord.UI
             float actY = barSectionY + 72f;
             float actW = (pw - 52f) * 0.5f;
 
-            GUI.enabled = gross > 0 && !_miniCheckActive;
+            bool canStdWash = gross > 0 && !_miniCheckActive;
+            GUI.enabled = canStdWash;
             Rect stdBtn = new Rect(px + 20f, actY, actW, 42f);
-            DrawRect(stdBtn, gross > 0 && !_miniCheckActive
-                ? new Color(0.14f, 0.48f, 0.32f, 0.95f)
+            bool hoverStd = canStdWash && IsHovered(stdBtn);
+            DrawRect(stdBtn, canStdWash
+                ? (hoverStd ? new Color(0.20f, 0.60f, 0.40f, 0.98f) : new Color(0.14f, 0.48f, 0.32f, 0.95f))
                 : new Color(0.16f, 0.20f, 0.18f, 0.70f));
             if (GUI.Button(stdBtn, "Wash Now (Standard " + effectiveFee + "% Fee)", _btnStyle))
             {
                 ExecuteStandardWash();
             }
+            DrawHoverFrame(stdBtn, hoverStd);
             GUI.enabled = true;
 
             Rect cookBtn = new Rect(px + 32f + actW, actY, actW, 42f);
             if (_miniCheckActive)
             {
-                DrawRect(cookBtn, new Color(0.86f, 0.64f, 0.14f, 0.98f));
+                bool hoverLock = IsHovered(cookBtn);
+                DrawRect(cookBtn, hoverLock ? new Color(0.96f, 0.74f, 0.22f, 0.98f) : new Color(0.86f, 0.64f, 0.14f, 0.98f));
                 if (GUI.Button(cookBtn, "LOCK LEDGER NOW  [SPACE]", _btnStyle))
                 {
                     ResolveCookBooksAttempt();
                 }
+                DrawHoverFrame(cookBtn, hoverLock);
             }
             else
             {
-                GUI.enabled = gross > 0;
-                DrawRect(cookBtn, gross > 0
-                    ? new Color(0.68f, 0.52f, 0.14f, 0.96f)
+                bool canCook = gross > 0;
+                GUI.enabled = canCook;
+                bool hoverCook = canCook && IsHovered(cookBtn);
+                DrawRect(cookBtn, canCook
+                    ? (hoverCook ? new Color(0.80f, 0.62f, 0.20f, 0.98f) : new Color(0.68f, 0.52f, 0.14f, 0.96f))
                     : new Color(0.18f, 0.20f, 0.18f, 0.70f));
                 if (GUI.Button(cookBtn, "Cook Books Mini-Check  (Half Fee)", _btnStyle))
                 {
                     StartCookBooksMiniCheck();
                 }
+                DrawHoverFrame(cookBtn, hoverCook);
                 GUI.enabled = true;
             }
 
@@ -632,18 +659,21 @@ namespace Underlord.UI
         {
             int clamped = maxAvailable > 0 ? Mathf.Clamp(amount, 1, maxAvailable) : amount;
             bool selected = maxAvailable > 0 && _selectedAmount == clamped;
+            bool interactive = !_miniCheckActive && maxAvailable > 0;
+            bool hovered = interactive && IsHovered(r);
             Color bg = selected
                 ? new Color(0.18f, 0.56f, 0.36f, 0.98f)
-                : new Color(0.09f, 0.17f, 0.14f, 0.95f);
+                : (hovered ? new Color(0.14f, 0.28f, 0.22f, 0.98f) : new Color(0.09f, 0.17f, 0.14f, 0.95f));
             DrawRect(r, bg);
             if (selected)
             {
                 DrawRect(new Rect(r.x, r.y + r.height - 3f, r.width, 3f), new Color(0.96f, 0.82f, 0.34f, 1f));
             }
-            if (GUI.Button(r, label, _btnStyle) && !_miniCheckActive && maxAvailable > 0)
+            if (GUI.Button(r, label, _btnStyle) && interactive)
             {
                 _selectedAmount = clamped;
             }
+            DrawHoverFrame(r, hovered);
         }
     }
 }
