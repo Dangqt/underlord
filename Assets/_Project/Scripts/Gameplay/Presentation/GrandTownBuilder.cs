@@ -21,8 +21,11 @@ namespace Underlord.Gameplay
     ///   - ONE full-world ground slab covering worldBounds + 14 m margin with its top at GroundTopY (-0.02),
     ///     asphalt streets with top exactly RoadTopY (0.03), raised sidewalks with top exactly SidewalkTopY
     ///     (0.10) whose strips are cut at every crossing street's full zone, and dashed centre lines;
-    ///   - 126 F1-noise filler buildings (facade palette per district theme, emissive window strips, neon
-    ///     signs on the street-facing face given by b.yaw), one per TownBuildingLot, all with colliders;
+    ///   - one building per dense-plan TownBuildingLot under "Bldg_<i>_<theme>" (positioned at the lot centre):
+    ///     non-house lots (RowShop, Townhouse, Apartment, Tower, Warehouse) are delegated to TownBuildingKit.Build
+    ///     (procedural archetypes, front facing b.yaw, solid body collider, shared cached materials registered in
+    ///     _owned); House lots are delegated to TownHouseKit.Build (real Resources/Buildings/Houses FBX + yard,
+    ///     placeholder box fallback); TownStreetFurniture adds trees, signals, crosswalks, benches, parked cars;
     ///   - the seven TownPlaces (Founders Square, Neon Plaza, Cannery Boardwalk, Skyline Plaza, Hillside
     ///     Park, Cannery Bay water, Main Pier);
     ///   - five level-gated district checkpoint arches (every district with unlockLevel > 1) whose barrier
@@ -140,9 +143,10 @@ namespace Underlord.Gameplay
         private readonly List<Material> _owned = new List<Material>();
         private readonly List<GateWatch> _gates = new List<GateWatch>();
 
-        private Material _asphalt, _sidewalk, _ground, _water, _plaza, _plank, _roof, _trim, _iron, _lampPost, _lampGlow, _neonWarm, _neonCool, _gateLocked, _signMat;
+        private Material _asphalt, _sidewalk, _ground, _water, _plaza, _plank, _trim, _iron, _lampPost, _lampGlow, _neonCool, _gateLocked, _signMat;
+        // Facade palettes per district theme: only used as the House placeholder box colour now (non-house lots
+        // take their theme palette from TownBuildingKit).
         private readonly Dictionary<string, Material[]> _facades = new Dictionary<string, Material[]>();
-        private Material _winWarm, _winCool;
 
         // ------------------------------------------------------------------ build
 
@@ -160,6 +164,9 @@ namespace Underlord.Gameplay
             BuildPlaces();
             BuildBuildings();
             BuildGates();
+            // Street life dressing: trees, traffic signals + crosswalks, benches, hydrants, trash cans, mailboxes,
+            // street-name poles, parked cars, fence runs (all on sidewalks / kerb lanes, clear of buildings/gates).
+            TownStreetFurniture.Build(_root, _layout, _owned, TownSeed);
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
                 "[GrandTownBuilder] built seed {0}: {1} streets, {2} buildings, {3} places, {4} gates ({5} locked at player level {6})",
                 TownSeed, StreetCount, BuildingCount, _layout.places.Count, GateCount, _gates.Count, PlayerLevel()));
@@ -179,14 +186,10 @@ namespace Underlord.Gameplay
             _water = Lit(lit, new Color(0.06f, 0.22f, 0.36f), 0.30f, 0.92f);
             _plaza = Lit(lit, new Color(0.54f, 0.50f, 0.44f), 0.05f, 0.30f);
             _plank = Lit(lit, new Color(0.38f, 0.26f, 0.16f), 0.02f, 0.20f);
-            _roof = Lit(lit, new Color(0.20f, 0.18f, 0.17f), 0.10f, 0.24f);
             _trim = Lit(lit, new Color(0.74f, 0.68f, 0.56f), 0.14f, 0.32f);
             _iron = Lit(lit, new Color(0.11f, 0.12f, 0.13f), 0.70f, 0.46f);
             _lampPost = Lit(lit, new Color(0.10f, 0.11f, 0.12f), 0.65f, 0.44f);
             _lampGlow = Glow(glow, new Color(1f, 0.86f, 0.58f), new Color(2.1f, 1.65f, 0.80f));
-            _winWarm = Glow(glow, new Color(1f, 0.86f, 0.56f), new Color(1.85f, 1.40f, 0.62f));
-            _winCool = Glow(glow, new Color(0.68f, 0.90f, 1f), new Color(0.95f, 1.55f, 2.0f));
-            _neonWarm = Glow(glow, new Color(1f, 0.55f, 0.22f), new Color(2.6f, 1.2f, 0.4f));
             _neonCool = Glow(glow, new Color(0.25f, 0.9f, 1f), new Color(0.4f, 2.1f, 2.4f));
             _gateLocked = Glow(glow, new Color(1f, 0.20f, 0.14f), new Color(2.8f, 0.30f, 0.18f));
             _signMat = Lit(lit, new Color(0.13f, 0.12f, 0.11f), 0.2f, 0.3f);
@@ -550,7 +553,7 @@ namespace Underlord.Gameplay
             Sph(_propsRoot, "TreeCrown_" + idx + "_" + pos.x.ToString("0", CultureInfo.InvariantCulture), pos + new Vector3(0f, h + 0.9f, 0f), new Vector3(2.6f, 2.2f, 2.6f), _foliageMat);
         }
 
-        // ------------------------------------------------------------------ buildings (126 F1-noise filler buildings)
+        // ------------------------------------------------------------------ buildings (dense plan: kit archetypes)
 
         private void BuildBuildings()
         {
@@ -560,45 +563,28 @@ namespace Underlord.Gameplay
                 TownBuildingLot b = _layout.buildings[i];
                 TownRect r = b.rect;
                 string theme = _layout.districts[b.districtIndex].themeId;
-                Material[] palette;
-                if (!_facades.TryGetValue(theme, out palette) || palette.Length == 0) palette = _facades["oldtown"];
-                Material facade = palette[Mathf.Abs(b.colorVariant) % palette.Length];
-                float h = Mathf.Max(3.2f, b.height);
+                // Per-building root at the lot centre, unrotated: the building kit adds its own "Kit" child frame
+                // rotated by b.yaw so its local +Z faces the street.
                 Transform g = Group(_buildingsRoot, "Bldg_" + i + "_" + theme).transform;
                 g.position = new Vector3(r.CenterX, 0f, r.CenterZ);
-
-                // Body: grounded at GroundTopY, top at h; axis-aligned w x d, solid collider.
-                Box(g, "Body", new Vector3(0f, (h + GroundTopY) * 0.5f, 0f), new Vector3(r.Width, h - GroundTopY, r.Depth), facade, true);
-                float cap = Mathf.Min(1.2f, h * 0.12f);
-                Box(g, "Roof", new Vector3(0f, h + cap * 0.5f, 0f), new Vector3(r.Width + 0.5f, cap, r.Depth + 0.5f), _roof, false);
-                if (b.stories <= 8)
+                if (b.kind == TownLotKind.House)
                 {
-                    Box(g, "Cornice", new Vector3(0f, h - 0.15f, 0f), new Vector3(r.Width + 0.8f, 0.3f, r.Depth + 0.8f), _trim, false);
+                    // HOUSE_KIT_HOOK (wired): real house lots (b.houseKey 1..64 -> Resources/Buildings/Houses/House_<key:00>).
+                    // The house kit places the FBX (grounded, rotated by b.yaw) + yard dressing under this same
+                    // positioned root g; when the model is missing it returns false and a grounded placeholder box
+                    // keeps the lot solid.
+                    if (!TownHouseKit.Build(g, b, _owned, i))
+                    {
+                        Material[] palette;
+                        if (!_facades.TryGetValue(theme, out palette) || palette.Length == 0) palette = _facades["oldtown"];
+                        Material facade = palette[Mathf.Abs(b.colorVariant) % palette.Length];
+                        float h = Mathf.Max(3.2f, b.height);
+                        Box(g, "HousePlaceholder", new Vector3(0f, (h + GroundTopY) * 0.5f, 0f),
+                            new Vector3(r.Width, h - GroundTopY, r.Depth), facade, true);
+                    }
+                    continue;
                 }
-
-                // Street-facing side: b.yaw is 0 (+Z), 90 (+X), 180 (-Z) or 270 (-X). The rect is axis-aligned
-                // w x d, so for yaw 90/270 the face width is the rect depth and the front offset is half the
-                // rect width; for yaw 0/180 it is the rect width and half the rect depth.
-                bool sideways = Mathf.Abs(Mathf.DeltaAngle(b.yaw, 90f)) < 1f || Mathf.Abs(Mathf.DeltaAngle(b.yaw, 270f)) < 1f;
-                float frontW = sideways ? r.Depth : r.Width;
-                float halfDepth = (sideways ? r.Width : r.Depth) * 0.5f;
-                Quaternion rot = Quaternion.Euler(0f, b.yaw, 0f);
-
-                // Emissive window strips (1 for low buildings, 3 for towers) on the street-facing face.
-                int strips = b.stories >= 8 ? 3 : 1;
-                for (int s = 0; s < strips; s++)
-                {
-                    float sy = strips == 1 ? Mathf.Min(h * 0.55f, 3.4f) : (h * (0.28f + 0.22f * s));
-                    GameObject w = Box(g, "Windows_" + s, new Vector3(0f, sy, halfDepth + 0.04f),
-                        new Vector3(frontW * 0.72f, Mathf.Min(1.1f, h * 0.1f), 0.12f), (i + s) % 3 == 0 ? _winCool : _winWarm, false);
-                    w.transform.localRotation = rot;
-                }
-                if (b.hasNeon)
-                {
-                    GameObject n = Box(g, "Neon", new Vector3(frontW * 0.32f, Mathf.Min(h - 1.2f, 4.4f), halfDepth + 0.09f),
-                        new Vector3(0.24f, Mathf.Min(2.0f, h * 0.35f), 0.18f), (i & 1) == 0 ? _neonWarm : _neonCool, false);
-                    n.transform.localRotation = rot;
-                }
+                TownBuildingKit.Build(g, b, theme, _owned, i);
             }
         }
 

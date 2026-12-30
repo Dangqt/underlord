@@ -1380,7 +1380,7 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(14, kiosk, "7 scheme lots + 7 relocated kiosk blocks");
             // 126 plan buildings + 5 relocated authored buildings (Spur, Hardware, Motel, Grow room, Car Wash)
             Assert.AreEqual(plan.buildings.Count + 5, building, "one building block per TownBuildingLot + 5 relocated authored buildings");
-            Assert.AreEqual(131, building, "126 filler buildings + 5 relocated on seed 1234");
+            Assert.IsTrue(building >= 325, "dense plan: " + plan.buildings.Count + " plan buildings + 5 relocated");
             Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 8f) < 0.001f && Math.Abs(b.X1 - 32f) < 0.001f && Math.Abs(b.Z0 - 38f) < 0.001f && Math.Abs(b.Z1 - 58f) < 0.001f), "relocated Rusty Spur footprint on the map");
             Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 62f) < 0.001f && Math.Abs(b.X1 - 102f) < 0.001f && Math.Abs(b.Z0 - 5f) < 0.001f && Math.Abs(b.Z1 - 11f) < 0.001f), "relocated Motel footprint on the map");
             Assert.IsTrue(g.Blocks.Exists(b => b.Kind == "building" && Math.Abs(b.X0 - 8f) < 0.001f && Math.Abs(b.X1 - 36f) < 0.001f && Math.Abs(b.Z0 - 8f) < 0.001f && Math.Abs(b.Z1 - 22f) < 0.001f), "relocated Car Wash footprint on the map");
@@ -1401,9 +1401,9 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(waterIdx > 0 && waterIdx < firstRoadIdx, "water painted after ground and before the streets");
             Assert.IsTrue(lastNonBuilding < firstBuilding, "buildings painted last");
 
-            // new plan shape: 34 streets (incl. the 5 level-1 core streets), 126 filler buildings, 7 lots, 7 places, 5 rework sites
+            // new plan shape: 34 streets (incl. the 5 level-1 core streets), dense building lots (>= 320), 7 lots, 7 places, 5 rework sites
             Assert.AreEqual(34, plan.streets.Count, "34 plan streets");
-            Assert.AreEqual(126, plan.buildings.Count, "126 filler buildings");
+            Assert.IsTrue(plan.buildings.Count >= 320, "dense town plan: " + plan.buildings.Count + " building lots");
             Assert.AreEqual(7, plan.schemeLots.Count, "7 scheme lots");
             Assert.AreEqual(7, plan.places.Count, "7 places (6 + water bay)");
             Assert.AreEqual(5, plan.reworkSites.Count, "5 reserved rework sites");

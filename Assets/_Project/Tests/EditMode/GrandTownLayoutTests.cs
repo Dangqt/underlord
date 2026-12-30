@@ -21,6 +21,7 @@ namespace Underlord.Core.Tests
     public class GrandTownLayoutTests
     {
         private const string BuilderPath = "Assets/_Project/Scripts/Gameplay/Presentation/GrandTownBuilder.cs";
+        private const string KitPath = "Assets/_Project/Scripts/Gameplay/Presentation/TownBuildingKit.cs";
         private const string SchemeAPath = "Assets/_Project/Scripts/Gameplay/Presentation/SchemeBuildingsGrandA.cs";
         private const float SidewalkWidth = 2f;
         private const float LotGroundY = 0.02f;
@@ -227,7 +228,6 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(34, L.streets.Count);
             Assert.AreEqual(7, L.districts.Count);
             Assert.AreEqual(7, L.schemeLots.Count);
-            Assert.AreEqual(126, L.buildings.Count);
             Assert.AreEqual(7, L.places.Count);
             Assert.AreEqual(19, L.landmarks.Count);
             Assert.AreEqual(5, L.reworkSites.Count);
@@ -242,16 +242,45 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(-200f, L.worldBounds.minZ, 1e-4f);
             Assert.AreEqual(380f, L.worldBounds.maxX, 1e-4f);
             Assert.AreEqual(260f, L.worldBounds.maxZ, 1e-4f);
-            // distribution across every yaw quadrant (front-face math must handle all four)
+
+            // Dense-plan contract (relational: the old hardcoded 126-lot grid is gone): >= 320 lots, >= 120 real
+            // houses, every district populated, valid kind/houseKey/rowIndex/themeId/yaw on every lot.
+            Assert.GreaterOrEqual(L.buildings.Count, 320, "dense plan building lots");
+            int houses = 0;
+            int[] districtBuildings = new int[L.districts.Count];
+            int[] kindCounts = new int[6];
             int[] yawCounts = new int[4];
             for (int i = 0; i < L.buildings.Count; i++)
             {
                 TownBuildingLot b = L.buildings[i];
+                Assert.IsTrue(b.districtIndex >= 0 && b.districtIndex < L.districts.Count, "building " + i + " district index");
+                districtBuildings[b.districtIndex]++;
+                int kind = (int)b.kind;
+                Assert.IsTrue(kind >= 0 && kind <= 5, "building " + i + " kind " + b.kind + " is a valid TownLotKind");
+                kindCounts[kind]++;
+                if (b.kind == TownLotKind.House)
+                {
+                    houses++;
+                    Assert.IsTrue(b.houseKey >= 1 && b.houseKey <= 64, "house lot " + i + " houseKey " + b.houseKey + " in 1..64");
+                }
+                else
+                {
+                    Assert.AreEqual(0, b.houseKey, "non-house lot " + i + " (" + b.kind + ") has houseKey 0");
+                }
+                Assert.AreEqual(L.districts[b.districtIndex].themeId, b.themeId, "building " + i + " themeId matches its district");
+                Assert.IsTrue(b.rowIndex >= 0, "building " + i + " rowIndex >= 0");
+                Assert.IsTrue(b.colorVariant >= 0 && b.colorVariant <= 5, "building " + i + " colorVariant 0..5");
+                Assert.Greater(b.stories, 0, "building " + i + " stories");
+                Assert.IsTrue(b.height > 0f, "building " + i + " height");
+                // distribution across every yaw quadrant (front-face math must handle all four)
                 int q = (int)Math.Round(b.yaw / 90f);
-                Assert.IsTrue(q >= 0 && q <= 3 && Math.Abs(b.yaw - q * 90f) < 0.01f, "building yaw quadrant");
+                Assert.IsTrue(q >= 0 && q <= 3 && Math.Abs(b.yaw - q * 90f) < 0.01f, "building " + i + " yaw " + b.yaw + " in 0/90/180/270");
                 yawCounts[q % 4]++;
-                Assert.IsTrue(b.districtIndex >= 0 && b.districtIndex < L.districts.Count);
             }
+            Assert.GreaterOrEqual(houses, 120, "real-house lots (kind == House)");
+            Assert.AreEqual(houses, kindCounts[(int)TownLotKind.House], "house count consistent");
+            for (int d = 0; d < L.districts.Count; d++)
+                Assert.Greater(districtBuildings[d], 0, "district " + L.districts[d].id + " has at least one building");
             for (int q = 0; q < 4; q++) Assert.Greater(yawCounts[q], 0, "buildings with yaw " + (q * 90));
         }
 
@@ -955,27 +984,96 @@ namespace Underlord.Core.Tests
         }
 
         [Test]
-        public void BuilderSource_Facades_WindowStrips_AndNeon_UseYawFacingMath()
+        public void BuilderSource_Buildings_DelegateToTownBuildingKit_WithHouseHook()
         {
             string b = ReadSource(BuilderPath);
-            Assert.IsTrue(Has(b, "string theme = _layout.districts[b.districtIndex].themeId;"), "palette picked by district themeId");
-            Assert.IsTrue(Has(b, "if (!_facades.TryGetValue(theme, out palette)"), "theme facade lookup");
-            Assert.IsTrue(Has(b, "bool sideways = Mathf.Abs(Mathf.DeltaAngle(b.yaw, 90f)) < 1f || Mathf.Abs(Mathf.DeltaAngle(b.yaw, 270f)) < 1f;"), "sideways yaw test");
-            Assert.IsTrue(Has(b, "float frontW = sideways ? r.Depth : r.Width;"), "front width uses the rotated axis");
-            Assert.IsTrue(Has(b, "float halfDepth = (sideways ? r.Width : r.Depth) * 0.5f;"), "front offset uses the right half-extent");
-            Assert.IsTrue(Has(b, "Quaternion rot = Quaternion.Euler(0f, b.yaw, 0f);"), "facade rotation from b.yaw");
-            Assert.IsTrue(Has(b, "new Vector3(0f, sy, halfDepth + 0.04f)"), "window strip on the front face");
-            Assert.IsTrue(Has(b, "new Vector3(frontW * 0.32f, Mathf.Min(h - 1.2f, 4.4f), halfDepth + 0.09f)"), "neon sign on the front face");
-            Assert.IsTrue(Has(b, "w.transform.localRotation = rot;") && Has(b, "n.transform.localRotation = rot;"), "strips rotated by yaw");
-            Assert.IsTrue(Has(b, "new Vector3(r.Width, h - GroundTopY, r.Depth), facade, true);"), "126 building bodies with colliders, grounded");
-            Assert.IsTrue(Has(b, "if (b.hasNeon)"), "neon only where the plan asks for it");
-            // every district theme in the plan has a facade palette in the builder
+            string bb = Between(b, "private void BuildBuildings()", "// ------------------------------------------------------------------ district gates");
+            Assert.IsTrue(Has(bb, "string theme = _layout.districts[b.districtIndex].themeId;"), "theme from the district");
+            Assert.IsTrue(Has(bb, "Transform g = Group(_buildingsRoot, \"Bldg_\" + i + \"_\" + theme).transform;"), "per-building root named Bldg_<i>_<theme>");
+            Assert.IsTrue(Has(bb, "g.position = new Vector3(r.CenterX, 0f, r.CenterZ);"), "root placed at the lot centre");
+            Assert.IsTrue(Has(bb, "TownBuildingKit.Build(g, b, theme, _owned, i);"), "non-house lots delegate to TownBuildingKit.Build");
+            Assert.AreEqual(1, CountOf(bb, "TownBuildingKit.Build("), "one TownBuildingKit call site");
+            Assert.IsTrue(Has(bb, "if (b.kind == TownLotKind.House)"), "house lots branch to the placeholder");
+            Assert.IsTrue(Has(bb, "// HOUSE_KIT_HOOK"), "house kit hook marker");
+            Assert.IsTrue(Has(bb, "TownHouseKit.Build(g, b, _owned, i)"), "single documented TownHouseKit call site");
+            Assert.IsTrue(Has(bb, "HousePlaceholder"), "grounded placeholder box for house lots");
+            Assert.IsTrue(Has(bb, "continue;"), "house lots never reach TownBuildingKit");
+            // the old plain cube / window strip / neon code for non-house buildings is gone
+            Assert.IsFalse(Has(bb, "\"Windows_\""), "old window strips removed");
+            Assert.IsFalse(Has(bb, "\"Neon\""), "old neon box removed");
+            Assert.IsFalse(Has(bb, "\"Body\""), "old plain cube body removed");
+            Assert.IsFalse(Has(bb, "\"Roof\""), "old roof slab removed");
+            Assert.IsFalse(Has(bb, "\"Cornice\""), "old cornice removed");
+            Assert.IsFalse(Has(bb, "halfDepth"), "old yaw facade math removed from the builder (owned by the kit)");
+            Assert.IsFalse(Has(bb, "_winWarm") || Has(bb, "_winCool") || Has(bb, "_neonWarm"), "old facade/window/neon materials removed");
+            // every district theme in the plan still has a facade palette (house placeholder box colour)
             GrandTownLayout L = Make();
             for (int i = 0; i < L.districts.Count; i++)
             {
                 string theme = L.districts[i].themeId;
                 Assert.IsTrue(Has(b, "AddFacade(\"" + theme + "\""), "AddFacade palette for theme " + theme);
             }
+        }
+
+        [Test]
+        public void TownBuildingKit_Source_Contract_Archetypes_And_NoLights()
+        {
+            string k = ReadSource(KitPath);
+            Assert.IsTrue(Has(k, "namespace Underlord.Gameplay"), "kit lives in Underlord.Gameplay");
+            Assert.IsTrue(Has(k, "public static class TownBuildingKit"), "static class TownBuildingKit");
+            Assert.IsTrue(Has(k, "public static void Build(Transform parent, TownBuildingLot lot, string themeId, List<Material> owned, int seed)"), "Build(Transform, TownBuildingLot, string, List<Material>, int) signature");
+            // materials: URP Lit (+ Standard fallback) and EmissiveGlow (+ Lit fallback), every material registered once in owned
+            Assert.IsTrue(Has(k, "Shader.Find(\"Universal Render Pipeline/Lit\")"), "URP Lit shader");
+            Assert.IsTrue(Has(k, "Shader.Find(\"Standard\")"), "Standard fallback");
+            Assert.IsTrue(Has(k, "Shader.Find(\"Underlord/EmissiveGlow\")"), "EmissiveGlow shader");
+            Assert.IsTrue(Has(k, "s_glow = s_lit;"), "EmissiveGlow falls back to Lit");
+            Assert.IsTrue(Has(k, "owned.Add(mat);"), "created materials registered in owned");
+            Assert.AreEqual(2, CountOf(k, "owned.Add(mat);"), "exactly the Lit + Glow factories register materials");
+            // primitives only, colliders only on the solid bodies (keepCollider opt-in), no components at all
+            Assert.IsTrue(Has(k, "GameObject.CreatePrimitive(type)"), "primitives only");
+            Assert.IsFalse(Has(k, "AddComponent<"), "no components (no Light, no scripts)");
+            Assert.IsFalse(Has(k, "AddComponent<Light>"), "no realtime Light");
+            Assert.IsFalse(Has(k, "AddComponent<UnityEngine.Light>"), "no realtime Light");
+            Assert.IsFalse(Has(k, "Lightmapping"), "no bake calls");
+            Assert.IsFalse(Has(k, "ashford") || Has(k, "Ashford"), "kit is city-neutral (no city id literals)");
+            // all five non-house archetypes + fallback dispatch
+            string[] kinds = { "RowShop", "Townhouse", "Apartment", "Tower", "Warehouse" };
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                Assert.IsTrue(Has(k, "case TownLotKind." + kinds[i] + ": Build" + kinds[i] + "(c); break;"), "dispatch for " + kinds[i]);
+                Assert.IsTrue(Has(k, "private static void Build" + kinds[i] + "(Ctx c)"), "archetype builder Build" + kinds[i]);
+            }
+            // front faces lot.yaw; sideways yaw swaps frontage/depth exactly like the old BuildBuildings math
+            Assert.IsTrue(Has(k, "bool sideways = Mathf.Abs(Mathf.DeltaAngle(lot.yaw, 90f)) < 1f || Mathf.Abs(Mathf.DeltaAngle(lot.yaw, 270f)) < 1f;"), "sideways yaw test");
+            Assert.IsTrue(Has(k, "float frontW = Mathf.Max(3f, sideways ? r.Depth : r.Width);"), "front width = rect depth for yaw 90/270");
+            Assert.IsTrue(Has(k, "float depth = Mathf.Max(3f, sideways ? r.Width : r.Depth);"), "depth = rect width for yaw 90/270");
+            Assert.IsTrue(Has(k, "g.localRotation = Quaternion.Euler(0f, lot.yaw, 0f);"), "kit frame rotated by lot.yaw");
+            // solid body colliders
+            Assert.AreEqual(5, CountOf(k, ", wall, true);"), "solid wall-box colliders: RowShop, Townhouse, Apartment, Tower podium, Warehouse body");
+            Assert.IsTrue(Has(k, "new Vector3(w, podiumH - y0, d), wall, true);"), "Tower podium collider");
+            Assert.IsTrue(Has(k, "new Vector3(w, top - y0, d), wall, true);"), "Warehouse body collider");
+            Assert.IsTrue(Has(k, "new Vector3(tw, th, td), glass, true);"), "Tower shaft tier colliders");
+            // every district theme in the plan has a palette branch (oldtown is the default branch)
+            GrandTownLayout L = Make();
+            int defaults = 0;
+            for (int i = 0; i < L.districts.Count; i++)
+            {
+                string theme = L.districts[i].themeId;
+                if (theme == "oldtown") { defaults++; continue; }
+                Assert.IsTrue(Has(k, "case \"" + theme + "\":"), "palette branch for theme " + theme);
+            }
+            Assert.AreEqual(1, defaults, "oldtown is the default palette");
+            // theme-specific archetype features exist in the source
+            Assert.IsTrue(Has(k, "if (c.lot.hasNeon)"), "neon only where the plan asks for it");
+            Assert.IsTrue(Has(k, "SawRiser_"), "warehouse sawtooth roof");
+            Assert.IsTrue(Has(k, "RollDoor_"), "warehouse roll-up doors");
+            Assert.IsTrue(Has(k, "BayGlass_1"), "townhouse bay window option");
+            Assert.IsTrue(Has(k, "StoopStep2"), "townhouse stoop steps");
+            Assert.IsTrue(Has(k, "Tank"), "apartment roof tank");
+            Assert.IsTrue(Has(k, "SetbackLedge_"), "tower setbacks");
+            Assert.IsTrue(Has(k, "Beacon"), "tower crown beacon");
+            Assert.IsTrue(Has(k, "AwningTop"), "row shop awning");
+            Assert.IsTrue(Has(k, "SignBoard"), "row shop sign board");
         }
 
         [Test]
