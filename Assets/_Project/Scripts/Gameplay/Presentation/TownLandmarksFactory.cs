@@ -24,9 +24,28 @@ namespace Underlord.Gameplay
     ///     SmoothSphere, ArchPanel) via TownMeshKit.MeshObject - no GameObject.CreatePrimitive.
     ///   - Landmark silhouettes and street-facing TextMesh labels are kept; decor has no colliders except the
     ///     solid mass of landmarks (BoxCollider on solid boxes / cylinders).
+    ///
+    /// LOD (docs/team/f1-lod-and-sweep.md §L2, same convention as TownStreetFurniture):
+    ///   - every district / signature landmark group root carries ONE LODGroup: its big masses (main body, roof,
+    ///     tower / silo / tank shell, arch frame, big sign panel, statue base, fountain basin) stay always drawn
+    ///     (in no LOD level) and every other renderer (window frames/glass, railings, braces, fins, awnings, steps,
+    ///     totems, crates, lamp heads, flags, TextMesh labels) is detail in a single level at DetailLodTransition,
+    ///     so it culls with distance; unknown names default to detail;
+    ///   - landmark trees (the St. Jude live oak: trunk + SmoothSphere lobes) get two levels: full at
+    ///     TreeLod0Transition, then a low TaperedCylinder(8, 0.62) trunk + one SmoothSphere(10, 6) crown proxy at
+    ///     TreeLod1Transition, then culled;
+    ///   - tiny street-dressing prop groups (crates, bollards, lamps, logs, hydrants...) get a single-level LODGroup
+    ///     at PropLodTransition listing all their renderers;
+    ///   - skyline / terrain-ring / backdrop meshes are far silhouettes and carry NO LODGroup.
     /// </summary>
     public static class TownLandmarksFactory
     {
+        // LOD (docs/team/f1-lod-and-sweep.md §L2): Unity LODGroup screen-relative transition heights.
+        private const float DetailLodTransition = 0.14f;   // landmark detail renderers (frames, glass, braces, rails, steps, fins, labels) -> culled
+        private const float PropLodTransition = 0.05f;     // single-level tiny props (dressing: crates, bollards, lamps, logs) -> culled
+        private const float TreeLod0Transition = 0.10f;    // full landmark tree (trunk + crown lobes) -> low proxy
+        private const float TreeLod1Transition = 0.025f;   // low tree proxy -> culled
+
         public struct AtmosphereHint
         {
             public Color fogColor;
@@ -376,6 +395,259 @@ namespace Underlord.Gameplay
             g.transform.localPosition = new Vector3(x, 0f, z);
             g.transform.localEulerAngles = new Vector3(0f, yaw, 0f);
             return g.transform;
+        }
+
+        // ------------------------------------------------------------------ LOD (Unity LODGroup, docs/team/f1-lod-and-sweep.md §L2)
+
+        /// <summary>
+        /// Shared single-level detail LOD (docs/team/f1-lod-and-sweep.md §L2.1): collects every Renderer under
+        /// <paramref name="root"/> (MeshRenderers, legacy TextMesh labels, inactive children). Renderers whose
+        /// GameObject name matches one of <paramref name="essentialPrefixes"/> (exact or ordinal prefix) stay
+        /// ALWAYS drawn (in no LOD level); every other renderer is DETAIL and goes into ONE LOD level at
+        /// <paramref name="transition"/> so it culls with distance. Unknown names default to detail (newly added
+        /// trim culls). No detail renderers -> no LODGroup; null root or an existing LODGroup -> no-op.
+        /// </summary>
+        private static LODGroup AddDetailLod(GameObject root, float transition = DetailLodTransition, params string[] essentialPrefixes)
+        {
+            return AddDetailLodExcluding(root, transition, essentialPrefixes, null);
+        }
+
+        /// <summary>
+        /// Same as AddDetailLod, plus renderers whose name matches <paramref name="excludePrefixes"/> are always
+        /// DETAIL even when they also match an essential prefix (e.g. "Brownstone" body essential while
+        /// "Brownstone_Win" / "Brownstone_Stoop" / "Brownstone_FrontDoor" stay detail).
+        /// </summary>
+        private static LODGroup AddDetailLodExcluding(GameObject root, float transition, string[] essentialPrefixes, string[] excludePrefixes)
+        {
+            if (root == null) return null;
+            if (root.GetComponent<LODGroup>() != null) return null;
+            Renderer[] all = root.GetComponentsInChildren<Renderer>(true);
+            if (all == null || all.Length == 0) return null;
+            List<Renderer> details = new List<Renderer>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Renderer r = all[i];
+                if (r == null) continue;
+                string partName = r.gameObject.name;
+                if (MatchesAnyPrefix(partName, excludePrefixes)) { details.Add(r); continue; }
+                if (MatchesAnyPrefix(partName, essentialPrefixes)) continue;
+                details.Add(r);
+            }
+            if (details.Count == 0) return null;
+            LODGroup lg = root.AddComponent<LODGroup>();
+            if (lg == null) return null;
+            lg.SetLODs(new LOD[] { new LOD(transition, details.ToArray()) });
+            lg.RecalculateBounds();
+            return lg;
+        }
+
+        /// <summary>True when <paramref name="name"/> equals or starts with any non-empty entry (ordinal).</summary>
+        private static bool MatchesAnyPrefix(string name, string[] prefixes)
+        {
+            if (string.IsNullOrEmpty(name) || prefixes == null) return false;
+            for (int i = 0; i < prefixes.Length; i++)
+            {
+                string p = prefixes[i];
+                if (string.IsNullOrEmpty(p)) continue;
+                if (name == p || name.StartsWith(p, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Tiny prop group (street dressing: crates, bollards, lamps, logs, hydrants): single-level
+        /// LODGroup at PropLodTransition listing ALL its renderers (including TextMesh label renderers), then
+        /// culled. Empty group -> no-op.</summary>
+        private static void AddPropLod(Transform g)
+        {
+            if (g == null) return;
+            AddDetailLod(g.gameObject, PropLodTransition);
+        }
+
+        /// <summary>
+        /// Landmark tree LOD (docs/team/f1-lod-and-sweep.md §L2.3): LOD0 at TreeLod0Transition = every full
+        /// renderer under the group (trunk, SmoothSphere crown lobes, hanging moss); LOD1 at TreeLod1Transition =
+        /// one low TaperedCylinder(8, 0.62f) trunk proxy (same local placement / scale as the full trunk) + one low
+        /// SmoothSphere(10, 6) crown proxy scaled to the union bounding box of the full crown lobes; then culled.
+        /// Lobes are (x, centreY, z, diameter) in the group's local space; proxies reuse the tree's own bark and
+        /// foliage materials (no new materials). Null-safe: any missing input -> no LODGroup.
+        /// </summary>
+        private static void AddTreeLod(Transform root, GameObject trunk, Vector4[] lobes, Material bark, Material leaf)
+        {
+            if (root == null || trunk == null || lobes == null || lobes.Length == 0) return;
+            if (root.GetComponent<LODGroup>() != null) return;
+            Renderer[] full = root.GetComponentsInChildren<Renderer>(true);
+            if (full == null || full.Length == 0) return;
+
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float minY = float.MaxValue, maxY = float.MinValue;
+            float minZ = float.MaxValue, maxZ = float.MinValue;
+            for (int i = 0; i < lobes.Length; i++)
+            {
+                Vector4 l = lobes[i];
+                float r = l.w * 0.5f;
+                if (l.x - r < minX) minX = l.x - r;
+                if (l.x + r > maxX) maxX = l.x + r;
+                if (l.y - r < minY) minY = l.y - r;
+                if (l.y + r > maxY) maxY = l.y + r;
+                if (l.z - r < minZ) minZ = l.z - r;
+                if (l.z + r > maxZ) maxZ = l.z + r;
+            }
+            Vector3 crownCenter = new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f);
+            Vector3 crownSize = new Vector3(maxX - minX, maxY - minY, maxZ - minZ);
+
+            Transform tt = trunk.transform;
+            GameObject trunkLow = MeshPart(root, trunk.name + "Low", TownMeshKit.TaperedCylinder(8, 0.62f), bark,
+                tt.localPosition, tt.localScale, tt.localEulerAngles);
+            GameObject crownLow = MeshPart(root, "CrownLow", TownMeshKit.SmoothSphere(10, 6), leaf, crownCenter, crownSize, Vector3.zero);
+            Renderer trunkLowRenderer = trunkLow != null ? trunkLow.GetComponent<Renderer>() : null;
+            Renderer crownLowRenderer = crownLow != null ? crownLow.GetComponent<Renderer>() : null;
+            if (trunkLowRenderer == null || crownLowRenderer == null)
+            {
+                if (trunkLow != null) trunkLow.SetActive(false);
+                if (crownLow != null) crownLow.SetActive(false);
+                return;
+            }
+            LODGroup lg = root.gameObject.AddComponent<LODGroup>();
+            if (lg == null) return;
+            lg.SetLODs(new LOD[] { new LOD(TreeLod0Transition, full), new LOD(TreeLod1Transition, new Renderer[] { trunkLowRenderer, crownLowRenderer }) });
+            lg.RecalculateBounds();
+        }
+
+        /// <summary>District landmark LOD dispatch (docs/team/f1-lod-and-sweep.md §L2.2): the St. Jude live oak
+        /// (i % 5 == 3) already carries its own two-level tree LOD from LandmarkBayou; the N.Y. brownstone row
+        /// keeps its window frames / glass / stoops / front doors as detail although the body uses one prefix.</summary>
+        private static void ApplyDistrictLod(Theme t, int i, Transform g)
+        {
+            if (g == null) return;
+            if (t == Theme.StJude && i % 5 == 3) return;
+            if (t == Theme.NewYork && i % 5 == 3)
+            {
+                AddDetailLodExcluding(g.gameObject, DetailLodTransition, DistrictEssentials(t, i),
+                    new[] { "Brownstone_Win", "Brownstone_Stoop", "Brownstone_FrontDoor" });
+                return;
+            }
+            AddDetailLod(g.gameObject, DetailLodTransition, DistrictEssentials(t, i));
+        }
+
+        /// <summary>Always-drawn prefixes per district landmark (variant i % 5, same switch as Landmark*): big
+        /// masses only - main body, roof, tower / silo / tank shell, arch frame, big sign, steamer, pool, statue
+        /// base. Everything else in the group defaults to detail (window frames/glass, braces, railings, steps,
+        /// totems, planters, crates, lamp heads, flags, labels) and culls at DetailLodTransition.</summary>
+        private static string[] DistrictEssentials(Theme t, int i)
+        {
+            switch (t)
+            {
+                case Theme.RedMesa:
+                    switch (i % 5)
+                    {
+                        case 0: return new[] { "Mission_Nave", "Mission_Tower", "Mission_BellL", "Mission_BellR" };            // church mass + twin bell towers
+                        case 1: return new[] { "Tower_Leg", "Tank", "Tank_Cap" };                                              // water tower legs + tank shell + cap (brace rides the Tank prefix)
+                        case 2: return new[] { "Saloon_Body", "Saloon_FalseFront", "Saloon_Porch" };                           // saloon mass + false front + porch overhang
+                        case 3: return new[] { "Mill_Mast", "Mill_Blade", "Mill_Hub", "Mill_Tail" };                           // windmill mast + wheel (trough is detail)
+                        default: return new[] { "Post_Body", "Post_Parapet", "Post_Silo", "Post_Radio_Mast", "Post_Beacon" }; // trading post + silo + mast
+                    }
+                case Theme.Millport:
+                    switch (i % 5)
+                    {
+                        case 0: return new[] { "Lighthouse_Shaft", "Lighthouse_Band", "Lighthouse_Lamp", "Lighthouse_Roof", "Lighthouse_Keeper" }; // gallery rail is detail
+                        case 1: return new[] { "Clock_Shaft", "Clock_Cornice", "Clock_Belfry", "Clock_Roof", "Clock_Face_Z" }; // clock face drawn, hand is detail
+                        case 2: return new[] { "Crane_Leg", "Crane_Deck", "Crane_Boom" };                                      // crane frame (cab, cable, hook container are detail)
+                        case 3: return new[] { "Market_Hall", "Market_Roof" };                                                  // anchor sign + label are detail
+                        default: return new[] { "Cannery" };                                                                   // hall + stack + cap + roof
+                    }
+                case Theme.StJude:
+                    switch (i % 5)
+                    {
+                        case 0: return new[] { "Church_Nave", "Church_Roof", "Steeple_Base", "Steeple_Spire" };                 // cross, windows, label are detail
+                        case 1: return new[] { "Stilt" };                                                                      // stilt legs, floor, house, roof, porch (windows + label are detail)
+                        case 2: return new[] { "Pool", "Steamer_Hull", "Steamer_Deck", "Steamer_Pilot", "Steamer_PaddleWheel" }; // the two stacks are detail
+                        case 3: return new string[0];                                                                          // live oak: two-level tree LOD (AddTreeLod), never reached
+                        default: return new[] { "Shack", "Sign_Pole", "Crawfish" };                                            // shack + roof + sign totem (label is detail)
+                    }
+                case Theme.Timberline:
+                    switch (i % 5)
+                    {
+                        case 0: return new[] { "Lodge_LogCourse", "Lodge_Roof" };                                              // chimney, windows, label are detail
+                        case 1: return new[] { "Mill_Shed", "Mill_Roof", "Mill_Stack", "Saw_Blade" };                          // log pile, saw stand, label are detail
+                        case 2: return new[] { "Lookout_Leg", "Lookout_Cab", "Lookout_Roof" };                                 // braces, rail, windows are detail
+                        case 3: return new[] { "Stump", "Axe_Handle", "Axe_Head" };                                            // label is detail
+                        default: return new[] { "Arch_Post", "Arch_Beam" };                                                    // log arch frame (pines + label are detail)
+                    }
+                case Theme.CedarCrest:
+                    switch (i % 5)
+                    {
+                        case 0: return new[] { "Club_Hall", "Club_Roof", "Club_Column", "Club_Pediment" };                     // windows + label are detail
+                        case 1: return new[] { "Fountain_Basin", "Fountain_Water", "Fountain_Tier1", "Fountain_Tier2" };      // orb + jet are detail
+                        case 2: return new[] { "Villa_Main", "Villa_Wing", "Villa_Roof", "Villa_Tower" };                       // tower cap rides the tower prefix (windows, hedges are detail)
+                        case 3: return new[] { "Green", "Bunker", "Flag_Pole" };                                               // flag, hole, cart are detail
+                        default: return new[] { "Gazebo_Floor", "Gazebo_Roof", "Gazebo_Finial", "Gate_Pillar" };               // gazebo posts + gate orbs are detail
+                    }
+                case Theme.Caldera:
+                    switch (i % 5)
+                    {
+                        case 0: return new[] { "Vent_Cone" };                                                                  // steam puffs + glow are detail
+                        case 1: return new[] { "Obsidian" };                                                                   // spire + shards (glow ring is detail)
+                        case 2: return new[] { "Lava_Pool", "Lavafall" };                                                      // pool + cliff + fall (the 8 rim boulders are detail)
+                        case 3: return new[] { "Cooling_Tower_Base", "Cooling_Tower_Upper", "Cooling_Tower_Rim", "Plant_Hall" }; // steam puffs, pipe, windows, label are detail
+                        default: return new[] { "Obs_Base", "Obs_Dome", "Obs_Scope" };                                         // slit is detail
+                    }
+                case Theme.NewYork:
+                    switch (i % 5)
+                    {
+                        case 0: return new[] { "Deco_Base", "Deco_Step", "Deco_Spire" };                                       // window bands + beacon are detail
+                        case 1: return new[] { "Billboard_Podium", "Billboard_Frame", "Billboard_Panel" };                     // big sign panels drawn (brace + label are detail)
+                        case 2: return new[] { "Subway_Floor", "Subway_Void", "Subway_Post", "Station_Kiosk", "Steam_Stack" }; // rails, globes, steam puffs, label are detail
+                        case 3: return new[] { "Brownstone", "WaterTower_Tank", "WaterTower_Cap" };                            // frames/glass/stoops/doors/tank legs excluded as detail, see ApplyDistrictLod
+                        default: return new[] { "Super_Base", "Super_Mid", "Super_Top", "Super_Helipad", "Super_Antenna" };     // window bands + helipad H are detail
+                    }
+                default:
+                    return new string[0];
+            }
+        }
+
+        /// <summary>Always-drawn prefixes per signature civic landmark (docs/team/f1-lod-and-sweep.md §L2.2): big
+        /// masses, roof/roof slabs, towers / silos / tank shells, arch frames, big sign panels, bridges' piers,
+        /// deck, girders and anchors; details (window frames/glass, braces, railings, steps, balconies, awnings,
+        /// totems, planters, lamp heads, crates, flags, labels) cull at DetailLodTransition.</summary>
+        private static string[] SigEssentials(Theme t, int i)
+        {
+            string[] waterTower = { "WT_Leg", "WT_Tank", "WT_Cone" };                     // braces, finial, label are detail
+            switch (t)
+            {
+                case Theme.RedMesa:
+                    if (i == 0) return new[] { "Mission_Nave", "Mission_Espadana", "Mission_Buttress", "Mission_Arcade" }; // bells, arches, cross, door, steps, lancets, label are detail
+                    if (i == 1) return waterTower;
+                    return new[] { "MotelSign_Plinth", "MotelSign_Shaft", "MotelSign_Bar", "MotelSign_StarCore" };           // rays, tubes, arrow, label are detail
+                case Theme.Millport:
+                    if (i == 0) return new[] { "Foundry_Hall", "Foundry_SawRoof", "Foundry_Boiler", "Foundry_Stack" };      // saw glass, windows, door, label are detail
+                    if (i == 1) return new[] { "Silo_Tube", "Silo_Cap", "Silo_Head", "Silo_Conveyor" };                     // windows, door, label are detail
+                    return new[] { "Crane_Quay", "Crane_Leg", "Crane_Deck", "Crane_Boom", "Quay_Container" };               // cab, cable, hook container are detail
+                case Theme.StJude:
+                    if (i == 0) return new[] { "Cath_Nave", "Cath_Roof", "Cath_Transept", "Cath_Tower", "Cath_Belfry", "Cath_Spire" }; // crosses, buttresses, rose, doors, lancets, label are detail
+                    if (i == 1) return waterTower;
+                    return new[] { "Hall_Body", "Hall_Cornice", "Hall_Roof", "Hall_Column", "Hall_PorticoTop", "Hall_Pediment", "Hall_Cupola" }; // door, steps, windows, label are detail
+                case Theme.Timberline:
+                    if (i == 0) return new[] { "Mill_Shed", "Mill_Roof", "Mill_Monitor", "Mill_Stack", "Mill_Blade" };      // log deck, log pile, windows, label are detail
+                    if (i == 1) return new[] { "Depot_House", "Depot_Roof", "Depot_Chimney", "Depot_Platform", "Depot_Canopy" }; // rails, sleepers, signal, windows, label are detail
+                    if (i == 2) return waterTower;
+                    return new[] { "Church_Nave", "Church_Roof", "Church_Tower", "Church_Belfry", "Church_Spire" };          // cross, door, lancet, windows, label are detail
+                case Theme.CedarCrest:
+                    if (i == 0) return new[] { "Lodge_StoneBase", "Lodge_TimberUpper", "Lodge_Roof", "Lodge_Chimney" };      // balcony, rails, entry canopy/posts, door, windows, label are detail
+                    if (i == 1) return new[] { "Clock_Plinth", "Clock_Shaft", "Clock_Belfry", "Clock_Roof", "Clock_Face" };  // band, finial, hands are detail
+                    return new[] { "Pylon_Base", "Pylon_Leg", "Pylon_Head", "Pylon_CrossArm", "Gondola_Body", "Gondola_Roof" }; // braces, sheaves, cables, hangers, windows are detail
+                case Theme.Caldera:
+                    if (i == 0) return new[] { "Refinery_Hall", "Refinery_Roof", "Refinery_Annex", "Refinery_FlareStack", "Refinery_Tank" }; // tips, plumes, pipes, windows, label are detail
+                    if (i == 1) return new[] { "Cooling_Tower_Base", "Cooling_Tower_Upper", "Cooling_Tower_Rim", "Cooling_Pumphouse" }; // steam puffs, pipe, windows, label are detail
+                    return new[] { "Slag_Heap" };                                                                          // embers, conveyor, trestle, sign post, label are detail
+                case Theme.NewYork:
+                    if (i == 0) return new[] { "Brownstone_Body", "Brownstone_Cornice", "Row_Tank" };                       // stoops, doors, windows are detail
+                    if (i == 1) return new[] { "Rail_Col", "Rail_Tie", "Rail_Deck", "Rail_Girder", "Rail_Track", "Rail_Station" }; // windows, signal, label are detail
+                    if (i == 2) return new[] { "Theatre_Body", "Theatre_Cornice", "Theatre_Pilaster", "Theatre_Frieze", "Theatre_Marquee", "Theatre_BladeBack" }; // blade panels, doors, posters, label are detail
+                    return new[] { "Bridge_Pier", "Bridge_TowerBeam", "Bridge_TowerArchTop", "Bridge_Deck", "Bridge_SideGirder", "Bridge_Anchor" }; // lamps, cables, hangers are detail
+                default:
+                    if (i == 0) return new[] { "Hall_Body", "Hall_Cornice", "Hall_Roof", "Hall_Column", "Hall_PorticoTop", "Hall_Pediment", "Hall_Cupola" };
+                    return waterTower;
+            }
         }
 
         // ------------------------------------------------------------------ free-spot search
@@ -770,6 +1042,7 @@ namespace Underlord.Gameplay
                     case Theme.Caldera: LandmarkCaldera(c, g, i); break;
                     case Theme.NewYork: LandmarkNewYork(c, g, i); break;
                 }
+                ApplyDistrictLod(c.theme, i, g);
             }
         }
 
@@ -949,8 +1222,8 @@ namespace Underlord.Gameplay
                     MeshPart(g, "Steamer_PaddleWheel", TownMeshKit.SmoothCylinder(20), AccentCoral(c),
                         new Vector3(0f, 2.7f, 8.4f), new Vector3(5.2f, 5.6f, 5.2f), new Vector3(0f, 0f, 90f));
                     break;
-                case 3: // great mossy live oak
-                    C(g, "Oak_Trunk", 0f, 0f, 0f, 3.6f, 9f, Wood(c), true);
+                case 3: // great mossy live oak (two-level tree LOD: full -> low trunk + one sphere crown proxy -> culled)
+                    GameObject oakTrunk = C(g, "Oak_Trunk", 0f, 0f, 0f, 3.6f, 9f, Wood(c), true);
                     S(g, "Oak_Canopy", 0f, 12f, 0f, 22f, leaf);
                     S(g, "Oak_CanopyL", -8f, 10f, 2f, 14f, leaf);
                     S(g, "Oak_CanopyR", 8f, 10.5f, -2f, 14f, LeafA(c));
@@ -960,6 +1233,9 @@ namespace Underlord.Gameplay
                         float len = 4f + H(k, i, c.seed) * 5f;
                         B(g, "Spanish_Moss", Mathf.Cos(a) * 9f, 11f - len, Mathf.Sin(a) * 9f, 0.6f, len, 0.6f, moss);
                     }
+                    AddTreeLod(g, oakTrunk,
+                        new[] { new Vector4(0f, 12f, 0f, 22f), new Vector4(-8f, 10f, 2f, 14f), new Vector4(8f, 10.5f, -2f, 14f) },
+                        Wood(c), leaf);
                     break;
                 default: // crawfish shack + crawfish sign (lit muted coral, not neon)
                     B(g, "Shack", 0f, 0f, 0f, 9f, 4.5f, 7f, woodL, true);
@@ -1380,6 +1656,7 @@ namespace Underlord.Gameplay
                         else SigWaterTower(c, g, Hex(0x7A6048), TownSurface.Wood, 0x3A3D42, "TOWN SQUARE", 14f);
                         break;
                 }
+                AddDetailLod(g.gameObject, DetailLodTransition, SigEssentials(c.theme, i));
             }
         }
 
@@ -1975,6 +2252,7 @@ namespace Underlord.Gameplay
                 Transform g = Group(c, "Dress_" + i, x, z, H(i, 47, c.seed) * 360f);
                 g.SetParent(p, false);
                 DressingProp(c, g, i);
+                AddPropLod(g);
             }
         }
 

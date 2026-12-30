@@ -225,7 +225,9 @@ namespace Underlord.UI
         private static MinimapLayout _cityB;
         private static MinimapLayout _grandAshford;
 
-        /// <summary>Ashford layout (City_Ashford): 120 x 60 m block, Main Street z 24..36, 9 marked places.</summary>
+        /// <summary>Legacy whole-map Ashford layout (pre-rework authored block: 120 x 60 m, Main Street z 24..36,
+        /// 9 marked places). The HUD now resolves City_Ashford to <see cref="GrandAshford"/> (v5 compact town,
+        /// player-centred view); this legacy layout is kept for tests/legacy whole-map callers.</summary>
         public static MinimapLayout Ashford
         {
             get

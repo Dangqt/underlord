@@ -6,12 +6,12 @@ using UnityEngine.SceneManagement;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Handcrafted indie-AAA street storytelling props for the legacy City_Ashford street layout
-    /// (self-bootstrapping on legacy Ashford scenes, zero walkway colliders, zero floating props,
-    /// clean OnDestroy() disposal of all runtime Materials and Texture2Ds).
-    /// NOTE (2026-12-30 Ashford base-town rework): the old 120x60 city block is dissolved at runtime by
-    /// BaseTownRework and City_Ashford is rebuilt on the GrandTownPlan street grid, so this component
-    /// skips building entirely in City_Ashford (its 141 fixed old-street coordinates no longer exist).
+    /// Handcrafted indie-AAA street storytelling props for the legacy 120x60 Ashford street layout
+    /// (zero walkway colliders, zero floating props, clean OnDestroy() disposal of all runtime Materials
+    /// and Texture2Ds). NOT BUILT in City_Ashford: the old block is dissolved at runtime by BaseTownRework
+    /// and the town is rebuilt on the GrandTownPlan v5 grid, so the 141 fixed old-street coordinates below
+    /// are dead in the reworked town (Build() returns early there); the town's own dressing comes from
+    /// GrandTownBuilder / TownStreetFurniture.
     ///   1. Four cast-iron Main Street manhole steam vents (z = 26..30) with soft rising
     ///      white-amber ParticleSystem steam wisps and subtle subterranean glow.
     ///   2. Three glowing vintage mid-century payphone booths on Main Street sidewalks with

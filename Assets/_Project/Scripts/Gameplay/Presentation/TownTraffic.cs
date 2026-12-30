@@ -53,11 +53,17 @@ namespace Underlord.Gameplay
     ///     a small beveled grille, 2 warm pale-yellow static-Glow headlights + 2 steady red taillights
     ///     (emissive materials, never animated / pulsed), 2 beveled side mirrors; ONE car (index 2) carries
     ///     a subtle low beveled roof rack + luggage. 20 child parts max per car (18 for the plain cars).
+    ///   * LOD: every car root carries ONE LODGroup with ONE level at 0.10 = the detail parts (4 hubcaps,
+    ///     2 bumpers, grille, 2 headlights, 2 taillights, 2 mirrors; RoofRack + Luggage on the rack car:
+    ///     13 renderers on the 8 plain cars, 15 on the roof-rack car). Body (CarShell) and the 4 Wheel_*
+    ///     renderers are in NO LOD level, so the low silhouette is always drawn at distance. Classified by
+    ///     child name (IsTrafficCarDetail), never by renderer order.
     ///   * FOUR muted paint colours only - white #E6E4DE, silver #B8BCC0, slate blue #3F5670, dark red
     ///     #7A3B36 - cycling deterministically (idx % 4) over the 12 cars; lit + glow materials cached
     ///     once and destroyed in OnDestroy. No Light components, no animated emissive.
     ///   * Collider: one BoxCollider on the car root (body volume only, 1.82 x 1.44 x 4.42, centre y 0.72,
     ///     non-trigger) + kinematic Rigidbody, so the player bumps into them; child meshes carry no colliders.
+    ///     The LODGroup does not affect them; TownNavMeshBaker suppresses rigidbody colliders in its bake.
     ///   * Per-frame work is transform math for 12 cars only: no allocations, no LINQ/strings, no
     ///     Light components, no WorldState reads/writes, no Time.timeScale, no input.
     ///   * READ-OUTS: Instance, CarCount (12), CarPosition(i), CarYaw(i), CarSpeed(i), CarLoop(i),
@@ -106,6 +112,10 @@ namespace Underlord.Gameplay
         public const float MirrorX = 0.93f, MirrorY = 0.92f, MirrorZ = 0.84f, MirrorWidth = 0.13f, MirrorHeight = 0.07f, MirrorDepth = 0.09f;
         public const float RackWidth = 1.10f, RackHeight = 0.05f, RackLength = 0.95f, RackY = 1.47f, RackCentreZ = 0.0f;
         public const float LuggageWidth = 0.74f, LuggageHeight = 0.20f, LuggageLength = 0.70f, LuggageY = 1.595f, LuggageCentreZ = 0.0f;
+
+        /// <summary>Screen-relative height of the car LODGroup's single level: below it the detail parts drop
+        /// out and Body + 4 wheels (in no LOD level) remain as the always-drawn silhouette.</summary>
+        public const float CarDetailTransition = 0.10f;
 
         /// <summary>Car that carries the subtle roof rack + luggage (one variant, still full mirrors).</summary>
         public const int RackCarIndex = 2;
@@ -490,6 +500,8 @@ namespace Underlord.Gameplay
         /// 4 chrome hubcaps, 2 beveled bumpers, beveled grille, 2 warm headlights, 2 red taillights,
         /// 2 beveled side mirrors, plus (roofRack, one car) a subtle beveled roof rack + luggage.
         /// All lights use steady emissive materials (never animated or pulsed).
+        /// Root LODGroup: one level at 0.10 listing the detail renderers (13 plain / 15 with roof rack);
+        /// Body and the 4 Wheel_* renderers are in no LOD level and stay drawn at any distance.
         /// </summary>
         private Transform BuildCar(int index, Material paint, bool roofRack)
         {
@@ -560,7 +572,45 @@ namespace Underlord.Gameplay
                 AddMesh(root, "Luggage", bevel, luggage, new Vector3(0f, LuggageY, LuggageCentreZ), new Vector3(LuggageWidth, LuggageHeight, LuggageLength), none);
             }
 
+            // LOD: one LODGroup on the car root, one level (0.10) = the detail parts by child name.
+            // Body (CarShell) and the 4 Wheel_* renderers are in NO level, so the low silhouette is always drawn.
+            Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
+            int detailCount = 0;
+            for (int i = 0; i < renderers.Length; i++)
+                if (renderers[i] != null && IsTrafficCarDetail(renderers[i].gameObject.name)) detailCount++;
+            if (detailCount > 0)
+            {
+                Renderer[] detailRenderers = new Renderer[detailCount];
+                int d = 0;
+                for (int i = 0; i < renderers.Length; i++)
+                    if (renderers[i] != null && IsTrafficCarDetail(renderers[i].gameObject.name)) detailRenderers[d++] = renderers[i];
+                LODGroup lg = go.GetComponent<LODGroup>();
+                if (lg == null) lg = go.AddComponent<LODGroup>();
+                if (lg != null)
+                {
+                    lg.SetLODs(new[] { new LOD(CarDetailTransition, detailRenderers) });
+                    lg.RecalculateBounds();
+                }
+            }
+
             return root;
+        }
+
+        /// <summary>True for the small car detail parts that form the car LODGroup's single level:
+        /// 4 Hubcap_*, Bumper_F/R, Grille, Headlight_L/R, Taillight_L/R, Mirror_L/R and (roof-rack car)
+        /// RoofRack + Luggage. False for Body and the 4 Wheel_* renderers (never in a LOD level).</summary>
+        public static bool IsTrafficCarDetail(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            if (name == "Body") return false;
+            if (name.StartsWith("Wheel_", StringComparison.Ordinal)) return false;
+            if (name.StartsWith("Hubcap_", StringComparison.Ordinal)) return true;
+            if (name.StartsWith("Bumper_", StringComparison.Ordinal)) return true;
+            if (name.StartsWith("Headlight_", StringComparison.Ordinal)) return true;
+            if (name.StartsWith("Taillight_", StringComparison.Ordinal)) return true;
+            if (name.StartsWith("Mirror_", StringComparison.Ordinal)) return true;
+            if (name == "Grille" || name == "RoofRack" || name == "Luggage") return true;
+            return false;
         }
 
         /// <summary>One high-poly mesh child (TownMeshKit.MeshObject: MeshFilter + MeshRenderer only, no collider).</summary>

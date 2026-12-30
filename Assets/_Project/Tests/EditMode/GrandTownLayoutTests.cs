@@ -1134,7 +1134,7 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(b, "public const float RoadTopY = 0.03f;"), "RoadTopY = 0.03 matches authored Road_Asphalt top");
             Assert.IsTrue(Has(b, "public const float SidewalkTopY = 0.10f;"), "SidewalkTopY = 0.10 matches authored SlabTop");
             Assert.IsTrue(Has(b, "public const float GroundTopY = -0.02f;"), "GroundTopY below authored ground");
-            Assert.IsTrue(Has(b, "public const float SidewalkWidth = 1.5f;"), "SidewalkWidth = 1.5 (v4 compact sidewalks)");
+            Assert.IsTrue(Has(b, "public const float SidewalkWidth = 1.5f;"), "SidewalkWidth = 1.5 (v5 compact sidewalks)");
             Assert.IsTrue(Has(b, "Road_\" + CleanName(s.name)"), "roads named Road_<Street>");
             Assert.IsTrue(Has(b, ", RoadTopY, _asphalt, true);"), "asphalt slab top uses RoadTopY");
             Assert.IsTrue(Has(b, ", SidewalkTopY, _sidewalk, true);"), "sidewalk slab top uses SidewalkTopY");
@@ -1190,8 +1190,8 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(b, "for (int i = 0; i < _layout.places.Count; i++)"), "places loop over all plan places");
             Assert.IsTrue(Has(b, "List<StreetSpec> streets = _layout.streets;"), "street list comes from the plan");
             Assert.IsTrue(Has(b, "_layout = GrandTownPlan.Build(\"ashford\", TownSeed);"), "layout built from the shared seed");
-            // InOtherStreetZone is generic over every street, so the new Old Town West / East Street /
-            // Old Town South / Old Town North crossings are handled without a special case.
+            // InOtherStreetZone is generic over every street, so the new South Street / North Street /
+            // Founders Avenue / Center Street / East Avenue crossings are handled without a special case.
             string zone = Between(b, "private static bool InOtherStreetZone", "private void BuildDashes");
             Assert.IsTrue(Has(zone, "for (int i = 0; i < streets.Count; i++)"), "zone test scans every street");
             Assert.IsTrue(Has(zone, "if (ReferenceEquals(o, self)) continue;"), "skips itself");
@@ -1330,8 +1330,8 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(b, "bool locked = d.unlockLevel > lvNow;"), "barrier + watch only for locked gates");
             Assert.IsTrue(Has(b, "new Vector3(d.gateX, 0f, d.gateZ);"), "gate placed at district gateX/gateZ");
             Assert.IsTrue(Has(b, "Quaternion.Euler(0f, d.gateYaw, 0f);"), "gate rotated by district gateYaw");
-            Assert.IsTrue(Has(b, "float corridor = span + 2f * SidewalkWidth;"), "barrier spans road + both sidewalk bands (v4: corridor = span + 3)");
-            Assert.IsTrue(Has(b, "public const float SidewalkWidth = 1.5f;"), "v4 sidewalk bands are 1.5 m wide");
+            Assert.IsTrue(Has(b, "float corridor = span + 2f * SidewalkWidth;"), "barrier spans road + both sidewalk bands (v5: corridor = span + 2 * 1.5)");
+            Assert.IsTrue(Has(b, "public const float SidewalkWidth = 1.5f;"), "v5 sidewalk bands are 1.5 m wide");
             Assert.IsTrue(Has(b, "new Vector3(corridor, GateBarrierHeight, 0.45f)"), "blocker box spans road + both sidewalk bands x GateBarrierHeight x 0.45");
             Assert.IsTrue(Has(b, "col.AddComponent<BoxCollider>();"), "blocker is a collider-only object (no Renderer: sight stays open)");
             Assert.IsFalse(Has(b, "_gateLocked"), "glowing red wall material is gone");
@@ -1574,7 +1574,7 @@ namespace Underlord.Core.Tests
                     Assert.IsFalse(r.Overlaps(L.buildings[bi].rect, 0f), "pocket " + i + " overlaps building " + bi);
             }
             Assert.AreEqual(L.pocketLots.Count, parking + parks, "every pocket kind is parking or park");
-            Assert.LessOrEqual(L.pocketLots.Count, 6, "pocket lots stay within the v4 PocketReserveCap (6)");
+            Assert.LessOrEqual(L.pocketLots.Count, 6, "pocket lots stay within the v5 PocketReserveCap (6)");
         }
 
         [Test]

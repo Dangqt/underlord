@@ -31,9 +31,11 @@ namespace Underlord.UI
     ///     HUD_Minimap_Outline       ui_outline_16 #3A322C α0.9 (stretch)
     ///     HUD_Minimap_Accent        amber #FFD27A strip 348 × 4 at (10, -8)
     ///     HUD_Minimap_Title         16 Bold amber, left, "ASHFORD" / "RED MESA" (12, -16, 170 × 24)
-    ///     HUD_Minimap_Count         12 Bold muted, right, "9 places · 8 stores" (-12, -19, 150 × 18)
+    ///     HUD_Minimap_Count         12 Bold muted, right, CountLine(layout) e.g. "22 places · N stores" (-12, -19, 150 × 18)
     ///     HUD_Minimap_Map           ui_round_8 #0F0D0C α0.95, 352 × 190 at (8, -46); MapPad 14 → the
-    ///                               120×60 m world fills the 324×162 px inner box exactly at 2.70 px/m
+    ///                               player-centred ResolveView window (GrandAshford 640×460 m at 2.2 px/m,
+    ///                               ~160×86 m visible, world panned under the fixed centre arrow; legacy
+    ///                               120×60 m whole-map layouts fill the inner box at 2.70 px/m)
     ///       HUD_Minimap_Block_i_Edge  (buildings + kiosks) 2 px darker outline rect behind the footprint
     ///       HUD_Minimap_Block_i       one plain rect per layout block (grass, lots, roads, sidewalks,
     ///                                 alleys, kiosks, buildings) in the readable town palette (see
@@ -73,7 +75,7 @@ namespace Underlord.UI
     ///                                      non-store), placed from MinimapFormat.LegendChips(layout, 2)
     ///         _Icon / _Glyph / _Label
     ///       HUD_Minimap_Legend_More        "+N" (12 Bold muted, right-aligned, 26 px) for places that
-    ///                                      did not fit (Ashford 6 chips + "+3", Red Mesa 7 chips + "+2")
+    ///                                      did not fit (set from MinimapFormat.LegendChips(layout, 2))
     ///
     /// Heading (Wave 4): _Tick and _Arrow both rotate to MinimapFormat.SmoothHeading(previous,
     /// HeadingDegrees(Player.eulerAngles.y), Time.unscaledDeltaTime, 12 Hz, snap) — a damped shortest-arc
@@ -89,8 +91,9 @@ namespace Underlord.UI
     /// panel (368 × 314), map (352 × 190) and every existing node name are unchanged.
     ///
     /// Data source: GameManager.Instance.State.player.currentCityId + the active scene name, resolved by
-    /// MinimapFormat.Resolve(cityId, sceneName): City_Ashford -> Ashford, City_B -> Red Mesa, any other
-    /// scene -> hidden (root inactive), known state city with no scene name -> Minimaps.LayoutFor(cityId).
+    /// MinimapFormat.ResolveView / Minimaps.LayoutFor: City_Ashford -> GrandAshford (the 640×460 m v5 Grand
+    /// Town, player-centred), City_B -> Red Mesa (legacy 120×60 m author layout), any other scene -> hidden
+    /// (root inactive), known state city with no scene name -> Minimaps.LayoutFor(cityId).
     /// The layout (blocks, dashes, labels, markers, legend, title, count) is rebuilt only when the
     /// resolved layout changes; the player marker moves every LateUpdate (no allocation: cached Player
     /// transform, re-found at most once a second if missing). Visibility: hidden while there is no

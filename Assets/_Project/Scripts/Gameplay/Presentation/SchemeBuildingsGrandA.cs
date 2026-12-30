@@ -14,6 +14,15 @@ namespace Underlord.Gameplay
     /// accent per building), uniform steady warm shop glow, high-poly TownMeshKit meshes (BeveledBox,
     /// SmoothCylinder, SmoothSphere, TaperedCylinder, CurvedAwning, ArchPanel) instead of primitives,
     /// static signage only (no spinners, no pulsing lights, no rainbow accents).
+    /// Detail LOD: each building root (Grand_PackShop / Grand_VapeLounge / Grand_ChopShop) gets ONE LODGroup
+    /// with a single level (DetailLodTransition = 0.14f, detailRenderers); detailRenderers = every enabled child
+    /// renderer whose part name is NOT essential per IsEssentialPart. Essential renderers (LotPad, main walls,
+    /// floor slabs, RoofSlab / Parapet_* / Cornice_*, big roof shapes, main doors + Lock* label, fascia / sign
+    /// boards + text, *_Glass window glass, ShopPane panes, exterior pylons) sit in no LOD level, so Unity keeps
+    /// them drawn at every distance; window frame bars, sills, awnings, roof units, interior furniture, props
+    /// and small trim are culled far away. LOD only hides renderers: colliders, interactables, lights, names,
+    /// materials and positions are untouched; AddComponent&lt;LODGroup&gt; in ApplyDetailLod is the only new
+    /// component kind.
     /// Local frame: origin = lot centre on the ground, +Z = street-facing front of the building.
     /// </summary>
     public sealed class SchemeBuildingsGrandA : MonoBehaviour
@@ -534,6 +543,111 @@ namespace Underlord.Gameplay
             Cyl(g.transform, "Foot", new Vector3(0f, 0.02f, 0f), 0.36f, 0.04f, _metalLight);
         }
 
+        // ------------------------------------------------------------------ detail LOD (one LODGroup per building root)
+
+        /// <summary>Screen-relative height below which the detail-only parts are switched off (single level).</summary>
+        public const float DetailLodTransition = 0.14f;
+
+        /// <summary>Essential (always drawn) part families, matched on the start of the renderer's GameObject name.</summary>
+        private static readonly string[] EssentialPrefixes =
+        {
+            "Wall",        // Wall_Back / Wall_Left / Wall_Right (exterior walls; WallBlueprint props excluded below)
+            "Front",       // Front_Pier* / Front_Lintel / Front_Spandrel / Front_Upper* / Front_Beam* / Front_Band
+            "SidePlinth", "SideBand",
+            "Parapet",     // Parapet_F/B/L/R + ParapetCap
+            "Cornice",     // Cornice_F/L/R/B
+            "Gable_",      // gable_Step1..3 + Gable_Cap
+            "Turret",      // Turret / TurretRing / TurretRoof (finial / ball / win excluded below)
+            "ShopPane",    // VapeLounge ground storey glowing panes
+            "Upper_Front", // VapeLounge cantilevered upper storey wall
+            "Pylon",       // VapeLounge stone pylons
+            "Door",        // DoorFrame* / DoorFanlight / DoorArch / Door_OpenLeaf* / DoorDrum* / DoorRail* (DoorStep excluded)
+            "Lock",        // LockedDoorPanel / LockBar / LockPlate / LockedSign / LockText
+            "Fascia",      // fascia trim / board / plate / text
+            "Sign",        // sign trim / board / text
+            "OpenSign",    // forecourt OPEN board
+            "BayPlate", "BayNumText",
+            "Sawtooth",    // ChopShop sawtooth roof slopes / sky glass / risers
+            "Chimney",     // chop shop brick chimney + cap
+            "Tower",       // roof water tower legs / tank / cone
+            "Crane"        // roof service crane mast / jib / cable / hook
+        };
+
+        /// <summary>Essential (always drawn) parts matched on the exact renderer GameObject name.</summary>
+        private static readonly string[] EssentialExact =
+        {
+            "LotPad", "Slab", "RoofSlab", "Cantilever_Soffit"
+        };
+
+        private static bool StartsWith(string s, string prefix)
+        {
+            return s.StartsWith(prefix, StringComparison.Ordinal);
+        }
+
+        private static bool IsIn(string s, string[] names)
+        {
+            for (int i = 0; i < names.Length; i++) if (s == names[i]) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Detail-vs-essential classifier. True = always-visible essential (listed in no LOD level): LotPad,
+        /// main walls (Wall_*, Front_*), flank plinths / bands, floor slabs (Slab, *_Slab), RoofSlab / Parapet* /
+        /// Cornice*, gable / turret mass, chop shop sawtooth roof / chimney / water tower / crane, main doors
+        /// (DoorFrame* / DoorFanlight / DoorArch / Door_OpenLeaf* / roll-up DoorDrum* + DoorRail* + BayPlate* +
+        /// BayNumText*), Lock* gate panel + lock bar / plate / sign / LockText, fascia + sign boards and their
+        /// labels, ShopPane panes, ShopWindow / UpWin / Ribbon *_Glass panes, Cantilever_Soffit, Upper_Front,
+        /// Pylon*. False = detail hidden when the building is far: window frame bars _T/_B/_L/_R/_M, sills,
+        /// mullions, pilasters, awnings + posts, planters, roof units / vents, all interior walls, floors,
+        /// stairs, rails, balusters, furniture, counters, benches, cases, booths, cars, drums, tires, props
+        /// and every label other than fascia / sign / bay / Lock text. Unknown or new parts default to detail.
+        /// </summary>
+        public static bool IsEssentialPart(string partName)
+        {
+            if (string.IsNullOrEmpty(partName)) return false;
+            // detail parts that share a prefix with an essential family
+            if (StartsWith(partName, "FrontBumper")) return false;    // car bumper
+            if (StartsWith(partName, "WallBlueprint")) return false;  // framed office blueprint
+            if (StartsWith(partName, "TurretFinial") || StartsWith(partName, "TurretBall") || StartsWith(partName, "TurretWin")) return false;
+            if (partName == "DoorStep") return false;
+            // *_Glass: WindowFrame / ArchWindow panes (also the glass hall wall) keep facades readable at distance
+            if (partName.EndsWith("_Glass", StringComparison.Ordinal)) return true;
+            // floor slabs (Mezz_Slab / Loft_Slab / Office_Slab); Slab / RoofSlab are exact matches below
+            if (partName.EndsWith("_Slab", StringComparison.Ordinal)) return true;
+            if (IsIn(partName, EssentialExact)) return true;
+            for (int i = 0; i < EssentialPrefixes.Length; i++)
+                if (StartsWith(partName, EssentialPrefixes[i])) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Adds ONE LODGroup to the building root: a single level at DetailLodTransition holding every enabled
+        /// child renderer whose part name is NOT essential (IsEssentialPart false). Essential renderers are
+        /// listed in no LOD level, so Unity keeps drawing them at every distance. Disabled renderers (the
+        /// InvisibleCollider carriers) are skipped so the LODGroup never re-enables them. Colliders,
+        /// interactables, lights and TextMesh data are not touched; no new material, mesh or geometry.
+        /// </summary>
+        private static void ApplyDetailLod(Transform root)
+        {
+            if (root == null) return;
+            Renderer[] all = root.GetComponentsInChildren<Renderer>(true);
+            if (all == null || all.Length == 0) return;
+            List<Renderer> detailRenderers = new List<Renderer>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Renderer rend = all[i];
+                if (rend == null || !rend.enabled) continue;
+                if (IsEssentialPart(rend.gameObject.name)) continue;
+                detailRenderers.Add(rend);
+            }
+            if (detailRenderers.Count == 0) return;
+            LODGroup lg = root.GetComponent<LODGroup>();
+            if (lg == null) lg = root.gameObject.AddComponent<LODGroup>();
+            LOD[] lods = { new LOD(DetailLodTransition, detailRenderers.ToArray()) };
+            lg.SetLODs(lods);
+            lg.RecalculateBounds();
+        }
+
         // ================================================================== 1. PACK & CARD SHOP (accent: deep green + brass)
 
         private void BuildPackShop(LotFrame f)
@@ -780,6 +894,7 @@ namespace Underlord.Gameplay
                 BoxG(r, "Planter" + s, s * (doorW * 0.5f + 1.2f), 0.04f, zf + 1.4f, new Vector3(0.7f, 0.65f, 0.7f), _stone, true);
                 Sph(r, "Shrub" + s, new Vector3(s * (doorW * 0.5f + 1.2f), 1.2f, zf + 1.4f), new Vector3(0.8f, 0.7f, 0.8f), _sage);
             }
+            ApplyDetailLod(r);
         }
 
         // ================================================================== 2. VAPE LOUNGE (accent: slate blue)
@@ -961,6 +1076,7 @@ namespace Underlord.Gameplay
 
             MakeGate(r, "Gate_Vapes", 0f, zf + 0.05f, doorW, doorH, f.level, _metal);
             Light(r, "StreetFrontGlow", new Vector3(0f, 3.0f, zf + 2.6f), new Color(1f, 0.84f, 0.6f), 2.4f, 10f);
+            ApplyDetailLod(r);
         }
 
         // ================================================================== 3. CHOP SHOP (accent: muted coral)
@@ -1269,6 +1385,7 @@ namespace Underlord.Gameplay
             Label(r, "OpenSignText", "OPEN", new Vector3(x1 + 0.25f, 2.6f, zf + 0.46f), 0f, 0.3f, new Color(0.96f, 0.92f, 0.82f));
             Light(r, "ForecourtFlood", new Vector3(0f, 5.0f, zf + 4.0f), new Color(1f, 0.86f, 0.66f), 3.0f, 14f);
             MakeGate(r, "Gate_Chop", bayAx, zf + 0.05f, bayW, bayH, f.level, _metalLight);
+            ApplyDetailLod(r);
         }
     }
 }

@@ -25,6 +25,14 @@ namespace Underlord.Gameplay
     ///     #3A3D42 / dark brown #4E3F33; glass #263544; ONE muted accent per city (profile accent);
     ///     shop display glow uniform soft warm #F0C878; every emissive is steady (no pulsing / blinking).
     ///   - Upper-floor windows are uniform dark glass with off-white frames (no random lit checkerboard).
+    ///   - F1 town LOD (docs/team/f1-lod-and-sweep.md §L1): every district building is a "BldgGroup_&lt;idx&gt;" child
+    ///     group carrying ONE LODGroup (detail parts 0.14, essentials in no level so always drawn); trees
+    ///     "StreetTree_&lt;idx&gt;" LOD0 0.10 (trunk + crown lobes) -> LOD1 0.025 (low trunk + one low crown bbox
+    ///     proxy) -> culled; parked cars "ParkedCar_&lt;idx&gt;" ONE 0.10 level over the small detail parts (body +
+    ///     wheels stay drawn); lamps / hydrants / mailboxes / litter bins / bus stops / street signs / traffic
+    ///     gantries / plaza benches get a single 0.05 level over all their renderers; this file's landmark group
+    ///     roots (welcome arch, harbor piers + gantry cranes, station shells) keep essentials drawn with details
+    ///     and tiny parts culled at 0.14. No Light / Update / Random / material or collider change.
     ///   - Every mesh comes from TownMeshKit (BeveledBox, SmoothCylinder, TaperedCylinder, SmoothSphere,
     ///     CurvedAwning, CarShell) through TownMeshKit.MeshObject - no GameObject.CreatePrimitive.
     ///   - Declutter hard caps: parked cars &lt;= 16, trees &lt;= 26 (street + plaza + yard), bus shelters &lt;= 2,
@@ -677,6 +685,7 @@ namespace Underlord.Gameplay
                 Sph(go.transform, "LensY_" + face, new Vector3(headX, 5.25f, fz), new Vector3(0.22f, 0.22f, 0.08f), housingMat, 10, 6);
                 Sph(go.transform, "LensG_" + face, new Vector3(headX, 4.92f, fz), new Vector3(0.22f, 0.22f, 0.08f), nsGreen ? greenMat : housingMat, 10, 6);
             }
+            ApplyPropLod(go); // single 0.05 level over every gantry renderer
         }
 
         // ------------------------------------------------------------------ Central Town Square Plaza
@@ -735,6 +744,7 @@ namespace Underlord.Gameplay
                 Box(bench.transform, "Back", new Vector3(0f, 0.82f, -0.24f), new Vector3(2.2f, 0.46f, 0.08f), m.dockTimber, false);
                 Box(bench.transform, "LegL", new Vector3(-0.92f, 0.24f, 0f), new Vector3(0.10f, 0.48f, 0.52f), m.iron, false);
                 Box(bench.transform, "LegR", new Vector3(0.92f, 0.24f, 0f), new Vector3(0.10f, 0.48f, 0.52f), m.iron, false);
+                ApplyPropLod(bench); // tiny prop: single 0.05 level, culled beyond it
             }
 
             // 4 Corner ornamental planter trees (smooth trees, counted toward the 26-tree city cap)
@@ -785,6 +795,9 @@ namespace Underlord.Gameplay
             {
                 Sph(arch.transform, "ArchGlobe_" + g, new Vector3(g * 2.8f, 5.75f, 0f), new Vector3(0.34f, 0.34f, 0.34f), m.lampGlow, 14, 10);
             }
+
+            // Landmark LOD: pillars / beam / main sign stay drawn; accent strips + glow globes cull at 0.14.
+            ApplyDetailLod(arch, LandmarkDetailLodTransition, ArchEssentialPrefixes, null);
         }
 
         // ------------------------------------------------------------------ West Waterfront Harbor Edge
@@ -823,6 +836,7 @@ namespace Underlord.Gameplay
                 }
                 Cyl(pier.transform, "BollardEndN", new Vector3(-8.4f, 0.68f, 2.3f), 0.28f, 0.36f, m.iron, 12);
                 Cyl(pier.transform, "BollardEndS", new Vector3(-8.4f, 0.68f, -2.3f), 0.28f, 0.36f, m.iron, 12);
+                ApplyDetailLod(pier, LandmarkDetailLodTransition, PierEssentialPrefixes, null);
             }
 
             // Muted container stacks along the waterfront quay (coral / navy / slate / sage only)
@@ -865,6 +879,7 @@ namespace Underlord.Gameplay
                 Box(crane.transform, "Cable", new Vector3(-14.5f, 13.0f, 0f), new Vector3(0.14f, 9.5f, 0.14f), m.iron, false);
                 Box(crane.transform, "Spreader", new Vector3(-14.5f, 8.2f, 0f), new Vector3(2.4f, 0.45f, 4.6f), m.iron, false);
                 Sph(crane.transform, "CraneBeacon", new Vector3(0f, 21.1f, 0f), new Vector3(0.5f, 0.5f, 0.5f), m.lampGlow, 12, 8);
+                ApplyDetailLod(crane, LandmarkDetailLodTransition, CraneEssentialPrefixes, null);
             }
         }
 
@@ -882,6 +897,18 @@ namespace Underlord.Gameplay
             int unlock = b.districtUnlockLevel;
             bool industrial = b.district == CityDistrictKind.Industrial;
             bool tower = b.district == CityDistrictKind.DowntownTower;
+
+            // F1 town LOD (docs/team/f1-lod-and-sweep.md §L1): ONE identity child group per building holds every
+            // part (main mass, roof, facade grids, storefront, roof kit) and carries ONE LODGroup - essential
+            // parts stay in no level (always drawn), detail parts share the single 0.14 level. Because the group
+            // is identity, every existing root-local part coordinate keeps its exact place.
+            Transform cityRoot = root;
+            GameObject groupGo = new GameObject("BldgGroup_" + idx);
+            groupGo.transform.SetParent(root, false);
+            groupGo.transform.localPosition = Vector3.zero;
+            groupGo.transform.localRotation = Quaternion.identity;
+            groupGo.transform.localScale = Vector3.one;
+            root = groupGo.transform;
 
             // Main building mass (the only collider of the building body): high-poly beveled box.
             Box(root, "Bldg_" + idx + "_D" + unlock,
@@ -1004,7 +1031,9 @@ namespace Underlord.Gameplay
                     // (4 plaza trees + at most 6 yard trees leave >= 16 street trees in every city).
                     if (idx % 2 == 0 && treeCount < 10)
                     {
-                        BuildStreetTree(root, 2000 + idx, new Vector3(b.worldX + w * 0.5f + 1.3f, 0.14f, b.worldZ + d * 0.35f), m);
+                        // Yard tree stays a direct child of the city root (sibling of BldgGroup_<idx>) so its own
+                        // tree LODGroup is never nested inside the building LODGroup; same coordinate space.
+                        BuildStreetTree(cityRoot, 2000 + idx, new Vector3(b.worldX + w * 0.5f + 1.3f, 0.14f, b.worldZ + d * 0.35f), m);
                         treeCount++;
                     }
                     break;
@@ -1180,6 +1209,9 @@ namespace Underlord.Gameplay
                     }
                     break;
             }
+
+            // ONE LODGroup on the building group: detail parts in the single 0.14 level, essentials always drawn.
+            ApplyBuildingLod(groupGo);
         }
 
         /// <summary>Framed window grid hugging one facade plane: off-white trim frames + sills proud of the wall,
@@ -1612,6 +1644,30 @@ namespace Underlord.Gameplay
                 Box(car.transform, "Headlight_" + h, new Vector3(h * 0.44f, 0.665f, 2.232f), new Vector3(0.26f, 0.11f, 0.06f), m.warmLight, false);
                 Box(car.transform, "Taillight_" + h, new Vector3(h * 0.45f, 0.67f, -2.232f), new Vector3(0.28f, 0.10f, 0.06f), m.tailLight, false);
             }
+
+            // F1 car LOD (docs/team/f1-lod-and-sweep.md §L1.3): ONE 0.10 level lists the small detail renderers
+            // built here - 4 Hubcaps, BumperF, BumperR, Grille, 2 Headlights, 2 Taillights = 11 renderers (this
+            // file builds no mirrors, so it is 11, not the 13 of TownStreetFurniture's sedan). CarShell "Body" and
+            // the 4 "Wheel" renderers sit in NO LOD level, so the low silhouette stays drawn at any distance.
+            List<Renderer> carDetail = new List<Renderer>(11);
+            for (int i = 0; i < car.transform.childCount; i++)
+            {
+                Transform ch = car.transform.GetChild(i);
+                if (ch == null) continue;
+                string cn = ch.name;
+                bool isDetail = cn == "Hubcap" || cn == "BumperF" || cn == "BumperR" || cn == "Grille"
+                    || cn.StartsWith("Headlight_", StringComparison.Ordinal)
+                    || cn.StartsWith("Taillight_", StringComparison.Ordinal);
+                if (!isDetail) continue;
+                Renderer r = ch.GetComponent<Renderer>();
+                if (r != null) carDetail.Add(r);
+            }
+            if (carDetail.Count > 0)
+            {
+                LODGroup carLg = car.AddComponent<LODGroup>();
+                carLg.SetLODs(new LOD[] { new LOD(CarDetailLodTransition, carDetail.ToArray()) });
+                carLg.RecalculateBounds();
+            }
         }
 
         /// <summary>Smooth street trees in planters only (no dumpsters / trash clutter); hard cap 26 trees per city
@@ -1695,20 +1751,27 @@ namespace Underlord.Gameplay
         private static void BuildSingleLamp(Transform root, int idx, float x, float z, float armDirX, float armDirZ,
             Material postMat, Material bulbMat, Color lightColor, bool addPointLight)
         {
+            // F1 prop LOD (§L1.4): per-lamp root at (x, 0, z) carrying a single-level 0.05 LODGroup over the
+            // base, pole, arm and globe (the optional point Light stays a child and is untouched by LOD).
+            GameObject lampGo = new GameObject("LampGroup_" + idx);
+            lampGo.transform.SetParent(root, false);
+            lampGo.transform.localPosition = new Vector3(x, 0f, z);
+            Transform lt = lampGo.transform;
+
             // Smooth base + smooth pole + beveled arm + steady warm globe
-            Taper(root, "LampBase_" + idx, new Vector3(x, 0.32f, z), 0.30f, 0.64f, 0.62f, postMat, 12);
-            Cyl(root, "LampPost_" + idx, new Vector3(x, 2.85f, z), 0.12f, 5.00f, postMat, 16);
-            Box(root, "LampArm_" + idx,
-                new Vector3(x + armDirX * 0.45f, 5.30f, z + armDirZ * 0.45f),
+            Taper(lt, "LampBase_" + idx, new Vector3(0f, 0.32f, 0f), 0.30f, 0.64f, 0.62f, postMat, 12);
+            Cyl(lt, "LampPost_" + idx, new Vector3(0f, 2.85f, 0f), 0.12f, 5.00f, postMat, 16);
+            Box(lt, "LampArm_" + idx,
+                new Vector3(armDirX * 0.45f, 5.30f, armDirZ * 0.45f),
                 new Vector3(armDirZ != 0f ? 0.09f : 0.95f, 0.09f, armDirZ != 0f ? 0.95f : 0.09f), postMat, false);
-            Sph(root, "LampGlobe_" + idx, new Vector3(x + armDirX * 0.85f, 5.14f, z + armDirZ * 0.85f),
+            Sph(lt, "LampGlobe_" + idx, new Vector3(armDirX * 0.85f, 5.14f, armDirZ * 0.85f),
                 new Vector3(0.34f, 0.30f, 0.34f), bulbMat, 14, 10);
 
             if (addPointLight)
             {
                 GameObject lgo = new GameObject("CityLampLight_" + idx);
-                lgo.transform.SetParent(root, false);
-                lgo.transform.localPosition = new Vector3(x + armDirX * 0.85f, 4.85f, z + armDirZ * 0.85f);
+                lgo.transform.SetParent(lt, false);
+                lgo.transform.localPosition = new Vector3(armDirX * 0.85f, 4.85f, armDirZ * 0.85f);
                 Light l = lgo.AddComponent<Light>();
                 l.type = LightType.Point;
                 l.color = lightColor;
@@ -1716,41 +1779,70 @@ namespace Underlord.Gameplay
                 l.range = 16f;
                 l.shadows = LightShadows.None;
             }
+            ApplyPropLod(lampGo);
         }
 
         /// <summary>High-poly street tree: 14-side tapered smooth trunk + 2-3 SmoothSphere(18, 12) crown lobes in
-        /// the two muted greens (#4B7A43 / #5B8A4A).</summary>
+        /// the two muted greens (#4B7A43 / #5B8A4A). Root LODGroup (docs/team/f1-lod-and-sweep.md §L1.2):
+        /// LOD0 (0.10) = Trunk + the crown lobes; LOD1 (0.025) = low 8-side trunk TaperedCylinder(8, 0.62f) at the
+        /// same 0.34 x h x 0.34 scale + one SmoothSphere(10, 6) scaled to the union bbox of the full crown lobes
+        /// (CrownA's foliage material); then culled. LOD1 renderers are children of the tree root and reuse the
+        /// existing materials.</summary>
         private static void BuildStreetTree(Transform root, int idx, Vector3 pos, TownMats m)
         {
             GameObject go = new GameObject("StreetTree_" + idx);
             go.transform.SetParent(root, false);
             go.transform.localPosition = pos;
 
-            Part(go.transform, "Trunk", TownMeshKit.TaperedCylinder(14, 0.62f), m.bark,
-                new Vector3(0f, 1.45f, 0f), new Vector3(0.34f, 2.9f, 0.34f), Quaternion.identity);
+            const float trunkH = 2.9f;
+            Renderer[] hi = new Renderer[4];
+            int hn = 0;
+            hn = CollectRenderer(hi, hn, Part(go.transform, "Trunk", TownMeshKit.TaperedCylinder(14, 0.62f), m.bark,
+                new Vector3(0f, trunkH * 0.5f, 0f), new Vector3(0.34f, trunkH, 0.34f), Quaternion.identity));
 
             Mesh crown = TownMeshKit.SmoothSphere(18, 12);
+            Vector3 bMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            Vector3 bMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+            Material crownAMat;
             int variant = idx % 3;
             if (variant == 0)
             {
                 // Broad street tree: 3 crown lobes
-                Part(go.transform, "CrownA", crown, m.foliageA, new Vector3(0f, 3.85f, 0f), new Vector3(3.2f, 2.8f, 3.2f), Quaternion.identity);
-                Part(go.transform, "CrownB", crown, m.foliageB, new Vector3(-0.74f, 3.32f, 0.26f), new Vector3(2.6f, 2.3f, 2.6f), Quaternion.identity);
-                Part(go.transform, "CrownC", crown, m.foliageA, new Vector3(0.68f, 3.48f, -0.30f), new Vector3(2.5f, 2.2f, 2.5f), Quaternion.identity);
+                crownAMat = m.foliageA;
+                hn = CollectCrownLobe(hi, hn, ref bMin, ref bMax, go.transform, "CrownA", crown, m.foliageA, new Vector3(0f, 3.85f, 0f), new Vector3(3.2f, 2.8f, 3.2f));
+                hn = CollectCrownLobe(hi, hn, ref bMin, ref bMax, go.transform, "CrownB", crown, m.foliageB, new Vector3(-0.74f, 3.32f, 0.26f), new Vector3(2.6f, 2.3f, 2.6f));
+                hn = CollectCrownLobe(hi, hn, ref bMin, ref bMax, go.transform, "CrownC", crown, m.foliageA, new Vector3(0.68f, 3.48f, -0.30f), new Vector3(2.5f, 2.2f, 2.5f));
             }
             else if (variant == 1)
             {
                 // Compact ornamental tree: 2 crown lobes
-                Part(go.transform, "CrownA", crown, m.foliageB, new Vector3(0f, 3.70f, 0f), new Vector3(2.8f, 2.5f, 2.8f), Quaternion.identity);
-                Part(go.transform, "CrownB", crown, m.foliageA, new Vector3(0.12f, 4.54f, -0.10f), new Vector3(2.4f, 2.2f, 2.4f), Quaternion.identity);
+                crownAMat = m.foliageB;
+                hn = CollectCrownLobe(hi, hn, ref bMin, ref bMax, go.transform, "CrownA", crown, m.foliageB, new Vector3(0f, 3.70f, 0f), new Vector3(2.8f, 2.5f, 2.8f));
+                hn = CollectCrownLobe(hi, hn, ref bMin, ref bMax, go.transform, "CrownB", crown, m.foliageA, new Vector3(0.12f, 4.54f, -0.10f), new Vector3(2.4f, 2.2f, 2.4f));
             }
             else
             {
                 // Tall avenue tree: 3 stacked crown lobes
-                Part(go.transform, "CrownA", crown, m.foliageA, new Vector3(0f, 3.62f, 0f), new Vector3(2.8f, 2.4f, 2.8f), Quaternion.identity);
-                Part(go.transform, "CrownB", crown, m.foliageB, new Vector3(0f, 4.48f, 0f), new Vector3(2.6f, 2.3f, 2.6f), Quaternion.identity);
-                Part(go.transform, "CrownC", crown, m.foliageA, new Vector3(0f, 5.20f, 0f), new Vector3(2.4f, 2.1f, 2.4f), Quaternion.identity);
+                crownAMat = m.foliageA;
+                hn = CollectCrownLobe(hi, hn, ref bMin, ref bMax, go.transform, "CrownA", crown, m.foliageA, new Vector3(0f, 3.62f, 0f), new Vector3(2.8f, 2.4f, 2.8f));
+                hn = CollectCrownLobe(hi, hn, ref bMin, ref bMax, go.transform, "CrownB", crown, m.foliageB, new Vector3(0f, 4.48f, 0f), new Vector3(2.6f, 2.3f, 2.6f));
+                hn = CollectCrownLobe(hi, hn, ref bMin, ref bMax, go.transform, "CrownC", crown, m.foliageA, new Vector3(0f, 5.20f, 0f), new Vector3(2.4f, 2.1f, 2.4f));
             }
+
+            // LOD1 (light): low 8-side trunk at the same 0.34 x h x 0.34 scale + one SmoothSphere(10, 6) crown
+            // sized to the union bbox of the full crown lobes (same foliage material as CrownA).
+            Vector3 lowCenter = (bMin + bMax) * 0.5f;
+            Vector3 lowSize = bMax - bMin;
+            Renderer[] lo = new Renderer[2];
+            int ln = 0;
+            ln = CollectRenderer(lo, ln, Part(go.transform, "TrunkLow", TownMeshKit.TaperedCylinder(8, 0.62f), m.bark,
+                new Vector3(0f, trunkH * 0.5f, 0f), new Vector3(0.34f, trunkH, 0.34f), Quaternion.identity));
+            ln = CollectRenderer(lo, ln, Part(go.transform, "CrownLow", TownMeshKit.SmoothSphere(10, 6), crownAMat,
+                lowCenter, lowSize, Quaternion.identity));
+
+            LODGroup lg = go.AddComponent<LODGroup>();
+            lg.SetLODs(new LOD[] { new LOD(TreeLod0Transition, hi), new LOD(TreeLod1Transition, lo) });
+            lg.RecalculateBounds();
         }
 
         // ------------------------------------------------------------------ Civic Streetscape (sidewalk / curb lane props)
@@ -1841,22 +1933,37 @@ namespace Underlord.Gameplay
 
         private static void BuildHydrant(Transform root, int idx, Vector3 pos, TownMats m)
         {
-            Taper(root, "Hydrant_" + idx, new Vector3(pos.x, pos.y + 0.26f, pos.z), 0.30f, 0.52f, 0.70f, m.mutedRed, 12);
-            Cyl(root, "HydrantCap_" + idx, new Vector3(pos.x, pos.y + 0.55f, pos.z), 0.20f, 0.08f, m.chrome, 12);
-            Box(root, "HydrantArms_" + idx, new Vector3(pos.x, pos.y + 0.36f, pos.z), new Vector3(0.48f, 0.10f, 0.14f), m.mutedRed, false);
+            GameObject go = new GameObject("HydrantGroup_" + idx);
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = pos;
+            Transform t = go.transform;
+            Taper(t, "Hydrant_" + idx, new Vector3(0f, 0.26f, 0f), 0.30f, 0.52f, 0.70f, m.mutedRed, 12);
+            Cyl(t, "HydrantCap_" + idx, new Vector3(0f, 0.55f, 0f), 0.20f, 0.08f, m.chrome, 12);
+            Box(t, "HydrantArms_" + idx, new Vector3(0f, 0.36f, 0f), new Vector3(0.48f, 0.10f, 0.14f), m.mutedRed, false);
+            ApplyPropLod(go);
         }
 
         private static void BuildMailbox(Transform root, int idx, Vector3 pos, TownMats m)
         {
-            Cyl(root, "MailboxPost_" + idx, new Vector3(pos.x, pos.y + 0.45f, pos.z), 0.10f, 0.90f, m.iron, 10);
-            Box(root, "MailboxBody_" + idx, new Vector3(pos.x, pos.y + 1.06f, pos.z), new Vector3(0.50f, 0.34f, 0.40f), m.awningA, false);
-            Box(root, "MailboxTop_" + idx, new Vector3(pos.x, pos.y + 1.27f, pos.z), new Vector3(0.54f, 0.09f, 0.44f), m.iron, false);
+            GameObject go = new GameObject("MailboxGroup_" + idx);
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = pos;
+            Transform t = go.transform;
+            Cyl(t, "MailboxPost_" + idx, new Vector3(0f, 0.45f, 0f), 0.10f, 0.90f, m.iron, 10);
+            Box(t, "MailboxBody_" + idx, new Vector3(0f, 1.06f, 0f), new Vector3(0.50f, 0.34f, 0.40f), m.awningA, false);
+            Box(t, "MailboxTop_" + idx, new Vector3(0f, 1.27f, 0f), new Vector3(0.54f, 0.09f, 0.44f), m.iron, false);
+            ApplyPropLod(go);
         }
 
         private static void BuildLitterBin(Transform root, int idx, Vector3 pos, TownMats m)
         {
-            Cyl(root, "LitterBin_" + idx, new Vector3(pos.x, pos.y + 0.42f, pos.z), 0.46f, 0.84f, m.trashCan, 14);
-            Cyl(root, "LitterBinRim_" + idx, new Vector3(pos.x, pos.y + 0.86f, pos.z), 0.50f, 0.05f, m.chrome, 14);
+            GameObject go = new GameObject("LitterBinGroup_" + idx);
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = pos;
+            Transform t = go.transform;
+            Cyl(t, "LitterBin_" + idx, new Vector3(0f, 0.42f, 0f), 0.46f, 0.84f, m.trashCan, 14);
+            Cyl(t, "LitterBinRim_" + idx, new Vector3(0f, 0.86f, 0f), 0.50f, 0.05f, m.chrome, 14);
+            ApplyPropLod(go);
         }
 
         private static void BuildBusStop(Transform root, int idx, float x, float z, float yawDeg, TownMats m)
@@ -1873,6 +1980,7 @@ namespace Underlord.Gameplay
             Cyl(go.transform, "ShelterPostA", new Vector3(0.70f, 1.22f, -1.26f), 0.10f, 2.44f, m.iron, 10);
             Cyl(go.transform, "ShelterPostB", new Vector3(0.70f, 1.22f, 1.26f), 0.10f, 2.44f, m.iron, 10);
             Box(go.transform, "ShelterBench", new Vector3(0.38f, 0.52f, 0f), new Vector3(0.44f, 0.10f, 2.0f), m.dockTimber, false);
+            ApplyPropLod(go);
         }
 
         private static void BuildStreetSign(Transform root, int idx, float x, float z, string nsName, string ewName, TownMats m)
@@ -1883,6 +1991,7 @@ namespace Underlord.Gameplay
             Cyl(go.transform, "Post", new Vector3(0f, 1.55f, 0f), 0.09f, 3.10f, m.iron, 10);
             BuildSignBlade(go.transform, "BladeEW", new Vector3(0.34f, 3.02f, 0f), 0f, 1.5f, ewName, m.trim);
             BuildSignBlade(go.transform, "BladeNS", new Vector3(0f, 2.72f, 0.34f), 90f, 1.5f, nsName, m.trim);
+            ApplyPropLod(go); // includes the two TextMesh label renderers (children of the blades)
         }
 
         private static void BuildSignBlade(Transform parent, string name, Vector3 lp, float yaw, float len, string text, Material plateMat)
@@ -1991,6 +2100,9 @@ namespace Underlord.Gameplay
             BoxCollider col = go.AddComponent<BoxCollider>();
             col.center = new Vector3(0f, 0.6f, 0f);
             col.size = new Vector3(1.35f, 1.25f, 0.85f);
+
+            // Landmark LOD (§L1.5): the Base mass stays drawn; the Top slab and Glow display cull at 0.14.
+            ApplyDetailLod(go, LandmarkDetailLodTransition, null, StationEssentialExact);
             return go;
         }
 
@@ -2216,6 +2328,163 @@ namespace Underlord.Gameplay
             if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", emCol);
             _ownedMaterials.Add(m);
             return m;
+        }
+
+        // ------------------------------------------------------------------ F1 town LOD (docs/team/f1-lod-and-sweep.md §L1)
+
+        private const float BuildingDetailLodTransition = 0.14f; // BldgGroup detail parts -> culled (essentials stay)
+        private const float LandmarkDetailLodTransition = 0.14f; // landmark group details (arch strips, crane cable...)
+        private const float TreeLod0Transition = 0.10f;          // full tree -> low trunk + low crown proxy
+        private const float TreeLod1Transition = 0.025f;         // low tree -> culled
+        private const float CarDetailLodTransition = 0.10f;      // car detail parts -> only Body + 4 Wheels stay
+        private const float PropLodTransition = 0.05f;           // single-level small props -> culled beyond it
+
+        /// <summary>Essential (always drawn) part families inside BldgGroup_&lt;idx&gt;, matched on the start of the
+        /// renderer's GameObject name: main mass, roof cornice / parapet / pitched roof slabs, tower glass tiers
+        /// + crown drum / dome, motel walkway overhang, storefront main awning + valance, storefront window
+        /// frames + display glass.</summary>
+        private static readonly string[] F1BuildingEssentialPrefixes =
+        {
+            "Bldg_",        // main mass Bldg_{idx}_D{unlock}
+            "RoofCornice",  // roof cornice
+            "RoofParapet",  // roof parapet cap
+            "SuburbRoof",   // pitched roof slabs SuburbRoof1_ / SuburbRoof2_
+            "SkySetback",   // tower glass tiers SkySetback1_ / SkySetback2_
+            "SkyCrownDrum", // tower crown drum
+            "SkyCrownDome", // tower crown dome
+            "MotelDeck",    // motel exterior walkway overhang
+            "Awning",       // storefront main awning (Awning) + its valance (AwningValance)
+            "WinFrame_",    // storefront surround frames
+            "WinGlass_"     // storefront display glass (steady warm shopGlow)
+        };
+
+        /// <summary>Essential exact names: storefront children carry no idx suffix - cornice overhang and the
+        /// recessed door (frame, panel, warm transom).</summary>
+        private static readonly string[] F1BuildingEssentialExact =
+        {
+            "Cornice", "DoorFrame", "DoorPanel", "DoorTransom"
+        };
+
+        // Landmark group essentials (§L1.5): everything else in those groups goes into the 0.14 detail level.
+        private static readonly string[] ArchEssentialPrefixes =
+        {
+            "PillarBase_", "PillarShaft_", "PillarCap_", "ArchBeam", "ArchSignBoard", "ArchSignCap"
+        };
+        private static readonly string[] PierEssentialPrefixes = { "Deck" };
+        private static readonly string[] CraneEssentialPrefixes = { "Leg_", "CrossTie", "MachineryCab", "Boom" };
+        private static readonly string[] StationEssentialExact = { "Base" };
+
+        private static bool IsListedName(string name, string[] prefixes, string[] exact)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            if (exact != null)
+            {
+                for (int i = 0; i < exact.Length; i++) if (name == exact[i]) return true;
+            }
+            if (prefixes != null)
+            {
+                for (int i = 0; i < prefixes.Length; i++)
+                    if (name.StartsWith(prefixes[i], StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>F1 building detail-vs-essential classifier (§L1.1). True = always drawn: main mass, roof
+        /// cornice / parapet / pitched roof slabs, tower glass tiers + crown drum / dome, storefront frame +
+        /// display glass + door + cornice overhang, main awning + valance, motel overhang. False = detail culled
+        /// at 0.14: facade window grids (WFrame_ / WGlass_ / Sill_), belt courses (BeltCornice_ / BeltCourse_),
+        /// balconies (BalDeck / BalRail / BalPost_*), roof units / water tank / chimney / vents / foundry stack
+        /// (RoofAC* / Tank* / RoofVent* / Chimney_ / FoundryStack_), signs (SignBoard / SignBar), trims,
+        /// spandrels, decorative fins
+        /// (FinA / FinB), bay window (BayBody / BayGlass), storefront sills (WinSill_*), loading bay parts,
+        /// penthouse, yard lawn. Anything not listed as essential defaults to detail.</summary>
+        private static bool IsEssentialF1BuildingPart(string name)
+        {
+            return IsListedName(name, F1BuildingEssentialPrefixes, F1BuildingEssentialExact);
+        }
+
+        /// <summary>ONE LODGroup on BldgGroup_&lt;idx&gt;: single level at BuildingDetailLodTransition holding every
+        /// non-essential child renderer; essential renderers sit in no level so they stay drawn at all distances.</summary>
+        private static void ApplyBuildingLod(GameObject groupGo)
+        {
+            if (groupGo == null) return;
+            Renderer[] all = groupGo.GetComponentsInChildren<Renderer>(true);
+            if (all == null || all.Length == 0) return;
+            List<Renderer> detail = new List<Renderer>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Renderer r = all[i];
+                if (r == null) continue;
+                if (IsEssentialF1BuildingPart(r.gameObject.name)) continue;
+                detail.Add(r);
+            }
+            if (detail.Count == 0) return;
+            LODGroup lg = groupGo.AddComponent<LODGroup>();
+            lg.SetLODs(new LOD[] { new LOD(BuildingDetailLodTransition, detail.ToArray()) });
+            lg.RecalculateBounds();
+        }
+
+        /// <summary>ONE detail LOD level on a landmark group root (welcome arch, harbor pier, gantry crane,
+        /// station shell): non-essential child renderers go into a single level at transition; renderers whose
+        /// name is in the essential prefix/exact lists stay in no level (always drawn). No-op when the group has
+        /// no detail renderers.</summary>
+        private static void ApplyDetailLod(GameObject groupGo, float transition, string[] essentialPrefixes, string[] essentialExact)
+        {
+            if (groupGo == null) return;
+            Renderer[] all = groupGo.GetComponentsInChildren<Renderer>(true);
+            if (all == null || all.Length == 0) return;
+            List<Renderer> detail = new List<Renderer>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Renderer r = all[i];
+                if (r == null) continue;
+                if (IsListedName(r.gameObject.name, essentialPrefixes, essentialExact)) continue;
+                detail.Add(r);
+            }
+            if (detail.Count == 0) return;
+            LODGroup lg = groupGo.AddComponent<LODGroup>();
+            lg.SetLODs(new LOD[] { new LOD(transition, detail.ToArray()) });
+            lg.RecalculateBounds();
+        }
+
+        /// <summary>Single-level LODGroup for a small prop root (lamp, hydrant, mailbox, litter bin, bus stop,
+        /// street sign, traffic gantry, plaza bench): every renderer under the root (mesh parts + legacy TextMesh
+        /// labels) goes into level 0 at PropLodTransition, so the whole prop culls beyond that screen height.</summary>
+        private static void ApplyPropLod(GameObject propRoot)
+        {
+            if (propRoot == null) return;
+            Renderer[] all = propRoot.GetComponentsInChildren<Renderer>(true);
+            if (all == null || all.Length == 0) return;
+            LODGroup lg = propRoot.AddComponent<LODGroup>();
+            lg.SetLODs(new LOD[] { new LOD(PropLodTransition, all) });
+            lg.RecalculateBounds();
+        }
+
+        /// <summary>Collects a part's Renderer into a fixed array (returns the new count; no-op for null parts).</summary>
+        private static int CollectRenderer(Renderer[] arr, int count, GameObject go)
+        {
+            if (go == null || arr == null || count >= arr.Length) return count;
+            Renderer r = go.GetComponent<Renderer>();
+            if (r == null) return count;
+            arr[count] = r;
+            return count + 1;
+        }
+
+        /// <summary>Grows an axis-aligned bounds (min / max) by a sphere lobe centered at center with a
+        /// (dx, dy, dz) diameter size (TownMeshKit.SmoothSphere is unit diameter).</summary>
+        private static void GrowLobeBounds(ref Vector3 min, ref Vector3 max, Vector3 center, Vector3 size)
+        {
+            Vector3 half = size * 0.5f;
+            min = Vector3.Min(min, center - half);
+            max = Vector3.Max(max, center + half);
+        }
+
+        /// <summary>Creates one high-poly crown lobe, grows the crown bounding box by it and collects its renderer.</summary>
+        private static int CollectCrownLobe(Renderer[] arr, int count, ref Vector3 min, ref Vector3 max,
+            Transform parent, string name, Mesh crown, Material mat, Vector3 center, Vector3 size)
+        {
+            GrowLobeBounds(ref min, ref max, center, size);
+            return CollectRenderer(arr, count, Part(parent, name, crown, mat, center, size, Quaternion.identity));
         }
 
         // ------------------------------------------------------------------ TownMeshKit helpers (no engine primitives)

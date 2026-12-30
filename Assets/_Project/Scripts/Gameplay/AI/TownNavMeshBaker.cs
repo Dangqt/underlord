@@ -38,10 +38,12 @@ namespace Underlord.Gameplay
     ///   * Loading a non-Ashford scene removes only THIS baker's NavMeshDataInstance and destroys the
     ///     helper object (a foreign scene keeps its own baked meshes).
     ///
-    /// Bake settings (spec docs/team/ashford-compact-v5-lod-nav.md section C): copy of agent type 0
-    /// with agentRadius 0.45, agentHeight 1.8, agentSlope 40, agentClimb 0.35 (curb 0.12..0.13 m),
-    /// overrideVoxelSize = true, voxelSize 0.25. Bounds = GrandTownBuilder.Layout.worldBounds expanded
-    /// by 10 m in x/z, y -5..40. Sources = physics colliders on every layer except layer 30.
+    /// Bake settings (docs/team/ashford-compact-v5-lod-nav.md section C, tuned live per the Outcome): copy
+    /// of agent type 0 with agentRadius 0.40, agentHeight 1.8, agentSlope 40, agentClimb 0.35 (curb
+    /// 0.12..0.13 m), overrideVoxelSize = true, voxelSize 0.15. Bounds = GrandTownBuilder.Layout.worldBounds
+    /// expanded by 10 m in x/z, y -5..40. Sources = physics colliders on every layer except layer 30, minus
+    /// the gate barriers and the transient colliders (triggers, Rigidbody vehicles, NavMeshAgent /
+    /// CharacterController capsules, StoryNPC_*, AmbientTown_* - see SuppressTransientColliders).
     ///
     /// Gate barriers: colliders under GrandTown_Geometry/Grand_DistrictGates whose GameObject name
     /// contains "Barrier" (the locked "GateBarrier" road-closed barricade blocker) are switched off for
@@ -50,12 +52,11 @@ namespace Underlord.Gameplay
     /// cars, benches and building colliders stay as obstacles.
     ///
     /// Agent settings review (read-only, see NpcBrain/CustomerSpawner/CopSpawner):
-    ///   * NpcBrain.ApplyAgentSettings sets agent.radius = 0.30 (<= bake 0.45) and copies speed /
-    ///     angularSpeed / acceleration; CustomerSpawner / CopSpawner / CheckpointSpawner /
-    ///     DemandingCustomerDirector add a default NavMeshAgent (agent type 0) BEFORE the brain, so the
-    ///     brain adopts and configures it. stepOffset stays at the NavMeshAgent default 0.4 (>= 0.3).
-    ///   * Height is left at the NavMeshAgent default (2.0) while the bake height is 1.8: reported to
-    ///     the lead, not edited here (NpcBrain is outside this file's ownership).
+    ///   * NpcBrain.ApplyAgentSettings sets agent.radius = 0.30 (<= bake 0.40), agent.height = 1.8 (matches
+    ///     the bake height) and copies speed / angularSpeed / acceleration; CustomerSpawner / CopSpawner /
+    ///     CheckpointSpawner / DemandingCustomerDirector add a default NavMeshAgent (agent type 0) BEFORE the
+    ///     brain, so the brain adopts and configures it. stepOffset is not a NavMeshAgent member (agent
+    ///     type 0 owns the climb value 0.35).
     ///   * NpcBrain's deferred / lazy-agent polling (DeferredSampleRadius 4 m) picks the new mesh up on
     ///     its next Tick tick. Agents that were already live on the STALE mesh when it was dropped are
     ///     re-seated right after the new mesh is registered (disable -> enable -> Warp onto the sampled

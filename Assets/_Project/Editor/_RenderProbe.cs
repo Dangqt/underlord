@@ -29,6 +29,9 @@ namespace Underlord.EditorTools
             public View(string n, Vector3 p, Vector3 l, float f = 65f) { Name = n; Pos = p; LookAt = l; Fov = f; }
         }
 
+        // NOTE: authored (pre-rework) edit-mode coordinates: in edit mode the scene still holds the old 120x60 block
+        // (BaseTownRework is runtime-only), so these frame the authored clusters where they sit before the rework.
+        // Live reworked-town views (v5 compact layout) are in CaptureReworkedTown below.
         private static readonly View[] Views =
         {
             new View("motel_room",   new Vector3(41.6f, 1.62f, 51.45f), new Vector3(41.2f, 1.05f, 54.6f), 72f),
@@ -478,6 +481,8 @@ namespace Underlord.EditorTools
             }
         }
     
+        // Edit-mode authored-block coordinates (see the note above Views[]); the live reworked town is rendered by
+        // CaptureReworkedTown.
         [MenuItem("Underlord/Render Store Furniture Tour")]
         public static void CaptureFurnitureTour()
         {
@@ -696,28 +701,7 @@ namespace Underlord.EditorTools
             System.Reflection.MethodInfo build = typeof(Underlord.Gameplay.GrandTownBuilder).GetMethod("Build",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             if (build != null) build.Invoke(builder, null);
-            {
-                // LOD read-out: how many LODGroups the town built + how many renderers sit in each level.
-                LODGroup[] groups = UnityEngine.Object.FindObjectsByType<LODGroup>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-                int oneLevel = 0, twoLevel = 0, bad = 0, lod0Renderers = 0, lod1Renderers = 0, zeroDrawn = 0;
-                for (int gi = 0; gi < groups.Length; gi++)
-                {
-                    LODGroup lg = groups[gi];
-                    if (lg == null) continue;
-                    LOD[] lods = lg.GetLODs();
-                    if (lods == null || lods.Length == 0) { bad++; continue; }
-                    int live = 0;
-                    for (int li = 0; li < lods.Length; li++) live += lods[li].renderers != null ? lods[li].renderers.Length : 0;
-                    int all = lg.GetComponentsInChildren<Renderer>(true).Length;
-                    if (live == 0) bad++;
-                    if (all - live == 0) zeroDrawn++;
-                    if (lods.Length == 1) oneLevel++; else if (lods.Length == 2) twoLevel++;
-                    if (lods.Length >= 1 && lods[0].renderers != null) lod0Renderers += lods[0].renderers.Length;
-                    if (lods.Length >= 2 && lods[1].renderers != null) lod1Renderers += lods[1].renderers.Length;
-                }
-                Debug.Log("[RenderProbe] lod groups=" + groups.Length + " oneLevel=" + oneLevel + " twoLevel=" + twoLevel +
-                    " bad=" + bad + " lod0Renderers=" + lod0Renderers + " lod1Renderers=" + lod1Renderers + " allInLod0=" + zeroDrawn);
-            }
+            LogLodStats("rework");
             Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.52f);
             string[] names = { "top_core", "top_wide", "aerial_sw", "aerial_se", "main_st_east", "main_st_spur", "motel_court", "kiosk_strip" };
             Vector3[] pos = {
@@ -810,6 +794,30 @@ namespace Underlord.EditorTools
             Debug.Log("[ReworkDiag] residual active colliders inside old block rect (excluding GrandTown_Geometry): " + residual);
         }
 
+        /// <summary>LOD read-out for a built town: how many LODGroups exist, levels, bad (empty) groups, renderers per level.</summary>
+        private static void LogLodStats(string tag)
+        {
+            LODGroup[] groups = UnityEngine.Object.FindObjectsByType<LODGroup>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            int oneLevel = 0, twoLevel = 0, bad = 0, lod0Renderers = 0, lod1Renderers = 0, allListed = 0;
+            for (int gi = 0; gi < groups.Length; gi++)
+            {
+                LODGroup lg = groups[gi];
+                if (lg == null) continue;
+                LOD[] lods = lg.GetLODs();
+                if (lods == null || lods.Length == 0) { bad++; continue; }
+                int live = 0;
+                for (int li = 0; li < lods.Length; li++) live += lods[li].renderers != null ? lods[li].renderers.Length : 0;
+                int all = lg.GetComponentsInChildren<Renderer>(true).Length;
+                if (live == 0) bad++;
+                if (all - live == 0) allListed++;
+                if (lods.Length == 1) oneLevel++; else if (lods.Length == 2) twoLevel++;
+                if (lods.Length >= 1 && lods[0].renderers != null) lod0Renderers += lods[0].renderers.Length;
+                if (lods.Length >= 2 && lods[1].renderers != null) lod1Renderers += lods[1].renderers.Length;
+            }
+            Debug.Log("[RenderProbe] lod " + tag + " groups=" + groups.Length + " oneLevel=" + oneLevel + " twoLevel=" + twoLevel +
+                " bad=" + bad + " lod0Renderers=" + lod0Renderers + " lod1Renderers=" + lod1Renderers + " allListed=" + allListed);
+        }
+
         // ---- F1 procedural town probe: builds one F1 city in edit mode (ProceduralCityBuilder.BuildAndTeleport)
         //      and renders aerial + street + plaza + district hub views into <UL_PROBE_DIR>/f1_<city>/ ------------
         [MenuItem("Underlord/Render Procedural F1 Town")]
@@ -842,6 +850,7 @@ namespace Underlord.EditorTools
             Vector3 origin = Underlord.Gameplay.ProceduralCityBuilder.ProceduralOrigin;
             float tw = layout.totalWidth, td = layout.totalDepth;
             Debug.Log("[RenderProbe] f1 " + cityId + " built: buildings=" + layout.buildings.Count + " roads=" + layout.roads.Count + " districts=" + layout.districts.Count + " size=" + tw.ToString("F0") + "x" + td.ToString("F0") + " spawn=(" + layout.spawnX.ToString("F0") + "," + layout.spawnZ.ToString("F0") + ")");
+            LogLodStats("f1_" + cityId);
 
             // primary EW boulevard for the street view
             float roadZ = 0f; bool foundRoad = false;

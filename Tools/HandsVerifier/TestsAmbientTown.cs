@@ -235,6 +235,9 @@ namespace Underlord.HandsVerifier
             Check.Equal(3, AmbientTownRules.ClusterSpotCount, "three spots per venue");
 
             // Anchor world coords read from City_Ashford.unity / City_B.unity (Spur_RustySpurDoor + Hardware_DoorLeaf_L/R midpoint).
+            // Authored (pre-rework) coordinates: in the reworked Ashford runtime BaseTownRework relocates these anchors by
+            // row_a -25/+3.0 (and the Hardware front door to x 19.75..22.25, z 25.0); the cluster offsets are anchor-relative,
+            // so the same dx/dz clearances hold there. City_B keeps the authored block.
             float[][] scenes =
             {
                 new[] { 0f, 27.2f, 23.1f, 0f, 46.0f, 22.03f, 26.6f, 27.7f, 44.75f, 47.25f },   // Ashford

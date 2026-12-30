@@ -12,7 +12,8 @@ namespace Underlord.Gameplay
     /// The old authored 120x60 "one straight Main Street" block is DISSOLVED: its street-layer world (old ground,
     /// boundaries, old road dressing, old street lamps/props/houses) is switched off here and GrandTownBuilder /
     /// GrandTownPlan build the new regular town grid across the whole area (Main St, South Street, North Street,
-    /// Founders Avenue, Center Street, East Avenue, ... — docs/team/ashford-layout-v3.md). The authored landmark
+    /// Founders Avenue, Center Street, East Avenue, ... — v5 compact layout, docs/team/ashford-compact-v5-lod-nav.md
+    /// section A: Main St 7 m, core grid 6 m, boulevards 7.5 m, outer 6.5 m, 1.5 m sidewalks). The authored landmark
     /// clusters are relocated as rigid groups (translation only, no rotation — every interior prop, collider,
     /// interactable, anchor, light and probe keeps its relative place) so the gameplay buildings sit naturally on
     /// Main Street:
@@ -142,7 +143,7 @@ namespace Underlord.Gameplay
             // old 120x60 horizon skirt (Env_Ashford_HorizonTerrain.obj: flat dust plains + fake 840 m road strip
             // at z 24..36 + mesas/plains hills up to 57 m + floating silos at z 125..154): sized for the dissolved
             // block, it buried the new grass ground in brown dirt, z-fought the real Main St asphalt and poked
-            // 54 mesa + 70 plains vertices through plan buildings/streets of the 640x460 Grand Town (v3).
+            // 54 mesa + 70 plains vertices through plan buildings/streets of the 640x460 Grand Town (v5).
             "Visual_HeroUpgrades/Ashford_HorizonTerrain"
         };
 
@@ -331,8 +332,7 @@ namespace Underlord.Gameplay
         private static void DeltaForOldPosition(float x, float z, out float dx, out float dz)
         {
             if (z >= 38f) { dx = MotelDx; dz = MotelDz; return; }                 // motel rooms + grow room (z ~ 50)
-            if (x >= 80f) { dx = CarWashDx; dz = CarWashDz; return; }            // car wash service door (x 87) — same -7 delta as the kiosk strip
-            if (x >= 90f) { dx = KiosksDx; dz = KiosksDz; return; }              // kiosk strip
+            if (x >= 80f) { dx = CarWashDx; dz = CarWashDz; return; }            // car wash service door (x 87) + kiosk strip (x >= 90): both share the -7/+3.0 delta (KiosksDx/Dz are the same values)
             dx = RowADx; dz = RowADz;                                            // Spur / Hardware / alley row
         }
 

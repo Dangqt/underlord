@@ -9,15 +9,15 @@ namespace Underlord.Gameplay
 {
     /// <summary>
     /// Runtime builder for the expanded Ashford Grand Town (GrandTownPlan). The old authored 120x60 block
-    /// is dissolved: the plan's level-1 core (Main St between Old Town West x=0 and East Street x=120,
-    /// Old Town South z=-14, Old Town North z=65) crosses it and the authored buildings are relocated into
-    /// the reserved reworkSites by BaseTownRework. The authored ground (Ground_Dust) is hidden by
+    /// is dissolved: the plan's level-1 core (Main St z=30, South Street z=-20, North Street z=80, Founders
+    /// Avenue x=-28, Center Street x=44, East Avenue x=116, Commerce Row z=110; v5 widths 6..7.5 m) crosses it
+    /// and the authored buildings are relocated into the reserved reworkSites by BaseTownRework. The authored ground (Ground_Dust) is hidden by
     /// BaseTownRework, so the town is built over the whole district-gated city (Downtown, Motel Row,
     /// Cannery Row, Industrial Foundry, Hillside Suburbs, Financial Skyline).
     ///
     /// Built entirely at runtime from the deterministic GrandTownPlan.Build("ashford", TownSeed) contract:
     ///   - the eight authored boundary walls at the old block edge are removed so Main Street and the
-    ///     Old Town ring are open;
+    ///     Old Town district are open;
     ///   - ONE full-world ground slab covering worldBounds + 14 m margin with its top at GroundTopY (-0.02),
     ///     grass ground (TownSurface.Grass, never bare dirt), mid-grey asphalt streets with top exactly
     ///     RoadTopY (0.03), light concrete sidewalks with top exactly SidewalkTopY (0.10) whose strips are
@@ -63,7 +63,7 @@ namespace Underlord.Gameplay
         public const float GroundTopY = -0.02f;
         public const float RoadTopY = 0.03f;         // matches authored Road_Asphalt top (AshfordGreyboxBuilder)
         public const float SidewalkTopY = 0.10f;     // matches authored SlabTop
-        public const float SidewalkWidth = 1.5f;     // v4 compact layout: 1.5 m sidewalk bands (was 2 m)
+        public const float SidewalkWidth = 1.5f;     // v5 compact layout: 1.5 m sidewalk bands; Main St 7 m, core grid 6 m, boulevards 7.5 m, outer 6.5 m
         public const float GateBarrierHeight = 2.6f;
         public const float GateArchHeight = 5.4f;
         public const float PlazaTopY = 0.04f;
@@ -352,7 +352,7 @@ namespace Underlord.Gameplay
             float cy = GroundTopY - h * 0.5f;
             // ONE full-world ground slab: worldBounds grown by 14 m, top exactly GroundTopY. The old
             // authored ground (Ground_Dust) is hidden by BaseTownRework and the dissolved old block is now
-            // ordinary town (Main St, Old Town West/East Street, rework sites), so the ground spans it all.
+            // ordinary town (Main St, South/North Street, Founders/Center/East Avenue, rework sites), so the ground spans it all.
             Box(_root, "Grand_ground", new Vector3((x0 + x1) * 0.5f, cy, (z0 + z1) * 0.5f),
                 new Vector3(x1 - x0, h, z1 - z0), _ground, true);
         }

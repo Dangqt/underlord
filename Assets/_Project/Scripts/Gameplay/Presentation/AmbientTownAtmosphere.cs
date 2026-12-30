@@ -13,6 +13,10 @@ namespace Underlord.Gameplay
     ///     9.6 m/s, westbound lane z = 32.4 at 11.4 m/s, 240 m loop x -60..180, staggered); they
     ///     are hidden in the daytime phase and move deterministically via AmbientTownRules.TrafficX.
     /// Placement / timing / dusk numbers all come from AmbientTownRules (pure, tested).
+    ///   * NOT built when the reworked tower-grid town exists (GrandTownBuilder.Instance != null / root
+    ///     "GrandTown_Ashford"): those absolute coordinates belong to the dissolved 120x60 block and would
+    ///     put parked colliders on the v5 sidewalk; the reworked town has TownStreetFurniture parked cars
+    ///     and TownTraffic moving cars on the live street rects instead.
     ///
     /// Bootstrapped by CityRuntimeBinder (EnsureAmbientTown -> Build) when the gameplay scene is
     /// ready; also safe to call directly. Null-safe throughout: no GameManager / rig / shader

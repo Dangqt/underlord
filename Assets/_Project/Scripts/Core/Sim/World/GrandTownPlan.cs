@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Underlord.Core
 {
     // Pure, deterministic layout contract for the base town, v5 compact regular street grid
-    // (v3 layout spec + the compact v4/v5 passes in docs/team/compact-v5-lod-nav.md §A):
+    // (v3 layout spec + the compact v4/v5 passes; the v5 layout spec section A lives in docs/team):
     // the old 120x60 authored block (x0..120, z0..60) is DISSOLVED; its gameplay buildings sit in
     // the reserved reworkSites along Main St and North Street (see BaseTownRework). Level-1 core
     // grid: north-south Founders Avenue (x=-28), Center Street (x=44), East Avenue (x=116) every
@@ -441,7 +441,7 @@ namespace Underlord.Core
         }
 
         // Reserved footprints for the relocated authored base-town landmarks, v5 grid
-        // (compact-v5-lod-nav spec §A; translation-only, see BaseTownRework):
+        // (v5 layout spec section A; translation-only, see BaseTownRework):
         //   row_a   : x -20..38,  z 4.0..26.0 (Spur + alley still + Hardware + diner gap, south side of Main St)
         //   carwash : x 53..84,   z 9.5..26.0 (Car Wash, south side of Main St)
         //   kiosks  : x 83..109,  z 16.5..25.5 (vape / chop / kitchen / press / warehouse strip, south side of Main St)

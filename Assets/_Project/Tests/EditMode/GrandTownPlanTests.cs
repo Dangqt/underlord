@@ -55,8 +55,8 @@ namespace Underlord.Core.Tests
             GrandTownLayout a = Make();
             GrandTownLayout b = Make();
             Assert.AreEqual(a.buildings.Count, b.buildings.Count);
-            Assert.GreaterOrEqual(a.buildings.Count, MinBuildings, "v3 plan lot floor");
-            Assert.LessOrEqual(a.buildings.Count, MaxBuildings, "v3 plan lot cap");
+            Assert.GreaterOrEqual(a.buildings.Count, MinBuildings, "v5 plan lot floor");
+            Assert.LessOrEqual(a.buildings.Count, MaxBuildings, "v5 plan lot cap");
             for (int i = 0; i < a.buildings.Count; i++)
             {
                 TownBuildingLot x = a.buildings[i], y = b.buildings[i];

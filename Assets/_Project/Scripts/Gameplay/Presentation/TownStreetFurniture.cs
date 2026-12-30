@@ -19,14 +19,17 @@ namespace Underlord.Gameplay
     ///     + one SmoothSphere(10, 6) canopy envelope (0.025), then culled;
     ///   - a quiet set of sidewalk furniture (benches, hydrants, trash cans, mailboxes) in a muted palette, built
     ///     from TownMeshKit smooth cylinders / smooth spheres / beveled boxes; benches may pair with a matching bin;
-    ///     every small prop root (bench, hydrant, bin, mailbox, bus shelter, STOP sign, street-name pole) carries a
-    ///     single-level LODGroup: all its renderers in LOD0 with transition 0.05, then culled;
+    ///     every small prop root (bench, hydrant, bin, mailbox, bus shelter, STOP sign, street-name pole, planter,
+    ///     hedge) carries a single-level LODGroup: all its renderers in LOD0 with transition 0.05, then culled;
     ///   - a small number of planters with a smooth bush or low rounded hedges along the back edge of sidewalks;
+    ///     each Planter_<n> / Hedge_<n> root carries the same single-level LODGroup (0.05, every renderer under the
+    ///     group), so greenery culls at distance like the other small props;
     ///   - static mast-arm traffic signals at exactly four major intersections (Main St x Founders Ave, Main St x
     ///     Center St, Main St x East Ave, Main St West x Downtown Ave), two masts each: smooth pole, beveled arm,
     ///     beveled head, three lenses — green STEADY on the east-west axis, red STEADY on the north-south axis, the
     ///     unlit lenses dark; nothing pulses, blinks or animates. The arm reaches the near-lane centre (v5 lane
-    ///     offset = half - 1.5 m), so the head hangs over the lane on every road width;
+    ///     offset = half - 1.5 m), so the head hangs over the lane on every road width; the Signal_<n> groups carry
+    ///     NO LODGroup on purpose (intersection markers that must read at distance);
     ///   - zebra crosswalks: every leg of every intersection of two non-alley streets of at least 6 m asphalt width
     ///     (away from places) and a stop bar across each approach lane (all on the road top, clipped to asphalt).
     ///     The zebra span is width - 2 m (1 m kerb margin each side); bars are 0.58 m wide with a gap of at least
@@ -63,6 +66,9 @@ namespace Underlord.Gameplay
     /// Colliders stay on the group roots / solid parts and are unaffected by LOD. No Light components, no Update
     /// loops, no per-frame allocations. Materials are cached by colour / surface / emissive and each is added to
     /// owned exactly once (the low LOD meshes reuse the same materials and TownMeshKit cache).
+    /// LODGroup budget on the v5 plan: 335 groups = 150 trees + 42 parked cars + 111 props (benches, hydrants,
+    /// bins, mailboxes, bus shelters, STOP signs, street-name poles) + 32 greenery (planters / hedges, MaxGreenery);
+    /// the 8 Signal_<n> groups carry none on purpose.
     /// </summary>
     public static class TownStreetFurniture
     {
@@ -107,7 +113,7 @@ namespace Underlord.Gameplay
         private const float ShelterBandDepth = 0.80f;
         private const float ShelterMinRoadWidth = 7.5f;
 
-        // SpotAllowed clearance radii for trees (bandPos 0.85 -> 0.75 m from the v4 front wall at 1.6 m) and
+        // SpotAllowed clearance radii for trees (bandPos 0.85 -> 0.75 m from the front wall at 1.6 m) and
         // greenery (back edge bandPos 1.22 -> 0.38 m from the wall): the old 1.1 / 0.9 radii (building margin
         // 0.99 / 0.81) rejected every frontage tree and planter once lots moved up to 1.6 m from the asphalt.
         // Trunk radius 0.17 and planter half-depth 0.28 still clear the wall (0.58 / 0.10 m).
@@ -173,7 +179,7 @@ namespace Underlord.Gameplay
         private const float TreeLod0Transition = 0.10f;    // full trunk + crown lobes -> low trunk + low canopy
         private const float TreeLod1Transition = 0.025f;   // low tree -> culled
         private const float CarDetailTransition = 0.10f;   // 13 small detail parts -> only body + 4 wheels stay
-        private const float PropLodTransition = 0.05f;     // single-level small props -> culled beyond it
+        private const float PropLodTransition = 0.05f;     // single-level small props + greenery (planter / hedge) -> culled beyond it
 
         private static readonly Vector3 WheelEuler = new Vector3(0f, 0f, 90f);
 
@@ -220,6 +226,7 @@ namespace Underlord.Gameplay
             public int[] interEwIdx, interNsIdx;
 
             public int trees, greenery, signals, crosswalkLegs, stripes, benches, hydrants, trashCans, mailboxes, namePoles, cars, stopSigns, busStops;
+            // lodGroups on the v5 plan: 335 = 150 trees + 42 parked cars + 111 props + 32 greenery (signals carry none).
             public int stopBars, parkingLines, textLabels, objects, colliders, lodGroups;
         }
 
@@ -304,6 +311,7 @@ namespace Underlord.Gameplay
             }
             BuildParkingLines(c, roadRoot);
 
+            // c.lodGroups counts every AddLodGroup call (v5 plan: 335 = 150 trees + 42 cars + 111 props + 32 greenery).
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
                 "[TownStreetFurniture] built: {0} trees, {1} greenery, {2} signals, {3} crosswalk legs ({4} stripes), {5} benches, {6} hydrants, {7} trash cans, {8} mailboxes, {9} street-name poles, {10} parked cars, {11} stop signs, {12} bus shelters, {13} stop bars, {14} parking lines, {15} text labels, {16} mesh objects, {17} colliders, {18} LOD groups",
                 c.trees, c.greenery, c.signals, c.crosswalkLegs, c.stripes, c.benches, c.hydrants, c.trashCans,
@@ -930,6 +938,7 @@ namespace Underlord.Gameplay
         /// <summary>Two static masts at each of the four signalised crossings (8 masts total).</summary>
         private static void BuildSignals(Ctx c, Transform root)
         {
+            // Signal_<n> groups intentionally carry NO LODGroup (unlike the 0.05 small props): intersection markers must read at distance.
             for (int k = 0; k < c.interCount && c.signals < 16; k++)
             {
                 if (!IsSignalIntersection(c, k)) continue;
@@ -1421,17 +1430,19 @@ namespace Underlord.Gameplay
                 float half = r < 0.58f ? 0.55f : 0.90f;
                 if (!SpotAllowed(c, x, z, GreenerySpotRadius)) continue;
                 if (!OccFree(c, si, side, p, half, 0.5f)) continue;
+                Transform g;
                 if (r < 0.58f)
                 {
-                    Transform g = Group(root, "Planter_" + c.greenery, new Vector3(x, SidewalkTopY, z), alongYaw);
+                    g = Group(root, "Planter_" + c.greenery, new Vector3(x, SidewalkTopY, z), alongYaw);
                     BoxR(c, g, "Box", 0f, 0.225f, 0f, 1.00f, 0.45f, 0.55f, c.planterStone);
                     Part(c, g, "Bush", c.sph16, ((slot & 1) == 0) ? c.leafA : c.leafB, 0f, 0.52f, 0f, 0.84f, 0.62f, 0.80f);
                 }
                 else
                 {
-                    Transform g = Group(root, "Hedge_" + c.greenery, new Vector3(x, SidewalkTopY, z), alongYaw);
+                    g = Group(root, "Hedge_" + c.greenery, new Vector3(x, SidewalkTopY, z), alongYaw);
                     BoxR(c, g, "Hedge", 0f, 0.27f, 0f, 1.70f, 0.54f, 0.48f, c.hedge);
                 }
+                ApplyPropLod(c, g);              // single-level LODGroup (0.05, every renderer under the group), then culled
                 AddOcc(c, si, side, p, half);
                 c.greenery++;
             }
@@ -1509,7 +1520,8 @@ namespace Underlord.Gameplay
                 float ix = c.interX[k], iz = c.interZ[k], hE = c.interHalfEW[k], hN = c.interHalfNS[k];
                 // Two-way stop for the narrower road of an unequal crossing (the wider road keeps priority; equal
                 // widths are all-way crossings). No candidate when the halves differ by StopMinorHalfGap or less
-                // (v4: 8 m street, half 4.0, vs 9 m boulevard, half 4.5 -> 0.5 m difference -> the 8 m road stops).
+                // (v5: 6 m street half 3.0 vs 7 m Main St 3.5 / 7.5 m boulevard 3.75 -> 0.5 / 0.75 m difference ->
+                // the 6 m road stops; 6.5 vs 7.5 = 0.5 m -> the 6.5 m road stops).
                 bool ewMinor;
                 if (hE < hN - StopMinorHalfGap) ewMinor = true;
                 else if (hN < hE - StopMinorHalfGap) ewMinor = false;
@@ -1775,9 +1787,10 @@ namespace Underlord.Gameplay
             return trimmed;
         }
 
-        /// <summary>Single-level LODGroup for a small prop (bench, hydrant, bin, mailbox, street-name pole, STOP
-        /// sign, bus shelter): every direct child renderer (mesh parts + legacy TextMesh labels) goes into LOD0 with
-        /// PropLodTransition, so nothing stays always visible and the whole prop culls beyond that screen height.</summary>
+        /// <summary>Single-level LODGroup for a small prop or greenery root (bench, hydrant, bin, mailbox,
+        /// street-name pole, STOP sign, bus shelter, planter, hedge): every direct child renderer (mesh parts +
+        /// legacy TextMesh labels) goes into LOD0 with PropLodTransition, so nothing stays always visible and the
+        /// whole prop culls beyond that screen height. No renderers -> skipped (no LODGroup).</summary>
         private static void ApplyPropLod(Ctx c, Transform group)
         {
             if (group == null) return;

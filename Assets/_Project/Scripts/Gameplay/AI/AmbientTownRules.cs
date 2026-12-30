@@ -18,9 +18,16 @@ namespace Underlord.Gameplay
     ///     south lane (z = 27.6, 9.6 m/s, period 25 s); index 1 drives west (-X) in the north lane
     ///     (z = 32.4, 11.4 m/s, period ~21.05 s), staggered 9.5 s. Both run the 240 m highway
     ///     span x = -60 .. 180 (60 m past each end of the playable block).
+    ///     LEGACY authored-block coordinates (City_B / pre-rework Ashford block); the reworked base
+    ///     town has TownTraffic loops on the v5 streets and AmbientTownAtmosphere builds no ambient
+    ///     traffic silhouettes there (see ReworkedTownRootName).
     ///   * Parked silhouettes - ParkedX / ParkedZ / ParkedYaw for the 3 curbside vehicles in
     ///     front of the Rusty Spur (x 24.0, 29.1) and the Hardware store (x 45.9) in the south
     ///     parking lane of Main Street (z 25.15, y 0.03, all facing east).
+    ///     LEGACY authored-block coordinates (the 120x60 City_B layout). The reworked base town
+    ///     (GrandTownBuilder / GrandTown_Ashford) has its own parked cars (TownStreetFurniture) and
+    ///     moving traffic (TownTraffic) on the v5 streets, so AmbientTownAtmosphere does not build
+    ///     these silhouettes there (z 25.15 would sit on the v5 south sidewalk).
     ///   * Customer idle clusters - deterministic hash picks for customers idling outside the
     ///     Rusty Spur / Hardware front (CustomerSpawner + CustomerBrain): ClusterHash /
     ///     ClusterVenueFor / ClusterSlotFor / ClusterSpot give the venue and anchor-relative
@@ -128,13 +135,14 @@ namespace Underlord.Gameplay
 
         /// <summary>Number of passing traffic silhouettes (AmbientTownAtmosphere builds one root each).</summary>
         public const int TrafficCount = 2;
-        /// <summary>Highway span start (x, metres) - 60 m west of the playable block.</summary>
+        /// <summary>Highway span start (x, metres) - 60 m west of the authored block (legacy; see class summary).</summary>
         public const float TrafficSpanStartX = -60f;
         /// <summary>Highway span end (x, metres) - 60 m east of the playable block.</summary>
         public const float TrafficSpanEndX = 180f;
         /// <summary>Road-surface height the traffic silhouettes ride at (m).</summary>
         public const float TrafficY = 0.03f;
-        /// <summary>Eastbound lane centre z (south half of Main Street, z 24..36).</summary>
+        /// <summary>Eastbound lane centre z (legacy authored Main St, road z 24..36). The reworked town uses
+        /// TownTraffic lanes at half - 1.5 (v5 Main St asphalt z 26.5..33.5).</summary>
         public const float TrafficLaneZA = 27.6f;
         /// <summary>Westbound lane centre z (north half of Main Street).</summary>
         public const float TrafficLaneZB = 32.4f;
@@ -213,14 +221,17 @@ namespace Underlord.Gameplay
         public const int ParkedCount = 3;
         /// <summary>Road-surface height the parked silhouettes stand on (m).</summary>
         public const float ParkedY = 0.03f;
-        /// <summary>Kerbside parking lane z (south edge of Main Street, 1.15 m off the south sidewalk).</summary>
+        /// <summary>Kerbside parking lane z (south edge of Main Street, 1.15 m off the south sidewalk) - authored
+        /// block layout (City_B); the reworked base town skips the ambient silhouettes (see class summary).</summary>
         public const float ParkedZ = 25.15f;
         /// <summary>All parked silhouettes face east along the south kerb (yaw 90 = +X).</summary>
         public const float ParkedYaw = 90f;
 
         /// <summary>
-        /// Parked vehicle centre X: 24.0 and 29.1 in front of the Rusty Spur (door at x 27.15),
-        /// 45.9 in front of the Hardware store (door at x 46.0). Unknown index -> the Spur spot.
+        /// Parked vehicle centre X: 24.0 and 29.1 in front of the Rusty Spur (legacy door x 27.15),
+        /// 45.9 in front of the Hardware store (legacy door x 46.0); the reworked town relocates row_a by
+        /// -25/+3.0 (doors now Spur centre x 2.2, Hardware x 19.75..22.25) and skips these silhouettes.
+        /// Unknown index -> the Spur spot.
         /// </summary>
         public static float ParkedX(int index)
         {
@@ -250,14 +261,17 @@ namespace Underlord.Gameplay
         /// <summary>Lead-in before the first talk gesture at a cluster spot (seconds).</summary>
         public const float ClusterTalkLeadMin = 0.8f;
         public const float ClusterTalkLeadMax = 2.4f;
-        /// <summary>Spur anchor (Spur_RustySpurDoor, z 23.1) is on the sidewalk; the door sits this far south (z 22.0).</summary>
+        /// <summary>Spur anchor (Spur_RustySpurDoor, authored z 23.1; relocated by row_a -25/+3.0 in the reworked
+        /// town) is on the sidewalk; the door sits this far south (authored z 22.0). Anchor-relative, unchanged.</summary>
         public const float SpurDoorOffsetZ = -1.1f;
 
-        // Anchor-relative cluster spots (dx, dz) measured from the venue anchor transform:
-        //   Spur: anchor = Spur_RustySpurDoor (sidewalk in front of the door, z 23.1)
+        // Anchor-relative cluster spots (dx, dz) measured from the venue anchor transform (the anchors below are
+        // the authored-block coordinates; in the reworked town BaseTownRework moves the anchors by row_a -25/+3.0
+        // and the same relative offsets apply):
+        //   Spur: anchor = Spur_RustySpurDoor (authored sidewalk in front of the door, z 23.1)
         //         slot 0 = 2.10 m west, 1.70 m clear of the doorway edge; slot 1 = 2.25 m east;
-        //         slot 2 = 3.05 m west, 0.20 m toward the kerb (skips the chalkboard at x 24.6).
-        //   Hardware: anchor = midpoint of Hardware_DoorLeaf_L / Hardware_DoorLeaf_R (z 22.03)
+        //         slot 2 = 3.05 m west, 0.20 m toward the kerb (skips the chalkboard at authored x 24.6).
+        //   Hardware: anchor = midpoint of Hardware_DoorLeaf_L / Hardware_DoorLeaf_R (authored z 22.03)
         //         slot 0 = 2.45 m west, 0.85 m out onto the sidewalk (1.2 m clear of the door edge);
         //         slot 1 = 2.55 m east; slot 2 = 3.55 m east, 1.25 m out.
         private static readonly float[] SpurSpotDx = { -2.10f, 2.25f, -3.05f };
