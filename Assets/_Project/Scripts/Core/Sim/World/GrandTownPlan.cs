@@ -246,8 +246,8 @@ namespace Underlord.Core
         {
             // 0 Old Town (authored block + a margin ring), 1 Downtown, 2 Motel Row, 3 Cannery Row, 4 Foundry, 5 Hillside, 6 Skyline
             AddDistrict(L, "old_town", "Old Town Main St", "oldtown", 1, new TownRect(0f, -60f, 120f, 110f), 60f, 30f, 90f, 12f, true);
-            AddDistrict(L, "downtown", "Downtown Commercial", "downtown", 2, new TownRect(-100f, -60f, 0f, 110f), -3f, 30f, 270f, 12f, true);
-            AddDistrict(L, "motel_row", "Motel Row", "motel", 3, new TownRect(120f, -60f, 250f, 110f), 123f, 30f, 90f, 12f, true);
+            AddDistrict(L, "downtown", "Downtown Commercial", "downtown", 1, new TownRect(-100f, -60f, 0f, 110f), -3f, 30f, 270f, 12f, true);
+            AddDistrict(L, "motel_row", "Motel Row", "motel", 2, new TownRect(120f, -60f, 250f, 110f), 123f, 30f, 90f, 12f, true);
             AddDistrict(L, "cannery", "Cannery Row Waterfront", "waterfront", 3, new TownRect(-260f, -200f, 250f, -60f), -100f, -62f, 180f, 14f, false);
             AddDistrict(L, "foundry", "Industrial Foundry", "industrial", 4, new TownRect(250f, -200f, 380f, 110f), 252f, 30f, 90f, 12f, true);
             AddDistrict(L, "hillside", "Hillside Suburbs", "suburb", 5, new TownRect(-260f, -60f, -100f, 260f), -102f, 30f, 270f, 12f, true);
@@ -277,19 +277,19 @@ namespace Underlord.Core
         private static void BuildStreets(GrandTownLayout L)
         {
             // East-west
-            AddStreet(L, "Main St West", StreetKind.Avenue, 2, true, 30f, -100f, 0f, 12f);
-            AddStreet(L, "Main St East", StreetKind.Avenue, 3, true, 30f, 120f, 250f, 12f);
+            AddStreet(L, "Main St West", StreetKind.Avenue, 1, true, 30f, -100f, 0f, 12f);
+            AddStreet(L, "Main St East", StreetKind.Avenue, 2, true, 30f, 120f, 250f, 12f);
             AddStreet(L, "Hillside Road", StreetKind.Street, 5, true, 30f, -260f, -100f, 12f);
             AddStreet(L, "Foundry Road", StreetKind.Highway, 4, true, 30f, 250f, 380f, 12f);
-            AddStreet(L, "Lane A West", StreetKind.Alley, 2, true, 10f, -100f, 0f, 6f);
-            AddStreet(L, "Lane A East", StreetKind.Alley, 3, true, 10f, 120f, 170f, 6f);
-            AddStreet(L, "Lane B West", StreetKind.Alley, 2, true, 50f, -100f, 0f, 6f);
-            AddStreet(L, "Lane B East", StreetKind.Alley, 3, true, 50f, 120f, 170f, 6f);
+            AddStreet(L, "Lane A West", StreetKind.Alley, 1, true, 10f, -100f, 0f, 6f);
+            AddStreet(L, "Lane A East", StreetKind.Alley, 2, true, 10f, 120f, 170f, 6f);
+            AddStreet(L, "Lane B West", StreetKind.Alley, 1, true, 50f, -100f, 0f, 6f);
+            AddStreet(L, "Lane B East", StreetKind.Alley, 2, true, 50f, 120f, 170f, 6f);
             AddStreet(L, "Bayfront Boulevard", StreetKind.Boulevard, 3, true, -60f, -260f, 250f, 14f);
             AddStreet(L, "Waterfront Drive", StreetKind.Waterfront, 3, true, -150f, -260f, 380f, 12f);
             AddStreet(L, "Foundry Spine", StreetKind.Street, 4, true, -100f, 250f, 380f, 12f);
-            AddStreet(L, "Commerce Row", StreetKind.Avenue, 2, true, 110f, -100f, 120f, 14f);
-            AddStreet(L, "Motel Strip", StreetKind.Street, 3, true, 110f, 120f, 250f, 14f);
+            AddStreet(L, "Commerce Row", StreetKind.Avenue, 1, true, 110f, -100f, 120f, 14f);
+            AddStreet(L, "Motel Strip", StreetKind.Street, 2, true, 110f, 120f, 250f, 14f);
             AddStreet(L, "Foundry Crossing", StreetKind.Street, 4, true, 110f, 250f, 380f, 14f);
             AddStreet(L, "Hillside Crescent", StreetKind.Street, 5, true, 110f, -260f, -100f, 14f);
             AddStreet(L, "Skyline Avenue", StreetKind.Avenue, 6, true, 190f, -100f, 380f, 12f);
@@ -297,11 +297,11 @@ namespace Underlord.Core
             AddStreet(L, "Pier Road", StreetKind.Street, 3, false, -200f, -200f, -60f, 12f);
             AddStreet(L, "Hillside Way", StreetKind.Street, 5, false, -200f, -60f, 260f, 12f);
             AddStreet(L, "Dock Avenue", StreetKind.Avenue, 3, false, -100f, -200f, -60f, 14f);
-            AddStreet(L, "Downtown Avenue", StreetKind.Avenue, 2, false, -100f, -60f, 110f, 14f);
+            AddStreet(L, "Downtown Avenue", StreetKind.Avenue, 1, false, -100f, -60f, 110f, 14f);
             AddStreet(L, "Hillside Spine", StreetKind.Street, 5, false, -100f, 110f, 260f, 14f);
-            AddStreet(L, "Founders Spur Ave", StreetKind.Street, 2, false, -50f, -60f, 110f, 10f);
+            AddStreet(L, "Founders Spur Ave", StreetKind.Street, 1, false, -50f, -60f, 110f, 10f);
             AddStreet(L, "Cannery Road", StreetKind.Street, 3, false, 170f, -200f, -60f, 12f);
-            AddStreet(L, "Motel Row Avenue", StreetKind.Avenue, 3, false, 170f, -60f, 110f, 12f);
+            AddStreet(L, "Motel Row Avenue", StreetKind.Avenue, 2, false, 170f, -60f, 110f, 12f);
             AddStreet(L, "Tower Avenue", StreetKind.Avenue, 6, false, 170f, 110f, 260f, 12f);
             AddStreet(L, "Foundry Avenue", StreetKind.Avenue, 4, false, 250f, -200f, 110f, 14f);
             AddStreet(L, "Skyline East Avenue", StreetKind.Avenue, 6, false, 250f, 110f, 260f, 14f);
@@ -355,8 +355,8 @@ namespace Underlord.Core
 
         private static void BuildSchemeLots(GrandTownLayout L)
         {
-            AddLot(L, SchemeLotKind.Pack, 2, "Founders Spur Ave", false, true, 70f);          // Downtown
-            AddLot(L, SchemeLotKind.Vapes, 3, "Motel Row Avenue", false, true, 70f);          // Motel Row
+            AddLot(L, SchemeLotKind.Pack, 1, "Founders Spur Ave", false, true, 70f);          // Downtown
+            AddLot(L, SchemeLotKind.Vapes, 2, "Motel Row Avenue", false, true, 70f);          // Motel Row
             AddLot(L, SchemeLotKind.ShroomCellar, 3, "Waterfront Drive", true, true, 20f);    // Cannery Row
             AddLot(L, SchemeLotKind.BrickPress, 4, "Smelter Street", false, false, -40f);     // Foundry
             AddLot(L, SchemeLotKind.ChopShop, 4, "Foundry Avenue", false, true, -90f);        // Foundry
@@ -481,6 +481,7 @@ namespace Underlord.Core
             for (int i = 1; i < L.districts.Count; i++)
             {
                 DistrictSpec d = L.districts[i];
+                if (d.unlockLevel <= 1) continue; // open starting districts (Old Town, Downtown) have no gate arch
                 AddLandmark(L, "gate_" + d.id, d.name + " Gate", d.gateX, d.gateZ, "gate");
             }
             for (int i = 0; i < L.schemeLots.Count; i++)

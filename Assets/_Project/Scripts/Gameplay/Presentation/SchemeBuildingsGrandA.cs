@@ -398,6 +398,7 @@ namespace Underlord.Gameplay
         /// <summary>Door blocker + sign driven by the lot unlock level.</summary>
         private void MakeGate(Transform parent, string name, float doorX, float zf, float doorW, float doorH, int unlockLevel, Material doorMat)
         {
+            if (unlockLevel <= 1) return; // open from the start (Downtown Pack & Card Shop on its level-1 lot)
             GameObject g = Group(parent, name, new Vector3(doorX, 0f, zf));
             GameObject panel = Box(g.transform, "LockedDoorPanel", new Vector3(0f, Slab + doorH * 0.5f, 0.0f), new Vector3(doorW, doorH, 0.14f), doorMat, true);
             Box(panel.transform, "LockBar", new Vector3(0f, 0f, 0.6f), new Vector3(0.9f, 0.06f, 0.4f), _red);

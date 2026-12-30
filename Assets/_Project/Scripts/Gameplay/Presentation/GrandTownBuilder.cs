@@ -255,15 +255,26 @@ namespace Underlord.Gameplay
 
         // ------------------------------------------------------------------ Main Street opens into the new town
 
+        private static readonly string[] AuthoredBoundaryObjects =
+        {
+            "Boundary_West_RoadBarrier", "Boundary_East_RoadBarrier",
+            "Boundary_North", "Boundary_South",
+            "Boundary_West_LotA", "Boundary_West_LotB",
+            "Boundary_East_LotA", "Boundary_East_LotB"
+        };
+
         private void OpenMainStreetBarriers()
         {
-            // The authored block closed both Main Street ends (x 0..0.3 and x 119.7..120, z 24..36) with a
-            // 1 m concrete barrier; the grand town continues out of them, so both barriers (and their
-            // colliders) are removed. Nothing else from the authored block is touched.
-            GameObject west = GameObject.Find("Boundary_West_RoadBarrier");
-            if (west != null) Destroy(west);
-            GameObject east = GameObject.Find("Boundary_East_RoadBarrier");
-            if (east != null) Destroy(east);
+            // The authored block was sealed by eight concrete boundary walls (2 x 1 m road barriers at the
+            // Main Street ends + 2.4 m walls along all four sides). The base town is now the expanded Grand
+            // Town: Main Street continues west into Downtown and east into Motel Row, and the back of the
+            // block opens onto the Old Town ring, so all eight boundary objects (and their colliders) are
+            // removed. Nothing else from the authored block is touched.
+            for (int i = 0; i < AuthoredBoundaryObjects.Length; i++)
+            {
+                GameObject wall = GameObject.Find(AuthoredBoundaryObjects[i]);
+                if (wall != null) Destroy(wall);
+            }
         }
 
         // ------------------------------------------------------------------ ground / streets

@@ -191,7 +191,7 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(7, L.schemeLots.Count);
             Assert.AreEqual(137, L.buildings.Count);
             Assert.AreEqual(7, L.places.Count);
-            Assert.AreEqual(20, L.landmarks.Count);
+            Assert.AreEqual(19, L.landmarks.Count);
             Assert.AreEqual(0f, L.authoredBlock.minX, 1e-4f);
             Assert.AreEqual(0f, L.authoredBlock.minZ, 1e-4f);
             Assert.AreEqual(120f, L.authoredBlock.maxX, 1e-4f);
@@ -219,7 +219,7 @@ namespace Underlord.Core.Tests
         public void SchemeLotAdapter_MatchesRealPlan_ForPackVapesChopShop()
         {
             GrandTownLayout L = Make();
-            // lot_pack rect (-43,70)-(-25,92) yaw 270 lvl 2
+            // lot_pack rect (-43,70)-(-25,92) yaw 270 lvl 1 (Downtown is open from the start)
             SchemeLotSpec pack = L.LotById("lot_pack");
             Assert.IsNotNull(pack);
             Assert.AreEqual(SchemeLotKind.Pack, pack.kind);
@@ -228,7 +228,7 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(-25f, pack.rect.maxX, 1e-3f);
             Assert.AreEqual(92f, pack.rect.maxZ, 1e-3f);
             Assert.AreEqual(270f, pack.yaw, 1e-3f);
-            Assert.AreEqual(2, pack.unlockLevel);
+            Assert.AreEqual(1, pack.unlockLevel);
             float cx, cz, w, d, yaw, y; int lvl;
             AdapterFrame(pack, out cx, out cz, out w, out d, out yaw, out y, out lvl);
             Assert.AreEqual(-34f, cx, 1e-3f);
@@ -237,9 +237,9 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(18f, d, 1e-3f);   // sideways: rect width (x -43..-25)
             Assert.AreEqual(270f, yaw, 1e-4f);
             Assert.AreEqual(0.02f, y, 1e-5f);
-            Assert.AreEqual(2, lvl);
+            Assert.AreEqual(1, lvl);
 
-            // lot_vapes (178,70)-(196,92) yaw 270 lvl 3
+            // lot_vapes (178,70)-(196,92) yaw 270 lvl 2 (Motel Row unlocks at level 2)
             SchemeLotSpec vapes = L.LotById("lot_vapes");
             Assert.IsNotNull(vapes);
             Assert.AreEqual(SchemeLotKind.Vapes, vapes.kind);
@@ -248,14 +248,14 @@ namespace Underlord.Core.Tests
             Assert.AreEqual(196f, vapes.rect.maxX, 1e-3f);
             Assert.AreEqual(92f, vapes.rect.maxZ, 1e-3f);
             Assert.AreEqual(270f, vapes.yaw, 1e-3f);
-            Assert.AreEqual(3, vapes.unlockLevel);
+            Assert.AreEqual(2, vapes.unlockLevel);
             AdapterFrame(vapes, out cx, out cz, out w, out d, out yaw, out y, out lvl);
             Assert.AreEqual(187f, cx, 1e-3f);
             Assert.AreEqual(81f, cz, 1e-3f);
             Assert.AreEqual(22f, w, 1e-3f);
             Assert.AreEqual(18f, d, 1e-3f);
             Assert.AreEqual(270f, yaw, 1e-4f);
-            Assert.AreEqual(3, lvl);
+            Assert.AreEqual(2, lvl);
 
             // lot_chopshop (259,-90)-(277,-68) yaw 270 lvl 4
             SchemeLotSpec chop = L.LotById("lot_chopshop");
@@ -369,7 +369,8 @@ namespace Underlord.Core.Tests
                 DistrictSpec d = L.districts[i];
                 if (d.unlockLevel <= 1)
                 {
-                    Assert.AreEqual(0, i, "only the starting district (Old Town) is level 1");
+                    Assert.IsTrue(i == 0 || i == 1, "only the two open starting districts (Old Town + Downtown) are level 1");
+                    Assert.IsTrue(d.id == "old_town" || d.id == "downtown", "level-1 districts are old_town and downtown");
                     continue;
                 }
                 gated++;
@@ -377,11 +378,11 @@ namespace Underlord.Core.Tests
                 Assert.Greater(d.unlockLevel, 1, d.id);
                 Assert.IsTrue(d.gateSpan >= 6f, d.id + " span");
             }
-            Assert.AreEqual(6, gated, "6 level-gated districts");
+            Assert.AreEqual(5, gated, "5 level-gated districts (Motel Row 2, Cannery 3, Foundry 4, Hillside 5, Skyline 6)");
             // landmarks carry exactly one gate marker per gated district
             int gateMarks = 0;
             for (int i = 0; i < L.landmarks.Count; i++) if (L.landmarks[i].category == "gate") gateMarks++;
-            Assert.AreEqual(6, gateMarks);
+            Assert.AreEqual(5, gateMarks);
         }
 
         [Test]
@@ -437,15 +438,8 @@ namespace Underlord.Core.Tests
                 Assert.IsTrue(dotRoad < 1e-3f, d.id + " barrier long axis is across the road");
                 float dotLongThin = longX * thinX + longZ * thinZ;
                 Assert.IsTrue(Math.Abs(dotLongThin) < 1e-3f, d.id + " barrier long and thin axes are orthogonal");
-                // explicit real cases: Downtown gate (-3, 30) yaw 270 on Main St West, Motel Row (123, 30) yaw 90,
-                // Cannery (-100, -62) yaw 180 on Dock Ave, Skyline (170, 120) yaw 0 on Tower Ave.
-                if (d.id == "downtown")
-                {
-                    Assert.AreEqual(-3f, d.gateX, 1f); Assert.AreEqual(30f, d.gateZ, 1f);
-                    Assert.AreEqual(270f, d.gateYaw, 1f); Assert.IsTrue(d.gateOnEastWestRoad);
-                    Assert.AreEqual(0f, longX, 1e-4f); Assert.AreEqual(1f, longZ, 1e-4f); // long axis along Z -> blocks X travel
-                    Assert.AreEqual("Main St West", on.name);
-                }
+                // explicit real cases: Motel Row (123, 30) yaw 90 on Main St East, Cannery (-100, -62) yaw 180
+                // on Dock Ave, Skyline (170, 120) yaw 0 on Tower Ave. Downtown (west) is open at level 1 (no gate).
                 if (d.id == "motel_row")
                 {
                     Assert.AreEqual(123f, d.gateX, 1f); Assert.AreEqual(30f, d.gateZ, 1f);
@@ -469,7 +463,10 @@ namespace Underlord.Core.Tests
                 }
                 checkedGates++;
             }
-            Assert.AreEqual(6, checkedGates);
+            Assert.AreEqual(5, checkedGates);
+            Assert.IsTrue(L.IsUnlocked(1, 1), "Downtown is unlocked at level 1");
+            Assert.AreEqual(1, L.districts[1].unlockLevel);
+            Assert.AreEqual(2, L.districts[2].unlockLevel);
         }
 
         [Test]
@@ -561,7 +558,7 @@ namespace Underlord.Core.Tests
         public void EveryLandmark_IsInsideWorldBounds_AndReferencedByPlan()
         {
             GrandTownLayout L = Make();
-            Assert.AreEqual(20, L.landmarks.Count);
+            Assert.AreEqual(19, L.landmarks.Count);
             for (int i = 0; i < L.landmarks.Count; i++)
             {
                 TownLandmark m = L.landmarks[i];
@@ -569,7 +566,8 @@ namespace Underlord.Core.Tests
                 Assert.IsTrue(m.z >= L.worldBounds.minZ && m.z <= L.worldBounds.maxZ, m.id + " z in world bounds");
                 Assert.IsTrue(!string.IsNullOrEmpty(m.id) && !string.IsNullOrEmpty(m.label), "landmark has id/label");
             }
-            // each gated district has a gate landmark at its gate position
+            // each gated district (unlockLevel > 1) has a gate landmark at its gate position; the open
+            // starting districts (Old Town, Downtown) have none
             for (int i = 1; i < L.districts.Count; i++)
             {
                 DistrictSpec d = L.districts[i];
@@ -585,7 +583,7 @@ namespace Underlord.Core.Tests
                         Assert.AreEqual("gate", m.category);
                     }
                 }
-                Assert.IsTrue(found, "gate landmark for " + d.id);
+                Assert.AreEqual(d.unlockLevel > 1, found, "gate landmark only for gated district " + d.id);
             }
         }
 
@@ -611,10 +609,12 @@ namespace Underlord.Core.Tests
         public void BuilderSource_OpensMainStreet_AndNeverBuildsInsideAuthoredBlock()
         {
             string b = ReadSource(BuilderPath);
-            Assert.IsTrue(Has(b, "GameObject.Find(\"Boundary_West_RoadBarrier\")"), "west barrier removed");
-            Assert.IsTrue(Has(b, "GameObject.Find(\"Boundary_East_RoadBarrier\")"), "east barrier removed");
-            Assert.AreEqual(2, CountOf(b, "GameObject.Find("), "only the two authored road barriers are looked up by name");
-            Assert.AreEqual(2, CountOf(b, "GameObject.Find(\"Boundary_"), "both lookups are the authored boundary barriers");
+            string[] boundaryNames = { "Boundary_West_RoadBarrier", "Boundary_East_RoadBarrier", "Boundary_North", "Boundary_South",
+                "Boundary_West_LotA", "Boundary_West_LotB", "Boundary_East_LotA", "Boundary_East_LotB" };
+            for (int i = 0; i < boundaryNames.Length; i++)
+                Assert.IsTrue(Has(b, "\"" + boundaryNames[i] + "\""), boundaryNames[i] + " removed");
+            Assert.AreEqual(1, CountOf(b, "GameObject.Find("), "one lookup call iterating AuthoredBoundaryObjects");
+            Assert.IsTrue(Has(b, "for (int i = 0; i < AuthoredBoundaryObjects.Length; i++)"), "all eight authored boundary walls removed");
             Assert.IsTrue(Has(b, "public const float AuthoredGroundMinX = -4f;"));
             Assert.IsTrue(Has(b, "public const float AuthoredGroundMaxX = 124f;"));
             Assert.IsTrue(Has(b, "public const float AuthoredGroundMinZ = -4f;"));
