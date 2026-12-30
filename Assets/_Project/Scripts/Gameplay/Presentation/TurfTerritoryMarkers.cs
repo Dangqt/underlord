@@ -7,13 +7,14 @@ using UnityEngine.SceneManagement;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Live In-World Turf Territory Beacons &amp; Neon Banners (self-bootstrapping on City_* scenes).
-    /// Places 5 grounded glowing neon street-corner territory totems/banners representing the city's
-    /// 5 districts and polls TurfWarRules.GetOrSeedDistricts(currentCityId) every 0.5 s so territory
-    /// colors flip live when you win or lose a Turf War:
-    ///   - Player-owned district : glowing Emerald-Gold banner + warm amber spotlight
-    ///   - Rival-owned district  : glowing Crimson-Violet banner
-    ///   - Active Turf War       : rapid pulsing Red-Amber warning beacon
+    /// Live In-World Turf Territory Beacons &amp; Banners (self-bootstrapping on City_* scenes).
+    /// Places 5 grounded high-poly street-corner territory totems/banners (TownMeshKit beveled boxes,
+    /// smooth cylinders, smooth sphere orb) representing the city's 5 districts and polls
+    /// TurfWarRules.GetOrSeedDistricts(currentCityId) every 0.5 s so territory colours flip when you
+    /// win or lose a Turf War. Clean muted palette, steady state colours, NO pulsing / blinking:
+    ///   - Player-owned district : deep green banner + muted amber trim + warm #F0C878 spotlight
+    ///   - Rival-owned district  : muted red banner + slate trim + steady muted warm spotlight
+    ///   - Active Turf War       : steady muted red / muted amber war colours (static, no flash)
     /// </summary>
     public sealed class TurfTerritoryMarkers : MonoBehaviour
     {
@@ -40,7 +41,6 @@ namespace Underlord.Gameplay
         }
 
         private const float PollIntervalSeconds = 0.5f;
-        private const float WarPulseSpeed = 11.5f;
         private const string EmissiveShaderName = "Underlord/EmissiveGlow";
         private const string LitShaderName = "Universal Render Pipeline/Lit";
 
@@ -59,25 +59,27 @@ namespace Underlord.Gameplay
 
         private static readonly float[] AshfordCornerYaws = { 0f, 0f, 180f, 0f, 0f };
 
-        // Player-owned palette (Emerald-Gold + Warm Amber spotlight)
-        private static readonly Color PlayerCoreBase = new Color(0.08f, 0.72f, 0.42f, 1f);
-        private static readonly Color PlayerCoreEmission = new Color(0.18f, 1.85f, 0.95f, 1f);
-        private static readonly Color PlayerTrimBase = new Color(1.00f, 0.80f, 0.24f, 1f);
-        private static readonly Color PlayerTrimEmission = new Color(2.40f, 1.80f, 0.42f, 1f);
-        private static readonly Color PlayerLightColor = new Color(1.00f, 0.76f, 0.34f, 1f);
+        // Clean look palette (docs/team/town-clean-highpoly-blueprint.md section 2): muted bases + steady warm emissive.
+        // Player-owned palette (deep green accent + muted amber trim + warm #F0C878 spotlight)
+        private static readonly Color PlayerCoreBase = new Color(0.184f, 0.365f, 0.271f, 1f);   // #2F5D45
+        private static readonly Color PlayerCoreEmission = new Color(0.56f, 0.47f, 0.28f, 1f);   // warm #F0C878 * 0.6
+        private static readonly Color PlayerTrimBase = new Color(0.788f, 0.635f, 0.227f, 1f);    // #C9A23A
+        private static readonly Color PlayerTrimEmission = new Color(0.75f, 0.63f, 0.38f, 1f);   // warm #F0C878 * 0.8
+        private static readonly Color PlayerLightColor = new Color(0.941f, 0.784f, 0.471f, 1f);  // #F0C878
 
-        // Rival-owned palette (Crimson-Violet)
-        private static readonly Color RivalCoreBase = new Color(0.84f, 0.12f, 0.24f, 1f);
-        private static readonly Color RivalCoreEmission = new Color(2.05f, 0.20f, 0.42f, 1f);
-        private static readonly Color RivalTrimBase = new Color(0.64f, 0.18f, 0.94f, 1f);
-        private static readonly Color RivalTrimEmission = new Color(1.55f, 0.35f, 2.35f, 1f);
-        private static readonly Color RivalLightColor = new Color(0.86f, 0.18f, 0.48f, 1f);
+        // Rival-owned palette (muted red accent + slate trim + steady muted warm spotlight)
+        private static readonly Color RivalCoreBase = new Color(0.651f, 0.314f, 0.247f, 1f);     // #A6503F
+        private static readonly Color RivalCoreEmission = new Color(0.42f, 0.21f, 0.17f, 1f);
+        private static readonly Color RivalTrimBase = new Color(0.561f, 0.639f, 0.690f, 1f);     // #8FA3B0
+        private static readonly Color RivalTrimEmission = new Color(0.36f, 0.30f, 0.22f, 1f);
+        private static readonly Color RivalLightColor = new Color(0.80f, 0.52f, 0.42f, 1f);
 
-        // Active Turf War pulsing palette (Red-Amber warning beacon)
-        private static readonly Color WarRedBase = new Color(1.00f, 0.12f, 0.08f, 1f);
-        private static readonly Color WarRedEmission = new Color(3.20f, 0.25f, 0.14f, 1f);
-        private static readonly Color WarAmberBase = new Color(1.00f, 0.68f, 0.10f, 1f);
-        private static readonly Color WarAmberEmission = new Color(3.00f, 1.85f, 0.20f, 1f);
+        // Active Turf War steady palette (muted red / muted amber warning beacon, NO pulsing)
+        private static readonly Color WarRedBase = new Color(0.651f, 0.314f, 0.247f, 1f);        // #A6503F
+        private static readonly Color WarRedEmission = new Color(0.56f, 0.28f, 0.22f, 1f);
+        private static readonly Color WarAmberBase = new Color(0.788f, 0.635f, 0.227f, 1f);      // #C9A23A
+        private static readonly Color WarAmberEmission = new Color(0.70f, 0.58f, 0.35f, 1f);
+        private static readonly Color WarLightColor = new Color(0.941f, 0.784f, 0.471f, 1f);     // #F0C878
 
         public static TurfTerritoryMarkers Instance { get; private set; }
 
@@ -139,7 +141,7 @@ namespace Underlord.Gameplay
                 RefreshDistrictStates();
             }
 
-            UpdateActiveWarPulses();
+            // Clean look: no per-frame colour / emission modulation at all; war totems stay steady (see ApplySteadyStateVisuals).
         }
 
         private void OnDestroy()
@@ -166,9 +168,9 @@ namespace Underlord.Gameplay
             _emissiveShader = Shader.Find(EmissiveShaderName);
             if (_emissiveShader == null) _emissiveShader = lit;
 
-            _plinthMat = CreateLitMaterial(lit, new Color(0.16f, 0.16f, 0.18f, 1f), 0.10f, 0.30f);
-            _steelMat = CreateLitMaterial(lit, new Color(0.12f, 0.13f, 0.16f, 1f), 0.72f, 0.62f);
-            _brassMat = CreateLitMaterial(lit, new Color(0.76f, 0.58f, 0.24f, 1f), 0.80f, 0.78f);
+            _plinthMat = CreateLitMaterial(lit, new Color(0.169f, 0.180f, 0.192f, 1f), 0.10f, 0.30f);   // charcoal #2B2E31
+            _steelMat = CreateLitMaterial(lit, new Color(0.541f, 0.565f, 0.588f, 1f), 0.72f, 0.62f);    // steel #8A9096
+            _brassMat = CreateLitMaterial(lit, new Color(0.788f, 0.635f, 0.227f, 1f), 0.80f, 0.78f);    // muted amber #C9A23A
         }
 
         private void BuildAllTotems()
@@ -195,37 +197,37 @@ namespace Underlord.Gameplay
             Material trimMat = CreateGlowMaterial(RivalTrimBase, RivalTrimEmission);
             Material beaconMat = CreateGlowMaterial(RivalTrimBase, RivalTrimEmission);
 
-            // Grounded concrete/obsidian plinth & brass collar
-            MakePrim(t, "PlinthBase", PrimitiveType.Cube, new Vector3(0f, 0.18f, 0f), new Vector3(0.92f, 0.36f, 0.92f), Quaternion.identity, _plinthMat);
-            MakePrim(t, "PlinthCollar", PrimitiveType.Cube, new Vector3(0f, 0.39f, 0f), new Vector3(0.72f, 0.08f, 0.72f), Quaternion.identity, _brassMat);
+            // High-poly rebuild (TownMeshKit): chamfered plinth + smooth round collar
+            MakeBox(t, "PlinthBase", new Vector3(0f, 0.18f, 0f), new Vector3(0.92f, 0.36f, 0.92f), Quaternion.identity, _plinthMat);
+            MakeCylinder(t, "PlinthCollar", new Vector3(0f, 0.39f, 0f), new Vector3(0.72f, 0.08f, 0.72f), Quaternion.identity, _brassMat);
 
-            // Ground-level glowing neon territory curb ring
-            MakePrim(t, "CurbGlow_N", PrimitiveType.Cube, new Vector3(0f, 0.03f, 0.50f), new Vector3(1.06f, 0.04f, 0.06f), Quaternion.identity, trimMat);
-            MakePrim(t, "CurbGlow_S", PrimitiveType.Cube, new Vector3(0f, 0.03f, -0.50f), new Vector3(1.06f, 0.04f, 0.06f), Quaternion.identity, trimMat);
-            MakePrim(t, "CurbGlow_E", PrimitiveType.Cube, new Vector3(0.50f, 0.03f, 0f), new Vector3(0.06f, 0.04f, 1.06f), Quaternion.identity, trimMat);
-            MakePrim(t, "CurbGlow_W", PrimitiveType.Cube, new Vector3(-0.50f, 0.03f, 0f), new Vector3(0.06f, 0.04f, 1.06f), Quaternion.identity, trimMat);
+            // Ground-level steady territory curb ring (beveled bars)
+            MakeBox(t, "CurbGlow_N", new Vector3(0f, 0.03f, 0.50f), new Vector3(1.06f, 0.04f, 0.06f), Quaternion.identity, trimMat);
+            MakeBox(t, "CurbGlow_S", new Vector3(0f, 0.03f, -0.50f), new Vector3(1.06f, 0.04f, 0.06f), Quaternion.identity, trimMat);
+            MakeBox(t, "CurbGlow_E", new Vector3(0.50f, 0.03f, 0f), new Vector3(0.06f, 0.04f, 1.06f), Quaternion.identity, trimMat);
+            MakeBox(t, "CurbGlow_W", new Vector3(-0.50f, 0.03f, 0f), new Vector3(0.06f, 0.04f, 1.06f), Quaternion.identity, trimMat);
 
-            // Vertical dark-steel mast & banner crossbars
-            MakePrim(t, "MastPole", PrimitiveType.Cylinder, new Vector3(0f, 2.25f, 0f), new Vector3(0.14f, 1.95f, 0.14f), Quaternion.identity, _steelMat);
-            MakePrim(t, "TopCrossbar", PrimitiveType.Cube, new Vector3(0f, 3.58f, 0f), new Vector3(1.48f, 0.09f, 0.10f), Quaternion.identity, _steelMat);
-            MakePrim(t, "BotCrossbar", PrimitiveType.Cube, new Vector3(0f, 1.68f, 0f), new Vector3(1.36f, 0.07f, 0.09f), Quaternion.identity, _steelMat);
+            // Vertical smooth steel mast & beveled banner crossbars (mast spans y 0.30..4.20 as before)
+            MakeCylinder(t, "MastPole", new Vector3(0f, 2.25f, 0f), new Vector3(0.14f, 3.90f, 0.14f), Quaternion.identity, _steelMat);
+            MakeBox(t, "TopCrossbar", new Vector3(0f, 3.58f, 0f), new Vector3(1.48f, 0.09f, 0.10f), Quaternion.identity, _steelMat);
+            MakeBox(t, "BotCrossbar", new Vector3(0f, 1.68f, 0f), new Vector3(1.36f, 0.07f, 0.09f), Quaternion.identity, _steelMat);
 
-            // Glowing vertical faction banner panel
-            MakePrim(t, "BannerBacker", PrimitiveType.Cube, new Vector3(0f, 2.63f, 0f), new Vector3(1.26f, 1.78f, 0.05f), Quaternion.identity, _steelMat);
-            MakePrim(t, "BannerCore", PrimitiveType.Cube, new Vector3(0f, 2.63f, 0f), new Vector3(1.14f, 1.64f, 0.08f), Quaternion.identity, coreMat);
+            // Steady faction banner panel (beveled backer + accent core)
+            MakeBox(t, "BannerBacker", new Vector3(0f, 2.63f, 0f), new Vector3(1.26f, 1.78f, 0.05f), Quaternion.identity, _steelMat);
+            MakeBox(t, "BannerCore", new Vector3(0f, 2.63f, 0f), new Vector3(1.14f, 1.64f, 0.08f), Quaternion.identity, coreMat);
 
-            // Neon edge tubes framing the banner
-            MakePrim(t, "NeonFrame_Top", PrimitiveType.Cube, new Vector3(0f, 3.49f, 0f), new Vector3(1.24f, 0.06f, 0.11f), Quaternion.identity, trimMat);
-            MakePrim(t, "NeonFrame_Bot", PrimitiveType.Cube, new Vector3(0f, 1.77f, 0f), new Vector3(1.24f, 0.06f, 0.11f), Quaternion.identity, trimMat);
-            MakePrim(t, "NeonFrame_L", PrimitiveType.Cube, new Vector3(-0.61f, 2.63f, 0f), new Vector3(0.06f, 1.72f, 0.11f), Quaternion.identity, trimMat);
-            MakePrim(t, "NeonFrame_R", PrimitiveType.Cube, new Vector3(0.61f, 2.63f, 0f), new Vector3(0.06f, 1.72f, 0.11f), Quaternion.identity, trimMat);
+            // Accent edge bars framing the banner
+            MakeBox(t, "NeonFrame_Top", new Vector3(0f, 3.49f, 0f), new Vector3(1.24f, 0.06f, 0.11f), Quaternion.identity, trimMat);
+            MakeBox(t, "NeonFrame_Bot", new Vector3(0f, 1.77f, 0f), new Vector3(1.24f, 0.06f, 0.11f), Quaternion.identity, trimMat);
+            MakeBox(t, "NeonFrame_L", new Vector3(-0.61f, 2.63f, 0f), new Vector3(0.06f, 1.72f, 0.11f), Quaternion.identity, trimMat);
+            MakeBox(t, "NeonFrame_R", new Vector3(0.61f, 2.63f, 0f), new Vector3(0.06f, 1.72f, 0.11f), Quaternion.identity, trimMat);
 
-            // Central rotated diamond faction emblem (visible from both sides of the banner)
-            MakePrim(t, "FactionEmblem", PrimitiveType.Cube, new Vector3(0f, 2.74f, 0f), new Vector3(0.42f, 0.42f, 0.12f), Quaternion.Euler(0f, 0f, 45f), trimMat);
+            // Central rotated diamond faction emblem (beveled, visible from both sides of the banner)
+            MakeBox(t, "FactionEmblem", new Vector3(0f, 2.74f, 0f), new Vector3(0.42f, 0.42f, 0.12f), Quaternion.Euler(0f, 0f, 45f), trimMat);
 
-            // Crown warning beacon lantern at the top of the mast
-            MakePrim(t, "BeaconCollar", PrimitiveType.Cylinder, new Vector3(0f, 4.18f, 0f), new Vector3(0.32f, 0.06f, 0.32f), Quaternion.identity, _brassMat);
-            MakePrim(t, "BeaconOrb", PrimitiveType.Sphere, new Vector3(0f, 4.38f, 0f), new Vector3(0.34f, 0.34f, 0.34f), Quaternion.identity, beaconMat);
+            // Crown beacon lantern at the top of the mast (smooth collar + smooth sphere orb)
+            MakeCylinder(t, "BeaconCollar", new Vector3(0f, 4.18f, 0f), new Vector3(0.32f, 0.12f, 0.32f), Quaternion.identity, _brassMat);
+            MakeSphere(t, "BeaconOrb", new Vector3(0f, 4.38f, 0f), new Vector3(0.34f, 0.34f, 0.34f), Quaternion.identity, beaconMat);
 
             // Dedicated territory spotlight / point light
             GameObject lightGo = new GameObject("TerritoryLight");
@@ -341,39 +343,18 @@ namespace Underlord.Gameplay
             }
             else if (state == MarkerVisualState.ActiveWar)
             {
+                // Clean look: steady muted red/amber war colours, NO per-frame pulse / flicker.
+                SetGlowColors(totem.bannerCoreMat, WarAmberBase, WarAmberEmission);
+                SetGlowColors(totem.neonTrimMat, WarRedBase, WarRedEmission);
+                SetGlowColors(totem.beaconMat, WarRedBase, WarRedEmission);
                 if (totem.beaconLight != null)
                 {
                     totem.beaconLight.enabled = true;
-                    totem.beaconLight.range = 13.5f;
+                    totem.beaconLight.color = WarLightColor;
+                    totem.beaconLight.intensity = 1.8f;
+                    totem.beaconLight.range = 11.0f;
                 }
-                SetLabelColor(totem, new Color(1.0f, 0.92f, 0.42f, 1f));
-            }
-        }
-
-        private void UpdateActiveWarPulses()
-        {
-            // Clean look: steady war colours (no flashing/pulsing totem lights; user "no more flashing lights").
-            float pulse = 0.5f;
-            Color baseCol = Color.Lerp(WarRedBase, WarAmberBase, pulse);
-            Color emCol = Color.Lerp(WarRedEmission, WarAmberEmission, pulse);
-            Color invBase = Color.Lerp(WarAmberBase, WarRedBase, pulse);
-            Color invEm = Color.Lerp(WarAmberEmission, WarRedEmission, pulse);
-            float lightIntensity = Mathf.Lerp(1.6f, 4.4f, pulse);
-
-            for (int i = 0; i < _totems.Count; i++)
-            {
-                TerritoryTotem totem = _totems[i];
-                if (totem == null || totem.state != MarkerVisualState.ActiveWar) continue;
-
-                SetGlowColors(totem.beaconMat, baseCol, emCol);
-                SetGlowColors(totem.neonTrimMat, baseCol, emCol);
-                SetGlowColors(totem.bannerCoreMat, invBase, invEm);
-
-                if (totem.beaconLight != null)
-                {
-                    totem.beaconLight.color = baseCol;
-                    totem.beaconLight.intensity = lightIntensity;
-                }
+                SetLabelColor(totem, new Color(0.96f, 0.90f, 0.80f, 1f));
             }
         }
 
@@ -475,21 +456,28 @@ namespace Underlord.Gameplay
             return tm;
         }
 
-        private static void MakePrim(Transform parent, string name, PrimitiveType kind, Vector3 localPos, Vector3 localScale, Quaternion localRot, Material mat)
+        private static void MakeBox(Transform parent, string name, Vector3 localPos, Vector3 localScale, Quaternion localRot, Material mat)
         {
-            GameObject go = GameObject.CreatePrimitive(kind);
-            Collider col = go.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            go.name = name;
-            go.transform.SetParent(parent, false);
+            MakeMesh(parent, name, TownMeshKit.BeveledBox(0.08f), localPos, localScale, localRot, mat);
+        }
+
+        private static void MakeCylinder(Transform parent, string name, Vector3 localPos, Vector3 localScale, Quaternion localRot, Material mat)
+        {
+            MakeMesh(parent, name, TownMeshKit.SmoothCylinder(24), localPos, localScale, localRot, mat);
+        }
+
+        private static void MakeSphere(Transform parent, string name, Vector3 localPos, Vector3 localScale, Quaternion localRot, Material mat)
+        {
+            MakeMesh(parent, name, TownMeshKit.SmoothSphere(24, 14), localPos, localScale, localRot, mat);
+        }
+
+        private static void MakeMesh(Transform parent, string name, Mesh mesh, Vector3 localPos, Vector3 localScale, Quaternion localRot, Material mat)
+        {
+            GameObject go = TownMeshKit.MeshObject(name, mesh, mat, parent);
+            if (go == null) return;
             go.transform.localPosition = localPos;
             go.transform.localRotation = localRot;
             go.transform.localScale = localScale;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && mat != null)
-            {
-                r.sharedMaterial = mat;
-            }
         }
     }
 }

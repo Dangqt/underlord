@@ -7,7 +7,7 @@ namespace Underlord.Gameplay.Characters
     /// Placement frame for the shared visual-detail builders (CharacterDetails catalogue): every field is a
     /// final-space metre value in the target the details are emitted into. Two frames exist:
     ///   ForKit   — the procedural modular kit (1.98 m skeleton scaled by HeightScale; widths from BuildProfile).
-    ///              Values reproduce the original detail geometry exactly.
+    ///              Values reproduce the original detail anchors / extents exactly (high-poly forms keep them).
     ///   ForModel — the imported FBX character models (authored at the 1.80 m reference frame by
     ///              docs/art/characters/blender/build_characters.py, local metres = authored x natural/1.80).
     ///              Built per model key in CharacterDetailOverlay.
@@ -44,7 +44,7 @@ namespace Underlord.Gameplay.Characters
         public float BeanieBaseY, BeanieRingY, BeanieRingR, BeanieRingH, BeanieKnotY, BeanieRScale, BeanieZScale, BeanieYScale;
 
         /// <summary>
-        /// Procedural kit frame (final kit metres). Reproduces the detail geometry of the modular kit exactly:
+        /// Procedural kit frame (final kit metres). Reproduces the detail anchors of the modular kit exactly:
         /// vertical anchors = kit reference metres * s, widths from the build profile.
         /// </summary>
         public static DetailFrame ForKit(CharacterRecipe recipe, float s,
@@ -163,7 +163,8 @@ namespace Underlord.Gameplay.Characters
             Group = MeshGroup.Body;
         }
 
-        public void Box(KitColor color, float x, float y, float z, float sx, float sy, float sz, float rx = 0f, float ry = 0f, float rz = 0f)
+        /// <summary>Detail box. <paramref name="style"/> selects the bevel: 2 = top + bottom bevel (28 tris, default), 1 = top bevel (20), 3 = plain (12), 0 = full chamfered octagonal box (60), 4 = vertical chamfer only (28).</summary>
+        public void Box(KitColor color, float x, float y, float z, float sx, float sy, float sz, float rx = 0f, float ry = 0f, float rz = 0f, int style = 2)
         {
             PartPiece p = new PartPiece();
             p.Kind = PrimitiveKind.Box;
@@ -173,16 +174,18 @@ namespace Underlord.Gameplay.Characters
             p.SizeX = sx; p.SizeY = sy; p.SizeZ = sz;
             p.RotX = rx; p.RotY = ry; p.RotZ = rz;
             p.TopScaleX = 1f; p.TopScaleZ = 1f;
+            p.Style = (byte)style;
             Parts.Add(p);
         }
 
-        public void BoxM(KitColor color, float x, float y, float z, float sx, float sy, float sz, float rx = 0f, float ry = 0f, float rz = 0f)
+        public void BoxM(KitColor color, float x, float y, float z, float sx, float sy, float sz, float rx = 0f, float ry = 0f, float rz = 0f, int style = 2)
         {
-            Box(color, x, y, z, sx, sy, sz, rx, ry, rz);
-            Box(color, -x, y, z, sx, sy, sz, rx, -ry, -rz);
+            Box(color, x, y, z, sx, sy, sz, rx, ry, rz, style);
+            Box(color, -x, y, z, sx, sy, sz, rx, -ry, -rz, style);
         }
 
-        public void Prism(KitColor color, float x, float y, float z, float bottomX, float bottomZ, float topX, float topZ, float h, float rx = 0f, float ry = 0f, float rz = 0f)
+        /// <summary>Detail tapered prism. <paramref name="style"/>: 1 = octagonal flat-capped (28 tris, default), 3 = plain 12-tri prism.</summary>
+        public void Prism(KitColor color, float x, float y, float z, float bottomX, float bottomZ, float topX, float topZ, float h, float rx = 0f, float ry = 0f, float rz = 0f, int style = 1)
         {
             PartPiece p = new PartPiece();
             p.Kind = PrimitiveKind.TaperedPrism;
@@ -192,6 +195,7 @@ namespace Underlord.Gameplay.Characters
             p.SizeX = bottomX; p.SizeZ = bottomZ; p.SizeY = h;
             p.TopScaleX = topX / bottomX; p.TopScaleZ = topZ / bottomZ;
             p.RotX = rx; p.RotY = ry; p.RotZ = rz;
+            p.Style = (byte)style;
             Parts.Add(p);
         }
 
@@ -228,7 +232,9 @@ namespace Underlord.Gameplay.Characters
     /// CharacterDetails, emitted through a DetailWriter against a DetailFrame. Both the procedural kit
     /// (CharacterKit.AppendDetails) and the imported-model overlay (CharacterDetailOverlay) call Emit; only
     /// the frame differs (procedural proportions vs the FBX 1.80 m reference proportions).
-    /// Pieces: boxes / tapered prisms / open rings / lathe caps only; palette slots + fixed kit constants.
+    /// High-poly detail pieces: beveled boxes (style 2 top+bottom bevel by default, 1/3 budget-light), octagonal
+    /// tapered prisms, 8/12-sided smooth rings and rounded lathe beads/dome caps (each detail stays inside
+    /// CharacterDetails.MaxDetailTriangles = 96 tris); palette slots + fixed kit constants only.
     /// </summary>
     public static class CharacterDetailKit
     {
@@ -277,17 +283,19 @@ namespace Underlord.Gameplay.Characters
         {
             float u = f.Unit;
             w.Group = MeshGroup.Head;
-            w.BoxM(KitColor.Steel, f.EarX, f.EarStudY, -0.004f, 0.014f, 0.02f * u, 0.014f);   // stud
-            w.BoxM(KitColor.Steel, f.EarX, f.EarDropY, -0.004f, 0.009f, 0.026f * u, 0.009f);  // drop
+            // stud: plain block; drop: rounded 6-sided bead lathe tapering to its tips (24 + 2 x 36 = 96 tris)
+            w.BoxM(KitColor.Steel, f.EarX, f.EarStudY, -0.004f, 0.014f, 0.02f * u, 0.014f, 0f, 0f, 0f, 3);
+            w.LatheScaled(KitColor.Steel, CharacterKit.EarBead, f.EarX, f.EarDropY - 0.013f * u, -0.004f, 6, 1f, 1f, u);
+            w.LatheScaled(KitColor.Steel, CharacterKit.EarBead, -f.EarX, f.EarDropY - 0.013f * u, -0.004f, 6, 1f, 1f, u);
         }
 
         private static void Beanie(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit;
             w.Group = MeshGroup.Head;
-            w.LatheScaled(KitColor.TopAccent, CharacterKit.DomeShort, 0f, f.BeanieBaseY, -0.008f, 8, f.BeanieRScale, f.BeanieZScale, f.BeanieYScale * u);
+            w.LatheScaled(KitColor.TopAccent, CharacterKit.BeanieDome, 0f, f.BeanieBaseY, -0.008f, 8, f.BeanieRScale, f.BeanieZScale, f.BeanieYScale * u);
             w.Ring(KitColor.Apron, 0f, f.BeanieRingY, -0.006f, f.BeanieRingR, f.BeanieRingH * u, 8);
-            w.Box(KitColor.Apron, 0f, f.BeanieKnotY, -0.008f, 0.05f, 0.02f * u, 0.05f);        // top knot
+            w.Box(KitColor.Apron, 0f, f.BeanieKnotY, -0.008f, 0.05f, 0.02f * u, 0.05f, 0f, 0f, 0f, 3);
         }
 
         // ---- neck / torso / waist ----
@@ -295,7 +303,7 @@ namespace Underlord.Gameplay.Characters
         private static void Bandana(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit;
-            w.Ring(KitColor.TopAccent, 0f, f.CollarY, 0f, f.NeckRadius + 0.042f, 0.036f * u, 8);
+            w.Ring(KitColor.TopAccent, 0f, f.CollarY, 0f, f.NeckRadius + 0.042f, 0.036f * u, 12);
             w.Box(KitColor.TopAccent, 0f, f.CollarY - 0.028f * u, f.NeckRadius + 0.046f, 0.055f, 0.034f * u, 0.028f);
             w.Prism(KitColor.TopAccent, 0f, f.CollarY - 0.108f * u, f.ChestFront * 0.9f + 0.012f, 0.035f, 0.02f, 0.16f, 0.02f, 0.15f * u, -14f, 0f, 0f);
         }
@@ -303,9 +311,9 @@ namespace Underlord.Gameplay.Characters
         private static void Scarf(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit; float cf = f.ChestFront;
-            w.Ring(KitColor.TopAccent, 0f, f.CollarY - 0.006f * u, 0f, f.NeckRadius + 0.046f, 0.07f * u, 8);
+            w.Ring(KitColor.TopAccent, 0f, f.CollarY - 0.006f * u, 0f, f.NeckRadius + 0.046f, 0.07f * u, 12);
             w.Box(KitColor.TopAccent, -0.06f, f.CollarY - 0.213f * u, cf + 0.022f, 0.085f, 0.30f * u, 0.026f, -7f, 0f, 3f);
-            w.Box(KitColor.TopAccent, -0.063f, f.CollarY - 0.363f * u, cf + 0.042f, 0.088f, 0.035f * u, 0.03f);
+            w.Box(KitColor.TopAccent, -0.063f, f.CollarY - 0.363f * u, cf + 0.042f, 0.088f, 0.035f * u, 0.03f, 0f, 0f, 0f, 3);
             w.Box(KitColor.TopAccent, 0.065f, f.CollarY - 0.168f * u, cf + 0.02f, 0.08f, 0.21f * u, 0.026f, -7f, 0f, -4f);
         }
 
@@ -320,26 +328,26 @@ namespace Underlord.Gameplay.Characters
         {
             float u = f.Unit; float cf = f.ChestFront; float y = f.LanyardCardY;
             float zCard = cf + 0.018f;
-            w.Box(KitColor.Steel, 0f, y, zCard, 0.08f, 0.10f * u, 0.012f);
-            w.Box(KitColor.LabelCream, 0f, y + 0.022f * u, zCard + 0.008f, 0.062f, 0.032f * u, 0.006f);
-            w.Box(KitColor.EyeInk, 0f, y - 0.012f * u, zCard + 0.008f, 0.05f, 0.012f * u, 0.006f);
-            w.Box(KitColor.Steel, 0f, y + 0.054f * u, zCard + 0.004f, 0.03f, 0.02f * u, 0.016f);
-            w.BoxM(KitColor.TopAccent, 0.042f, f.LanyardStrapY, f.LanyardStrapZ, 0.018f, 0.17f * u, 0.01f, 0f, 0f, -24f);
+            w.Box(KitColor.Steel, 0f, y, zCard, 0.08f, 0.10f * u, 0.012f, 0f, 0f, 0f, 1);
+            w.Box(KitColor.LabelCream, 0f, y + 0.022f * u, zCard + 0.008f, 0.062f, 0.032f * u, 0.006f, 0f, 0f, 0f, 3);
+            w.Box(KitColor.EyeInk, 0f, y - 0.012f * u, zCard + 0.008f, 0.05f, 0.012f * u, 0.006f, 0f, 0f, 0f, 3);
+            w.Box(KitColor.Steel, 0f, y + 0.054f * u, zCard + 0.004f, 0.03f, 0.02f * u, 0.016f, 0f, 0f, 0f, 3);
+            w.BoxM(KitColor.TopAccent, 0.042f, f.LanyardStrapY, f.LanyardStrapZ, 0.018f, 0.17f * u, 0.01f, 0f, 0f, -24f, 1);
         }
 
         private static void NameTag(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit;
             w.Box(KitColor.Steel, f.NameTagX, f.NameTagY, f.ApronBibZ + 0.006f, 0.088f, 0.034f * u, 0.012f);
-            w.Box(KitColor.LabelCream, f.NameTagX, f.NameTagY, f.ApronBibZ + 0.014f, 0.064f, 0.018f * u, 0.006f);
+            w.Box(KitColor.LabelCream, f.NameTagX, f.NameTagY, f.ApronBibZ + 0.014f, 0.064f, 0.018f * u, 0.006f, 0f, 0f, 0f, 2);
         }
 
         private static void PocketPens(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit; float z = f.ApronPocketZ + 0.006f; float x = f.PensX; float y = f.PensY;
-            w.Box(KitColor.WoodHandle, x, y, z, 0.015f, 0.085f * u, 0.013f, 0f, 0f, 3f);
-            w.Box(KitColor.TopAccent, x + 0.02f, y - 0.004f * u, z, 0.015f, 0.075f * u, 0.013f, 0f, 0f, -2f);
-            w.Box(KitColor.Steel, x + 0.038f, y - 0.006f * u, z, 0.013f, 0.07f * u, 0.013f, 0f, 0f, 2f);
+            w.Box(KitColor.WoodHandle, x, y, z, 0.015f, 0.085f * u, 0.013f, 0f, 0f, 3f, 1);
+            w.Box(KitColor.TopAccent, x + 0.02f, y - 0.004f * u, z, 0.015f, 0.075f * u, 0.013f, 0f, 0f, -2f, 1);
+            w.Box(KitColor.Steel, x + 0.038f, y - 0.006f * u, z, 0.013f, 0.07f * u, 0.013f, 0f, 0f, 2f, 1);
         }
 
         private static void PocketPen(DetailFrame f, CharacterRecipe recipe, DetailWriter w)
@@ -349,8 +357,8 @@ namespace Underlord.Gameplay.Characters
             float px = jacket ? f.PocketPenJacketX : f.PocketPenShirtX;
             float py = jacket ? f.PocketPenJacketY : f.PocketPenShirtY;
             float pz = jacket ? f.PocketPenJacketZ : f.PocketPenShirtZ;
-            w.Box(KitColor.WoodHandle, px, py, pz, 0.013f, 0.075f * u, 0.012f, 0f, 0f, 4f);
-            w.Box(KitColor.Steel, px + 0.007f, py + 0.005f * u, pz + 0.007f, 0.008f, 0.035f * u, 0.006f);
+            w.Box(KitColor.WoodHandle, px, py, pz, 0.013f, 0.075f * u, 0.012f, 0f, 0f, 4f, 2);
+            w.Box(KitColor.Steel, px + 0.007f, py + 0.005f * u, pz + 0.007f, 0.008f, 0.035f * u, 0.006f, 0f, 0f, 0f, 1);
         }
 
         private static void ApronShears(DetailFrame f, DetailWriter w)
@@ -358,14 +366,14 @@ namespace Underlord.Gameplay.Characters
             float u = f.Unit; float z = f.ApronPocketZ + 0.006f; float x = f.ShearsX; float y = f.ShearsY;
             w.Box(KitColor.WoodHandle, x, y, z, 0.024f, 0.085f * u, 0.02f, 0f, 0f, 14f);
             w.Box(KitColor.WoodHandle, x + 0.038f, y, z, 0.024f, 0.085f * u, 0.02f, 0f, 0f, -10f);
-            w.Box(KitColor.Steel, x + 0.019f, y - 0.044f * u, z + 0.004f, 0.026f, 0.02f * u, 0.014f, 0f, 0f, 4f);
+            w.Box(KitColor.Steel, x + 0.019f, y - 0.044f * u, z + 0.004f, 0.026f, 0.02f * u, 0.014f, 0f, 0f, 4f, 3);
         }
 
         private static void HipRag(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit; float x = f.RagX; float y = f.RagY; float z = f.RagZ;
             w.Box(KitColor.PlaidCream, x, y, z, 0.024f, 0.23f * u, 0.085f);
-            w.Box(KitColor.TopAccent, x + 0.002f, y - 0.093f * u, z, 0.027f, 0.035f * u, 0.088f);
+            w.Box(KitColor.TopAccent, x + 0.002f, y - 0.093f * u, z, 0.027f, 0.035f * u, 0.088f, 0f, 0f, 0f, 1);
             w.Box(KitColor.PlaidCream, x - 0.004f, y + 0.12f * u, z, 0.052f, 0.034f * u, 0.095f);
         }
 
@@ -373,7 +381,7 @@ namespace Underlord.Gameplay.Characters
         {
             float u = f.Unit; float z = f.ApronPanelZ + 0.015f; float x = f.TowelX; float y = f.TowelY;
             w.Box(KitColor.PlaidCream, x, y, z, 0.088f, 0.24f * u, 0.022f, 0f, 0f, 2f);
-            w.Box(KitColor.TopAccent, x - 0.001f, y - 0.095f * u, z + 0.008f, 0.09f, 0.032f * u, 0.01f);
+            w.Box(KitColor.TopAccent, x - 0.001f, y - 0.095f * u, z + 0.008f, 0.09f, 0.032f * u, 0.01f, 0f, 0f, 0f, 1);
             w.Box(KitColor.PlaidCream, x, f.TieY - 0.002f * u, f.TieFront + 0.028f, 0.094f, 0.046f * u, 0.05f);
         }
 
@@ -382,54 +390,54 @@ namespace Underlord.Gameplay.Characters
             float u = f.Unit; float z = f.WaPanelZ;
             float mid = (f.WaTopY + f.WaBottomY) * 0.5f;
             float h = f.WaTopY - f.WaBottomY;
-            w.Prism(KitColor.Apron, 0f, mid, z, f.HipWidth * 0.92f, 0.022f, f.TorsoWidth * 0.92f, 0.022f, h);
-            w.Box(KitColor.Apron, 0f, f.WaBandY, 0f, f.TorsoWidth + 0.05f, 0.042f * u, f.TorsoDepth * 1.02f + 0.05f);
-            w.Box(KitColor.Apron, 0f, f.WaBottomY + 0.24f * u, z + 0.018f, f.HipWidth * 0.42f, 0.15f * u, 0.014f);
-            w.Box(KitColor.CanvasDouble, 0f, f.WaBottomY + 0.312f * u, z + 0.02f, f.HipWidth * 0.44f, 0.024f * u, 0.016f);
+            w.Prism(KitColor.Apron, 0f, mid, z, f.HipWidth * 0.92f, 0.022f, f.TorsoWidth * 0.92f, 0.022f, h, 0f, 0f, 0f, 3);
+            w.Box(KitColor.Apron, 0f, f.WaBandY, 0f, f.TorsoWidth + 0.05f, 0.042f * u, f.TorsoDepth * 1.02f + 0.05f, 0f, 0f, 0f, 1);
+            w.Box(KitColor.Apron, 0f, f.WaBottomY + 0.24f * u, z + 0.018f, f.HipWidth * 0.42f, 0.15f * u, 0.014f, 0f, 0f, 0f, 3);
+            w.Box(KitColor.CanvasDouble, 0f, f.WaBottomY + 0.312f * u, z + 0.02f, f.HipWidth * 0.44f, 0.024f * u, 0.016f, 0f, 0f, 0f, 3);
             float kx = f.WaKnotX; float kz = f.WaKnotZ;
-            w.Box(KitColor.Apron, kx, f.WaBandY - 0.005f * u, kz, 0.048f, 0.055f * u, 0.055f);
-            w.Box(KitColor.Apron, kx + 0.014f, f.WaBandY - 0.083f * u, kz, 0.03f, 0.14f * u, 0.042f, 0f, 0f, -8f);
-            w.Box(KitColor.Apron, kx + 0.03f, f.WaBandY - 0.075f * u, kz, 0.03f, 0.12f * u, 0.042f, 0f, 0f, 10f);
+            w.Box(KitColor.Apron, kx, f.WaBandY - 0.005f * u, kz, 0.048f, 0.055f * u, 0.055f, 0f, 0f, 0f, 3);
+            w.Box(KitColor.Apron, kx + 0.014f, f.WaBandY - 0.083f * u, kz, 0.03f, 0.14f * u, 0.042f, 0f, 0f, -8f, 3);
+            w.Box(KitColor.Apron, kx + 0.03f, f.WaBandY - 0.075f * u, kz, 0.03f, 0.12f * u, 0.042f, 0f, 0f, 10f, 3);
         }
 
         private static void Suspenders(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit; float x = f.TorsoWidth * 0.24f;
-            w.BoxM(KitColor.TopAccent, x, f.SusFrontY, f.ChestFront + 0.005f, 0.044f, 0.46f * u, 0.014f);
-            w.BoxM(KitColor.Steel, x, f.SusClipY, f.ChestFront + 0.016f, 0.048f, 0.03f * u, 0.014f);
-            w.BoxM(KitColor.TopAccent, x, f.SusBackY, f.BackZ, 0.044f, 0.44f * u, 0.014f);
-            w.BoxM(KitColor.TopAccent, x, f.SusBridgeY, 0f, 0.046f, 0.022f * u, 0.21f);
+            w.BoxM(KitColor.TopAccent, x, f.SusFrontY, f.ChestFront + 0.005f, 0.044f, 0.46f * u, 0.014f, 0f, 0f, 0f, 3);
+            w.BoxM(KitColor.Steel, x, f.SusClipY, f.ChestFront + 0.016f, 0.048f, 0.03f * u, 0.014f, 0f, 0f, 0f, 3);
+            w.BoxM(KitColor.TopAccent, x, f.SusBackY, f.BackZ, 0.044f, 0.44f * u, 0.014f, 0f, 0f, 0f, 3);
+            w.BoxM(KitColor.TopAccent, x, f.SusBridgeY, 0f, 0.046f, 0.022f * u, 0.21f, 0f, 0f, 0f, 3);
         }
 
         private static void Hood(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit;
-            w.Box(KitColor.Top, 0f, f.HoodY, f.HoodBackZ, 0.24f, 0.10f * u, 0.095f, -12f, 0f, 0f);
-            w.Box(KitColor.Top, 0f, f.HoodFoldY, f.HoodFoldZ, 0.19f, 0.05f * u, 0.07f, 20f, 0f, 0f);
-            w.BoxM(KitColor.LabelCream, 0.045f, f.StringY, f.StringZ, 0.013f, 0.11f * u, 0.013f);
-            w.BoxM(KitColor.Steel, 0.045f, f.AgletY, f.StringZ, 0.015f, 0.014f * u, 0.015f);
+            w.Box(KitColor.Top, 0f, f.HoodY, f.HoodBackZ, 0.24f, 0.10f * u, 0.095f, -12f, 0f, 0f, 1);
+            w.Box(KitColor.Top, 0f, f.HoodFoldY, f.HoodFoldZ, 0.19f, 0.05f * u, 0.07f, 20f, 0f, 0f, 2);
+            w.BoxM(KitColor.LabelCream, 0.045f, f.StringY, f.StringZ, 0.013f, 0.11f * u, 0.013f, 0f, 0f, 0f, 3);
+            w.BoxM(KitColor.Steel, 0.045f, f.AgletY, f.StringZ, 0.015f, 0.014f * u, 0.015f, 0f, 0f, 0f, 3);
         }
 
         private static void Satchel(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit;
-            w.Box(KitColor.Accessory, 0f, f.SatchelStrapY, f.ChestFront + 0.012f, 0.05f, f.SatchelStrapLen, 0.014f, 0f, 0f, -38f);
-            w.Box(KitColor.Accessory, 0f, f.SatchelStrapY, f.BackZ - 0.006f, 0.05f, f.SatchelStrapLen, 0.014f, 0f, 0f, -38f);
-            w.Box(KitColor.Accessory, f.SatchelPadX, f.SatchelPadY, 0f, 0.06f, 0.026f * u, 0.22f);
+            w.Box(KitColor.Accessory, 0f, f.SatchelStrapY, f.ChestFront + 0.012f, 0.05f, f.SatchelStrapLen, 0.014f, 0f, 0f, -38f, 3);
+            w.Box(KitColor.Accessory, 0f, f.SatchelStrapY, f.BackZ - 0.006f, 0.05f, f.SatchelStrapLen, 0.014f, 0f, 0f, -38f, 3);
+            w.Box(KitColor.Accessory, f.SatchelPadX, f.SatchelPadY, 0f, 0.06f, 0.026f * u, 0.22f, 0f, 0f, 0f, 1);
             float bx = f.SatchelBagX; float by = f.SatchelBagY; float bz = f.SatchelBagZ;
             w.Box(KitColor.Apron, bx, by, bz, 0.105f, 0.25f * u, 0.24f);
-            w.Box(KitColor.Accessory, bx, by + 0.09f * u, bz, 0.113f, 0.075f * u, 0.25f);
-            w.Box(KitColor.Steel, bx - 0.054f, by + 0.04f * u, bz, 0.01f, 0.045f * u, 0.05f);
+            w.Box(KitColor.Accessory, bx, by + 0.09f * u, bz, 0.113f, 0.075f * u, 0.25f, 0f, 0f, 0f, 3);
+            w.Box(KitColor.Steel, bx - 0.054f, by + 0.04f * u, bz, 0.01f, 0.045f * u, 0.05f, 0f, 0f, 0f, 3);
         }
 
         private static void ToteBag(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit;
-            w.Box(KitColor.Accessory, f.ToteStrapX, f.ToteStrapY, f.ChestFront + 0.006f, 0.03f, 0.36f * u, 0.012f);
-            w.Box(KitColor.Accessory, f.ToteStrapX, f.ToteStrapY, f.BackZ, 0.03f, 0.36f * u, 0.012f);
-            w.Box(KitColor.Accessory, f.ToteBridgeX, f.ToteBridgeY, 0f, 0.03f, 0.022f * u, 0.22f);
-            w.Box(KitColor.Apron, f.ToteBagX, f.ToteBagY, f.ToteBagZ, 0.075f, 0.30f * u, 0.25f);
-            w.Box(KitColor.TopAccent, f.ToteBagX, f.ToteBagY + 0.125f * u, f.ToteBagZ, 0.082f, 0.07f * u, 0.256f);
+            w.Box(KitColor.Accessory, f.ToteStrapX, f.ToteStrapY, f.ChestFront + 0.006f, 0.03f, 0.36f * u, 0.012f, 0f, 0f, 0f, 1);
+            w.Box(KitColor.Accessory, f.ToteStrapX, f.ToteStrapY, f.BackZ, 0.03f, 0.36f * u, 0.012f, 0f, 0f, 0f, 1);
+            w.Box(KitColor.Accessory, f.ToteBridgeX, f.ToteBridgeY, 0f, 0.03f, 0.022f * u, 0.22f, 0f, 0f, 0f, 1);
+            w.Box(KitColor.Apron, f.ToteBagX, f.ToteBagY, f.ToteBagZ, 0.075f, 0.30f * u, 0.25f, 0f, 0f, 0f, 1);
+            w.Box(KitColor.TopAccent, f.ToteBagX, f.ToteBagY + 0.125f * u, f.ToteBagZ, 0.082f, 0.07f * u, 0.256f, 0f, 0f, 0f, 3);
         }
 
         private static void PaperBag(DetailFrame f, DetailWriter w)
@@ -438,11 +446,11 @@ namespace Underlord.Gameplay.Characters
             float bx = f.ArmX + f.PaperBagDx; float hx = f.PaperBagHandleDx;
             float hy = f.HandY; float hz = f.HandZ + 0.03f;
             w.Box(KitColor.PlaidCream, bx, hy - 0.22f * u, hz, 0.17f, 0.30f * u, 0.10f);
-            w.Box(KitColor.TopAccent, bx, hy - 0.083f * u, hz, 0.176f, 0.03f * u, 0.106f);
-            w.Box(KitColor.WoodHandle, bx - hx, hy - 0.025f * u, hz, 0.014f, 0.10f * u, 0.05f);
-            w.Box(KitColor.WoodHandle, bx + hx, hy - 0.025f * u, hz, 0.014f, 0.10f * u, 0.05f);
-            w.Box(KitColor.BottleAmber, bx + 0.045f, hy - 0.025f * u, hz - 0.005f, 0.045f, 0.13f * u, 0.045f);
-            w.Box(KitColor.LabelCream, bx + 0.045f, hy - 0.02f * u, hz - 0.005f, 0.05f, 0.03f * u, 0.05f);
+            w.Box(KitColor.TopAccent, bx, hy - 0.083f * u, hz, 0.176f, 0.03f * u, 0.106f, 0f, 0f, 0f, 1);
+            w.Box(KitColor.WoodHandle, bx - hx, hy - 0.025f * u, hz, 0.014f, 0.10f * u, 0.05f, 0f, 0f, 0f, 3);
+            w.Box(KitColor.WoodHandle, bx + hx, hy - 0.025f * u, hz, 0.014f, 0.10f * u, 0.05f, 0f, 0f, 0f, 3);
+            w.Box(KitColor.BottleAmber, bx + 0.045f, hy - 0.025f * u, hz - 0.005f, 0.045f, 0.13f * u, 0.045f, 0f, 0f, 0f, 3);
+            w.Box(KitColor.LabelCream, bx + 0.045f, hy - 0.02f * u, hz - 0.005f, 0.05f, 0.03f * u, 0.05f, 0f, 0f, 0f, 3);
         }
 
         private static void ToolPouch(DetailFrame f, DetailWriter w)
@@ -456,7 +464,7 @@ namespace Underlord.Gameplay.Characters
         private static void HipFlask(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit; float x = f.FlaskX; float y = f.FlaskY; float z = f.FlaskZ;
-            w.Box(KitColor.Steel, x, y, z, 0.04f, 0.14f * u, 0.07f);
+            w.Box(KitColor.Steel, x, y, z, 0.04f, 0.14f * u, 0.07f, 0f, 0f, 0f, 0);
             w.Box(KitColor.Accessory, x, y + 0.078f * u, z, 0.034f, 0.03f * u, 0.045f);
         }
 
@@ -470,9 +478,9 @@ namespace Underlord.Gameplay.Characters
         private static void GardenGloves(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit; float hx = f.ArmX; float hy = f.HandY; float hz = f.HandZ;
-            w.BoxM(KitColor.Accessory, hx, hy + 0.008f * u, hz + 0.007f, 0.09f, 0.085f * u, 0.064f);
-            w.BoxM(KitColor.Accessory, hx, hy + 0.067f * u, hz - 0.003f, 0.096f, 0.046f * u, 0.074f);
-            w.BoxM(KitColor.TopAccent, hx, hy + 0.08f * u, hz - 0.004f, 0.1f, 0.018f * u, 0.078f);
+            w.BoxM(KitColor.Accessory, hx, hy + 0.008f * u, hz + 0.007f, 0.09f, 0.085f * u, 0.064f, 0f, 0f, 0f, 1);
+            w.BoxM(KitColor.Accessory, hx, hy + 0.067f * u, hz - 0.003f, 0.096f, 0.046f * u, 0.074f, 0f, 0f, 0f, 3);
+            w.BoxM(KitColor.TopAccent, hx, hy + 0.08f * u, hz - 0.004f, 0.1f, 0.018f * u, 0.078f, 0f, 0f, 0f, 3);
         }
 
         private static void DutyBelt(DetailFrame f, DetailWriter w)
@@ -480,23 +488,23 @@ namespace Underlord.Gameplay.Characters
             float u = f.Unit;
             if (f.DutyHasBakedBelt < 0.5f)
             {
-                w.Box(KitColor.Accessory, 0f, f.DutyY, 0f, f.DutyW, 0.064f * u, f.DutyD);
+                w.Box(KitColor.Accessory, 0f, f.DutyY, 0f, f.DutyW, 0.064f * u, f.DutyD, 0f, 0f, 0f, 1);
             }
-            w.Box(KitColor.Steel, 0f, f.DutyY, f.DutyFront, 0.07f, 0.052f * u, 0.014f);
+            w.Box(KitColor.Steel, 0f, f.DutyY, f.DutyFront, 0.07f, 0.052f * u, 0.014f, 0f, 0f, 0f, 1);
             float pz = f.DutyPouchZ;
             float px = f.DutyPouchX1;
-            w.Box(KitColor.Accessory, px, f.DutyPouchY1, pz, 0.075f, 0.125f * u, 0.055f);
-            w.Box(KitColor.Steel, px, f.DutyPouchY1 + 0.032f * u, pz + 0.03f, 0.022f, 0.022f * u, 0.012f);
+            w.Box(KitColor.Accessory, px, f.DutyPouchY1, pz, 0.075f, 0.125f * u, 0.055f, 0f, 0f, 0f, 1);
+            w.Box(KitColor.Steel, px, f.DutyPouchY1 + 0.032f * u, pz + 0.03f, 0.022f, 0.022f * u, 0.012f, 0f, 0f, 0f, 3);
             float qx = f.DutyPouchX2;
-            w.Box(KitColor.Accessory, qx, f.DutyPouchY2, pz - 0.012f, 0.062f, 0.10f * u, 0.05f);
-            w.Box(KitColor.Steel, qx, f.DutyPouchY2 + 0.027f * u, pz + 0.015f, 0.02f, 0.02f * u, 0.012f);
+            w.Box(KitColor.Accessory, qx, f.DutyPouchY2, pz - 0.012f, 0.062f, 0.10f * u, 0.05f, 0f, 0f, 0f, 3);
+            w.Box(KitColor.Steel, qx, f.DutyPouchY2 + 0.027f * u, pz + 0.015f, 0.02f, 0.02f * u, 0.012f, 0f, 0f, 0f, 3);
         }
 
         private static void ShoulderMic(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit;
             w.Box(KitColor.Accessory, f.MicX, f.MicY, f.MicZ, 0.046f, 0.075f * u, 0.024f, 0f, 0f, 8f);
-            w.Box(KitColor.RadioGrille, f.MicX, f.MicY, f.MicZ + 0.016f, 0.032f, 0.038f * u, 0.008f, 0f, 0f, 8f);
+            w.Box(KitColor.RadioGrille, f.MicX, f.MicY, f.MicZ + 0.016f, 0.032f, 0.038f * u, 0.008f, 0f, 0f, 8f, 1);
             w.Box(KitColor.Accessory, f.MicX + 0.03f, f.MicCordY, f.MicCordZ, 0.012f, 0.14f * u, 0.012f, 0f, 0f, 14f);
         }
 
@@ -505,29 +513,29 @@ namespace Underlord.Gameplay.Characters
             float u = f.Unit; float x = f.TorchX; float y = f.TorchY; float z = f.TorchZ;
             w.Box(KitColor.Steel, x, y, z, 0.042f, 0.13f * u, 0.042f);
             w.Box(KitColor.Accessory, x, y + 0.07f * u, z, 0.06f, 0.05f * u, 0.06f);
-            w.Box(KitColor.LensGlass, x, y + 0.098f * u, z, 0.05f, 0.008f * u, 0.05f);
+            w.Box(KitColor.LensGlass, x, y + 0.098f * u, z, 0.05f, 0.008f * u, 0.05f, 0f, 0f, 0f, 1);
         }
 
         private static void Notepad(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit; float x = f.PadX; float y = f.PadY; float z = f.PadZ;
             w.Box(KitColor.LabelCream, x, y, z, 0.062f, 0.09f * u, 0.014f, 0f, 0f, -6f);
-            w.Box(KitColor.EyeInk, x + 0.026f, y + 0.035f * u, z + 0.002f, 0.012f, 0.075f * u, 0.012f, 0f, 0f, 5f);
+            w.Box(KitColor.EyeInk, x + 0.026f, y + 0.035f * u, z + 0.002f, 0.012f, 0.075f * u, 0.012f, 0f, 0f, 5f, 1);
         }
 
         private static void BeltPouches(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit; float x = f.BackPouchX; float y = f.BackPouchY; float z = f.BackPouchZ;
-            w.BoxM(KitColor.Accessory, x, y, z, 0.085f, 0.105f * u, 0.055f);
-            w.BoxM(KitColor.Steel, x, y + 0.024f * u, z - 0.03f, 0.02f, 0.02f * u, 0.012f);
+            w.BoxM(KitColor.Accessory, x, y, z, 0.085f, 0.105f * u, 0.055f, 0f, 0f, 0f, 1);
+            w.BoxM(KitColor.Steel, x, y + 0.024f * u, z - 0.03f, 0.02f, 0.02f * u, 0.012f, 0f, 0f, 0f, 3);
         }
 
         private static void Baton(DetailFrame f, DetailWriter w)
         {
             float u = f.Unit; float x = f.BatonX; float y = f.BatonY; float z = f.BatonZ;
             w.Box(KitColor.WoodHandle, x, y, z, 0.032f, 0.30f * u, 0.032f, 0f, 0f, -7f);
-            w.Box(KitColor.Accessory, x + 0.022f, y + 0.15f * u, z, 0.05f, 0.04f * u, 0.05f, 0f, 0f, -7f);
-            w.Box(KitColor.Steel, x + 0.004f, y - 0.145f * u, z, 0.036f, 0.03f * u, 0.036f, 0f, 0f, -7f);
+            w.Box(KitColor.Accessory, x + 0.022f, y + 0.15f * u, z, 0.05f, 0.04f * u, 0.05f, 0f, 0f, -7f, 1);
+            w.Box(KitColor.Steel, x + 0.004f, y - 0.145f * u, z, 0.036f, 0.03f * u, 0.036f, 0f, 0f, -7f, 1);
         }
     }
 }

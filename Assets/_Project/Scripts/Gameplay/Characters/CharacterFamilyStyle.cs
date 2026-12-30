@@ -17,9 +17,26 @@ namespace Underlord.Gameplay.Characters
     /// shoes, accessory) straight from that manifest text with the same scanner style as
     /// BondRosterSpawner.HeightFromManifest — pure string work, engine-free, never throws.
     /// <see cref="ApplyToRecipe"/> is the one call the game (hero select stage, preview, bond NPCs) needs:
-    /// it paints the recipe palette from the manifest, sets the family design details, and adjusts only the
+    /// it paints the recipe palette from the manifest (passed through <see cref="StylizePalette"/>, the
+    /// Riot-look value gradient + hue-shifted shadows), sets the family design details, and adjusts only the
     /// part slots those details require so <see cref="CharacterDetails.IsApplicable"/> and
     /// <see cref="CharacterDetailOverlay.IsApplicableOnModel"/> pass on the imported model.
+    ///
+    /// Riot-look palette rules (style bible; all numbers are public constants below):
+    ///   1. Top-to-bottom value gradient as min–max luma constraints (never blind multipliers):
+    ///      skin (untouched) stays the brightest value; top &amp; topAccent are the top garment tier
+    ///      (topAccent ≥ AccentFloorLuma, top ≥ TopFloorLuma, both ≤ skin − SkinLeadLuma); apron sits between
+    ///      top and bottom; bottom is darkened BottomDarkenFraction (15 %) and clamped to top − TopBottomGapLuma;
+    ///      shoes are the darkest, clamped into [ShoeFloorLuma, bottom − ShoeBottomGapLuma]; accessory is
+    ///      slightly darker than topAccent (AccessoryDropLuma..AccessoryDropLuma + AccessoryBandLuma).
+    ///      Hair is untouched.
+    ///   2. Hue-shifted shadows: bottom, shoes and accessory never collapse to muddy neutral grey — their hue
+    ///      is blended ShadowHueBlend (45 %) toward the family shadow hue (O'Kane 170° bottle-green/teal,
+    ///      Beaumont 275° royal plum/indigo, Halloran 45° warm umber) and kept at or above a saturation floor
+    ///      (0.18 bottom/accessory, 0.12 shoes); every garment is clamped to the family saturation ceiling
+    ///      (0.70 / 0.66 / 0.60) and topAccent has a saturation floor (0.45). Skin and hair are never
+    ///      hue-shifted or resaturated.
+    /// All of this is pure, deterministic, engine-free hex/HSV math and never throws.
     ///
     /// Deterministic: pure tables + a pure parser (no RNG, no Unity objects beyond Resources.Load of the
     /// manifest TextAsset — never cached, so the string is re-read each call).
@@ -39,6 +56,99 @@ namespace Underlord.Gameplay.Characters
         public const string HalloranAccentHex = "#7DB33A";
 
         private const string ModelPrefix = "Char_";
+
+        // ---- Riot-look 3D-model colour guide: value ladder + hue-shifted shadow constants ----
+        // (public so tests + docs assert the exact style-bible numbers; luma = Rec.709 relative luma
+        //  0.2126 R + 0.7152 G + 0.0722 B on 0..1 channels, hue in degrees 0..360, HSV S/V in 0..1.)
+
+        /// <summary>Skin stays the brightest value: skin luma ≥ top/topAccent luma + this lead.</summary>
+        public const float SkinLeadLuma = 0.03f;
+        /// <summary>Top-tier garment floor for top (lowered automatically when skin is very dark).</summary>
+        public const float TopFloorLuma = 0.27f;
+        /// <summary>Top-tier garment floor for topAccent (lowered automatically when skin is very dark).</summary>
+        public const float AccentFloorLuma = 0.33f;
+        /// <summary>Bottom is darkened this fraction (15 %) from its manifest luma before clamping.</summary>
+        public const float BottomDarkenFraction = 0.15f;
+        /// <summary>Value ladder: luma(top) − luma(bottom) ≥ this gap.</summary>
+        public const float TopBottomGapLuma = 0.10f;
+        /// <summary>Apron mid: apron luma sits at least this far below top.</summary>
+        public const float ApronTopGapLuma = 0.02f;
+        /// <summary>Apron mid: apron luma sits at least this far above bottom.</summary>
+        public const float ApronBottomGapLuma = 0.02f;
+        /// <summary>topAccent is kept at least this far above bottom (light-bottom palettes lift the accent).</summary>
+        public const float AccentAboveBottomLuma = 0.04f;
+        /// <summary>Accessory is at least this far darker than topAccent ("slightly darker").</summary>
+        public const float AccessoryDropLuma = 0.05f;
+        /// <summary>Accessory band width: accessory is at most Drop + Band = 0.15 below topAccent.</summary>
+        public const float AccessoryBandLuma = 0.10f;
+        /// <summary>Lowest accessory luma the band pulls a dark accessory up to.</summary>
+        public const float AccessoryMinLuma = 0.18f;
+        /// <summary>Shoes are darkened this fraction (32.5 %) from their manifest luma before clamping.</summary>
+        public const float ShoeDarkenFraction = 0.325f;
+        /// <summary>Shoes never go pure black: luma floor.</summary>
+        public const float ShoeFloorLuma = 0.08f;
+        /// <summary>Shoes are the darkest garment: at least this far below bottom.</summary>
+        public const float ShoeBottomGapLuma = 0.015f;
+        /// <summary>Hue blend fraction toward the family shadow hue for bottom / shoes / accessory.</summary>
+        public const float ShadowHueBlend = 0.45f;
+        /// <summary>Raw saturation below this = neutral: hue snaps straight to the family shadow hue.</summary>
+        public const float NeutralSatThreshold = 0.20f;
+        /// <summary>Saturation floor for topAccent (cream accents gain a little colour).</summary>
+        public const float AccentSatFloor = 0.45f;
+        /// <summary>Saturation floor for bottom.</summary>
+        public const float BottomSatFloor = 0.18f;
+        /// <summary>Saturation floor for accessory.</summary>
+        public const float AccessorySatFloor = 0.18f;
+        /// <summary>Saturation floor for near-black shoes.</summary>
+        public const float ShoeSatFloor = 0.12f;
+        /// <summary>Headroom added to saturation floors so 8-bit rounding never drops below the floor.</summary>
+        public const float SatFloorEpsilon = 0.01f;
+
+        /// <summary>O'Kane shadow hue: deep bottle-green / teal-blue.</summary>
+        public const float OkaneShadowHueDeg = 170f;
+        /// <summary>Beaumont shadow hue: royal plum / indigo-violet.</summary>
+        public const float BeaumontShadowHueDeg = 275f;
+        /// <summary>Halloran shadow hue: warm umber / olive.</summary>
+        public const float HalloranShadowHueDeg = 45f;
+
+        /// <summary>Style-bible saturation ceiling, O'Kane.</summary>
+        public const float OkaneMaxSaturation = 0.70f;
+        /// <summary>Style-bible saturation ceiling, Beaumont.</summary>
+        public const float BeaumontMaxSaturation = 0.66f;
+        /// <summary>Style-bible saturation ceiling, Halloran.</summary>
+        public const float HalloranMaxSaturation = 0.60f;
+
+        // Family detail vocabularies on the imported Char_* models (silhouette language; every DetailTable
+        // entry draws only from its family's list — 2-3 details, asymmetric accents preferred).
+        // O'Kane = saloon / workwear; Beaumont = tailored / dapper; Halloran = garden / outdoor.
+        private static readonly string[] OkaneDetailVocab =
+        {
+            CharacterDetails.Suspenders, CharacterDetails.BarTowel, CharacterDetails.HipFlask, CharacterDetails.Scarf,
+            CharacterDetails.WaistApron, CharacterDetails.NameTag, CharacterDetails.PocketPen, CharacterDetails.PocketPens,
+            CharacterDetails.HipRag, CharacterDetails.Earrings
+        };
+        private static readonly string[] BeaumontDetailVocab =
+        {
+            CharacterDetails.BowTie, CharacterDetails.Lanyard, CharacterDetails.Scarf, CharacterDetails.Earrings,
+            CharacterDetails.PocketPen
+        };
+        private static readonly string[] HalloranDetailVocab =
+        {
+            CharacterDetails.Beanie, CharacterDetails.Bandana, CharacterDetails.WaistApron, CharacterDetails.Satchel,
+            CharacterDetails.ToolPouch, CharacterDetails.Earrings
+        };
+
+        /// <summary>Detail vocabulary (CharacterDetails ids) allowed for a family's Char_* look; empty for unknown.</summary>
+        public static string[] DetailVocabularyFor(string familyId)
+        {
+            switch (familyId)
+            {
+                case FamilyOkane: return (string[])OkaneDetailVocab.Clone();
+                case FamilyBeaumont: return (string[])BeaumontDetailVocab.Clone();
+                case FamilyHalloran: return (string[])HalloranDetailVocab.Clone();
+                default: return new string[0];
+            }
+        }
 
         // ---- roster: 20 playable mains + 16 bonds, grouped by family (manifest key = "Char_" + id) ----
 
@@ -88,13 +198,13 @@ namespace Underlord.Gameplay.Characters
         // listed here — they would be skipped by CharacterDetailOverlay.IsApplicableOnModel.
         private static readonly Dictionary<string, string> DetailTable = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            // O'Kane — pub / still: suspenders, bar towel, apron pens, hip flask, scarf, waist apron
+            // O'Kane — saloon / workwear: suspenders, bar towel, hip flask, scarf (+ waist apron, name tag, pocket pen(s), hip rag, earrings)
             { "mac_tulley", "suspenders,hip_flask" },
             { "bridie_okane", "name_tag,earrings" },
-            { "tessa_mae_keenan", "bar_towel,hip_rag" },
+            { "tessa_mae_keenan", "bar_towel,earrings" },
             { "roz_kavanagh", "waist_apron,hip_flask" },
             { "desmond_okane", "suspenders,pocket_pen,hip_flask" },
-            { "jules_corrigan", "scarf,suspenders" },
+            { "jules_corrigan", "scarf,hip_flask" },
             { "hart_winslow", "pocket_pens,hip_flask" },
             { "griff_doyle", "suspenders,hip_flask" },
             { "rosie_quintero", "bar_towel,earrings" },
@@ -102,32 +212,32 @@ namespace Underlord.Gameplay.Characters
             { "gwen_corrigan", "waist_apron,earrings" },
             { "lavinia_cross", "scarf,earrings" },
 
-            // Beaumont — casino / turf: bow tie, earrings, pocket pen, lanyard, hip flask, scarf
+            // Beaumont — tailored / dapper: bow tie, lanyard, scarf, earrings, pocket pen (no hip flask — that is O'Kane saloon kit)
             { "dash_beaumont", "bow_tie,pocket_pen" },
             { "simone_beaumont", "earrings,scarf" },
-            { "lorna_bouchard", "earrings,hip_flask" },
+            { "lorna_bouchard", "earrings,pocket_pen" },
             { "ezra_colton", "lanyard,pocket_pen" },
             { "nicky_trevino", "earrings,bow_tie" },
             { "connie_duchamp", "earrings,pocket_pen" },
-            { "milo_fang", "hip_flask,scarf" },
+            { "milo_fang", "scarf,pocket_pen" },
             { "et_landry", "bow_tie,pocket_pen" },
-            { "ruthie_callahan", "earrings,hip_flask" },
+            { "ruthie_callahan", "earrings,pocket_pen" },
             { "beck_shore", "bow_tie,pocket_pen" },
             { "sylvie_marchand", "earrings,scarf" },
-            { "romy_fang", "lanyard,hip_flask" },
+            { "romy_fang", "lanyard,pocket_pen" },
 
-            // Halloran — garden / bud: bandana, beanie, satchel, tool pouch, waist apron, lanyard, name tag
+            // Halloran — garden / outdoor: beanie, bandana, waist apron, satchel, tool pouch (+ earrings as asymmetric accent)
             { "wren_halloran", "waist_apron,bandana" },
             { "joe_teller", "beanie,tool_pouch" },
-            { "ines_montoya", "name_tag,pocket_pens,earrings" },
+            { "ines_montoya", "beanie,waist_apron" },
             { "sy_mcallister", "beanie,satchel" },
-            { "priya_raman", "lanyard,waist_apron" },
+            { "priya_raman", "waist_apron,satchel" },
             { "mo_baptiste", "waist_apron,bandana,tool_pouch" },
             { "tansy_halloran", "bandana,satchel" },
-            { "abel_teller", "beanie,lanyard" },
-            { "trix_salazar", "earrings,pocket_pens" },
+            { "abel_teller", "satchel,tool_pouch" },
+            { "trix_salazar", "bandana,earrings" },
             { "tam_weir", "beanie,tool_pouch" },
-            { "kiran_raman", "lanyard,tool_pouch" },
+            { "kiran_raman", "beanie,waist_apron" },
             { "mel_osei", "earrings,satchel" }
         };
 
@@ -316,8 +426,10 @@ namespace Underlord.Gameplay.Characters
 
         /// <summary>
         /// Applies the family style for a Char_* model key (or a bare character id) to <paramref name="recipe"/>:
-        /// palette = manifest palette (kept when the manifest is missing), Details = the family design details,
-        /// and only the part slots those details need (Top / Apron / Hat / Hair) so every detail passes
+        /// palette = manifest palette passed through <see cref="StylizePalette"/> (Riot-look value gradient +
+        /// hue-shifted shadows; the raw manifest palette stays available via <see cref="PaletteForModel"/>;
+        /// the recipe palette is kept when the manifest is missing), Details = the family design details, and
+        /// only the part slots those details need (Top / Apron / Hat / Hair) so every detail passes
         /// CharacterDetails.IsApplicable + CharacterDetailOverlay.IsApplicableOnModel. Null-safe; unknown keys
         /// leave the recipe untouched. Never throws.
         /// </summary>
@@ -329,12 +441,254 @@ namespace Underlord.Gameplay.Characters
 
             string key = ManifestKeyFor(modelKey);
             CharacterPalette palette = PaletteForModel(key);
-            if (palette != null) recipe.Palette = palette;
+            if (palette != null) recipe.Palette = StylizePalette(palette, family);
 
             string details = DetailsFor(NormalizeId(modelKey));
             recipe.Details = details;
             string[] ids = CharacterDetails.Parse(details);
             for (int i = 0; i < ids.Length; i++) MakeDetailApplicable(recipe, ids[i]);
+        }
+
+        // ---- Riot-look palette rules: pure hex/HSV math (engine-free, deterministic, never throws) ----
+
+        /// <summary>Rec.709 relative luma (0..1) of a #RRGGBB hex; 0 for null / invalid hex.</summary>
+        public static float RelativeLuma(string hex)
+        {
+            double r, g, b;
+            if (!TryRgb(hex, out r, out g, out b)) return 0f;
+            return (float)(0.2126 * r + 0.7152 * g + 0.0722 * b);
+        }
+
+        /// <summary>HSV of a #RRGGBB hex: hue 0..360, saturation 0..1, value 0..1. False for invalid hex.</summary>
+        public static bool TryHsv(string hex, out float hueDeg, out float saturation, out float value)
+        {
+            double r, g, b;
+            if (!TryRgb(hex, out r, out g, out b))
+            {
+                hueDeg = 0f; saturation = 0f; value = 0f;
+                return false;
+            }
+            double h, s, v;
+            RgbToHsv(r, g, b, out h, out s, out v);
+            hueDeg = (float)h; saturation = (float)s; value = (float)v;
+            return true;
+        }
+
+        /// <summary>Shortest angular distance between two hues in degrees (0..180).</summary>
+        public static float HueDistance(float hueA, float hueB)
+        {
+            return (float)Math.Abs(ShortestHueDelta(hueA, hueB));
+        }
+
+        /// <summary>Family shadow hue in degrees (O'Kane 170, Beaumont 275, Halloran 45); -1 for unknown family.</summary>
+        public static float ShadowHueDegFor(string familyId)
+        {
+            switch (familyId)
+            {
+                case FamilyOkane: return OkaneShadowHueDeg;
+                case FamilyBeaumont: return BeaumontShadowHueDeg;
+                case FamilyHalloran: return HalloranShadowHueDeg;
+                default: return -1f;
+            }
+        }
+
+        /// <summary>Family garment saturation ceiling (O'Kane 0.70, Beaumont 0.66, Halloran 0.60); -1 for unknown family.</summary>
+        public static float MaxSaturationFor(string familyId)
+        {
+            switch (familyId)
+            {
+                case FamilyOkane: return OkaneMaxSaturation;
+                case FamilyBeaumont: return BeaumontMaxSaturation;
+                case FamilyHalloran: return HalloranMaxSaturation;
+                default: return -1f;
+            }
+        }
+
+        /// <summary>
+        /// Riot-look palette pass: returns a new palette with the top-to-bottom value gradient (value ladder
+        /// constants above) and hue-shifted shadows applied to the raw manifest <paramref name="raw"/> palette.
+        /// Skin and hair are copied untouched. Unknown family / null raw -> a plain copy (unknown family) or
+        /// null (null raw); invalid role hex is left as authored. Pure + deterministic: same input, same hex.
+        /// </summary>
+        public static CharacterPalette StylizePalette(CharacterPalette raw, string family)
+        {
+            if (raw == null) return null;
+            CharacterPalette result = raw.Clone();
+            float shadowHueF = ShadowHueDegFor(family);
+            float maxSatF = MaxSaturationFor(family);
+            if (shadowHueF < 0f || maxSatF <= 0f) return result;
+
+            double shadowHue = shadowHueF;
+            double maxSat = maxSatF;
+            double skinLuma = RelativeLuma(raw.skin);
+            double tRaw = RelativeLuma(raw.top);
+            double aRaw = RelativeLuma(raw.topAccent);
+            double bRaw = RelativeLuma(raw.bottom);
+            double pRaw = RelativeLuma(raw.apron);
+            double shRaw = RelativeLuma(raw.shoes);
+            double xRaw = RelativeLuma(raw.accessory);
+            if (skinLuma <= 0.0 || tRaw <= 0.0 || aRaw <= 0.0 || bRaw <= 0.0 || pRaw <= 0.0 || shRaw <= 0.0 || xRaw <= 0.0) return result;
+
+            // 1. Value ladder (min-max luma constraints, not blind multipliers).
+            double topMax = Math.Max(0.10, skinLuma - SkinLeadLuma);
+            double topFloor = Math.Min(TopFloorLuma, topMax);
+            double accentFloor = Math.Min(AccentFloorLuma, topMax);
+
+            double topLuma = Clamp(tRaw, topFloor, topMax);
+            double bottomLuma = Clamp(bRaw * (1.0 - BottomDarkenFraction), 0.0, Math.Max(0.0, topLuma - TopBottomGapLuma));
+            double accentLuma = Clamp(aRaw, accentFloor, topMax);
+            accentLuma = Math.Max(accentLuma, Math.Min(topMax, bottomLuma + AccentAboveBottomLuma));
+            if (xRaw > accentLuma - AccessoryDropLuma) accentLuma = Math.Min(topMax, xRaw + AccessoryDropLuma);
+
+            double apronLo = bottomLuma + ApronBottomGapLuma;
+            double apronHi = Math.Max(apronLo, Math.Min(topLuma - ApronTopGapLuma, accentLuma));
+            double apronLuma = Clamp(pRaw, apronLo, apronHi);
+
+            double shoeHi = Math.Max(ShoeFloorLuma, bottomLuma - ShoeBottomGapLuma);
+            double shoeLuma = Clamp(shRaw * (1.0 - ShoeDarkenFraction), ShoeFloorLuma, shoeHi);
+
+            double accessoryHi = accentLuma - AccessoryDropLuma;
+            double accessoryLo = Math.Min(accessoryHi, Math.Max(AccessoryMinLuma, accentLuma - AccessoryBandLuma));
+            double accessoryLuma = Clamp(xRaw, accessoryLo, accessoryHi);
+
+            // 2. Restyle each garment role to its target luma with the family saturation limits; darker roles
+            // (bottom, shoes, accessory) additionally shift hue toward the family shadow hue.
+            result.top = RestyleRole(raw.top, topLuma, false, 0.0, maxSat, shadowHue);
+            result.topAccent = RestyleRole(raw.topAccent, accentLuma, false, AccentSatFloor, maxSat, shadowHue);
+            result.apron = RestyleRole(raw.apron, apronLuma, false, 0.0, maxSat, shadowHue);
+            result.bottom = RestyleRole(raw.bottom, bottomLuma, true, BottomSatFloor, maxSat, shadowHue);
+            result.shoes = RestyleRole(raw.shoes, shoeLuma, true, ShoeSatFloor, maxSat, shadowHue);
+            result.accessory = RestyleRole(raw.accessory, accessoryLuma, true, AccessorySatFloor, maxSat, shadowHue);
+            return result;
+        }
+
+        private static string RestyleRole(string rawHex, double targetLuma, bool shadowShift, double satFloor, double satCeiling, double shadowHueDeg)
+        {
+            double r, g, b;
+            if (!TryRgb(rawHex, out r, out g, out b)) return rawHex;
+            double h, s, v;
+            RgbToHsv(r, g, b, out h, out s, out v);
+            if (shadowShift)
+            {
+                if (s < NeutralSatThreshold) h = shadowHueDeg;
+                else h = NormalizeHue(h + ShortestHueDelta(h, shadowHueDeg) * ShadowHueBlend);
+            }
+            double floor = satFloor > 0.0 ? Math.Min(satFloor + SatFloorEpsilon, satCeiling) : 0.0;
+            s = Clamp(s, floor, satCeiling);
+            return HexForLuma(h, s, targetLuma);
+        }
+
+        private static string HexForLuma(double h, double s, double targetLuma)
+        {
+            s = Clamp(s, 0.0, 1.0);
+            double lumaUnit = UnitLuma(h, s);
+            if (lumaUnit < targetLuma)
+            {
+                // Saturation too high to reach the target luma at V = 1: pull s down until it fits.
+                double lo = 0.0;
+                double hi = s;
+                for (int i = 0; i < 32; i++)
+                {
+                    double mid = (lo + hi) * 0.5;
+                    if (UnitLuma(h, mid) >= targetLuma) lo = mid; else hi = mid;
+                }
+                s = lo;
+                lumaUnit = UnitLuma(h, s);
+            }
+            double v = lumaUnit > 1e-9 ? targetLuma / lumaUnit : 0.0;
+            v = Clamp(v, 0.0, 1.0);
+            double r, g, b;
+            HsvToRgb(h, s, v, out r, out g, out b);
+            return ToHex(r, g, b);
+        }
+
+        private static double UnitLuma(double h, double s)
+        {
+            double r, g, b;
+            HsvToRgb(h, s, 1.0, out r, out g, out b);
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+
+        private static bool TryRgb(string hex, out double r, out double g, out double b)
+        {
+            r = 0.0; g = 0.0; b = 0.0;
+            if (!CharacterPalette.IsHex(hex)) return false;
+            r = Convert.ToInt32(hex.Substring(1, 2), 16) / 255.0;
+            g = Convert.ToInt32(hex.Substring(3, 2), 16) / 255.0;
+            b = Convert.ToInt32(hex.Substring(5, 2), 16) / 255.0;
+            return true;
+        }
+
+        private static void RgbToHsv(double r, double g, double b, out double h, out double s, out double v)
+        {
+            double max = Math.Max(r, Math.Max(g, b));
+            double min = Math.Min(r, Math.Min(g, b));
+            double delta = max - min;
+            if (delta <= 1e-12) h = 0.0;
+            else if (max == r) h = 60.0 * (((g - b) / delta) % 6.0);
+            else if (max == g) h = 60.0 * ((b - r) / delta + 2.0);
+            else h = 60.0 * ((r - g) / delta + 4.0);
+            h = NormalizeHue(h);
+            s = max <= 1e-12 ? 0.0 : delta / max;
+            v = max;
+        }
+
+        private static void HsvToRgb(double h, double s, double v, out double r, out double g, out double b)
+        {
+            double hh = NormalizeHue(h) / 60.0;
+            double c = v * s;
+            double x = c * (1.0 - Math.Abs((hh % 2.0) - 1.0));
+            double m = v - c;
+            double r1, g1, b1;
+            if (hh < 1.0) { r1 = c; g1 = x; b1 = 0.0; }
+            else if (hh < 2.0) { r1 = x; g1 = c; b1 = 0.0; }
+            else if (hh < 3.0) { r1 = 0.0; g1 = c; b1 = x; }
+            else if (hh < 4.0) { r1 = 0.0; g1 = x; b1 = c; }
+            else if (hh < 5.0) { r1 = x; g1 = 0.0; b1 = c; }
+            else { r1 = c; g1 = 0.0; b1 = x; }
+            r = r1 + m; g = g1 + m; b = b1 + m;
+        }
+
+        private static double NormalizeHue(double h)
+        {
+            double wrapped = h % 360.0;
+            return wrapped < 0.0 ? wrapped + 360.0 : wrapped;
+        }
+
+        /// <summary>Signed shortest turn (degrees, -180..180) from <paramref name="fromDeg"/> to <paramref name="toDeg"/>.</summary>
+        private static double ShortestHueDelta(double fromDeg, double toDeg)
+        {
+            double d = (toDeg - fromDeg + 180.0) % 360.0;
+            if (d < 0.0) d += 360.0;
+            return d - 180.0;
+        }
+
+        private static double Clamp(double value, double min, double max)
+        {
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
+        }
+
+        private const string HexDigits = "0123456789ABCDEF";
+
+        private static string ToHex(double r, double g, double b)
+        {
+            char[] chars = new char[7];
+            chars[0] = '#';
+            WriteHexByte(chars, 1, r);
+            WriteHexByte(chars, 3, g);
+            WriteHexByte(chars, 5, b);
+            return new string(chars);
+        }
+
+        private static void WriteHexByte(char[] chars, int offset, double channel)
+        {
+            int value = (int)Math.Round(Clamp(channel, 0.0, 1.0) * 255.0);
+            if (value < 0) value = 0;
+            if (value > 255) value = 255;
+            chars[offset] = HexDigits[value >> 4];
+            chars[offset + 1] = HexDigits[value & 15];
         }
 
         /// <summary>Adjusts only the part slot slots a single detail needs to be applicable to the recipe.</summary>

@@ -37,6 +37,8 @@ namespace Underlord.Gameplay
     ///                 investigating -> stand (Idle), face the player when the player is in range;
     ///       despawn -> Destroy(root) after despawnSeconds (90), a city change, a jail booking,
     ///                 a state replace or a lost game; the flow then cools down cooldownSeconds (30);
+    ///   * the runtime root also carries "CheckpointProps": a clean high-poly iron arch, cream sign board
+    ///     and muted red/cream barricade (TownMeshKit meshes; visual only — no colliders, no lights);
     ///   * alternative keys (legacy Input, project Active Input Handling = Both): while the search
     ///     is available, [R] (resistKey) -> SearchInteractable.Resist() (ResolveFrisk(true)),
     ///     [F] (shoveKey) -> Assault(false), [G] (strikeKey) -> Assault(true); [E] stays the
@@ -107,6 +109,9 @@ namespace Underlord.Gameplay
         private SearchInteractable _search;
         private bool _stateReplaced;
         private int _spawnSequence;
+        private Material _propCharcoalMat;
+        private Material _propCreamMat;
+        private Material _propRedMat;
 
         /// <summary>The pure state machine driving this spawner (never null).</summary>
         public CheckpointFlow Flow { get { return _flow; } }
@@ -176,6 +181,16 @@ namespace Underlord.Gameplay
         private void HandleStateReplaced()
         {
             _stateReplaced = true;
+        }
+
+        private void OnDestroy()
+        {
+            if (_propCharcoalMat != null) Destroy(_propCharcoalMat);
+            if (_propCreamMat != null) Destroy(_propCreamMat);
+            if (_propRedMat != null) Destroy(_propRedMat);
+            _propCharcoalMat = null;
+            _propCreamMat = null;
+            _propRedMat = null;
         }
 
         private void Update()
@@ -321,6 +336,11 @@ namespace Underlord.Gameplay
             GameObject root = new GameObject(goName);
             root.transform.SetParent(parent, false);
             root.transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
+
+            // Clean high-poly checkpoint set dressing: muted iron arch + cream sign + muted red/cream barricade
+            // (TownMeshKit beveled boxes / smooth cylinders, visual only — no colliders, no lights, never blocks the
+            // Search volume or the troopers' NavMesh).
+            BuildCheckpointProps(root.transform);
 
             // Search child: the [E] interaction volume (box on the interactable layer + SearchInteractable).
             GameObject searchGo = new GameObject("Search");
@@ -468,6 +488,63 @@ namespace Underlord.Gameplay
             {
                 position = new Vector3(10f, position.y, 30.2f);
             }
+        }
+
+        // ------------------------------------------------------------------ high-poly checkpoint props
+
+        private void BuildCheckpointProps(Transform root)
+        {
+            GameObject props = new GameObject("CheckpointProps");
+            props.transform.SetParent(root, false);
+            props.transform.localPosition = Vector3.zero;
+            props.transform.localRotation = Quaternion.identity;
+            Transform t = props.transform;
+
+            Material iron = EnsurePropMaterial(ref _propCharcoalMat, new Color(0.169f, 0.180f, 0.192f, 1f), 0.55f, 0.50f);   // charcoal #2B2E31
+            Material cream = EnsurePropMaterial(ref _propCreamMat, new Color(0.894f, 0.847f, 0.745f, 1f), 0.05f, 0.30f);   // cream #E4D8BE
+            Material red = EnsurePropMaterial(ref _propRedMat, new Color(0.651f, 0.314f, 0.247f, 1f), 0.10f, 0.40f);       // muted red #A6503F
+
+            // Iron arch straddling the search volume (posts at x +/-1.85, outside the 3.2 m Search box).
+            AddPropPart(t, "ArchPostL", TownMeshKit.SmoothCylinder(24), new Vector3(-1.85f, 1.35f, 0.95f), new Vector3(0.11f, 2.70f, 0.11f), iron);
+            AddPropPart(t, "ArchPostR", TownMeshKit.SmoothCylinder(24), new Vector3(1.85f, 1.35f, 0.95f), new Vector3(0.11f, 2.70f, 0.11f), iron);
+            AddPropPart(t, "ArchPostCapL", TownMeshKit.SmoothSphere(16, 10), new Vector3(-1.85f, 2.76f, 0.95f), new Vector3(0.16f, 0.16f, 0.16f), iron);
+            AddPropPart(t, "ArchPostCapR", TownMeshKit.SmoothSphere(16, 10), new Vector3(1.85f, 2.76f, 0.95f), new Vector3(0.16f, 0.16f, 0.16f), iron);
+            AddPropPart(t, "ArchTopBeam", TownMeshKit.BeveledBox(0.08f), new Vector3(0f, 2.62f, 0.95f), new Vector3(3.82f, 0.12f, 0.14f), iron);
+
+            // Flat clean sign board (cream panel + muted red accent band).
+            AddPropPart(t, "ArchSignPanel", TownMeshKit.BeveledBox(0.08f), new Vector3(0f, 2.30f, 0.95f), new Vector3(1.90f, 0.44f, 0.07f), cream);
+            AddPropPart(t, "ArchSignBand", TownMeshKit.BeveledBox(0.08f), new Vector3(0f, 2.10f, 0.955f), new Vector3(1.70f, 0.06f, 0.08f), red);
+
+            // Simple muted red / cream road-closed barricade at the checkpoint front.
+            AddPropPart(t, "BarricadeBoard", TownMeshKit.BeveledBox(0.08f), new Vector3(0f, 0.46f, 1.05f), new Vector3(2.60f, 0.24f, 0.07f), red);
+            AddPropPart(t, "BarricadeStripe", TownMeshKit.BeveledBox(0.08f), new Vector3(0f, 0.46f, 1.06f), new Vector3(2.30f, 0.07f, 0.08f), cream);
+            AddPropPart(t, "BarricadeFootL", TownMeshKit.BeveledBox(0.08f), new Vector3(-1.05f, 0.17f, 1.05f), new Vector3(0.12f, 0.34f, 0.42f), iron);
+            AddPropPart(t, "BarricadeFootR", TownMeshKit.BeveledBox(0.08f), new Vector3(1.05f, 0.17f, 1.05f), new Vector3(0.12f, 0.34f, 0.42f), iron);
+        }
+
+        private static void AddPropPart(Transform parent, string name, Mesh mesh, Vector3 localPos, Vector3 localScale, Material mat)
+        {
+            GameObject part = TownMeshKit.MeshObject(name, mesh, mat, parent);
+            if (part == null) return;
+            part.transform.localPosition = localPos;
+            part.transform.localRotation = Quaternion.identity;
+            part.transform.localScale = localScale;
+        }
+
+        private static Material EnsurePropMaterial(ref Material slot, Color color, float metallic, float smoothness)
+        {
+            if (slot != null) return slot;
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) shader = Shader.Find("Standard");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
+            if (shader == null) return null;
+            Material m = new Material(shader);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", color);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothness);
+            slot = m;
+            return m;
         }
 
         // ------------------------------------------------------------------ helpers

@@ -453,239 +453,248 @@ namespace Underlord.UI
             return root;
         }
 
-        // 1. bourbon: Amber glass whiskey bottle (rounded body, shoulder, neck, cork stopper, cream label band, glowing amber liquid core)
+        // 1. bourbon: amber glass whiskey bottle (smooth body, dome shoulder, tapered neck, cork stopper, cream label band, warm liquid core)
         private void BuildBourbon(Transform root, int layer)
         {
-            Material glassMat = CreateMaterial("Bourbon_Glass", new Color(0.55f, 0.28f, 0.08f, 0.42f), 0.05f, 0.92f, true, Color.black);
-            Material liquidMat = CreateMaterial("Bourbon_Liquid", new Color(0.86f, 0.44f, 0.07f, 1f), 0.0f, 0.78f, false, new Color(0.95f, 0.42f, 0.06f, 1f) * 0.75f);
-            Material labelMat = CreateMaterial("Bourbon_Label", new Color(0.93f, 0.87f, 0.74f, 1f), 0.0f, 0.25f, false, Color.black);
-            Material goldTrimMat = CreateMaterial("Bourbon_GoldTrim", new Color(0.86f, 0.68f, 0.24f, 1f), 0.82f, 0.72f, false, Color.black);
-            Material corkMat = CreateMaterial("Bourbon_Cork", new Color(0.56f, 0.39f, 0.22f, 1f), 0.0f, 0.15f, false, Color.black);
+            Material glassMat = CreateMaterial("Bourbon_Glass", new Color(0.149f, 0.208f, 0.267f, 0.46f), 0.10f, 0.92f, true, Color.black);   // dark blue-grey glass #263544
+            Material liquidMat = CreateMaterial("Bourbon_Liquid", new Color(0.788f, 0.635f, 0.227f, 1f), 0.0f, 0.78f, false, new Color(0.52f, 0.43f, 0.26f, 1f)); // muted amber + warm #F0C878 core
+            Material labelMat = CreateMaterial("Bourbon_Label", new Color(0.894f, 0.847f, 0.745f, 1f), 0.0f, 0.25f, false, Color.black);    // cream #E4D8BE
+            Material goldTrimMat = CreateMaterial("Bourbon_GoldTrim", new Color(0.788f, 0.635f, 0.227f, 1f), 0.82f, 0.72f, false, Color.black); // muted amber #C9A23A
+            Material corkMat = CreateMaterial("Bourbon_Cork", new Color(0.306f, 0.247f, 0.200f, 1f), 0.0f, 0.15f, false, Color.black);     // dark brown #4E3F33
 
-            // Inner glowing amber liquid core
-            AddPart(root, "LiquidCore", PrimitiveType.Cylinder, new Vector3(0f, -0.025f, 0f), Vector3.zero, new Vector3(0.074f, 0.052f, 0.074f), liquidMat, layer);
+            // Inner warm liquid core
+            AddPart(root, "LiquidCore", PartShape.Cylinder, new Vector3(0f, -0.025f, 0f), Vector3.zero, new Vector3(0.074f, 0.052f, 0.074f), liquidMat, layer);
 
-            // Outer amber glass bottle body
-            AddPart(root, "Body", PrimitiveType.Cylinder, new Vector3(0f, -0.015f, 0f), Vector3.zero, new Vector3(0.088f, 0.068f, 0.088f), glassMat, layer);
+            // Outer glass bottle body
+            AddPart(root, "Body", PartShape.Cylinder, new Vector3(0f, -0.015f, 0f), Vector3.zero, new Vector3(0.088f, 0.068f, 0.088f), glassMat, layer);
             // Glass base ring
-            AddPart(root, "Base", PrimitiveType.Cylinder, new Vector3(0f, -0.082f, 0f), Vector3.zero, new Vector3(0.084f, 0.008f, 0.084f), glassMat, layer);
+            AddPart(root, "Base", PartShape.Cylinder, new Vector3(0f, -0.082f, 0f), Vector3.zero, new Vector3(0.084f, 0.008f, 0.084f), glassMat, layer);
             // Rounded shoulder dome
-            AddPart(root, "Shoulder", PrimitiveType.Sphere, new Vector3(0f, 0.052f, 0f), Vector3.zero, new Vector3(0.087f, 0.054f, 0.087f), glassMat, layer);
-            // Slender neck
-            AddPart(root, "Neck", PrimitiveType.Cylinder, new Vector3(0f, 0.095f, 0f), Vector3.zero, new Vector3(0.032f, 0.034f, 0.032f), glassMat, layer);
+            AddPart(root, "Shoulder", PartShape.Sphere, new Vector3(0f, 0.052f, 0f), Vector3.zero, new Vector3(0.087f, 0.054f, 0.087f), glassMat, layer);
+            // Slender tapered neck
+            AddPart(root, "Neck", PartShape.TaperedNeck, new Vector3(0f, 0.095f, 0f), Vector3.zero, new Vector3(0.032f, 0.034f, 0.032f), glassMat, layer);
             // Glass lip collar
-            AddPart(root, "Lip", PrimitiveType.Cylinder, new Vector3(0f, 0.126f, 0f), Vector3.zero, new Vector3(0.038f, 0.006f, 0.038f), glassMat, layer);
+            AddPart(root, "Lip", PartShape.Cylinder, new Vector3(0f, 0.126f, 0f), Vector3.zero, new Vector3(0.038f, 0.006f, 0.038f), glassMat, layer);
             // Cork stopper
-            AddPart(root, "Cork", PrimitiveType.Cylinder, new Vector3(0f, 0.138f, 0f), Vector3.zero, new Vector3(0.027f, 0.015f, 0.027f), corkMat, layer);
+            AddPart(root, "Cork", PartShape.TaperedNeck, new Vector3(0f, 0.138f, 0f), Vector3.zero, new Vector3(0.027f, 0.015f, 0.027f), corkMat, layer);
 
-            // Cream label band + thin gold top/bottom trim
-            AddPart(root, "LabelBand", PrimitiveType.Cylinder, new Vector3(0f, -0.015f, 0f), Vector3.zero, new Vector3(0.091f, 0.030f, 0.091f), labelMat, layer);
-            AddPart(root, "LabelTrimTop", PrimitiveType.Cylinder, new Vector3(0f, 0.016f, 0f), Vector3.zero, new Vector3(0.092f, 0.003f, 0.092f), goldTrimMat, layer);
-            AddPart(root, "LabelTrimBottom", PrimitiveType.Cylinder, new Vector3(0f, -0.046f, 0f), Vector3.zero, new Vector3(0.092f, 0.003f, 0.092f), goldTrimMat, layer);
+            // Cream label band + thin muted amber top/bottom trim
+            AddPart(root, "LabelBand", PartShape.Cylinder, new Vector3(0f, -0.015f, 0f), Vector3.zero, new Vector3(0.091f, 0.030f, 0.091f), labelMat, layer);
+            AddPart(root, "LabelTrimTop", PartShape.Cylinder, new Vector3(0f, 0.016f, 0f), Vector3.zero, new Vector3(0.092f, 0.003f, 0.092f), goldTrimMat, layer);
+            AddPart(root, "LabelTrimBottom", PartShape.Cylinder, new Vector3(0f, -0.046f, 0f), Vector3.zero, new Vector3(0.092f, 0.003f, 0.092f), goldTrimMat, layer);
         }
 
-        // 2. herb: Glass curing mason jar (clear/tinted glass cylinder, packed emerald/lime bud cluster inside, brass/gold screw lid)
+        // 2. herb: glass curing mason jar (tinted slate glass, packed sage/deep-green bud cluster inside, muted amber screw lid)
         private void BuildHerbJar(Transform root, int layer)
         {
-            Material glassMat = CreateMaterial("Herb_Glass", new Color(0.76f, 0.90f, 0.80f, 0.34f), 0.05f, 0.94f, true, Color.black);
-            Material emeraldBud = CreateMaterial("Herb_BudEmerald", new Color(0.16f, 0.56f, 0.22f, 1f), 0.0f, 0.22f, false, new Color(0.10f, 0.38f, 0.14f, 1f) * 0.25f);
-            Material limeBud = CreateMaterial("Herb_BudLime", new Color(0.38f, 0.74f, 0.24f, 1f), 0.0f, 0.25f, false, new Color(0.22f, 0.55f, 0.12f, 1f) * 0.35f);
-            Material deepBud = CreateMaterial("Herb_BudDeep", new Color(0.10f, 0.38f, 0.15f, 1f), 0.0f, 0.20f, false, Color.black);
-            Material brassLid = CreateMaterial("Herb_BrassLid", new Color(0.78f, 0.62f, 0.24f, 1f), 0.85f, 0.68f, false, Color.black);
+            Material glassMat = CreateMaterial("Herb_Glass", new Color(0.561f, 0.639f, 0.690f, 0.34f), 0.05f, 0.94f, true, Color.black);       // slate #8FA3B0 glass
+            Material emeraldBud = CreateMaterial("Herb_BudEmerald", new Color(0.184f, 0.365f, 0.271f, 1f), 0.0f, 0.22f, false, Color.black); // deep green #2F5D45
+            Material limeBud = CreateMaterial("Herb_BudLime", new Color(0.616f, 0.682f, 0.580f, 1f), 0.0f, 0.25f, false, Color.black);      // sage #9DAE94
+            Material deepBud = CreateMaterial("Herb_BudDeep", new Color(0.286f, 0.400f, 0.318f, 1f), 0.0f, 0.20f, false, Color.black);      // muted green
+            Material brassLid = CreateMaterial("Herb_BrassLid", new Color(0.788f, 0.635f, 0.227f, 1f), 0.85f, 0.68f, false, Color.black);   // muted amber #C9A23A
 
-            // Packed emerald & lime bud cluster inside the jar
-            AddPart(root, "Bud_Center", PrimitiveType.Sphere, new Vector3(0f, -0.015f, 0f), Vector3.zero, new Vector3(0.068f, 0.060f, 0.068f), emeraldBud, layer);
-            AddPart(root, "Bud_1", PrimitiveType.Sphere, new Vector3(-0.024f, -0.036f, 0.018f), Vector3.zero, new Vector3(0.044f, 0.040f, 0.044f), limeBud, layer);
-            AddPart(root, "Bud_2", PrimitiveType.Sphere, new Vector3(0.025f, -0.032f, -0.014f), Vector3.zero, new Vector3(0.046f, 0.042f, 0.046f), deepBud, layer);
-            AddPart(root, "Bud_3", PrimitiveType.Sphere, new Vector3(0.020f, 0.008f, 0.022f), Vector3.zero, new Vector3(0.042f, 0.038f, 0.042f), limeBud, layer);
-            AddPart(root, "Bud_4", PrimitiveType.Sphere, new Vector3(-0.022f, 0.014f, -0.018f), Vector3.zero, new Vector3(0.045f, 0.040f, 0.045f), emeraldBud, layer);
-            AddPart(root, "Bud_5", PrimitiveType.Sphere, new Vector3(0.002f, 0.028f, 0.004f), Vector3.zero, new Vector3(0.048f, 0.034f, 0.048f), limeBud, layer);
-            AddPart(root, "Bud_6", PrimitiveType.Sphere, new Vector3(-0.004f, -0.048f, -0.022f), Vector3.zero, new Vector3(0.044f, 0.034f, 0.044f), deepBud, layer);
+            // Packed sage / deep-green bud cluster inside the jar
+            AddPart(root, "Bud_Center", PartShape.Sphere, new Vector3(0f, -0.015f, 0f), Vector3.zero, new Vector3(0.068f, 0.060f, 0.068f), emeraldBud, layer);
+            AddPart(root, "Bud_1", PartShape.Sphere, new Vector3(-0.024f, -0.036f, 0.018f), Vector3.zero, new Vector3(0.044f, 0.040f, 0.044f), limeBud, layer);
+            AddPart(root, "Bud_2", PartShape.Sphere, new Vector3(0.025f, -0.032f, -0.014f), Vector3.zero, new Vector3(0.046f, 0.042f, 0.046f), deepBud, layer);
+            AddPart(root, "Bud_3", PartShape.Sphere, new Vector3(0.020f, 0.008f, 0.022f), Vector3.zero, new Vector3(0.042f, 0.038f, 0.042f), limeBud, layer);
+            AddPart(root, "Bud_4", PartShape.Sphere, new Vector3(-0.022f, 0.014f, -0.018f), Vector3.zero, new Vector3(0.045f, 0.040f, 0.045f), emeraldBud, layer);
+            AddPart(root, "Bud_5", PartShape.Sphere, new Vector3(0.002f, 0.028f, 0.004f), Vector3.zero, new Vector3(0.048f, 0.034f, 0.048f), limeBud, layer);
+            AddPart(root, "Bud_6", PartShape.Sphere, new Vector3(-0.004f, -0.048f, -0.022f), Vector3.zero, new Vector3(0.044f, 0.034f, 0.044f), deepBud, layer);
 
-            // Clear/tinted glass mason jar body + shoulder
-            AddPart(root, "JarBody", PrimitiveType.Cylinder, new Vector3(0f, -0.008f, 0f), Vector3.zero, new Vector3(0.106f, 0.068f, 0.106f), glassMat, layer);
-            AddPart(root, "JarBase", PrimitiveType.Cylinder, new Vector3(0f, -0.076f, 0f), Vector3.zero, new Vector3(0.100f, 0.006f, 0.100f), glassMat, layer);
-            AddPart(root, "JarShoulder", PrimitiveType.Cylinder, new Vector3(0f, 0.064f, 0f), Vector3.zero, new Vector3(0.092f, 0.008f, 0.092f), glassMat, layer);
+            // Tinted glass mason jar body + tapered shoulder
+            AddPart(root, "JarBody", PartShape.Cylinder, new Vector3(0f, -0.008f, 0f), Vector3.zero, new Vector3(0.106f, 0.068f, 0.106f), glassMat, layer);
+            AddPart(root, "JarBase", PartShape.Cylinder, new Vector3(0f, -0.076f, 0f), Vector3.zero, new Vector3(0.100f, 0.006f, 0.100f), glassMat, layer);
+            AddPart(root, "JarShoulder", PartShape.TaperedShoulder, new Vector3(0f, 0.064f, 0f), Vector3.zero, new Vector3(0.092f, 0.008f, 0.092f), glassMat, layer);
 
-            // Brass/gold screw lid + threaded rim
-            AddPart(root, "LidRim", PrimitiveType.Cylinder, new Vector3(0f, 0.078f, 0f), Vector3.zero, new Vector3(0.096f, 0.013f, 0.096f), brassLid, layer);
-            AddPart(root, "LidCap", PrimitiveType.Cylinder, new Vector3(0f, 0.090f, 0f), Vector3.zero, new Vector3(0.090f, 0.004f, 0.090f), brassLid, layer);
+            // Muted amber screw lid + threaded rim
+            AddPart(root, "LidRim", PartShape.Cylinder, new Vector3(0f, 0.078f, 0f), Vector3.zero, new Vector3(0.096f, 0.013f, 0.096f), brassLid, layer);
+            AddPart(root, "LidCap", PartShape.Cylinder, new Vector3(0f, 0.090f, 0f), Vector3.zero, new Vector3(0.090f, 0.004f, 0.090f), brassLid, layer);
         }
 
-        // 3. packs: Shimmering holo-gold/cyan foil booster pack (thin crimped foil pouch with glowing holographic center emblem & gold top/bottom crimp bars)
+        // 3. packs: foil booster pack (slate-blue foil pouch, muted amber crimp bars, steady warm holo emblem)
         private void BuildBoosterPack(Transform root, int layer)
         {
-            Material foilBodyMat = CreateMaterial("Packs_Foil", new Color(0.18f, 0.62f, 0.72f, 1f), 0.92f, 0.86f, false, new Color(0.06f, 0.24f, 0.30f, 1f) * 0.45f);
-            Material goldCrimpMat = CreateMaterial("Packs_GoldCrimp", new Color(0.94f, 0.76f, 0.26f, 1f), 0.90f, 0.82f, false, new Color(0.55f, 0.40f, 0.08f, 1f) * 0.35f);
-            Material holoEmblemMat = CreateMaterial("Packs_HoloEmblem", new Color(0.32f, 0.96f, 1.0f, 1f), 0.65f, 0.95f, false, new Color(0.24f, 0.92f, 1.0f, 1f) * 1.4f);
-            Material holoGoldCoreMat = CreateMaterial("Packs_HoloCore", new Color(1.0f, 0.88f, 0.38f, 1f), 0.75f, 0.95f, false, new Color(1.0f, 0.82f, 0.24f, 1f) * 1.2f);
+            Material foilBodyMat = CreateMaterial("Packs_Foil", new Color(0.180f, 0.290f, 0.420f, 1f), 0.65f, 0.80f, false, new Color(0.14f, 0.12f, 0.08f, 1f));      // downtown navy #2E4A6B
+            Material goldCrimpMat = CreateMaterial("Packs_GoldCrimp", new Color(0.788f, 0.635f, 0.227f, 1f), 0.80f, 0.80f, false, Color.black);                 // muted amber #C9A23A
+            Material holoEmblemMat = CreateMaterial("Packs_HoloEmblem", new Color(0.847f, 0.769f, 0.620f, 1f), 0.45f, 0.90f, false, new Color(0.47f, 0.39f, 0.24f, 1f)); // sand #D8C49E + warm #F0C878
+            Material holoGoldCoreMat = CreateMaterial("Packs_HoloCore", new Color(0.788f, 0.635f, 0.227f, 1f), 0.55f, 0.90f, false, new Color(0.56f, 0.47f, 0.28f, 1f));  // muted amber + warm
 
-            // Sleek thin foil pouch body
-            AddPart(root, "PouchBody", PrimitiveType.Cube, new Vector3(0f, 0.005f, 0f), Vector3.zero, new Vector3(0.115f, 0.165f, 0.016f), foilBodyMat, layer);
+            // Sleek thin beveled foil pouch body
+            AddPart(root, "PouchBody", PartShape.Box, new Vector3(0f, 0.005f, 0f), Vector3.zero, new Vector3(0.115f, 0.165f, 0.016f), foilBodyMat, layer);
 
-            // Gold top & bottom crimped seal bars
-            AddPart(root, "CrimpTop", PrimitiveType.Cube, new Vector3(0f, 0.094f, 0f), Vector3.zero, new Vector3(0.118f, 0.018f, 0.010f), goldCrimpMat, layer);
-            AddPart(root, "CrimpBottom", PrimitiveType.Cube, new Vector3(0f, -0.084f, 0f), Vector3.zero, new Vector3(0.118f, 0.018f, 0.010f), goldCrimpMat, layer);
+            // Muted amber top & bottom crimped seal bars
+            AddPart(root, "CrimpTop", PartShape.Box, new Vector3(0f, 0.094f, 0f), Vector3.zero, new Vector3(0.118f, 0.018f, 0.010f), goldCrimpMat, layer);
+            AddPart(root, "CrimpBottom", PartShape.Box, new Vector3(0f, -0.084f, 0f), Vector3.zero, new Vector3(0.118f, 0.018f, 0.010f), goldCrimpMat, layer);
 
-            // Subtle gold side edge sheen
-            AddPart(root, "StripeLeft", PrimitiveType.Cube, new Vector3(-0.048f, 0.005f, 0f), Vector3.zero, new Vector3(0.008f, 0.155f, 0.018f), goldCrimpMat, layer);
-            AddPart(root, "StripeRight", PrimitiveType.Cube, new Vector3(0.048f, 0.005f, 0f), Vector3.zero, new Vector3(0.008f, 0.155f, 0.018f), goldCrimpMat, layer);
+            // Subtle muted amber side edge sheen
+            AddPart(root, "StripeLeft", PartShape.Box, new Vector3(-0.048f, 0.005f, 0f), Vector3.zero, new Vector3(0.008f, 0.155f, 0.018f), goldCrimpMat, layer);
+            AddPart(root, "StripeRight", PartShape.Box, new Vector3(0.048f, 0.005f, 0f), Vector3.zero, new Vector3(0.008f, 0.155f, 0.018f), goldCrimpMat, layer);
 
-            // Glowing holographic center diamond emblem (front & back faces)
-            AddPart(root, "HoloDiamondFront", PrimitiveType.Cube, new Vector3(0f, 0.008f, -0.009f), new Vector3(0f, 0f, 45f), new Vector3(0.048f, 0.048f, 0.004f), holoEmblemMat, layer);
-            AddPart(root, "HoloCoreFront", PrimitiveType.Cube, new Vector3(0f, 0.008f, -0.011f), new Vector3(0f, 0f, 45f), new Vector3(0.024f, 0.024f, 0.004f), holoGoldCoreMat, layer);
-            AddPart(root, "HoloDiamondBack", PrimitiveType.Cube, new Vector3(0f, 0.008f, 0.009f), new Vector3(0f, 0f, 45f), new Vector3(0.048f, 0.048f, 0.004f), holoEmblemMat, layer);
+            // Steady warm center diamond emblem (front & back faces)
+            AddPart(root, "HoloDiamondFront", PartShape.Box, new Vector3(0f, 0.008f, -0.009f), new Vector3(0f, 0f, 45f), new Vector3(0.048f, 0.048f, 0.004f), holoEmblemMat, layer);
+            AddPart(root, "HoloCoreFront", PartShape.Box, new Vector3(0f, 0.008f, -0.011f), new Vector3(0f, 0f, 45f), new Vector3(0.024f, 0.024f, 0.004f), holoGoldCoreMat, layer);
+            AddPart(root, "HoloDiamondBack", PartShape.Box, new Vector3(0f, 0.008f, 0.009f), new Vector3(0f, 0f, 45f), new Vector3(0.048f, 0.048f, 0.004f), holoEmblemMat, layer);
         }
 
-        // 4. pods: Sleek obsidian & chrome vape pod device (matte black chassis, mouthpiece tip, glowing cyan e-liquid window, tiny LED indicator dot)
+        // 4. pods: charcoal & steel vape pod device (matte charcoal chassis, steel rails, steady muted amber window, warm LED dot)
         private void BuildVapePod(Transform root, int layer)
         {
-            Material obsidianMat = CreateMaterial("Pods_Obsidian", new Color(0.09f, 0.09f, 0.11f, 1f), 0.18f, 0.32f, false, Color.black);
-            Material chromeMat = CreateMaterial("Pods_Chrome", new Color(0.84f, 0.87f, 0.90f, 1f), 0.95f, 0.90f, false, Color.black);
-            Material liquidWindowMat = CreateMaterial("Pods_CyanWindow", new Color(0.12f, 0.86f, 0.98f, 1f), 0.10f, 0.95f, false, new Color(0.12f, 0.86f, 1.0f, 1f) * 1.45f);
-            Material ledDotMat = CreateMaterial("Pods_LedDot", new Color(0.45f, 1.0f, 0.95f, 1f), 0.0f, 1.0f, false, new Color(0.30f, 1.0f, 0.92f, 1f) * 2.2f);
+            Material obsidianMat = CreateMaterial("Pods_Obsidian", new Color(0.169f, 0.180f, 0.192f, 1f), 0.18f, 0.32f, false, Color.black);              // charcoal #2B2E31
+            Material chromeMat = CreateMaterial("Pods_Chrome", new Color(0.541f, 0.565f, 0.588f, 1f), 0.90f, 0.88f, false, Color.black);                // steel #8A9096
+            Material liquidWindowMat = CreateMaterial("Pods_CyanWindow", new Color(0.788f, 0.635f, 0.227f, 1f), 0.10f, 0.90f, false, new Color(0.58f, 0.48f, 0.29f, 1f)); // muted amber + steady warm
+            Material ledDotMat = CreateMaterial("Pods_LedDot", new Color(0.941f, 0.784f, 0.471f, 1f), 0.0f, 0.90f, false, new Color(0.70f, 0.58f, 0.35f, 1f));          // warm #F0C878
 
-            // Matte obsidian chassis
-            AddPart(root, "Chassis", PrimitiveType.Cube, new Vector3(0f, -0.010f, 0f), Vector3.zero, new Vector3(0.042f, 0.152f, 0.018f), obsidianMat, layer);
+            // Matte charcoal chassis
+            AddPart(root, "Chassis", PartShape.Box, new Vector3(0f, -0.010f, 0f), Vector3.zero, new Vector3(0.042f, 0.152f, 0.018f), obsidianMat, layer);
 
-            // Brushed chrome side rails & collar
-            AddPart(root, "ChromeRailLeft", PrimitiveType.Cube, new Vector3(-0.022f, -0.010f, 0f), Vector3.zero, new Vector3(0.004f, 0.148f, 0.016f), chromeMat, layer);
-            AddPart(root, "ChromeRailRight", PrimitiveType.Cube, new Vector3(0.022f, -0.010f, 0f), Vector3.zero, new Vector3(0.004f, 0.148f, 0.016f), chromeMat, layer);
-            AddPart(root, "ChromeCollar", PrimitiveType.Cube, new Vector3(0f, 0.068f, 0f), Vector3.zero, new Vector3(0.044f, 0.008f, 0.020f), chromeMat, layer);
-            AddPart(root, "ChromeBase", PrimitiveType.Cube, new Vector3(0f, -0.088f, 0f), Vector3.zero, new Vector3(0.044f, 0.008f, 0.020f), chromeMat, layer);
+            // Steel side rails & collar
+            AddPart(root, "ChromeRailLeft", PartShape.Box, new Vector3(-0.022f, -0.010f, 0f), Vector3.zero, new Vector3(0.004f, 0.148f, 0.016f), chromeMat, layer);
+            AddPart(root, "ChromeRailRight", PartShape.Box, new Vector3(0.022f, -0.010f, 0f), Vector3.zero, new Vector3(0.004f, 0.148f, 0.016f), chromeMat, layer);
+            AddPart(root, "ChromeCollar", PartShape.Box, new Vector3(0f, 0.068f, 0f), Vector3.zero, new Vector3(0.044f, 0.008f, 0.020f), chromeMat, layer);
+            AddPart(root, "ChromeBase", PartShape.Box, new Vector3(0f, -0.088f, 0f), Vector3.zero, new Vector3(0.044f, 0.008f, 0.020f), chromeMat, layer);
 
             // Tapered mouthpiece tip
-            AddPart(root, "Mouthpiece", PrimitiveType.Cube, new Vector3(0f, 0.088f, 0f), Vector3.zero, new Vector3(0.030f, 0.034f, 0.014f), obsidianMat, layer);
+            AddPart(root, "Mouthpiece", PartShape.TaperedShoulder, new Vector3(0f, 0.088f, 0f), Vector3.zero, new Vector3(0.030f, 0.034f, 0.014f), obsidianMat, layer);
 
-            // Glowing cyan e-liquid window (both faces)
-            AddPart(root, "LiquidWindow", PrimitiveType.Cube, new Vector3(0f, 0.036f, 0f), Vector3.zero, new Vector3(0.018f, 0.034f, 0.020f), liquidWindowMat, layer);
+            // Steady muted amber e-liquid window (both faces)
+            AddPart(root, "LiquidWindow", PartShape.Box, new Vector3(0f, 0.036f, 0f), Vector3.zero, new Vector3(0.018f, 0.034f, 0.020f), liquidWindowMat, layer);
 
-            // Tiny glowing LED indicator dot on camera-facing side
-            AddPart(root, "LedDot", PrimitiveType.Sphere, new Vector3(0f, -0.046f, -0.010f), Vector3.zero, new Vector3(0.007f, 0.007f, 0.004f), ledDotMat, layer);
+            // Tiny steady warm LED indicator dot on camera-facing side
+            AddPart(root, "LedDot", PartShape.Sphere, new Vector3(0f, -0.046f, -0.010f), Vector3.zero, new Vector3(0.007f, 0.007f, 0.004f), ledDotMat, layer);
         }
 
-        // 5. parts: Brushed steel automotive turbo/exhaust part (metallic manifold cylinder, chrome flange ring, copper gasket & bolt accents)
+        // 5. parts: brushed steel automotive turbo/exhaust part (smooth manifold cylinder, steel flange ring, muted brick gasket & bolt accents)
         private void BuildAutoPart(Transform root, int layer)
         {
-            Material steelMat = CreateMaterial("Parts_Steel", new Color(0.56f, 0.59f, 0.63f, 1f), 0.86f, 0.62f, false, Color.black);
-            Material darkSteelMat = CreateMaterial("Parts_DarkSteel", new Color(0.24f, 0.26f, 0.29f, 1f), 0.80f, 0.50f, false, Color.black);
-            Material chromeMat = CreateMaterial("Parts_Chrome", new Color(0.88f, 0.90f, 0.93f, 1f), 0.96f, 0.92f, false, Color.black);
-            Material copperMat = CreateMaterial("Parts_Copper", new Color(0.82f, 0.44f, 0.22f, 1f), 0.88f, 0.74f, false, Color.black);
+            Material steelMat = CreateMaterial("Parts_Steel", new Color(0.541f, 0.565f, 0.588f, 1f), 0.86f, 0.62f, false, Color.black);        // steel #8A9096
+            Material darkSteelMat = CreateMaterial("Parts_DarkSteel", new Color(0.227f, 0.239f, 0.259f, 1f), 0.80f, 0.50f, false, Color.black); // charcoal #3A3D42
+            Material chromeMat = CreateMaterial("Parts_Chrome", new Color(0.812f, 0.769f, 0.690f, 1f), 0.90f, 0.90f, false, Color.black);      // trim stone #CFC4B0
+            Material copperMat = CreateMaterial("Parts_Copper", new Color(0.663f, 0.337f, 0.247f, 1f), 0.80f, 0.70f, false, Color.black);      // brick #A9563F
 
             // Sub-pivot aligned with the manifold cylinder axis so flange, gasket & bolts sit flush
             Transform manifoldPivot = CreateSubPivot(root, "ManifoldPivot", Vector3.zero, new Vector3(0f, 0f, -75f), layer);
 
             // Main turbo/manifold body cylinder (along local Y)
-            AddPart(manifoldPivot, "ManifoldMain", PrimitiveType.Cylinder, Vector3.zero, Vector3.zero, new Vector3(0.070f, 0.072f, 0.070f), steelMat, layer);
-            // Chrome flange ring + copper gasket seated flush at top end (+Y)
-            AddPart(manifoldPivot, "ChromeFlange", PrimitiveType.Cylinder, new Vector3(0f, 0.072f, 0f), Vector3.zero, new Vector3(0.104f, 0.009f, 0.104f), chromeMat, layer);
-            AddPart(manifoldPivot, "CopperGasket", PrimitiveType.Cylinder, new Vector3(0f, 0.082f, 0f), Vector3.zero, new Vector3(0.098f, 0.004f, 0.098f), copperMat, layer);
+            AddPart(manifoldPivot, "ManifoldMain", PartShape.Cylinder, Vector3.zero, Vector3.zero, new Vector3(0.070f, 0.072f, 0.070f), steelMat, layer);
+            // Steel flange ring + muted brick gasket seated flush at top end (+Y)
+            AddPart(manifoldPivot, "ChromeFlange", PartShape.Cylinder, new Vector3(0f, 0.072f, 0f), Vector3.zero, new Vector3(0.104f, 0.009f, 0.104f), chromeMat, layer);
+            AddPart(manifoldPivot, "CopperGasket", PartShape.Cylinder, new Vector3(0f, 0.082f, 0f), Vector3.zero, new Vector3(0.098f, 0.004f, 0.098f), copperMat, layer);
 
-            // Four steel hex-bolt stud accents evenly spaced around the flange perimeter
-            AddPart(manifoldPivot, "Bolt_1", PrimitiveType.Cylinder, new Vector3(0.036f, 0.076f, 0.036f), Vector3.zero, new Vector3(0.013f, 0.015f, 0.013f), darkSteelMat, layer);
-            AddPart(manifoldPivot, "Bolt_2", PrimitiveType.Cylinder, new Vector3(0.036f, 0.076f, -0.036f), Vector3.zero, new Vector3(0.013f, 0.015f, 0.013f), darkSteelMat, layer);
-            AddPart(manifoldPivot, "Bolt_3", PrimitiveType.Cylinder, new Vector3(-0.036f, 0.076f, 0.036f), Vector3.zero, new Vector3(0.013f, 0.015f, 0.013f), darkSteelMat, layer);
-            AddPart(manifoldPivot, "Bolt_4", PrimitiveType.Cylinder, new Vector3(-0.036f, 0.076f, -0.036f), Vector3.zero, new Vector3(0.013f, 0.015f, 0.013f), darkSteelMat, layer);
+            // Four steel bolt stud accents evenly spaced around the flange perimeter
+            AddPart(manifoldPivot, "Bolt_1", PartShape.Cylinder, new Vector3(0.036f, 0.076f, 0.036f), Vector3.zero, new Vector3(0.013f, 0.015f, 0.013f), darkSteelMat, layer);
+            AddPart(manifoldPivot, "Bolt_2", PartShape.Cylinder, new Vector3(0.036f, 0.076f, -0.036f), Vector3.zero, new Vector3(0.013f, 0.015f, 0.013f), darkSteelMat, layer);
+            AddPart(manifoldPivot, "Bolt_3", PartShape.Cylinder, new Vector3(-0.036f, 0.076f, 0.036f), Vector3.zero, new Vector3(0.013f, 0.015f, 0.013f), darkSteelMat, layer);
+            AddPart(manifoldPivot, "Bolt_4", PartShape.Cylinder, new Vector3(-0.036f, 0.076f, -0.036f), Vector3.zero, new Vector3(0.013f, 0.015f, 0.013f), darkSteelMat, layer);
 
             // Exhaust/turbo volute housing bulge + angled intake stub
-            AddPart(root, "TurboHousing", PrimitiveType.Sphere, new Vector3(-0.036f, -0.006f, 0f), Vector3.zero, new Vector3(0.096f, 0.090f, 0.088f), steelMat, layer);
-            AddPart(root, "IntakeStub", PrimitiveType.Cylinder, new Vector3(-0.028f, 0.056f, 0f), new Vector3(0f, 0f, -15f), new Vector3(0.044f, 0.040f, 0.044f), darkSteelMat, layer);
+            AddPart(root, "TurboHousing", PartShape.Sphere, new Vector3(-0.036f, -0.006f, 0f), Vector3.zero, new Vector3(0.096f, 0.090f, 0.088f), steelMat, layer);
+            AddPart(root, "IntakeStub", PartShape.Cylinder, new Vector3(-0.028f, 0.056f, 0f), new Vector3(0f, 0f, -15f), new Vector3(0.044f, 0.040f, 0.044f), darkSteelMat, layer);
         }
 
-        // 6. caps: Bioluminescent shroom jar (glass jar with dark substrate base and 3 glowing cyan/violet mushroom caps inside)
+        // 6. caps: shroom jar (tinted slate glass jar, dark brown substrate base, muted amber / muted red caps with steady warm emissive)
         private void BuildShroomJar(Transform root, int layer)
         {
-            Material glassMat = CreateMaterial("Caps_Glass", new Color(0.74f, 0.84f, 0.96f, 0.32f), 0.05f, 0.94f, true, Color.black);
-            Material substrateMat = CreateMaterial("Caps_Substrate", new Color(0.14f, 0.11f, 0.10f, 1f), 0.0f, 0.15f, false, Color.black);
-            Material stemMat = CreateMaterial("Caps_Stem", new Color(0.84f, 0.82f, 0.90f, 1f), 0.0f, 0.35f, false, new Color(0.28f, 0.38f, 0.55f, 1f) * 0.35f);
-            Material cyanCapMat = CreateMaterial("Caps_CyanGlow", new Color(0.18f, 0.92f, 0.98f, 1f), 0.05f, 0.72f, false, new Color(0.14f, 0.88f, 1.0f, 1f) * 1.45f);
-            Material violetCapMat = CreateMaterial("Caps_VioletGlow", new Color(0.68f, 0.32f, 1.0f, 1f), 0.05f, 0.72f, false, new Color(0.64f, 0.24f, 1.0f, 1f) * 1.35f);
-            Material lidMat = CreateMaterial("Caps_Lid", new Color(0.22f, 0.23f, 0.28f, 1f), 0.75f, 0.58f, false, Color.black);
+            Material glassMat = CreateMaterial("Caps_Glass", new Color(0.561f, 0.639f, 0.690f, 0.32f), 0.05f, 0.94f, true, Color.black);         // slate #8FA3B0 glass
+            Material substrateMat = CreateMaterial("Caps_Substrate", new Color(0.306f, 0.247f, 0.200f, 1f), 0.0f, 0.15f, false, Color.black);  // dark brown #4E3F33
+            Material stemMat = CreateMaterial("Caps_Stem", new Color(0.894f, 0.847f, 0.745f, 1f), 0.0f, 0.35f, false, Color.black);           // cream #E4D8BE
+            Material cyanCapMat = CreateMaterial("Caps_CyanGlow", new Color(0.788f, 0.635f, 0.227f, 1f), 0.05f, 0.72f, false, new Color(0.50f, 0.42f, 0.25f, 1f)); // muted amber + steady warm
+            Material violetCapMat = CreateMaterial("Caps_VioletGlow", new Color(0.651f, 0.314f, 0.247f, 1f), 0.05f, 0.72f, false, new Color(0.36f, 0.19f, 0.15f, 1f)); // muted red + steady warm
+            Material lidMat = CreateMaterial("Caps_Lid", new Color(0.227f, 0.239f, 0.259f, 1f), 0.75f, 0.58f, false, Color.black);            // charcoal #3A3D42
 
             // Dark substrate base inside jar
-            AddPart(root, "Substrate", PrimitiveType.Cylinder, new Vector3(0f, -0.056f, 0f), Vector3.zero, new Vector3(0.092f, 0.018f, 0.092f), substrateMat, layer);
+            AddPart(root, "Substrate", PartShape.Cylinder, new Vector3(0f, -0.056f, 0f), Vector3.zero, new Vector3(0.092f, 0.018f, 0.092f), substrateMat, layer);
 
-            // Mushroom 1 (tall center-left, glowing cyan cap)
-            AddPart(root, "Stem_1", PrimitiveType.Cylinder, new Vector3(-0.012f, -0.014f, 0.006f), new Vector3(0f, 0f, 8f), new Vector3(0.012f, 0.032f, 0.012f), stemMat, layer);
-            AddPart(root, "Cap_1", PrimitiveType.Sphere, new Vector3(-0.016f, 0.022f, 0.006f), new Vector3(0f, 0f, 8f), new Vector3(0.044f, 0.024f, 0.044f), cyanCapMat, layer);
+            // Mushroom 1 (tall center-left, muted amber cap)
+            AddPart(root, "Stem_1", PartShape.TaperedNeck, new Vector3(-0.012f, -0.014f, 0.006f), new Vector3(0f, 0f, 8f), new Vector3(0.012f, 0.032f, 0.012f), stemMat, layer);
+            AddPart(root, "Cap_1", PartShape.Sphere, new Vector3(-0.016f, 0.022f, 0.006f), new Vector3(0f, 0f, 8f), new Vector3(0.044f, 0.024f, 0.044f), cyanCapMat, layer);
 
-            // Mushroom 2 (medium right, glowing violet cap)
-            AddPart(root, "Stem_2", PrimitiveType.Cylinder, new Vector3(0.022f, -0.022f, -0.010f), new Vector3(0f, 0f, -12f), new Vector3(0.010f, 0.024f, 0.010f), stemMat, layer);
-            AddPart(root, "Cap_2", PrimitiveType.Sphere, new Vector3(0.026f, 0.004f, -0.010f), new Vector3(0f, 0f, -12f), new Vector3(0.036f, 0.020f, 0.036f), violetCapMat, layer);
+            // Mushroom 2 (medium right, muted red cap)
+            AddPart(root, "Stem_2", PartShape.TaperedNeck, new Vector3(0.022f, -0.022f, -0.010f), new Vector3(0f, 0f, -12f), new Vector3(0.010f, 0.024f, 0.010f), stemMat, layer);
+            AddPart(root, "Cap_2", PartShape.Sphere, new Vector3(0.026f, 0.004f, -0.010f), new Vector3(0f, 0f, -12f), new Vector3(0.036f, 0.020f, 0.036f), violetCapMat, layer);
 
-            // Mushroom 3 (small front, glowing cyan cap)
-            AddPart(root, "Stem_3", PrimitiveType.Cylinder, new Vector3(0.002f, -0.030f, -0.022f), new Vector3(-10f, 0f, 4f), new Vector3(0.009f, 0.018f, 0.009f), stemMat, layer);
-            AddPart(root, "Cap_3", PrimitiveType.Sphere, new Vector3(0.002f, -0.010f, -0.025f), new Vector3(-10f, 0f, 4f), new Vector3(0.030f, 0.017f, 0.030f), cyanCapMat, layer);
+            // Mushroom 3 (small front, muted amber cap)
+            AddPart(root, "Stem_3", PartShape.TaperedNeck, new Vector3(0.002f, -0.030f, -0.022f), new Vector3(-10f, 0f, 4f), new Vector3(0.009f, 0.018f, 0.009f), stemMat, layer);
+            AddPart(root, "Cap_3", PartShape.Sphere, new Vector3(0.002f, -0.010f, -0.025f), new Vector3(-10f, 0f, 4f), new Vector3(0.030f, 0.017f, 0.030f), cyanCapMat, layer);
 
-            // Outer glass jar + dark metallic screw lid
-            AddPart(root, "JarBody", PrimitiveType.Cylinder, new Vector3(0f, -0.004f, 0f), Vector3.zero, new Vector3(0.104f, 0.072f, 0.104f), glassMat, layer);
-            AddPart(root, "JarLid", PrimitiveType.Cylinder, new Vector3(0f, 0.074f, 0f), Vector3.zero, new Vector3(0.098f, 0.012f, 0.098f), lidMat, layer);
+            // Outer tinted glass jar + charcoal screw lid
+            AddPart(root, "JarBody", PartShape.Cylinder, new Vector3(0f, -0.004f, 0f), Vector3.zero, new Vector3(0.104f, 0.072f, 0.104f), glassMat, layer);
+            AddPart(root, "JarLid", PartShape.Cylinder, new Vector3(0f, 0.074f, 0f), Vector3.zero, new Vector3(0.098f, 0.012f, 0.098f), lidMat, layer);
         }
 
-        // 7. elixir: Round-bottom alchemical glass flask (glowing electric-blue spherical liquid bulb, slender glass neck, cork stopper)
+        // 7. elixir: round-bottom alchemical glass flask (smooth bulb, muted amber liquid with steady warm core, tapered neck, cork stopper)
         private void BuildElixirFlask(Transform root, int layer)
         {
-            Material glassMat = CreateMaterial("Elixir_Glass", new Color(0.76f, 0.90f, 1.0f, 0.34f), 0.05f, 0.96f, true, Color.black);
-            Material liquidMat = CreateMaterial("Elixir_Liquid", new Color(0.10f, 0.62f, 1.0f, 1f), 0.0f, 0.85f, false, new Color(0.08f, 0.68f, 1.0f, 1f) * 1.55f);
-            Material brassCollarMat = CreateMaterial("Elixir_Brass", new Color(0.84f, 0.68f, 0.28f, 1f), 0.86f, 0.72f, false, Color.black);
-            Material corkMat = CreateMaterial("Elixir_Cork", new Color(0.58f, 0.40f, 0.22f, 1f), 0.0f, 0.18f, false, Color.black);
+            Material glassMat = CreateMaterial("Elixir_Glass", new Color(0.561f, 0.639f, 0.690f, 0.34f), 0.05f, 0.96f, true, Color.black);   // slate #8FA3B0 glass
+            Material liquidMat = CreateMaterial("Elixir_Liquid", new Color(0.788f, 0.635f, 0.227f, 1f), 0.0f, 0.85f, false, new Color(0.64f, 0.53f, 0.32f, 1f)); // muted amber + steady warm
+            Material brassCollarMat = CreateMaterial("Elixir_Brass", new Color(0.788f, 0.635f, 0.227f, 1f), 0.86f, 0.72f, false, Color.black); // muted amber #C9A23A
+            Material corkMat = CreateMaterial("Elixir_Cork", new Color(0.306f, 0.247f, 0.200f, 1f), 0.0f, 0.18f, false, Color.black);        // dark brown #4E3F33
 
-            // Glowing electric-blue spherical liquid core
-            AddPart(root, "LiquidBulb", PrimitiveType.Sphere, new Vector3(0f, -0.032f, 0f), Vector3.zero, new Vector3(0.094f, 0.090f, 0.094f), liquidMat, layer);
+            // Warm liquid spherical core
+            AddPart(root, "LiquidBulb", PartShape.Sphere, new Vector3(0f, -0.032f, 0f), Vector3.zero, new Vector3(0.094f, 0.090f, 0.094f), liquidMat, layer);
 
-            // Round-bottom clear glass outer bulb
-            AddPart(root, "GlassBulb", PrimitiveType.Sphere, new Vector3(0f, -0.028f, 0f), Vector3.zero, new Vector3(0.110f, 0.106f, 0.110f), glassMat, layer);
+            // Round-bottom glass outer bulb
+            AddPart(root, "GlassBulb", PartShape.Sphere, new Vector3(0f, -0.028f, 0f), Vector3.zero, new Vector3(0.110f, 0.106f, 0.110f), glassMat, layer);
 
-            // Slender glass neck + flared lip + brass collar
-            AddPart(root, "GlassNeck", PrimitiveType.Cylinder, new Vector3(0f, 0.052f, 0f), Vector3.zero, new Vector3(0.030f, 0.044f, 0.030f), glassMat, layer);
-            AddPart(root, "BrassCollar", PrimitiveType.Cylinder, new Vector3(0f, 0.022f, 0f), Vector3.zero, new Vector3(0.038f, 0.007f, 0.038f), brassCollarMat, layer);
-            AddPart(root, "GlassLip", PrimitiveType.Cylinder, new Vector3(0f, 0.096f, 0f), Vector3.zero, new Vector3(0.038f, 0.006f, 0.038f), glassMat, layer);
+            // Slender tapered glass neck + flared lip + muted amber collar
+            AddPart(root, "GlassNeck", PartShape.TaperedNeck, new Vector3(0f, 0.052f, 0f), Vector3.zero, new Vector3(0.030f, 0.044f, 0.030f), glassMat, layer);
+            AddPart(root, "BrassCollar", PartShape.Cylinder, new Vector3(0f, 0.022f, 0f), Vector3.zero, new Vector3(0.038f, 0.007f, 0.038f), brassCollarMat, layer);
+            AddPart(root, "GlassLip", PartShape.Cylinder, new Vector3(0f, 0.096f, 0f), Vector3.zero, new Vector3(0.038f, 0.006f, 0.038f), glassMat, layer);
 
             // Cork stopper
-            AddPart(root, "Cork", PrimitiveType.Cylinder, new Vector3(0f, 0.108f, 0f), Vector3.zero, new Vector3(0.025f, 0.015f, 0.025f), corkMat, layer);
+            AddPart(root, "Cork", PartShape.TaperedNeck, new Vector3(0f, 0.108f, 0f), Vector3.zero, new Vector3(0.025f, 0.015f, 0.025f), corkMat, layer);
         }
 
-        // 8. blocks: Wrapped wholesale brick (compact cream/white wrapped block with crossed golden tape bands & crimson stamp seal)
+        // 8. blocks: wrapped wholesale brick (beveled cream wrap block, muted amber tape bands, muted red stamp seal)
         private void BuildWholesaleBrick(Transform root, int layer)
         {
-            Material wrapMat = CreateMaterial("Blocks_Wrap", new Color(0.94f, 0.91f, 0.84f, 1f), 0.0f, 0.30f, false, Color.black);
-            Material tapeMat = CreateMaterial("Blocks_GoldTape", new Color(0.86f, 0.66f, 0.22f, 1f), 0.35f, 0.72f, false, Color.black);
-            Material stampMat = CreateMaterial("Blocks_CrimsonSeal", new Color(0.76f, 0.10f, 0.14f, 1f), 0.10f, 0.48f, false, new Color(0.55f, 0.06f, 0.08f, 1f) * 0.4f);
+            Material wrapMat = CreateMaterial("Blocks_Wrap", new Color(0.894f, 0.847f, 0.745f, 1f), 0.0f, 0.30f, false, Color.black);   // cream #E4D8BE
+            Material tapeMat = CreateMaterial("Blocks_GoldTape", new Color(0.788f, 0.635f, 0.227f, 1f), 0.35f, 0.72f, false, Color.black); // muted amber #C9A23A
+            Material stampMat = CreateMaterial("Blocks_CrimsonSeal", new Color(0.651f, 0.314f, 0.247f, 1f), 0.10f, 0.48f, false, new Color(0.30f, 0.14f, 0.11f, 1f)); // muted red #A6503F
 
             Transform brickPivot = CreateSubPivot(root, "BrickPivot", Vector3.zero, new Vector3(14f, 12f, -4f), layer);
 
-            // Compact cream/white wrapped rectangular brick
-            AddPart(brickPivot, "BrickBody", PrimitiveType.Cube, Vector3.zero, Vector3.zero, new Vector3(0.145f, 0.072f, 0.095f), wrapMat, layer);
+            // Compact beveled cream wrapped rectangular brick
+            AddPart(brickPivot, "BrickBody", PartShape.Box, Vector3.zero, Vector3.zero, new Vector3(0.145f, 0.072f, 0.095f), wrapMat, layer);
 
-            // Crossed golden packing tape bands
-            AddPart(brickPivot, "TapeLengthwise", PrimitiveType.Cube, Vector3.zero, Vector3.zero, new Vector3(0.148f, 0.075f, 0.022f), tapeMat, layer);
-            AddPart(brickPivot, "TapeCrosswise", PrimitiveType.Cube, Vector3.zero, Vector3.zero, new Vector3(0.024f, 0.075f, 0.098f), tapeMat, layer);
+            // Crossed muted amber packing tape bands
+            AddPart(brickPivot, "TapeLengthwise", PartShape.Box, Vector3.zero, Vector3.zero, new Vector3(0.148f, 0.075f, 0.022f), tapeMat, layer);
+            AddPart(brickPivot, "TapeCrosswise", PartShape.Box, Vector3.zero, Vector3.zero, new Vector3(0.024f, 0.075f, 0.098f), tapeMat, layer);
 
-            // Crimson stamp seal centered flush on top face
-            AddPart(brickPivot, "CrimsonSeal", PrimitiveType.Cylinder, new Vector3(0f, 0.039f, 0f), Vector3.zero, new Vector3(0.034f, 0.003f, 0.034f), stampMat, layer);
+            // Muted red stamp seal centered flush on top face (smooth cylinder)
+            AddPart(brickPivot, "CrimsonSeal", PartShape.Cylinder, new Vector3(0f, 0.039f, 0f), Vector3.zero, new Vector3(0.034f, 0.003f, 0.034f), stampMat, layer);
         }
 
-        // 9. Default fallback: sleek amber/gold contraband parcel (for legend_green, chips, or any other productId)
+        // 9. Default fallback: matte contraband parcel (beveled dark brown parcel, muted amber straps, steady warm clasp)
         private void BuildContrabandParcel(Transform root, int layer)
         {
-            Material parcelMat = CreateMaterial("Parcel_Body", new Color(0.24f, 0.19f, 0.15f, 1f), 0.12f, 0.36f, false, Color.black);
-            Material goldBandMat = CreateMaterial("Parcel_GoldBand", new Color(0.90f, 0.70f, 0.24f, 1f), 0.85f, 0.76f, false, Color.black);
-            Material amberSealMat = CreateMaterial("Parcel_AmberSeal", new Color(1.0f, 0.66f, 0.14f, 1f), 0.20f, 0.85f, false, new Color(1.0f, 0.56f, 0.10f, 1f) * 1.15f);
+            Material parcelMat = CreateMaterial("Parcel_Body", new Color(0.306f, 0.247f, 0.200f, 1f), 0.12f, 0.36f, false, Color.black);   // dark brown #4E3F33
+            Material goldBandMat = CreateMaterial("Parcel_GoldBand", new Color(0.788f, 0.635f, 0.227f, 1f), 0.80f, 0.76f, false, Color.black); // muted amber #C9A23A
+            Material amberSealMat = CreateMaterial("Parcel_AmberSeal", new Color(0.788f, 0.635f, 0.227f, 1f), 0.20f, 0.85f, false, new Color(0.55f, 0.45f, 0.27f, 1f)); // warm #F0C878
 
             Transform parcelPivot = CreateSubPivot(root, "ParcelPivot", Vector3.zero, new Vector3(12f, 10f, 0f), layer);
 
-            // Matte dark parcel box
-            AddPart(parcelPivot, "ParcelBody", PrimitiveType.Cube, Vector3.zero, Vector3.zero, new Vector3(0.125f, 0.088f, 0.092f), parcelMat, layer);
+            // Matte beveled dark parcel box
+            AddPart(parcelPivot, "ParcelBody", PartShape.Box, Vector3.zero, Vector3.zero, new Vector3(0.125f, 0.088f, 0.092f), parcelMat, layer);
 
-            // Crossed metallic gold straps
-            AddPart(parcelPivot, "StrapX", PrimitiveType.Cube, Vector3.zero, Vector3.zero, new Vector3(0.129f, 0.092f, 0.016f), goldBandMat, layer);
-            AddPart(parcelPivot, "StrapZ", PrimitiveType.Cube, Vector3.zero, Vector3.zero, new Vector3(0.016f, 0.092f, 0.096f), goldBandMat, layer);
+            // Crossed muted amber straps
+            AddPart(parcelPivot, "StrapX", PartShape.Box, Vector3.zero, Vector3.zero, new Vector3(0.129f, 0.092f, 0.016f), goldBandMat, layer);
+            AddPart(parcelPivot, "StrapZ", PartShape.Box, Vector3.zero, Vector3.zero, new Vector3(0.016f, 0.092f, 0.096f), goldBandMat, layer);
 
-            // Glowing amber clasp/seal flush on top
-            AddPart(parcelPivot, "AmberClasp", PrimitiveType.Cube, new Vector3(0f, 0.048f, 0f), Vector3.zero, new Vector3(0.030f, 0.008f, 0.030f), amberSealMat, layer);
+            // Steady warm amber clasp/seal flush on top
+            AddPart(parcelPivot, "AmberClasp", PartShape.Box, new Vector3(0f, 0.048f, 0f), Vector3.zero, new Vector3(0.030f, 0.008f, 0.030f), amberSealMat, layer);
         }
 
-        // ------------------------------------------------------------------ primitive & URP material helpers
+        // ------------------------------------------------------------------ high-poly part & URP material helpers
+
+        private enum PartShape
+        {
+            Box = 0,              // TownMeshKit.BeveledBox (unit cube, chamfered edges)
+            Sphere = 1,           // TownMeshKit.SmoothSphere (unit diameter)
+            Cylinder = 2,         // TownMeshKit.SmoothCylinder (unit height x unit diameter; old Unity cylinder scale y is doubled)
+            TaperedNeck = 3,      // TownMeshKit.TaperedCylinder topScale 0.78 (necks, stems, corks)
+            TaperedShoulder = 4   // TownMeshKit.TaperedCylinder topScale 0.62 (jar shoulders, mouthpieces)
+        }
 
         private static Transform CreateSubPivot(Transform parent, string pivotName, Vector3 localPos, Vector3 localEuler, int layer)
         {
@@ -701,31 +710,45 @@ namespace Underlord.UI
         private static GameObject AddPart(
             Transform parent,
             string partName,
-            PrimitiveType primitiveType,
+            PartShape shape,
             Vector3 localPos,
             Vector3 localEuler,
             Vector3 localScale,
             Material material,
             int layer)
         {
-            GameObject go = GameObject.CreatePrimitive(primitiveType);
-            if (go == null) return null;
-
-            go.name = partName;
-            go.layer = layer;
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = localPos;
-            go.transform.localRotation = Quaternion.Euler(localEuler);
-            go.transform.localScale = localScale;
-
-            // Zero colliders on held viewmodel props so physics rays never hit them.
-            Collider col = go.GetComponent<Collider>();
-            if (col != null)
+            // Clean high-poly geometry from the shared TownMeshKit (no colliders, no primitives).
+            // Scale conversion: Unity's cylinder primitive was 2 units tall x 1 unit dia; TownMeshKit
+            // SmoothCylinder / TaperedCylinder are unit height x unit dia, so the Y scale is doubled.
+            Mesh mesh;
+            Vector3 scale = localScale;
+            switch (shape)
             {
-                col.enabled = false;
-                Destroy(col);
+                case PartShape.Sphere: mesh = TownMeshKit.SmoothSphere(24, 14); break;
+                case PartShape.Cylinder:
+                    mesh = TownMeshKit.SmoothCylinder(24);
+                    scale = new Vector3(localScale.x, localScale.y * 2f, localScale.z);
+                    break;
+                case PartShape.TaperedNeck:
+                    mesh = TownMeshKit.TaperedCylinder(20, 0.78f);
+                    scale = new Vector3(localScale.x, localScale.y * 2f, localScale.z);
+                    break;
+                case PartShape.TaperedShoulder:
+                    mesh = TownMeshKit.TaperedCylinder(20, 0.62f);
+                    scale = new Vector3(localScale.x, localScale.y * 2f, localScale.z);
+                    break;
+                default: mesh = TownMeshKit.BeveledBox(0.08f); break;
             }
 
+            GameObject go = TownMeshKit.MeshObject(partName, mesh, material, parent);
+            if (go == null) return null;
+
+            go.layer = layer;
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.Euler(localEuler);
+            go.transform.localScale = scale;
+
+            // Zero colliders on held viewmodel props (TownMeshKit.MeshObject creates none) and no shadows.
             MeshRenderer mr = go.GetComponent<MeshRenderer>();
             if (mr != null)
             {

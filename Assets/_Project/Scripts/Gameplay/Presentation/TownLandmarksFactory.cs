@@ -6,12 +6,24 @@ using UnityEngine;
 namespace Underlord.Gameplay
 {
     /// <summary>
-    /// Schedule I-style identity pass for the F1 procedural towns. ProceduralCityBuilder calls
-    /// Build() after the generic F1 layout geometry: it adds a themed terrain ring beyond the city
-    /// edge, a big skyline/horizon silhouette, ONE iconic landmark per district (placed in a free
-    /// spot near the district hub, never on a road or building lot) and a handful of themed street
-    /// dressing props. Layout itself still comes from F1CityGenerator. All props are grounded
-    /// primitives; decor has no colliders except the solid mass of landmarks.
+    /// Schedule-I-style identity pass for the F1 procedural towns (round 3 "clean look, simplified colours,
+    /// no flashing lights, high-poly models" - docs/team/town-clean-highpoly-blueprint.md).
+    /// ProceduralCityBuilder calls Build() after the generic F1 layout geometry: it adds a themed terrain ring
+    /// beyond the city edge, a calm horizon silhouette, ONE iconic landmark per district (placed in a free spot
+    /// near the district hub, never on a road or building lot), 2-4 signature civic landmarks per city and a
+    /// small set of themed street-dressing props. Layout itself still comes from F1CityGenerator.
+    ///
+    /// Round-3 rules honoured here:
+    ///   - Muted palette only: walls warm brick #A9563F / #9A4E3B, cream #E4D8BE, stone #CFC4B0, sage #9DAE94,
+    ///     slate blue #8FA3B0, sand #D8C49E; trim #EDE8DC; roofs charcoal #3A3D42 / dark brown #4E3F33;
+    ///     glass #263544; ONE muted accent per theme (green #2F5D45, navy #2E4A6B, coral #A6503F,
+    ///     sage #5E7355, slate #44586A); every emissive is steady soft warm (no neon glow planes,
+    ///     no multi-colour lights, no pulsing / blinking).
+    ///   - Windows are uniform dark glass with off-white frames (no random lit checkerboard).
+    ///   - Every mesh is a TownMeshKit high-poly mesh (BeveledBox, SmoothCylinder, TaperedCylinder,
+    ///     SmoothSphere, ArchPanel) via TownMeshKit.MeshObject - no GameObject.CreatePrimitive.
+    ///   - Landmark silhouettes and street-facing TextMesh labels are kept; decor has no colliders except the
+    ///     solid mass of landmarks (BoxCollider on solid boxes / cylinders).
     /// </summary>
     public static class TownLandmarksFactory
     {
@@ -116,7 +128,12 @@ namespace Underlord.Gameplay
             BuildStreetDressing(c);
         }
 
-        // ------------------------------------------------------------------ primitives
+        // ------------------------------------------------------------------ materials
+
+        private static Color Hex(uint rgb)
+        {
+            return new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, 1f);
+        }
 
         private static Material Mat(Ctx c, Color col, float metal, float smooth)
         {
@@ -174,61 +191,124 @@ namespace Underlord.Gameplay
             return m;
         }
 
-        private static GameObject Prim(PrimitiveType type, Transform parent, string name, Vector3 lp, Vector3 scale, Material m, bool col, Vector3 euler)
+        // ------------------------------------------------------------------ palette shortcuts (blueprint §2)
+
+        private static Material Glass(Ctx c) { return Mat(c, Hex(0x263544), 0.25f, 0.90f); }            // dark glass
+        private static Material Trim(Ctx c) { return Mat(c, Hex(0xEDE8DC), 0.02f, 0.28f); }              // off-white trim
+        private static Material DarkMat(Ctx c) { return Mat(c, Hex(0x2B2E33), 0.25f, 0.34f); }           // charcoal metal
+        private static Material IronMat(Ctx c) { return Mat(c, Hex(0x2C2F33), 0.35f, 0.45f); }           // dark iron
+        private static Material Warm(Ctx c) { return Glow(c, new Color(1f, 0.80f, 0.48f, 1f), 1.75f); }  // steady soft warm glow
+        private static Material Lava(Ctx c) { return Glow(c, new Color(1f, 0.46f, 0.18f, 1f), 1.75f); }  // steady muted lava
+        private static Material Steel(Ctx c) { return MatTex(c, Hex(0x7C8892), TownSurface.Corrugated, 2.5f, 0.45f, 0.36f); }
+        private static Material SteelPlain(Ctx c) { return Mat(c, Hex(0x7C8892), 0.50f, 0.42f); }
+        private static Material Wood(Ctx c) { return MatTex(c, Hex(0x5A4334), TownSurface.Wood, 2f, 0.04f, 0.22f); }
+        private static Material WoodL(Ctx c) { return MatTex(c, Hex(0x7A6048), TownSurface.Wood, 2f, 0.04f, 0.22f); }
+        private static Material RoofCharcoal(Ctx c) { return MatTex(c, Hex(0x3A3D42), TownSurface.Shingle, 2.5f, 0.05f, 0.25f); }
+        private static Material RoofBrown(Ctx c) { return MatTex(c, Hex(0x4E3F33), TownSurface.Shingle, 2.5f, 0.05f, 0.25f); }
+        private static Material Stone(Ctx c) { return MatTex(c, Hex(0xCFC4B0), TownSurface.Stone, 2f, 0.05f, 0.28f); }
+        private static Material Concrete(Ctx c) { return MatTex(c, Hex(0xCFC9BC), TownSurface.Concrete, 2f, 0.05f, 0.22f); }
+        private static Material Brick(Ctx c) { return MatTex(c, Hex(0xA9563F), TownSurface.Brick, 2.5f, 0.04f, 0.22f); }
+        private static Material BrickAlt(Ctx c) { return MatTex(c, Hex(0x9A4E3B), TownSurface.Brick, 2.5f, 0.04f, 0.22f); }
+        private static Material CreamTex(Ctx c) { return MatTex(c, Hex(0xE4D8BE), TownSurface.Stucco, 1.5f, 0.03f, 0.22f); }
+        private static Material SandTex(Ctx c) { return MatTex(c, Hex(0xD8C49E), TownSurface.Stucco, 1.5f, 0.03f, 0.22f); }
+        private static Material SageTex(Ctx c) { return MatTex(c, Hex(0x9DAE94), TownSurface.Siding, 2.5f, 0.04f, 0.24f); }
+        private static Material SlateBlueTex(Ctx c) { return MatTex(c, Hex(0x8FA3B0), TownSurface.Siding, 2.5f, 0.04f, 0.24f); }
+        private static Material AccentGreen(Ctx c) { return Mat(c, Hex(0x2F5D45), 0.05f, 0.26f); }
+        private static Material AccentNavy(Ctx c) { return Mat(c, Hex(0x2E4A6B), 0.05f, 0.26f); }
+        private static Material AccentCoral(Ctx c) { return Mat(c, Hex(0xA6503F), 0.05f, 0.26f); }
+        private static Material AccentSage(Ctx c) { return Mat(c, Hex(0x5E7355), 0.05f, 0.26f); }
+        private static Material AccentSlate(Ctx c) { return Mat(c, Hex(0x44586A), 0.05f, 0.26f); }
+        private static Material LeafA(Ctx c) { return MatTex(c, Hex(0x4B7A43), TownSurface.Grass, 2f, 0.02f, 0.20f); }
+        private static Material LeafB(Ctx c) { return MatTex(c, Hex(0x5B8A4A), TownSurface.Grass, 2f, 0.02f, 0.20f); }
+        private static Material LeafDeep(Ctx c) { return MatTex(c, Hex(0x3F6A3E), TownSurface.Grass, 2f, 0.02f, 0.20f); }
+        private static Material Water(Ctx c) { return Mat(c, Hex(0x2B4250), 0.20f, 0.90f); }
+        private static Material FountainWater(Ctx c) { return Mat(c, Hex(0x4F7F8C), 0.10f, 0.88f); }
+
+        // ------------------------------------------------------------------ high-poly primitives (TownMeshKit)
+
+        private static float BevelFrac(Vector3 size, float bevelM)
         {
-            GameObject go = GameObject.CreatePrimitive(type);
-            if (!col)
-            {
-                Collider cc = go.GetComponent<Collider>();
-                if (cc != null)
-                {
-                    cc.enabled = false;
-                    UnityEngine.Object.Destroy(cc);
-                }
-            }
-            go.name = name;
-            go.transform.SetParent(parent, false);
+            float maxDim = Mathf.Max(Mathf.Abs(size.x), Mathf.Max(Mathf.Abs(size.y), Mathf.Abs(size.z)));
+            float b = Mathf.Clamp(2f * bevelM / Mathf.Max(0.05f, maxDim), 0.01f, 0.32f);
+            return Mathf.Clamp(Mathf.Round(b * 200f) / 200f, 0.01f, 0.32f);
+        }
+
+        private static GameObject MeshPart(Transform parent, string name, Mesh mesh, Material m, Vector3 lp, Vector3 scale, Vector3 euler)
+        {
+            if (mesh == null) return null;
+            GameObject go = TownMeshKit.MeshObject(name, mesh, m, parent);
+            if (go == null) return null;
             go.transform.localPosition = lp;
             go.transform.localScale = scale;
             go.transform.localEulerAngles = euler;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && m != null) r.sharedMaterial = m;
             return go;
         }
 
-        /// <summary>Grounded box: baseY is the underside, so it never floats.</summary>
-        private static GameObject B(Transform p, string n, float x, float baseY, float z, float sx, float sy, float sz, Material m, bool col = false, float yaw = 0f)
+        /// <summary>Beveled box centered at lp with optional BoxCollider (solid landmark masses only).</summary>
+        private static GameObject BAt(Transform p, string n, Vector3 lp, Vector3 size, Material m, bool col, Vector3 euler)
         {
-            return Prim(PrimitiveType.Cube, p, n, new Vector3(x, baseY + sy * 0.5f, z), new Vector3(sx, sy, sz), m, col, new Vector3(0f, yaw, 0f));
+            GameObject go = MeshPart(p, n, TownMeshKit.BeveledBox(BevelFrac(size, 0.07f)), m, lp, size, euler);
+            if (go != null && col) go.AddComponent<BoxCollider>();
+            return go;
         }
 
-        /// <summary>Grounded cylinder with diameter d and height h.</summary>
+        /// <summary>Grounded beveled box: baseY is the underside, so it never floats.</summary>
+        private static GameObject B(Transform p, string n, float x, float baseY, float z, float sx, float sy, float sz, Material m, bool col = false, float yaw = 0f)
+        {
+            return BAt(p, n, new Vector3(x, baseY + sy * 0.5f, z), new Vector3(sx, sy, sz), m, col, new Vector3(0f, yaw, 0f));
+        }
+
+        /// <summary>Rotated beveled box centered at (x, cy, z).</summary>
+        private static GameObject BR(Transform p, string n, float x, float cy, float z, float sx, float sy, float sz, Material m, Vector3 euler)
+        {
+            return BAt(p, n, new Vector3(x, cy, z), new Vector3(sx, sy, sz), m, false, euler);
+        }
+
+        /// <summary>Grounded smooth cylinder (TownMeshKit.SmoothCylinder(20)) with diameter d and height h.</summary>
         private static GameObject C(Transform p, string n, float x, float baseY, float z, float d, float h, Material m, bool col = false)
         {
-            return Prim(PrimitiveType.Cylinder, p, n, new Vector3(x, baseY + h * 0.5f, z), new Vector3(d, h * 0.5f, d), m, col, Vector3.zero);
+            GameObject go = MeshPart(p, n, TownMeshKit.SmoothCylinder(20), m, new Vector3(x, baseY + h * 0.5f, z), new Vector3(d, h, d), Vector3.zero);
+            if (go != null && col) go.AddComponent<BoxCollider>();
+            return go;
         }
 
         private static GameObject S(Transform p, string n, float x, float cy, float z, float d, Material m)
         {
-            return Prim(PrimitiveType.Sphere, p, n, new Vector3(x, cy, z), new Vector3(d, d, d), m, false, Vector3.zero);
+            return MeshPart(p, n, TownMeshKit.SmoothSphere(18, 12), m, new Vector3(x, cy, z), new Vector3(d, d, d), Vector3.zero);
         }
 
-        /// <summary>Half-buried dome: sphere centered on the ground plane, top at height h.</summary>
+        private static GameObject S3(Transform p, string n, float x, float cy, float z, float dx, float dy, float dz, Material m)
+        {
+            return MeshPart(p, n, TownMeshKit.SmoothSphere(18, 12), m, new Vector3(x, cy, z), new Vector3(dx, dy, dz), Vector3.zero);
+        }
+
+        /// <summary>Half-buried smooth dome: sphere centered on the ground plane, top at height h.</summary>
         private static GameObject Dome(Transform p, string n, float x, float z, float d, float h, Material m)
         {
-            return Prim(PrimitiveType.Sphere, p, n, new Vector3(x, 0f, z), new Vector3(d, h * 2f, d), m, false, Vector3.zero);
+            return MeshPart(p, n, TownMeshKit.SmoothSphere(18, 12), m, new Vector3(x, 0f, z), new Vector3(d, h * 2f, d), Vector3.zero);
         }
 
-        /// <summary>Stacked-cylinder cone/taper (pines, volcanoes, spires, cooling towers).</summary>
+        /// <summary>Single smooth tapered cylinder segment baseY..baseY+h, base diameter dBase, top diameter dTop.</summary>
+        private static GameObject TaperSeg(Transform p, string n, float x, float baseY, float z, float dBase, float dTop, float h, Material m)
+        {
+            float topScale = Mathf.Clamp(dTop / Mathf.Max(0.05f, dBase), 0.05f, 1.5f);
+            topScale = Mathf.Clamp(Mathf.Round(topScale * 20f) / 20f, 0.05f, 1.5f);
+            return MeshPart(p, n, TownMeshKit.TaperedCylinder(20, topScale), m, new Vector3(x, baseY + h * 0.5f, z), new Vector3(dBase, h, dBase), Vector3.zero);
+        }
+
+        /// <summary>Smooth cone/taper (pines, volcanoes, spires, cooling towers, stacks). `steps` is kept for call-site
+        /// compatibility; the geometry is one high-poly TaperedCylinder.</summary>
         private static void Taper(Transform p, string n, float x, float baseY, float z, float dBase, float dTop, float h, int steps, Material m)
         {
-            float stepH = h / steps;
-            for (int i = 0; i < steps; i++)
-            {
-                float t = steps <= 1 ? 0f : (float)i / (steps - 1);
-                float d = Mathf.Lerp(dBase, dTop, t);
-                C(p, n + "_" + i, x, baseY + i * stepH, z, d, stepH + 0.02f, m);
-            }
+            TaperSeg(p, n, x, baseY, z, dBase, dTop, h, m);
+        }
+
+        /// <summary>Unit arched panel (TownMeshKit.ArchPanel): width w, total height h, bottom at baseY.</summary>
+        private static GameObject Arch(Transform p, string n, float x, float baseY, float z, float w, float h, float thickness, Material m, bool col = false)
+        {
+            GameObject go = MeshPart(p, n, TownMeshKit.ArchPanel(12), m, new Vector3(x, baseY + h * 0.5f, z), new Vector3(w, h, thickness), Vector3.zero);
+            if (go != null && col) go.AddComponent<BoxCollider>();
+            return go;
         }
 
         private static void Gable(Transform p, string n, float x, float baseY, float z, float w, float d, float rise, Material m, float yaw)
@@ -240,21 +320,25 @@ namespace Underlord.Gameplay
             float half = w * 0.5f;
             float ang = Mathf.Atan2(rise, half) * Mathf.Rad2Deg;
             float len = Mathf.Sqrt(half * half + rise * rise) + 0.3f;
-            Prim(PrimitiveType.Cube, g.transform, n + "_L", new Vector3(-half * 0.5f, rise * 0.5f, 0f), new Vector3(len, 0.25f, d + 0.8f), m, false, new Vector3(0f, 0f, ang));
-            Prim(PrimitiveType.Cube, g.transform, n + "_R", new Vector3(half * 0.5f, rise * 0.5f, 0f), new Vector3(len, 0.25f, d + 0.8f), m, false, new Vector3(0f, 0f, -ang));
+            BAt(g.transform, n + "_L", new Vector3(-half * 0.5f, rise * 0.5f, 0f), new Vector3(len, 0.25f, d + 0.8f), m, false, new Vector3(0f, 0f, ang));
+            BAt(g.transform, n + "_R", new Vector3(half * 0.5f, rise * 0.5f, 0f), new Vector3(len, 0.25f, d + 0.8f), m, false, new Vector3(0f, 0f, -ang));
         }
 
-        private static void Windows(Transform p, float cx, float baseY, float faceZ, float w, float h, int rows, int cols, Material m, float sign)
+        /// <summary>Uniform dark-glass window grid with off-white frames proud of the wall (no lit checkerboard).</summary>
+        private static void Windows(Transform p, float cx, float baseY, float faceZ, float w, float h, int rows, int cols, Material glass, Material frame, float sign)
         {
             float cw = w / cols;
             float rh = h / rows;
+            float wf = Mathf.Min(1.20f, cw * 0.68f);
+            float wg = Mathf.Min(1.00f, cw * 0.56f);
             for (int r = 0; r < rows; r++)
             {
                 for (int k = 0; k < cols; k++)
                 {
                     float x = cx - w * 0.5f + cw * (k + 0.5f);
                     float y = baseY + rh * (r + 0.5f);
-                    B(p, "Win", x, y - 0.5f, faceZ + sign * 0.06f, Mathf.Min(1.1f, cw * 0.6f), 1.0f, 0.12f, m);
+                    B(p, "WinFrame", x, y - 0.56f, faceZ + sign * 0.05f, wf, 1.12f, 0.10f, frame);
+                    B(p, "WinGlass", x, y - 0.50f, faceZ + sign * 0.09f, wg, 1.00f, 0.08f, glass);
                 }
             }
         }
@@ -355,17 +439,13 @@ namespace Underlord.Gameplay
 
         private static void BuildTerrainRing(Ctx c)
         {
+            // Calm single-tone terrain: grass #5E8C4A for green themes, muted sand / dirt for Red Mesa / Caldera.
             Color ground;
             switch (c.theme)
             {
-                case Theme.RedMesa: ground = new Color(0.66f, 0.38f, 0.24f); break;
-                case Theme.Millport: ground = new Color(0.30f, 0.33f, 0.34f); break;
-                case Theme.StJude: ground = new Color(0.16f, 0.26f, 0.16f); break;
-                case Theme.Timberline: ground = new Color(0.14f, 0.28f, 0.16f); break;
-                case Theme.CedarCrest: ground = new Color(0.26f, 0.52f, 0.24f); break;
-                case Theme.Caldera: ground = new Color(0.07f, 0.06f, 0.06f); break;
-                case Theme.NewYork: ground = new Color(0.20f, 0.21f, 0.23f); break;
-                default: ground = new Color(0.3f, 0.3f, 0.3f); break;
+                case Theme.RedMesa: ground = Hex(0xC9B58F); break;
+                case Theme.Caldera: ground = Hex(0x6B625C); break;
+                default: ground = Hex(0x5E8C4A); break;
             }
             float span = Mathf.Max(c.halfW, c.halfD) * 2f + 1400f;
             // Top at -0.30 so it sits just below the F1 fringe (-0.17); walkable apron past the city edge.
@@ -375,7 +455,7 @@ namespace Underlord.Gameplay
 
             if (c.theme == Theme.StJude)
             {
-                Material water = Mat(c, new Color(0.10f, 0.22f, 0.20f), 0.2f, 0.9f);
+                Material water = Water(c);
                 float R = Mathf.Max(c.halfW, c.halfD) * 1.45f + 70f;
                 for (int i = 0; i < 18; i++)
                 {
@@ -387,7 +467,7 @@ namespace Underlord.Gameplay
             }
             if (c.theme == Theme.Caldera)
             {
-                Material lava = Glow(c, new Color(1f, 0.38f, 0.08f), 2.6f);
+                Material lava = Lava(c);
                 float R = Mathf.Max(c.halfW, c.halfD) * 1.45f + 60f;
                 for (int i = 0; i < 14; i++)
                 {
@@ -398,14 +478,15 @@ namespace Underlord.Gameplay
             }
             if (c.theme == Theme.CedarCrest)
             {
-                Material fair = Mat(c, new Color(0.34f, 0.66f, 0.28f), 0.02f, 0.15f);
+                Material fair = MatTex(c, Hex(0x5E8C4A), TownSurface.Grass, 2f, 0.02f, 0.15f);
+                Material fairLight = MatTex(c, Hex(0x6B9A55), TownSurface.Grass, 2f, 0.02f, 0.15f);
                 float R = Mathf.Max(c.halfW, c.halfD) + 70f;
-                // golf fairway stripes beyond the east fringe
+                // golf fairway stripes beyond the east fringe (two calm greens)
                 for (int i = 0; i < 6; i++)
-                    B(c.root, "Fairway", R + 40f + i * 3f, -0.31f, -60f + i * 20f, 120f, 0.04f, 10f, Mat(c, i % 2 == 0 ? new Color(0.36f, 0.70f, 0.30f) : new Color(0.30f, 0.60f, 0.26f), 0.02f, 0.15f));
+                    B(c.root, "Fairway", R + 40f + i * 3f, -0.31f, -60f + i * 20f, 120f, 0.04f, 10f, i % 2 == 0 ? fairLight : fair);
                 C(c.root, "Putting_Green", R + 60f, -0.30f, 70f, 36f, 0.06f, fair);
-                Material flag = Mat(c, new Color(0.95f, 0.15f, 0.15f));
-                C(c.root, "Flag_Pole", R + 60f, -0.30f, 70f, 0.15f, 5f, Mat(c, Color.white));
+                Material flag = AccentCoral(c);
+                C(c.root, "Flag_Pole", R + 60f, -0.30f, 70f, 0.15f, 5f, Trim(c));
                 B(c.root, "Flag", R + 60.7f, 4f, 70f, 1.4f, 0.9f, 0.05f, flag);
             }
         }
@@ -455,9 +536,10 @@ namespace Underlord.Gameplay
 
         private static void SkylineMesa(Ctx c, Transform p, int i, float x, float z, float r1, float r2)
         {
-            Material s1 = Mat(c, new Color(0.62f, 0.30f, 0.18f), 0.02f, 0.1f);
-            Material s2 = Mat(c, new Color(0.78f, 0.46f, 0.28f), 0.02f, 0.1f);
-            Material s3 = Mat(c, new Color(0.88f, 0.66f, 0.44f), 0.02f, 0.1f);
+            // Muted sandstone layers: brick-sand / sand / stone
+            Material s1 = MatTex(c, Hex(0x9A6A4A), TownSurface.Dirt, 2f, 0.02f, 0.1f);
+            Material s2 = MatTex(c, Hex(0xB58862), TownSurface.Dirt, 2f, 0.02f, 0.1f);
+            Material s3 = MatTex(c, Hex(0xCFC4B0), TownSurface.Dirt, 2f, 0.02f, 0.1f);
             float w = 34f + r1 * 60f;
             float h = 28f + r2 * 70f;
             float d = w * (0.6f + r1 * 0.5f);
@@ -470,8 +552,8 @@ namespace Underlord.Gameplay
 
         private static void BuildBigMesaBackdrop(Ctx c, Transform p, float R)
         {
-            Material s2 = Mat(c, new Color(0.74f, 0.40f, 0.24f), 0.02f, 0.1f);
-            Material s3 = Mat(c, new Color(0.90f, 0.62f, 0.40f), 0.02f, 0.1f);
+            Material s2 = MatTex(c, Hex(0xB58862), TownSurface.Dirt, 2f, 0.02f, 0.1f);
+            Material s3 = MatTex(c, Hex(0xD8C49E), TownSurface.Dirt, 2f, 0.02f, 0.1f);
             // one huge hero mesa behind the north skyline
             B(p, "Hero_Mesa_Body", 0f, 0f, R + 80f, 220f, 95f, 90f, s2);
             B(p, "Hero_Mesa_Cap", 0f, 95f, R + 80f, 208f, 16f, 84f, s3);
@@ -481,9 +563,9 @@ namespace Underlord.Gameplay
 
         private static void SkylineMillport(Ctx c, Transform p, int i, float x, float z, float yaw, float r1, float r2)
         {
-            Material brick = MatTex(c, new Color(0.46f, 0.24f, 0.20f), TownSurface.Brick, 2.5f, 0.05f, 0.2f);
-            Material steel = MatTex(c, new Color(0.30f, 0.36f, 0.40f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
-            Material orange = Mat(c, new Color(0.84f, 0.34f, 0.12f), 0.4f, 0.4f);
+            Material brick = Brick(c);
+            Material steel = Steel(c);
+            Material rust = Mat(c, Hex(0x8A5A3F), 0.4f, 0.4f);
             Transform g = Group(c, "Port_" + i, x, z, yaw);
             g.SetParent(p, false);
             int kind = i % 4;
@@ -496,44 +578,51 @@ namespace Underlord.Gameplay
             }
             else if (kind == 1)
             {
-                BuildPortCrane(c, g, orange, steel, 0f, 0f, 1f);
+                BuildPortCrane(c, g, rust, steel, 0f, 0f, 1f);
             }
             else if (kind == 2)
             {
-                // container stacks
-                Color[] cols = { new Color(0.68f, 0.18f, 0.16f), new Color(0.16f, 0.36f, 0.58f), new Color(0.78f, 0.54f, 0.16f), new Color(0.14f, 0.46f, 0.44f) };
+                // container stacks (muted coral / navy / slate / sage corrugated boxes)
+                Material[] cols =
+                {
+                    MatTex(c, Hex(0xA6503F), TownSurface.Corrugated, 2f, 0.3f, 0.4f),
+                    MatTex(c, Hex(0x2E4A6B), TownSurface.Corrugated, 2f, 0.3f, 0.4f),
+                    MatTex(c, Hex(0x44586A), TownSurface.Corrugated, 2f, 0.3f, 0.4f),
+                    MatTex(c, Hex(0x5E7355), TownSurface.Corrugated, 2f, 0.3f, 0.4f)
+                };
                 for (int a = 0; a < 4; a++)
                     for (int b = 0; b < 3; b++)
-                        for (int h = 0; h < 1 + (int)(H(a * 7 + b, i, c.seed) * 4f); h++)
-                            B(g, "Container", a * 6.4f - 10f, h * 2.7f, b * 2.8f, 6f, 2.6f, 2.5f, Mat(c, cols[(a + b + h) % 4], 0.3f, 0.4f));
+                        for (int h = 0; h < 1 + (int)(H(a * 7 + b, i, c.seed) * 3f); h++)
+                            B(g, "Container", a * 6.4f - 10f, h * 2.7f, b * 2.8f, 6f, 2.6f, 2.5f, cols[(a + b + h) % 4]);
             }
             else
             {
-                C(g, "Smokestack", 0f, 0f, 0f, 5f, 42f + r1 * 20f, brick);
-                C(g, "Stack_Band", 0f, 36f, 0f, 5.3f, 2f, Mat(c, new Color(0.9f, 0.9f, 0.85f)));
+                float sh = 42f + r1 * 20f;
+                TaperSeg(g, "Smokestack", 0f, 0f, 0f, 5f, 3f, sh, brick);
+                C(g, "Stack_Band", 0f, sh - 6f, 0f, 5.3f, 2f, Trim(c));
                 B(g, "Boiler_House", 12f, 0f, 0f, 20f, 14f, 16f, steel);
             }
         }
 
-        private static void BuildPortCrane(Ctx c, Transform g, Material orange, Material steel, float x, float z, float scale)
+        private static void BuildPortCrane(Ctx c, Transform g, Material rust, Material steel, float x, float z, float scale)
         {
             float legH = 38f * scale;
-            B(g, "Crane_LegA", x - 9f * scale, 0f, z - 6f * scale, 2f, legH, 2f, orange);
-            B(g, "Crane_LegB", x - 9f * scale, 0f, z + 6f * scale, 2f, legH, 2f, orange);
-            B(g, "Crane_LegC", x + 9f * scale, 0f, z - 6f * scale, 2f, legH, 2f, orange);
-            B(g, "Crane_LegD", x + 9f * scale, 0f, z + 6f * scale, 2f, legH, 2f, orange);
+            B(g, "Crane_LegA", x - 9f * scale, 0f, z - 6f * scale, 2f, legH, 2f, rust);
+            B(g, "Crane_LegB", x - 9f * scale, 0f, z + 6f * scale, 2f, legH, 2f, rust);
+            B(g, "Crane_LegC", x + 9f * scale, 0f, z - 6f * scale, 2f, legH, 2f, rust);
+            B(g, "Crane_LegD", x + 9f * scale, 0f, z + 6f * scale, 2f, legH, 2f, rust);
             B(g, "Crane_Deck", x, legH, z, 22f * scale, 2.2f, 16f * scale, steel);
-            B(g, "Crane_Boom", x + 20f * scale, legH + 2.2f, z, 52f * scale, 2.4f, 3f, orange);
+            B(g, "Crane_Boom", x + 20f * scale, legH + 2.2f, z, 52f * scale, 2.4f, 3f, rust);
             B(g, "Crane_Cab", x - 4f * scale, legH + 2.2f, z, 7f, 5f, 5f, steel);
             B(g, "Crane_Cable", x + 30f * scale, legH - 12f, z, 0.25f, 14f, 0.25f, steel);
-            B(g, "Crane_Hook_Container", x + 30f * scale, legH - 15f, z, 6f, 2.6f, 2.5f, Mat(c, new Color(0.68f, 0.18f, 0.16f), 0.3f, 0.4f));
+            B(g, "Crane_Hook_Container", x + 30f * scale, legH - 15f, z, 6f, 2.6f, 2.5f, MatTex(c, Hex(0xA6503F), TownSurface.Corrugated, 2f, 0.3f, 0.4f));
         }
 
         private static void SkylineBayou(Ctx c, Transform p, int i, float x, float z, float r1, float r2)
         {
-            Material bark = Mat(c, new Color(0.22f, 0.17f, 0.12f), 0.02f, 0.1f);
-            Material leaf = Mat(c, new Color(0.10f, 0.26f, 0.14f), 0.02f, 0.15f);
-            Material moss = Mat(c, new Color(0.55f, 0.62f, 0.46f), 0.0f, 0.1f);
+            Material bark = Wood(c);
+            Material leaf = LeafDeep(c);
+            Material moss = Mat(c, Hex(0x7C8C5E), 0.0f, 0.1f);
             float h = 14f + r1 * 12f;
             C(p, "Cypress_Trunk", x, 0f, z, 2.2f + r2 * 1.5f, h, bark);
             S(p, "Cypress_Canopy", x, h + 2f, z, 16f + r2 * 12f, leaf);
@@ -548,9 +637,9 @@ namespace Underlord.Gameplay
 
         private static void SkylinePines(Ctx c, Transform p, int i, float x, float z, float r1, float r2)
         {
-            Material bark = Mat(c, new Color(0.28f, 0.18f, 0.11f), 0.02f, 0.1f);
-            Material pine = Mat(c, new Color(0.08f, 0.24f, 0.13f), 0.02f, 0.12f);
-            Material pine2 = Mat(c, new Color(0.12f, 0.32f, 0.17f), 0.02f, 0.12f);
+            Material bark = Wood(c);
+            Material pine = LeafDeep(c);
+            Material pine2 = LeafA(c);
             for (int k = 0; k < 3; k++)
             {
                 float px = x + (H(i, k, 5) - 0.5f) * 40f;
@@ -562,13 +651,13 @@ namespace Underlord.Gameplay
         private static void BuildPine(Transform p, float x, float z, float h, Material bark, Material leaf)
         {
             C(p, "Pine_Trunk", x, 0f, z, 1.1f, h * 0.3f, bark);
-            Taper(p, "Pine_Crown", x, h * 0.22f, z, h * 0.46f, 0.6f, h * 0.78f, 6, leaf);
+            TaperSeg(p, "Pine_Crown", x, h * 0.22f, z, h * 0.46f, 0.6f, h * 0.78f, leaf);
         }
 
         private static void BuildMountains(Ctx c, Transform p, float R)
         {
-            Material rock = Mat(c, new Color(0.34f, 0.38f, 0.40f), 0.02f, 0.15f);
-            Material snow = Mat(c, new Color(0.92f, 0.95f, 0.98f), 0.0f, 0.3f);
+            Material rock = MatTex(c, Hex(0x8A8F94), TownSurface.Stone, 2f, 0.02f, 0.15f);
+            Material snow = Mat(c, Hex(0xEDE8DC), 0.0f, 0.3f);
             for (int i = 0; i < 9; i++)
             {
                 float a = i / 9f * 6.2831f;
@@ -578,36 +667,37 @@ namespace Underlord.Gameplay
                 float x = Mathf.Cos(a) * rr;
                 float z = Mathf.Sin(a) * rr;
                 Taper(p, "Mountain", x, 0f, z, d, 8f, h, 10, rock);
-                C(p, "Snowcap", x, h * 0.9f, z, d * 0.12f + 6f, h * 0.1f + 0.5f, snow);
+                TaperSeg(p, "Snowcap", x, h * 0.9f, z, d * 0.12f + 6f, 2.0f, h * 0.1f + 0.5f, snow);
             }
         }
 
         private static void SkylineHills(Ctx c, Transform p, int i, float x, float z, float r1, float r2)
         {
-            Material hill = Mat(c, new Color(0.24f, 0.50f, 0.22f), 0.0f, 0.1f);
-            Material roof = Mat(c, new Color(0.70f, 0.30f, 0.20f));
-            Material wall = Mat(c, new Color(0.96f, 0.93f, 0.84f));
+            Material hill = MatTex(c, Hex(0x5E8C4A), TownSurface.Grass, 2f, 0.0f, 0.1f);
+            Material roof = RoofBrown(c);
+            Material wall = CreamTex(c);
             float d = 110f + r1 * 90f;
             float h = 20f + r2 * 28f;
             Dome(p, "Rolling_Hill", x, z, d, h, hill);
             // hilltop villa
             B(p, "Hill_Villa", x, h * 0.93f, z, 16f, 7f, 11f, wall);
             Gable(p, "Hill_Villa_Roof", x, h * 0.93f + 7f, z, 17f, 11f, 3.2f, roof, 0f);
-            Material leaf = Mat(c, new Color(0.14f, 0.40f, 0.18f));
+            Material leaf = LeafA(c);
+            Material bark = Wood(c);
             for (int k = 0; k < 4; k++)
             {
                 float tx = x + (H(i, k, 21) - 0.5f) * d * 0.6f;
                 float tz = z + (H(i, k, 22) - 0.5f) * d * 0.6f;
-                C(p, "Hill_Trunk", tx, 0f, tz, 1.0f, 8f, Mat(c, new Color(0.3f, 0.2f, 0.12f)));
+                C(p, "Hill_Trunk", tx, 0f, tz, 1.0f, 8f, bark);
                 S(p, "Hill_Tree", tx, 11f, tz, 8f, leaf);
             }
         }
 
         private static void SkylineVolcanic(Ctx c, Transform p, int i, float x, float z, float r1, float r2)
         {
-            Material rock = Mat(c, new Color(0.08f, 0.07f, 0.08f), 0.3f, 0.35f);
-            Material rock2 = Mat(c, new Color(0.15f, 0.12f, 0.12f), 0.2f, 0.3f);
-            Material lava = Glow(c, new Color(1f, 0.38f, 0.08f), 2.8f);
+            Material rock = MatTex(c, Hex(0x3A3638), TownSurface.Stone, 2f, 0.3f, 0.35f);
+            Material rock2 = MatTex(c, Hex(0x4E4847), TownSurface.Stone, 2f, 0.2f, 0.3f);
+            Material lava = Lava(c);
             for (int k = 0; k < 4; k++)
             {
                 float h = 14f + H(i, k, 31) * 40f;
@@ -621,26 +711,25 @@ namespace Underlord.Gameplay
 
         private static void BuildGreatVolcano(Ctx c, Transform p, float R)
         {
-            Material rock = Mat(c, new Color(0.10f, 0.08f, 0.08f), 0.2f, 0.3f);
-            Material lava = Glow(c, new Color(1f, 0.34f, 0.06f), 3.2f);
+            Material rock = MatTex(c, Hex(0x4E4847), TownSurface.Stone, 2f, 0.2f, 0.3f);
+            Material lava = Lava(c);
             float x = 0f;
             float z = R + 170f;
             Taper(p, "Caldera_Volcano", x, 0f, z, 380f, 60f, 210f, 14, rock);
             C(p, "Volcano_Crater_Lava", x, 207f, z, 56f, 4f, lava);
             for (int i = 0; i < 5; i++)
                 C(p, "Lava_Flow_Band", x, 40f + i * 32f, z, 330f - i * 56f + 2f, 1.6f, lava);
-            Material ash = Mat(c, new Color(0.28f, 0.24f, 0.24f), 0f, 0.1f);
+            Material ash = Mat(c, Hex(0xA8A29E), 0f, 0.1f);
             for (int i = 0; i < 6; i++)
                 S(p, "Ash_Plume", x + (i - 2.5f) * 8f, 240f + i * 26f, z, 40f + i * 14f, ash);
         }
 
         private static void SkylineTowers(Ctx c, Transform p, int i, float x, float z, float yaw, float r1, float r2)
         {
-            Material stone = MatTex(c, new Color(0.30f, 0.30f, 0.34f), TownSurface.Concrete, 2f, 0.2f, 0.4f);
-            Material glass = Mat(c, new Color(0.14f, 0.22f, 0.34f), 0.75f, 0.9f);
-            Material glass2 = Mat(c, new Color(0.22f, 0.28f, 0.30f), 0.7f, 0.85f);
-            Material win = Glow(c, new Color(1f, 0.84f, 0.52f), 1.8f);
-            Material winCool = Glow(c, new Color(0.60f, 0.86f, 1f), 1.6f);
+            Material stone = MatTex(c, Hex(0xCFC4B0), TownSurface.Concrete, 2f, 0.2f, 0.4f);
+            Material glass = Mat(c, Hex(0x465A6C), 0.25f, 0.55f);
+            Material glass2 = Mat(c, Hex(0x5E7689), 0.22f, 0.50f);
+            Material band = Glass(c); // uniform dark glass bands (no random lit / multi-colour glow)
             Material m = r1 < 0.33f ? stone : (r1 < 0.66f ? glass : glass2);
             float w = 22f + r2 * 22f;
             float d = 20f + H(i, 9, c.seed) * 18f;
@@ -650,11 +739,11 @@ namespace Underlord.Gameplay
             B(g, "Tower_Base", 0f, 0f, 0f, w + 4f, h * 0.55f, d + 4f, m);
             B(g, "Tower_Upper", 0f, h * 0.55f, 0f, w, h * 0.35f, d, m);
             B(g, "Tower_Crown", 0f, h * 0.90f, 0f, w * 0.65f, h * 0.10f, d * 0.65f, m);
-            C(g, "Tower_Antenna", 0f, h, 0f, 0.8f, 18f, stone);
+            C(g, "Tower_Antenna", 0f, h, 0f, 0.8f, 18f, SteelPlain(c));
             for (int k = 0; k < 6; k++)
             {
                 float y = 8f + k * (h * 0.85f / 6f);
-                B(g, "Tower_WinBand", 0f, y, -(d + 4f) * 0.5f - 0.05f, w * 0.8f, 2.4f, 0.1f, (k + i) % 3 == 0 ? winCool : win);
+                B(g, "Tower_WinBand", 0f, y, -(d + 4f) * 0.5f - 0.05f, w * 0.8f, 2.4f, 0.1f, band);
             }
         }
 
@@ -689,14 +778,16 @@ namespace Underlord.Gameplay
             return 9f;
         }
 
-        // --- Red Mesa: adobe + desert
+        // --- Red Mesa: adobe + desert (sand / stone / brick + coral accent)
         private static void LandmarkMesa(Ctx c, Transform g, int i)
         {
-            Material adobe = MatTex(c, new Color(0.80f, 0.55f, 0.36f), TownSurface.Stucco, 1.5f, 0.02f, 0.1f);
-            Material adobeD = MatTex(c, new Color(0.62f, 0.38f, 0.24f), TownSurface.Stucco, 1.5f, 0.02f, 0.1f);
-            Material wood = MatTex(c, new Color(0.34f, 0.22f, 0.14f), TownSurface.Wood, 2f);
-            Material turq = Mat(c, new Color(0.18f, 0.70f, 0.66f));
-            Material win = Glow(c, new Color(1f, 0.72f, 0.36f), 1.8f);
+            Material adobe = SandTex(c);
+            Material adobeD = Stone(c);
+            Material wood = Wood(c);
+            Material accent = AccentCoral(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
+            Material warm = Warm(c);
             switch (i % 5)
             {
                 case 0: // adobe mission church with twin bell towers
@@ -705,51 +796,54 @@ namespace Underlord.Gameplay
                     B(g, "Mission_TowerR", 5.5f, 0f, -7f, 4f, 15f, 4f, adobe, true);
                     B(g, "Mission_BellL", -5.5f, 15f, -7f, 3f, 2.4f, 3f, adobeD);
                     B(g, "Mission_BellR", 5.5f, 15f, -7f, 3f, 2.4f, 3f, adobeD);
+                    Arch(g, "Mission_BellArchL", -5.5f, 15.35f, -8.56f, 1.5f, 1.9f, 0.14f, adobeD);
+                    Arch(g, "Mission_BellArchR", 5.5f, 15.35f, -8.56f, 1.5f, 1.9f, 0.14f, adobeD);
                     B(g, "Mission_CrossV", 0f, 9f, -7.6f, 0.5f, 3.5f, 0.5f, wood);
                     B(g, "Mission_CrossH", 0f, 11f, -7.6f, 2f, 0.5f, 0.5f, wood);
-                    B(g, "Mission_Door", 0f, 0f, -8.05f, 3.2f, 4.6f, 0.2f, wood);
-                    Label(g, "MISSION SAN MESA", new Vector3(0f, 7.4f, -8.3f), 0.2f, new Color(1f, 0.85f, 0.6f), 180f);
+                    Arch(g, "Mission_Door", 0f, 0f, -8.02f, 3.2f, 4.6f, 0.18f, wood);
+                    Label(g, "MISSION SAN MESA", new Vector3(0f, 7.4f, -8.3f), 0.2f, new Color(0.96f, 0.92f, 0.84f), 180f);
                     break;
                 case 1: // desert water tower
                     for (int k = 0; k < 4; k++)
                         B(g, "Tower_Leg", (k % 2 == 0 ? -2.2f : 2.2f), 0f, (k < 2 ? -2.2f : 2.2f), 0.5f, 14f, 0.5f, wood, true);
-                    C(g, "Tank", 0f, 14f, 0f, 8f, 6f, adobeD);
-                    C(g, "Tank_Cap", 0f, 20f, 0f, 8.4f, 0.6f, wood);
+                    C(g, "Tank", 0f, 14f, 0f, 8f, 6f, adobeD, true);
+                    TaperSeg(g, "Tank_Cap", 0f, 20f, 0f, 8.6f, 1.2f, 1.8f, wood);
                     B(g, "Tank_Brace", 0f, 8f, 0f, 5.2f, 0.3f, 0.3f, wood);
-                    Label(g, "RED MESA", new Vector3(0f, 16.8f, -4.2f), 0.45f, new Color(1f, 0.92f, 0.8f), 180f);
+                    Label(g, "RED MESA", new Vector3(0f, 16.8f, -4.2f), 0.45f, new Color(1f, 0.94f, 0.84f), 180f);
                     break;
-                case 2: // saloon with false front + giant cactus
+                case 2: // saloon with false front + giant saguaro
                     B(g, "Saloon_Body", 0f, 0f, 0f, 12f, 6f, 9f, wood, true);
                     B(g, "Saloon_FalseFront", 0f, 0f, -4.6f, 12.4f, 10f, 0.8f, wood);
                     B(g, "Saloon_Porch", 0f, 3.2f, -6.3f, 12.4f, 0.3f, 3.2f, adobeD);
-                    B(g, "Saloon_Door", 0f, 0f, -4.9f, 2.4f, 3.2f, 0.2f, adobeD);
-                    Windows(g, -3.6f, 1.6f, -5.0f, 3f, 2.4f, 1, 2, win, -1f);
-                    Windows(g, 3.6f, 1.6f, -5.0f, 3f, 2.4f, 1, 2, win, -1f);
-                    Label(g, "SALOON", new Vector3(0f, 8.2f, -5.1f), 0.5f, new Color(1f, 0.85f, 0.5f), 180f);
+                    Arch(g, "Saloon_Door", 0f, 0f, -5.06f, 2.4f, 3.2f, 0.16f, adobeD);
+                    Windows(g, -3.6f, 1.6f, -5.0f, 3f, 2.4f, 1, 2, glass, trim, -1f);
+                    Windows(g, 3.6f, 1.6f, -5.0f, 3f, 2.4f, 1, 2, glass, trim, -1f);
+                    B(g, "Saloon_SignBoard", 0f, 7.4f, -5.08f, 6.4f, 0.9f, 0.16f, accent);
+                    Label(g, "SALOON", new Vector3(0f, 8.2f, -5.22f), 0.5f, new Color(0.96f, 0.92f, 0.84f), 180f);
                     BuildSaguaro(c, g, 9f, 0f, 11f);
                     break;
                 case 3: // windmill water pump
                     C(g, "Mill_Mast", 0f, 0f, 0f, 0.8f, 13f, wood, true);
                     for (int k = 0; k < 8; k++)
-                        B(g, "Mill_Blade", 0f, 12.5f, -0.6f, 0.5f, 5f, 0.1f, turq).transform.localRotation = Quaternion.Euler(0f, 0f, k * 45f);
+                        BR(g, "Mill_Blade", 0f, 14.9f, -0.6f, 0.5f, 5f, 0.1f, accent, new Vector3(0f, 0f, k * 45f));
                     C(g, "Mill_Hub", 0f, 12.2f, -0.3f, 0.9f, 0.5f, wood);
-                    B(g, "Mill_Tail", 0f, 12.6f, 2.4f, 0.1f, 1.8f, 4f, turq);
+                    B(g, "Mill_Tail", 0f, 12.6f, 2.4f, 0.1f, 1.8f, 4f, accent);
                     C(g, "Mill_Trough", 3f, 0f, 0f, 4f, 0.8f, adobeD);
                     break;
                 default: // trading-post silo + radio mast
                     B(g, "Post_Body", 0f, 0f, 0f, 14f, 6f, 9f, adobe, true);
                     B(g, "Post_Parapet", 0f, 6f, 0f, 14.6f, 0.8f, 9.6f, adobeD);
                     C(g, "Post_Silo", -8f, 0f, 3f, 5f, 12f, adobeD, true);
-                    Taper(g, "Post_Radio_Mast", 5f, 6.8f, 2f, 1.0f, 0.2f, 22f, 4, Mat(c, new Color(0.5f, 0.2f, 0.16f)));
-                    C(g, "Post_Beacon", 5f, 28.4f, 2f, 0.7f, 0.7f, Glow(c, new Color(1f, 0.2f, 0.15f), 3f));
-                    Label(g, "TRADING POST", new Vector3(0f, 5f, -4.7f), 0.35f, new Color(1f, 0.9f, 0.7f), 180f);
+                    TaperSeg(g, "Post_Radio_Mast", 5f, 6.8f, 2f, 1.0f, 0.18f, 22f, accent);
+                    S(g, "Post_Beacon", 5f, 28.9f, 2f, 0.7f, warm);
+                    Label(g, "TRADING POST", new Vector3(0f, 5f, -4.7f), 0.35f, new Color(1f, 0.94f, 0.84f), 180f);
                     break;
             }
         }
 
         private static void BuildSaguaro(Ctx c, Transform g, float x, float baseY, float z)
         {
-            Material cac = Mat(c, new Color(0.22f, 0.46f, 0.24f), 0.0f, 0.2f);
+            Material cac = MatTex(c, Hex(0x5E7355), TownSurface.Grass, 2f, 0.0f, 0.2f);
             C(g, "Saguaro_Trunk", x, baseY, z, 1.3f, 8f, cac);
             C(g, "Saguaro_ArmL_Out", x - 1.6f, baseY + 3f, z, 0.9f, 0.9f, cac);
             C(g, "Saguaro_ArmL_Up", x - 2.0f, baseY + 3f, z, 0.9f, 3.4f, cac);
@@ -757,76 +851,78 @@ namespace Underlord.Gameplay
             C(g, "Saguaro_ArmR_Up", x + 2.0f, baseY + 4.5f, z, 0.9f, 2.6f, cac);
         }
 
-        // --- Millport: harbor + brick
+        // --- Millport: harbor + brick (brick / stone / slate + coral bands, warm lamp)
         private static void LandmarkMillport(Ctx c, Transform g, int i)
         {
-            Material brick = MatTex(c, new Color(0.50f, 0.25f, 0.20f), TownSurface.Brick, 2.5f, 0.04f, 0.2f);
-            Material white = MatTex(c, new Color(0.92f, 0.93f, 0.92f), TownSurface.Stone, 2f, 0.05f, 0.4f);
-            Material red = Mat(c, new Color(0.78f, 0.16f, 0.14f));
-            Material steel = MatTex(c, new Color(0.30f, 0.36f, 0.40f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
-            Material orange = Mat(c, new Color(0.84f, 0.34f, 0.12f), 0.4f, 0.4f);
-            Material beam = Glow(c, new Color(1f, 0.95f, 0.7f), 3f);
+            Material brick = Brick(c);
+            Material white = Stone(c);
+            Material red = AccentCoral(c);
+            Material steel = Steel(c);
+            Material rust = Mat(c, Hex(0x8A5A3F), 0.4f, 0.4f);
+            Material warm = Warm(c);
             switch (i % 5)
             {
                 case 0: // lighthouse
-                    Taper(g, "Lighthouse_Shaft", 0f, 0f, 0f, 7f, 4.2f, 26f, 6, white);
-                    C(g, "Lighthouse_Band1", 0f, 7f, 0f, 6.1f, 3.5f, red);
-                    C(g, "Lighthouse_Band2", 0f, 16f, 0f, 5.0f, 3.5f, red);
+                    TaperSeg(g, "Lighthouse_Shaft", 0f, 0f, 0f, 7f, 4.2f, 26f, white);
+                    C(g, "Lighthouse_Band1", 0f, 7f, 0f, 6.15f, 3.5f, red);
+                    C(g, "Lighthouse_Band2", 0f, 16f, 0f, 5.30f, 3.5f, red);
                     C(g, "Lighthouse_Gallery", 0f, 26f, 0f, 6f, 0.5f, steel);
-                    C(g, "Lighthouse_Lamp", 0f, 26.5f, 0f, 3f, 3f, beam);
-                    C(g, "Lighthouse_Roof", 0f, 29.5f, 0f, 3.8f, 1f, red);
+                    C(g, "Lighthouse_Lamp", 0f, 26.5f, 0f, 3f, 3f, warm);
+                    TaperSeg(g, "Lighthouse_Roof", 0f, 29.5f, 0f, 3.8f, 0.5f, 1.6f, red);
                     B(g, "Lighthouse_Keeper", 6f, 0f, 0f, 6f, 4f, 5f, brick, true);
                     break;
                 case 1: // brick clock tower
                     B(g, "Clock_Shaft", 0f, 0f, 0f, 7f, 24f, 7f, brick, true);
                     B(g, "Clock_Cornice", 0f, 24f, 0f, 8f, 1.2f, 8f, white);
                     B(g, "Clock_Belfry", 0f, 25.2f, 0f, 5.5f, 4f, 5.5f, brick);
-                    Gable(g, "Clock_Roof", 0f, 29.2f, 0f, 6.5f, 6.5f, 4f, steel, 0f);
-                    C(g, "Clock_Face_Z", 0f, 17f, -3.6f, 4.4f, 0.2f, white).transform.localEulerAngles = new Vector3(90f, 0f, 0f);
+                    Gable(g, "Clock_Roof", 0f, 29.2f, 0f, 6.5f, 6.5f, 4f, RoofCharcoal(c), 0f);
+                    MeshPart(g, "Clock_Face_Z", TownMeshKit.SmoothCylinder(20), white,
+                        new Vector3(0f, 17f, -3.6f), new Vector3(4.4f, 0.2f, 4.4f), new Vector3(90f, 0f, 0f));
                     B(g, "Clock_Hand", 0f, 17f, -3.75f, 0.2f, 1.7f, 0.1f, steel);
                     break;
                 case 2: // gantry crane
-                    BuildPortCrane(c, g, orange, steel, 0f, 0f, 0.9f);
+                    BuildPortCrane(c, g, rust, steel, 0f, 0f, 0.9f);
                     break;
                 case 3: // fish market with anchor sign
                     B(g, "Market_Hall", 0f, 0f, 0f, 16f, 6f, 10f, brick, true);
                     Gable(g, "Market_Roof", 0f, 6f, 0f, 16f, 10f, 3f, steel, 90f);
                     C(g, "Anchor_Post", 0f, 6f, -5.4f, 0.4f, 6f, steel);
-                    B(g, "Anchor_Bar", 0f, 10.5f, -5.4f, 3f, 0.4f, 0.4f, orange);
-                    B(g, "Anchor_Shank", 0f, 8f, -5.4f, 0.4f, 3.5f, 0.4f, orange);
-                    Label(g, "FISH MARKET", new Vector3(0f, 4.4f, -5.2f), 0.3f, new Color(1f, 0.95f, 0.85f), 180f);
+                    B(g, "Anchor_Bar", 0f, 10.5f, -5.4f, 3f, 0.4f, 0.4f, rust);
+                    B(g, "Anchor_Shank", 0f, 8f, -5.4f, 0.4f, 3.5f, 0.4f, rust);
+                    Label(g, "FISH MARKET", new Vector3(0f, 4.4f, -5.2f), 0.3f, new Color(0.96f, 0.92f, 0.84f), 180f);
                     break;
                 default: // cannery stack
                     B(g, "Cannery_Hall", 0f, 0f, 0f, 18f, 9f, 11f, brick, true);
-                    C(g, "Cannery_Stack", 6f, 9f, 2f, 3.4f, 24f, brick);
-                    C(g, "Cannery_Stack_Cap", 6f, 31f, 2f, 3.8f, 2f, white);
+                    TaperSeg(g, "Cannery_Stack", 6f, 9f, 2f, 3.4f, 2.4f, 24f, brick);
+                    C(g, "Cannery_Stack_Cap", 6f, 33f, 2f, 3.2f, 1.4f, white);
                     B(g, "Cannery_Roof", 0f, 9f, 0f, 18.6f, 0.5f, 11.6f, steel);
-                    Label(g, "MILLPORT CANNERY", new Vector3(0f, 7f, -5.7f), 0.28f, new Color(0.95f, 0.85f, 0.7f), 180f);
+                    Label(g, "MILLPORT CANNERY", new Vector3(0f, 7f, -5.7f), 0.28f, new Color(0.96f, 0.92f, 0.84f), 180f);
                     break;
             }
         }
 
-        // --- St. Jude Parish: bayou
+        // --- St. Jude Parish: bayou (cream / wood / charcoal roof + oldtown green)
         private static void LandmarkBayou(Ctx c, Transform g, int i)
         {
-            Material wood = MatTex(c, new Color(0.36f, 0.26f, 0.17f), TownSurface.Wood, 2f);
-            Material woodL = MatTex(c, new Color(0.56f, 0.46f, 0.32f), TownSurface.Wood, 2f);
-            Material white = MatTex(c, new Color(0.88f, 0.88f, 0.82f), TownSurface.Siding, 2.5f);
-            Material tin = MatTex(c, new Color(0.46f, 0.30f, 0.24f), TownSurface.Corrugated, 2.5f, 0.4f, 0.3f);
-            Material moss = Mat(c, new Color(0.56f, 0.64f, 0.46f));
-            Material leaf = Mat(c, new Color(0.10f, 0.26f, 0.14f));
-            Material win = Glow(c, new Color(1f, 0.80f, 0.42f), 1.8f);
+            Material wood = Wood(c);
+            Material woodL = WoodL(c);
+            Material white = CreamTex(c);
+            Material tin = RoofCharcoal(c);
+            Material moss = Mat(c, Hex(0x7C8C5E), 0.0f, 0.1f);
+            Material leaf = LeafDeep(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
             switch (i % 5)
             {
                 case 0: // church with tall steeple
                     B(g, "Church_Nave", 0f, 0f, 0f, 10f, 8f, 15f, white, true);
                     Gable(g, "Church_Roof", 0f, 8f, 0f, 10f, 15f, 3.5f, tin, 0f);
                     B(g, "Steeple_Base", 0f, 0f, -6f, 5f, 12f, 5f, white, true);
-                    Taper(g, "Steeple_Spire", 0f, 12f, -6f, 4f, 0.4f, 14f, 6, tin);
-                    B(g, "Steeple_Cross_V", 0f, 26f, -6f, 0.3f, 2.4f, 0.3f, white);
-                    B(g, "Steeple_Cross_H", 0f, 27.4f, -6f, 1.4f, 0.3f, 0.3f, white);
-                    Windows(g, 0f, 2.5f, -8.55f, 3f, 4f, 1, 2, win, -1f);
-                    Label(g, "ST. JUDE PARISH", new Vector3(0f, 9f, -8.7f), 0.22f, new Color(0.95f, 0.95f, 0.85f), 180f);
+                    TaperSeg(g, "Steeple_Spire", 0f, 12f, -6f, 4f, 0.4f, 14f, tin);
+                    B(g, "Steeple_Cross_V", 0f, 26f, -6f, 0.3f, 2.4f, 0.3f, trim);
+                    B(g, "Steeple_Cross_H", 0f, 27.4f, -6f, 1.4f, 0.3f, 0.3f, trim);
+                    Windows(g, 0f, 2.5f, -7.55f, 3f, 4f, 1, 2, glass, trim, -1f);
+                    Label(g, "ST. JUDE PARISH", new Vector3(0f, 9f, -7.7f), 0.22f, new Color(0.96f, 0.92f, 0.84f), 180f);
                     break;
                 case 1: // wooden stilt house cluster
                     for (int k = 0; k < 3; k++)
@@ -840,81 +936,83 @@ namespace Underlord.Gameplay
                         Gable(g, "Stilt_Roof", x, 7.4f, z, 6.8f, 5.6f, 2.2f, tin, 90f);
                         B(g, "Stilt_Porch", x, 3.4f, z - 4.2f, 6.4f, 0.3f, 2f, woodL);
                         B(g, "Stilt_Stairs", x + 2f, 0f, z - 6.2f, 1.4f, 3.4f, 0.6f, woodL);
-                        Windows(g, x, 4.4f, z - 2.65f, 4f, 1.6f, 1, 2, win, -1f);
+                        Windows(g, x, 4.4f, z - 2.65f, 4f, 1.6f, 1, 2, glass, trim, -1f);
                     }
                     break;
                 case 2: // paddle steamer on a bayou pool
-                    C(g, "Pool", 0f, -0.02f, 0f, 24f, 0.1f, Mat(c, new Color(0.10f, 0.22f, 0.20f), 0.2f, 0.9f));
+                    C(g, "Pool", 0f, -0.02f, 0f, 24f, 0.1f, Water(c));
                     B(g, "Steamer_Hull", 0f, 0.1f, 0f, 6f, 1.6f, 15f, white, true);
                     B(g, "Steamer_Deck", 0f, 1.7f, 0f, 5f, 2.6f, 11f, woodL);
                     B(g, "Steamer_Pilot", 0f, 4.3f, -1f, 3.4f, 2f, 4f, white);
-                    C(g, "Steamer_StackL", -1.4f, 4.3f, 3.5f, 0.9f, 5f, Mat(c, new Color(0.12f, 0.12f, 0.13f)));
-                    C(g, "Steamer_StackR", 1.4f, 4.3f, 3.5f, 0.9f, 5f, Mat(c, new Color(0.12f, 0.12f, 0.13f)));
-                    GameObject wheel = C(g, "Steamer_PaddleWheel", 0f, 0.6f, 7.8f, 5.2f, 5.6f, Mat(c, new Color(0.62f, 0.14f, 0.12f)));
-                    wheel.transform.localEulerAngles = new Vector3(0f, 0f, 90f);
-                    wheel.transform.localPosition = new Vector3(0f, 2.7f, 8.4f);
+                    C(g, "Steamer_StackL", -1.4f, 4.3f, 3.5f, 0.9f, 5f, DarkMat(c));
+                    C(g, "Steamer_StackR", 1.4f, 4.3f, 3.5f, 0.9f, 5f, DarkMat(c));
+                    MeshPart(g, "Steamer_PaddleWheel", TownMeshKit.SmoothCylinder(20), AccentCoral(c),
+                        new Vector3(0f, 2.7f, 8.4f), new Vector3(5.2f, 5.6f, 5.2f), new Vector3(0f, 0f, 90f));
                     break;
                 case 3: // great mossy live oak
-                    C(g, "Oak_Trunk", 0f, 0f, 0f, 3.6f, 9f, Mat(c, new Color(0.24f, 0.18f, 0.12f)), true);
+                    C(g, "Oak_Trunk", 0f, 0f, 0f, 3.6f, 9f, Wood(c), true);
                     S(g, "Oak_Canopy", 0f, 12f, 0f, 22f, leaf);
                     S(g, "Oak_CanopyL", -8f, 10f, 2f, 14f, leaf);
-                    S(g, "Oak_CanopyR", 8f, 10.5f, -2f, 14f, leaf);
-                    for (int k = 0; k < 14; k++)
+                    S(g, "Oak_CanopyR", 8f, 10.5f, -2f, 14f, LeafA(c));
+                    for (int k = 0; k < 10; k++)
                     {
-                        float a = k / 14f * 6.2831f;
+                        float a = k / 10f * 6.2831f;
                         float len = 4f + H(k, i, c.seed) * 5f;
                         B(g, "Spanish_Moss", Mathf.Cos(a) * 9f, 11f - len, Mathf.Sin(a) * 9f, 0.6f, len, 0.6f, moss);
                     }
                     break;
-                default: // crawfish shack + giant crawfish sign
+                default: // crawfish shack + crawfish sign (lit muted coral, not neon)
                     B(g, "Shack", 0f, 0f, 0f, 9f, 4.5f, 7f, woodL, true);
                     Gable(g, "Shack_Roof", 0f, 4.5f, 0f, 9.4f, 7f, 2f, tin, 90f);
                     C(g, "Sign_Pole", 6f, 0f, 0f, 0.4f, 9f, wood);
-                    Material cray = Glow(c, new Color(0.95f, 0.22f, 0.12f), 1.6f);
+                    Material cray = AccentCoral(c);
                     B(g, "Crawfish_Body", 6f, 9f, 0f, 1.6f, 1.2f, 3.4f, cray);
                     B(g, "Crawfish_ClawL", 5f, 9.4f, -2f, 0.6f, 0.6f, 1.6f, cray);
                     B(g, "Crawfish_ClawR", 7f, 9.4f, -2f, 0.6f, 0.6f, 1.6f, cray);
-                    Label(g, "CRAWFISH", new Vector3(0f, 3.3f, -3.6f), 0.28f, new Color(1f, 0.9f, 0.6f), 180f);
+                    Label(g, "CRAWFISH", new Vector3(0f, 3.3f, -3.6f), 0.28f, new Color(0.96f, 0.92f, 0.84f), 180f);
                     break;
             }
         }
 
-        // --- Timberline: lumber
+        // --- Timberline: lumber (cream / wood / charcoal roof / sage accent)
         private static void LandmarkTimber(Ctx c, Transform g, int i)
         {
-            Material log = MatTex(c, new Color(0.40f, 0.25f, 0.14f), TownSurface.Wood, 2f, 0.02f, 0.15f);
-            Material logL = MatTex(c, new Color(0.58f, 0.40f, 0.24f), TownSurface.Wood, 2f, 0.02f, 0.15f);
-            Material bark = Mat(c, new Color(0.28f, 0.18f, 0.11f));
-            Material roof = MatTex(c, new Color(0.20f, 0.22f, 0.20f), TownSurface.Shingle, 2.5f, 0.2f, 0.3f);
-            Material tin = MatTex(c, new Color(0.50f, 0.52f, 0.54f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
-            Material pine = Mat(c, new Color(0.08f, 0.26f, 0.14f));
-            Material win = Glow(c, new Color(1f, 0.78f, 0.4f), 1.8f);
+            Material log = Wood(c);
+            Material logL = WoodL(c);
+            Material bark = MatTex(c, Hex(0x4A3524), TownSurface.Dirt, 1.5f, 0.02f, 0.18f);
+            Material roof = RoofCharcoal(c);
+            Material tin = Steel(c);
+            Material pine = LeafDeep(c);
+            Material pine2 = LeafA(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
             switch (i % 5)
             {
                 case 0: // great log lodge
                     for (int k = 0; k < 7; k++)
                         B(g, "Lodge_LogCourse", 0f, k * 1.1f, 0f, 16f, 1.0f, 10f, k % 2 == 0 ? log : logL, k == 0);
                     Gable(g, "Lodge_Roof", 0f, 7.7f, 0f, 16.8f, 10f, 4.5f, roof, 90f);
-                    B(g, "Lodge_Chimney", 6f, 0f, 1f, 2.4f, 12f, 2.4f, Mat(c, new Color(0.42f, 0.40f, 0.38f)));
-                    Windows(g, 0f, 2f, -5.1f, 10f, 3f, 1, 4, win, -1f);
-                    Label(g, "TIMBERLINE LODGE", new Vector3(0f, 6.6f, -5.3f), 0.25f, new Color(1f, 0.9f, 0.7f), 180f);
+                    B(g, "Lodge_Chimney", 6f, 0f, 1f, 2.4f, 12f, 2.4f, Stone(c));
+                    Windows(g, 0f, 2f, -5.1f, 10f, 3f, 1, 4, glass, trim, -1f);
+                    Label(g, "TIMBERLINE LODGE", new Vector3(0f, 6.6f, -5.3f), 0.25f, new Color(1f, 0.94f, 0.84f), 180f);
                     break;
                 case 1: // sawmill with log pile + saw blade
                     B(g, "Mill_Shed", 0f, 0f, 0f, 16f, 7f, 10f, tin, true);
                     Gable(g, "Mill_Roof", 0f, 7f, 0f, 16.6f, 10f, 2.4f, roof, 90f);
-                    C(g, "Mill_Stack", 6f, 7f, 2f, 1.6f, 9f, Mat(c, new Color(0.2f, 0.2f, 0.2f)));
-                    GameObject blade = C(g, "Saw_Blade", -10f, 0f, 0f, 5f, 0.25f, Mat(c, new Color(0.78f, 0.80f, 0.82f), 0.8f, 0.8f));
-                    blade.transform.localEulerAngles = new Vector3(90f, 0f, 0f);
-                    blade.transform.localPosition = new Vector3(-10f, 3.2f, 0f);
+                    C(g, "Mill_Stack", 6f, 7f, 2f, 1.6f, 9f, Mat(c, Hex(0x5B5F63), 0.45f, 0.38f));
+                    MeshPart(g, "Saw_Blade", TownMeshKit.SmoothCylinder(20), SteelPlain(c),
+                        new Vector3(-10f, 3.2f, 0f), new Vector3(5f, 0.25f, 5f), new Vector3(90f, 0f, 0f));
                     B(g, "Saw_Stand", -10f, 0f, 0f, 1f, 0.8f, 0.6f, bark);
-                    for (int r = 0; r < 4; r++)
-                        for (int k = 0; k < 5 - r; k++)
+                    for (int r = 0; r < 3; r++)
+                    {
+                        for (int k = 0; k < 4 - r; k++)
                         {
-                            GameObject lg = C(g, "Log", 10f + k * 1.2f + r * 0.6f, 0f, 6f, 1.1f, 7f, bark);
-                            lg.transform.localEulerAngles = new Vector3(0f, 0f, 90f);
-                            lg.transform.localPosition = new Vector3(0f, 0.55f + r * 1.0f, 6f + k * 1.1f + r * 0.55f) + new Vector3(-9f, 0f, 0f);
+                            MeshPart(g, "Log", TownMeshKit.SmoothCylinder(12), logL,
+                                new Vector3(-9f, 0.55f + r * 1.0f, 6f + k * 1.15f + r * 0.55f),
+                                new Vector3(1.1f, 7f, 1.1f), new Vector3(0f, 0f, 90f));
                         }
-                    Label(g, "SAWMILL", new Vector3(0f, 5.4f, -5.2f), 0.4f, new Color(1f, 0.9f, 0.7f), 180f);
+                    }
+                    Label(g, "SAWMILL", new Vector3(0f, 5.4f, -5.2f), 0.4f, new Color(1f, 0.94f, 0.84f), 180f);
                     break;
                 case 2: // fire lookout tower
                     for (int k = 0; k < 4; k++)
@@ -928,38 +1026,40 @@ namespace Underlord.Gameplay
                     B(g, "Lookout_Cab", 0f, 18f, 0f, 6.4f, 3.2f, 6.4f, logL);
                     Gable(g, "Lookout_Roof", 0f, 21.2f, 0f, 7.6f, 7.6f, 2.2f, roof, 0f);
                     B(g, "Lookout_Rail", 0f, 17.6f, 0f, 7.4f, 0.4f, 7.4f, log);
-                    Windows(g, 0f, 18.4f, -3.25f, 5f, 1.6f, 1, 3, win, -1f);
+                    Windows(g, 0f, 18.4f, -3.25f, 5f, 1.6f, 1, 3, glass, trim, -1f);
                     break;
                 case 3: // giant axe in a stump monument
                     C(g, "Stump", 0f, 0f, 0f, 7f, 3f, bark, true);
                     C(g, "Stump_Rings", 0f, 3f, 0f, 6.4f, 0.1f, logL);
                     B(g, "Axe_Handle", 0f, 3f, 0f, 0.7f, 13f, 0.7f, log);
-                    B(g, "Axe_Head", 1.8f, 12f, 0f, 3.8f, 2.6f, 0.5f, Mat(c, new Color(0.70f, 0.72f, 0.76f), 0.85f, 0.7f));
-                    Label(g, "LUMBER CAPITAL", new Vector3(0f, 6f, -4f), 0.22f, new Color(1f, 0.9f, 0.7f), 180f);
+                    B(g, "Axe_Head", 1.8f, 12f, 0f, 3.8f, 2.6f, 0.5f, SteelPlain(c));
+                    Label(g, "LUMBER CAPITAL", new Vector3(0f, 6f, -4f), 0.22f, new Color(1f, 0.94f, 0.84f), 180f);
                     break;
                 default: // log arch + tall pine grove
                     B(g, "Arch_PostL", -5f, 0f, 0f, 1.6f, 9f, 1.6f, log, true);
                     B(g, "Arch_PostR", 5f, 0f, 0f, 1.6f, 9f, 1.6f, log, true);
                     B(g, "Arch_Beam", 0f, 9f, 0f, 13f, 1.6f, 1.8f, logL);
                     for (int k = 0; k < 5; k++)
-                        BuildPine(g, -6f + k * 3f, 7f + (k % 2) * 3f, 16f + k * 2f, bark, pine);
-                    Label(g, "TIMBERLINE", new Vector3(0f, 10.2f, -1.1f), 0.5f, new Color(1f, 0.9f, 0.7f), 180f);
+                        BuildPine(g, -6f + k * 3f, 7f + (k % 2) * 3f, 16f + k * 2f, bark, k % 2 == 0 ? pine : pine2);
+                    Label(g, "TIMBERLINE", new Vector3(0f, 10.2f, -1.1f), 0.5f, new Color(1f, 0.94f, 0.84f), 180f);
                     break;
             }
         }
 
-        // --- Cedar Crest: wealthy hills
+        // --- Cedar Crest: wealthy hills (cream / stone / brown roof / brass + oldtown green)
         private static void LandmarkCedar(Ctx c, Transform g, int i)
         {
-            Material cream = MatTex(c, new Color(0.96f, 0.93f, 0.84f), TownSurface.Stucco, 1.5f, 0.04f, 0.35f);
-            Material marble = MatTex(c, new Color(0.92f, 0.92f, 0.90f), TownSurface.Stone, 2f, 0.1f, 0.6f);
-            Material tile = MatTex(c, new Color(0.72f, 0.30f, 0.20f), TownSurface.Shingle, 2.5f);
-            Material gold = Mat(c, new Color(0.88f, 0.70f, 0.22f), 0.8f, 0.8f);
-            Material water = Mat(c, new Color(0.20f, 0.62f, 0.82f), 0.1f, 0.95f);
-            Material hedge = Mat(c, new Color(0.12f, 0.38f, 0.16f));
-            Material sand = Mat(c, new Color(0.90f, 0.84f, 0.62f));
-            Material turf = Mat(c, new Color(0.30f, 0.62f, 0.26f), 0.0f, 0.15f);
-            Material win = Glow(c, new Color(1f, 0.9f, 0.66f), 1.6f);
+            Material cream = CreamTex(c);
+            Material marble = Stone(c);
+            Material tile = RoofBrown(c);
+            Material gold = Mat(c, Hex(0xA98F52), 0.75f, 0.75f);
+            Material water = FountainWater(c);
+            Material hedge = LeafDeep(c);
+            Material sand = SandTex(c);
+            Material turf = MatTex(c, Hex(0x5E8C4A), TownSurface.Grass, 2f, 0.0f, 0.15f);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
+            Material warm = Warm(c);
             switch (i % 5)
             {
                 case 0: // country club with columns
@@ -968,8 +1068,8 @@ namespace Underlord.Gameplay
                     for (int k = 0; k < 6; k++)
                         C(g, "Club_Column", -7.5f + k * 3f, 0f, -6.4f, 0.9f, 8f, marble);
                     B(g, "Club_Pediment", 0f, 8f, -6.4f, 17f, 0.8f, 2.4f, marble);
-                    Windows(g, 0f, 2.5f, -5.55f, 14f, 3.5f, 1, 5, win, -1f);
-                    Label(g, "CEDAR CREST COUNTRY CLUB", new Vector3(0f, 9.4f, -6.9f), 0.2f, new Color(0.88f, 0.70f, 0.22f), 180f);
+                    Windows(g, 0f, 2.5f, -5.55f, 14f, 3.5f, 1, 5, glass, trim, -1f);
+                    Label(g, "CEDAR CREST COUNTRY CLUB", new Vector3(0f, 9.4f, -6.9f), 0.2f, new Color(0.86f, 0.80f, 0.64f), 180f);
                     break;
                 case 1: // tiered fountain
                     C(g, "Fountain_Basin", 0f, 0f, 0f, 16f, 1.2f, marble, true);
@@ -978,30 +1078,29 @@ namespace Underlord.Gameplay
                     C(g, "Fountain_Tier1w", 0f, 3.2f, 0f, 6.2f, 0.2f, water);
                     C(g, "Fountain_Tier2", 0f, 3.4f, 0f, 3.2f, 2.4f, marble);
                     S(g, "Fountain_Orb", 0f, 6.8f, 0f, 2.4f, gold);
-                    Material jet = Glow(c, new Color(0.7f, 0.95f, 1f), 1.4f);
-                    C(g, "Fountain_Jet", 0f, 7.9f, 0f, 0.4f, 4f, jet);
+                    C(g, "Fountain_Jet", 0f, 7.9f, 0f, 0.4f, 4f, warm);
                     break;
-                case 2: // grand villa with red tile roof
+                case 2: // grand villa with dark roof
                     B(g, "Villa_Main", 0f, 0f, 0f, 18f, 7f, 10f, cream, true);
                     B(g, "Villa_Wing", -11f, 0f, 2f, 7f, 5.5f, 9f, cream, true);
                     Gable(g, "Villa_Roof", 0f, 7f, 0f, 18.6f, 10f, 3.4f, tile, 90f);
                     Gable(g, "Villa_WingRoof", -11f, 5.5f, 2f, 7.6f, 9f, 2.6f, tile, 90f);
                     B(g, "Villa_Tower", 7f, 0f, -3f, 5f, 12f, 5f, cream);
-                    Taper(g, "Villa_TowerCap", 7f, 12f, -3f, 6f, 0.4f, 4f, 4, tile);
-                    Windows(g, 0f, 1.8f, -5.05f, 14f, 4f, 1, 5, win, -1f);
+                    TaperSeg(g, "Villa_TowerCap", 7f, 12f, -3f, 6f, 0.4f, 4f, tile);
+                    Windows(g, 0f, 1.8f, -5.05f, 14f, 4f, 1, 5, glass, trim, -1f);
                     for (int k = 0; k < 6; k++)
                         S(g, "Villa_Hedge", -8f + k * 3.2f, 0.9f, -8.5f, 2.2f, hedge);
                     break;
                 case 3: // golf green with flag, bunker, cart
                     C(g, "Green", 0f, 0f, 0f, 22f, 0.12f, turf);
                     C(g, "Bunker", 7f, 0.12f, 3f, 7f, 0.05f, sand);
-                    C(g, "Flag_Pole", -2f, 0.12f, 1f, 0.15f, 6f, Mat(c, Color.white));
-                    B(g, "Flag", -1.3f, 5.2f, 1f, 1.4f, 0.9f, 0.05f, Mat(c, new Color(0.95f, 0.15f, 0.15f)));
-                    C(g, "Hole", -2f, 0.125f, 1f, 0.5f, 0.02f, Mat(c, Color.black));
-                    B(g, "Cart_Body", -6f, 0.4f, -5f, 2.6f, 1f, 1.4f, Mat(c, Color.white));
-                    B(g, "Cart_Roof", -6f, 2.4f, -5f, 2.8f, 0.12f, 1.5f, Mat(c, Color.white));
-                    B(g, "Cart_Post", -7.2f, 1.4f, -5.6f, 0.1f, 1f, 0.1f, Mat(c, Color.white));
-                    B(g, "Cart_Post", -4.8f, 1.4f, -5.6f, 0.1f, 1f, 0.1f, Mat(c, Color.white));
+                    C(g, "Flag_Pole", -2f, 0.12f, 1f, 0.15f, 6f, Trim(c));
+                    B(g, "Flag", -1.3f, 5.2f, 1f, 1.4f, 0.9f, 0.05f, AccentCoral(c));
+                    C(g, "Hole", -2f, 0.125f, 1f, 0.5f, 0.02f, DarkMat(c));
+                    B(g, "Cart_Body", -6f, 0.4f, -5f, 2.6f, 1f, 1.4f, Trim(c));
+                    B(g, "Cart_Roof", -6f, 2.4f, -5f, 2.8f, 0.12f, 1.5f, Trim(c));
+                    B(g, "Cart_Post", -7.2f, 1.4f, -5.6f, 0.1f, 1f, 0.1f, Trim(c));
+                    B(g, "Cart_Post", -4.8f, 1.4f, -5.6f, 0.1f, 1f, 0.1f, Trim(c));
                     break;
                 default: // gazebo + clock + gold gates
                     C(g, "Gazebo_Floor", 0f, 0f, 0f, 10f, 0.6f, marble, true);
@@ -1010,7 +1109,7 @@ namespace Underlord.Gameplay
                         float a = k / 8f * 6.2831f;
                         C(g, "Gazebo_Post", Mathf.Cos(a) * 4.4f, 0.6f, Mathf.Sin(a) * 4.4f, 0.35f, 4.6f, cream);
                     }
-                    Taper(g, "Gazebo_Roof", 0f, 5.2f, 0f, 11f, 0.8f, 3f, 4, tile);
+                    TaperSeg(g, "Gazebo_Roof", 0f, 5.2f, 0f, 11f, 0.8f, 3f, tile);
                     S(g, "Gazebo_Finial", 0f, 8.6f, 0f, 0.8f, gold);
                     B(g, "Gate_PillarL", -7f, 0f, -9f, 1.6f, 5f, 1.6f, marble, true);
                     B(g, "Gate_PillarR", 7f, 0f, -9f, 1.6f, 5f, 1.6f, marble, true);
@@ -1020,15 +1119,29 @@ namespace Underlord.Gameplay
             }
         }
 
-        // --- Caldera: volcanic
+        /// <summary>High-poly cooling tower: two smooth tapered shell segments (flare in -> flare out), rim and
+        /// three soft steam puffs. Reused by the district landmark and the Caldera signature plant.</summary>
+        private static void CoolingTower(Transform g, string name, float x, float z, float baseD, float waistD, float topD, float h, Material shell, Material rim, Material steam)
+        {
+            float h1 = h * 0.42f;
+            float h2 = h * 0.58f;
+            TaperSeg(g, name + "_Base", x, 0f, z, baseD, waistD, h1, shell);
+            TaperSeg(g, name + "_Upper", x, h1, z, waistD, topD, h2, shell);
+            C(g, name + "_Rim", x, h - 0.35f, z, topD * 1.05f, 0.42f, rim);
+            for (int s = 0; s < 3; s++)
+                S(g, name + "_Steam", x + (s - 1) * 0.45f, h + 1.6f + s * 2.0f, z, topD * 0.36f + s * 1.4f, steam);
+        }
+
+        // --- Caldera: volcanic (stone / brick / steel + steady muted lava glow)
         private static void LandmarkCaldera(Ctx c, Transform g, int i)
         {
-            Material rock = MatTex(c, new Color(0.08f, 0.07f, 0.08f), TownSurface.Stone, 2f, 0.3f, 0.35f);
-            Material rock2 = MatTex(c, new Color(0.16f, 0.13f, 0.13f), TownSurface.Stone, 2f, 0.2f, 0.3f);
-            Material lava = Glow(c, new Color(1f, 0.38f, 0.08f), 3f);
-            Material steam = Mat(c, new Color(0.82f, 0.82f, 0.84f), 0f, 0.1f);
-            Material steel = MatTex(c, new Color(0.40f, 0.42f, 0.46f), TownSurface.Corrugated, 2.5f, 0.6f, 0.4f);
-            Material win = Glow(c, new Color(1f, 0.55f, 0.2f), 1.8f);
+            Material rock = MatTex(c, Hex(0x3A3638), TownSurface.Stone, 2f, 0.3f, 0.35f);
+            Material rock2 = MatTex(c, Hex(0x4E4847), TownSurface.Stone, 2f, 0.2f, 0.3f);
+            Material lava = Lava(c);
+            Material steam = Mat(c, Hex(0xC9C9CC), 0f, 0.1f);
+            Material steel = Steel(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
             switch (i % 5)
             {
                 case 0: // geothermal vent field
@@ -1036,16 +1149,17 @@ namespace Underlord.Gameplay
                     {
                         float x = (k - 2) * 4.6f;
                         float z = (k % 2) * 3.4f;
-                        Taper(g, "Vent_Cone", x, 0f, z, 3.4f, 1.2f, 2.2f, 3, rock2);
+                        TaperSeg(g, "Vent_Cone", x, 0f, z, 3.4f, 1.2f, 2.2f, rock2);
                         for (int s = 0; s < 4; s++)
                             S(g, "Vent_Steam", x, 3.2f + s * 2.4f, z, 1.6f + s * 0.9f, steam);
                         C(g, "Vent_Glow", x, 2.1f, z, 1f, 0.15f, lava);
                     }
                     break;
                 case 1: // obsidian spire
-                    Taper(g, "Obsidian_Spire", 0f, 0f, 0f, 8f, 0.6f, 30f, 9, Mat(c, new Color(0.04f, 0.04f, 0.07f), 0.9f, 0.95f));
+                    Material obs = Mat(c, Hex(0x2A2C33), 0.85f, 0.90f);
+                    TaperSeg(g, "Obsidian_Spire", 0f, 0f, 0f, 8f, 0.6f, 30f, obs);
                     for (int k = 0; k < 4; k++)
-                        Taper(g, "Obsidian_Shard", -5f + k * 3.4f, 0f, 3f, 3f, 0.3f, 9f + k * 2f, 4, Mat(c, new Color(0.04f, 0.04f, 0.07f), 0.9f, 0.95f));
+                        TaperSeg(g, "Obsidian_Shard", -5f + k * 3.4f, 0f, 3f, 3f, 0.3f, 9f + k * 2f, obs);
                     C(g, "Spire_Glow", 0f, 0.05f, 0f, 11f, 0.1f, lava);
                     break;
                 case 2: // lava pool + lavafall
@@ -1060,38 +1174,37 @@ namespace Underlord.Gameplay
                     break;
                 case 3: // geothermal power plant with cooling towers
                     for (int k = 0; k < 2; k++)
-                    {
-                        Taper(g, "Cooling_Tower", -5f + k * 11f, 0f, 0f, 9f, 6f, 15f, 5, Mat(c, new Color(0.46f, 0.44f, 0.42f)));
-                        for (int s = 0; s < 3; s++)
-                            S(g, "Plant_Steam", -5f + k * 11f, 17f + s * 3.2f, 0f, 4f + s * 1.8f, steam);
-                    }
+                        CoolingTower(g, "Cooling_Tower", -5f + k * 11f, 0f, 10f, 7.2f, 8.4f, 15f, Mat(c, Hex(0x8E8A82), 0.05f, 0.25f), steel, steam);
                     B(g, "Plant_Hall", 0f, 0f, 9f, 20f, 6f, 7f, steel, true);
-                    B(g, "Plant_Pipe", 0f, 6f, 9f, 18f, 0.9f, 0.9f, Mat(c, new Color(0.78f, 0.36f, 0.14f), 0.5f, 0.4f));
-                    Windows(g, 0f, 2f, 5.4f, 14f, 2.4f, 1, 5, win, 1f);
-                    Label(g, "CALDERA GEOTHERMAL", new Vector3(0f, 5f, 5.3f), 0.2f, new Color(1f, 0.7f, 0.4f), 0f);
+                    MeshPart(g, "Plant_Pipe", TownMeshKit.SmoothCylinder(16), Mat(c, Hex(0x8A5A3F), 0.4f, 0.4f),
+                        new Vector3(0f, 6.45f, 9f), new Vector3(0.9f, 18f, 0.9f), new Vector3(0f, 0f, 90f));
+                    Windows(g, 0f, 2f, 5.4f, 14f, 2.4f, 1, 5, glass, trim, 1f);
+                    Label(g, "CALDERA GEOTHERMAL", new Vector3(0f, 5f, 5.3f), 0.2f, new Color(1f, 0.92f, 0.82f), 0f);
                     break;
                 default: // observatory dome
                     B(g, "Obs_Base", 0f, 0f, 0f, 12f, 6f, 12f, rock2, true);
                     S(g, "Obs_Dome", 0f, 6f, 0f, 11f, steel);
-                    B(g, "Obs_Slit", 0f, 6.4f, -2.8f, 1.2f, 5f, 0.4f, win);
+                    B(g, "Obs_Slit", 0f, 6.4f, -2.8f, 1.2f, 5f, 0.4f, Warm(c));
                     B(g, "Obs_Scope", 0f, 9.4f, -3.6f, 0.8f, 0.8f, 4f, rock);
                     break;
             }
         }
 
-        // --- New York
+        // --- New York (stone / brick / navy accent; no neon billboards)
         private static void LandmarkNewYork(Ctx c, Transform g, int i)
         {
-            Material stone = MatTex(c, new Color(0.62f, 0.60f, 0.56f), TownSurface.Stone, 2f, 0.2f, 0.4f);
-            Material deco = MatTex(c, new Color(0.70f, 0.68f, 0.62f), TownSurface.Concrete, 2f, 0.3f, 0.5f);
-            Material glass = Mat(c, new Color(0.14f, 0.24f, 0.36f), 0.75f, 0.9f);
-            Material steel = MatTex(c, new Color(0.40f, 0.42f, 0.46f), TownSurface.Corrugated, 2.5f, 0.6f, 0.4f);
-            Material brown = MatTex(c, new Color(0.46f, 0.26f, 0.20f), TownSurface.Brick, 2.5f);
-            Material win = Glow(c, new Color(1f, 0.84f, 0.52f), 1.8f);
-            Material pink = Glow(c, new Color(1f, 0.2f, 0.6f), 2.4f);
-            Material cyan = Glow(c, new Color(0.2f, 0.9f, 1f), 2.4f);
-            Material yellow = Glow(c, new Color(1f, 0.85f, 0.15f), 2.2f);
-            Material green = Glow(c, new Color(0.2f, 1f, 0.4f), 2.2f);
+            Material stone = Stone(c);
+            Material deco = MatTex(c, Hex(0xD8D0C0), TownSurface.Concrete, 2f, 0.25f, 0.45f);
+            Material glassTower = Mat(c, Hex(0x465A6C), 0.25f, 0.55f);
+            Material steel = Steel(c);
+            Material brown = Brick(c);
+            Material brown2 = BrickAlt(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
+            Material warm = Warm(c);
+            Material navy = AccentNavy(c);
+            Material slate = SlateBlueTex(c);
+            Material cream = CreamTex(c);
             switch (i % 5)
             {
                 case 0: // art-deco stepped spire
@@ -1099,22 +1212,22 @@ namespace Underlord.Gameplay
                     B(g, "Deco_Step1", 0f, 22f, 0f, 12f, 18f, 12f, deco);
                     B(g, "Deco_Step2", 0f, 40f, 0f, 8f, 16f, 8f, deco);
                     B(g, "Deco_Step3", 0f, 56f, 0f, 5f, 10f, 5f, deco);
-                    Taper(g, "Deco_Spire", 0f, 66f, 0f, 3f, 0.3f, 16f, 5, steel);
+                    TaperSeg(g, "Deco_Spire", 0f, 66f, 0f, 3f, 0.3f, 16f, SteelPlain(c));
                     for (int k = 0; k < 6; k++)
-                        B(g, "Deco_WinBand", 0f, 4f + k * 3.4f, -8.05f, 11f, 1.8f, 0.1f, win);
-                    C(g, "Deco_Beacon", 0f, 82f, 0f, 0.8f, 0.8f, Glow(c, new Color(1f, 0.2f, 0.15f), 3f));
+                        B(g, "Deco_WinBand", 0f, 4f + k * 3.4f, -8.05f, 11f, 1.8f, 0.1f, glass);
+                    S(g, "Deco_Beacon", 0f, 82.4f, 0f, 0.8f, warm);
                     break;
-                case 1: // times-square billboard cluster
+                case 1: // billboard cluster (calm navy / cream / slate panels, no neon)
                     B(g, "Billboard_Podium", 0f, 0f, 0f, 14f, 5f, 8f, brown, true);
-                    B(g, "Billboard_Frame", 0f, 5f, -3f, 15f, 11f, 0.6f, Mat(c, new Color(0.08f, 0.08f, 0.1f)));
-                    B(g, "Billboard_PanelA", -4f, 6f, -3.4f, 6f, 4.4f, 0.2f, pink);
-                    B(g, "Billboard_PanelB", 4f, 6f, -3.4f, 6f, 4.4f, 0.2f, cyan);
-                    B(g, "Billboard_PanelC", 0f, 11f, -3.4f, 13f, 4f, 0.2f, yellow);
+                    B(g, "Billboard_Frame", 0f, 5f, -3f, 15f, 11f, 0.6f, DarkMat(c));
+                    B(g, "Billboard_PanelA", -4f, 6f, -3.4f, 6f, 4.4f, 0.2f, navy);
+                    B(g, "Billboard_PanelB", 4f, 6f, -3.4f, 6f, 4.4f, 0.2f, cream);
+                    B(g, "Billboard_PanelC", 0f, 11f, -3.4f, 13f, 4f, 0.2f, slate);
                     B(g, "Billboard_Brace", 0f, 5f, 0f, 1f, 11f, 3f, steel);
-                    Label(g, "NEW YORK  NEVER SLEEPS", new Vector3(0f, 13.4f, -3.8f), 0.4f, Color.black, 180f);
+                    Label(g, "NEW YORK  NEVER SLEEPS", new Vector3(0f, 13.4f, -3.8f), 0.4f, new Color(0.16f, 0.18f, 0.2f), 180f);
                     break;
                 case 2: // subway entrance + steam stack
-                    BuildSubwayEntrance(c, g, 0f, 0f, 0f, steel, green);
+                    BuildSubwayEntrance(c, g, 0f, 0f, 0f, steel, warm);
                     B(g, "Station_Kiosk", 8f, 0f, 0f, 5f, 3.4f, 4f, brown, true);
                     BuildSteamStack(c, g, -6f, 0f, 3f);
                     BuildSteamStack(c, g, 6f, 0f, 6f);
@@ -1122,50 +1235,51 @@ namespace Underlord.Gameplay
                 case 3: // brownstone row with rooftop water tower
                     for (int k = 0; k < 4; k++)
                     {
-                        B(g, "Brownstone", -9f + k * 6.2f, 0f, 0f, 6f, 13f + (k % 2) * 2f, 11f, k % 2 == 0 ? brown : Mat(c, new Color(0.56f, 0.34f, 0.26f)), true);
+                        B(g, "Brownstone", -9f + k * 6.2f, 0f, 0f, 6f, 13f + (k % 2) * 2f, 11f, k % 2 == 0 ? brown : brown2, true);
                         B(g, "Brownstone_Cornice", -9f + k * 6.2f, 13f + (k % 2) * 2f, 0f, 6.4f, 0.8f, 11.4f, deco);
                         B(g, "Brownstone_Stoop", -9f + k * 6.2f, 0f, -6.2f, 2.6f, 1.2f, 1.8f, stone);
-                        Windows(g, -9f + k * 6.2f, 3f, -5.55f, 4.6f, 9f, 3, 2, win, -1f);
+                        Windows(g, -9f + k * 6.2f, 3f, -5.55f, 4.6f, 9f, 3, 2, glass, trim, -1f);
                     }
                     for (int k = 0; k < 4; k++)
                         B(g, "WaterTower_Leg", -9f + (k % 2) * 2.2f, 15f, -1f + (k / 2) * 2.2f, 0.25f, 3f, 0.25f, steel);
-                    C(g, "WaterTower_Tank", -7.9f, 18f, 0f, 3.4f, 3.6f, Mat(c, new Color(0.42f, 0.28f, 0.18f)));
-                    Taper(g, "WaterTower_Cap", -7.9f, 21.6f, 0f, 3.6f, 0.4f, 1.6f, 3, Mat(c, new Color(0.3f, 0.2f, 0.14f)));
+                    C(g, "WaterTower_Tank", -7.9f, 18f, 0f, 3.4f, 3.6f, Wood(c));
+                    TaperSeg(g, "WaterTower_Cap", -7.9f, 21.6f, 0f, 3.6f, 0.4f, 1.6f, RoofBrown(c));
                     break;
-                default: // supertall glass tower with helipad + crown light
-                    B(g, "Super_Base", 0f, 0f, 0f, 16f, 30f, 16f, glass, true);
-                    B(g, "Super_Mid", 0f, 30f, 0f, 12f, 40f, 12f, glass);
-                    B(g, "Super_Top", 0f, 70f, 0f, 8f, 24f, 8f, glass);
-                    B(g, "Super_Helipad", 0f, 94f, 0f, 9f, 0.5f, 9f, Mat(c, new Color(0.2f, 0.2f, 0.22f)));
-                    C(g, "Super_H", 0f, 94.5f, 0f, 5f, 0.05f, yellow);
+                default: // supertall glass tower with helipad + antenna
+                    B(g, "Super_Base", 0f, 0f, 0f, 16f, 30f, 16f, glassTower, true);
+                    B(g, "Super_Mid", 0f, 30f, 0f, 12f, 40f, 12f, glassTower);
+                    B(g, "Super_Top", 0f, 70f, 0f, 8f, 24f, 8f, glassTower);
+                    B(g, "Super_Helipad", 0f, 94f, 0f, 9f, 0.5f, 9f, DarkMat(c));
+                    MeshPart(g, "Super_H", TownMeshKit.SmoothCylinder(20), trim,
+                        new Vector3(0f, 94.56f, 0f), new Vector3(5f, 0.05f, 5f), Vector3.zero);
                     for (int k = 0; k < 10; k++)
-                        B(g, "Super_WinBand", 0f, 4f + k * 9f, -8.05f, 13f, 1.6f, 0.1f, k % 3 == 0 ? cyan : win);
+                        B(g, "Super_WinBand", 0f, 4f + k * 9f, -8.05f, 13f, 1.6f, 0.1f, glass);
                     C(g, "Super_Antenna", 0f, 94.5f, 3.5f, 0.6f, 16f, steel);
                     break;
             }
         }
 
-        private static void BuildSubwayEntrance(Ctx c, Transform g, float x, float baseY, float z, Material steel, Material greenLamp)
+        private static void BuildSubwayEntrance(Ctx c, Transform g, float x, float baseY, float z, Material steel, Material lampMat)
         {
-            Material rail = Mat(c, new Color(0.08f, 0.2f, 0.12f), 0.4f, 0.4f);
-            Material dark = Mat(c, new Color(0.05f, 0.05f, 0.06f));
+            Material rail = AccentGreen(c);
+            Material dark = DarkMat(c);
             B(g, "Subway_Floor", x, baseY, z, 4f, 0.2f, 4.6f, dark, false);
             B(g, "Subway_RailL", x - 1.9f, baseY, z, 0.2f, 1.1f, 4.6f, rail);
             B(g, "Subway_RailR", x + 1.9f, baseY, z, 0.2f, 1.1f, 4.6f, rail);
-            B(g, "Subway_Void", x, baseY + 0.05f, z, 3.4f, 0.1f, 4f, Mat(c, Color.black));
+            B(g, "Subway_Void", x, baseY + 0.05f, z, 3.4f, 0.1f, 4f, dark);
             C(g, "Subway_PostL", x - 1.9f, baseY, z - 2.2f, 0.2f, 3.4f, rail);
             C(g, "Subway_PostR", x + 1.9f, baseY, z - 2.2f, 0.2f, 3.4f, rail);
-            S(g, "Subway_GlobeL", x - 1.9f, baseY + 3.6f, z - 2.2f, 0.7f, greenLamp);
-            S(g, "Subway_GlobeR", x + 1.9f, baseY + 3.6f, z - 2.2f, 0.7f, greenLamp);
-            Label(g, "SUBWAY", new Vector3(x, baseY + 4.5f, z - 2.2f), 0.2f, new Color(0.9f, 1f, 0.9f), 180f);
+            S(g, "Subway_GlobeL", x - 1.9f, baseY + 3.6f, z - 2.2f, 0.7f, lampMat);
+            S(g, "Subway_GlobeR", x + 1.9f, baseY + 3.6f, z - 2.2f, 0.7f, lampMat);
+            Label(g, "SUBWAY", new Vector3(x, baseY + 4.5f, z - 2.2f), 0.2f, new Color(0.94f, 0.92f, 0.86f), 180f);
         }
 
         private static void BuildSteamStack(Ctx c, Transform g, float x, float baseY, float z)
         {
-            Material stripe = Mat(c, new Color(0.9f, 0.4f, 0.1f), 0.2f, 0.4f);
-            Material steam = Mat(c, new Color(0.9f, 0.9f, 0.92f), 0f, 0.1f);
+            Material stripe = Mat(c, Hex(0x8A5A3F), 0.2f, 0.4f);
+            Material steam = Mat(c, Hex(0xD9D5CC), 0f, 0.1f);
             C(g, "Steam_Stack", x, baseY, z, 0.9f, 3.4f, stripe);
-            C(g, "Steam_Stack_Stripe", x, baseY + 2.4f, z, 0.95f, 0.5f, Mat(c, Color.white));
+            C(g, "Steam_Stack_Stripe", x, baseY + 2.4f, z, 0.95f, 0.5f, Trim(c));
             for (int k = 0; k < 4; k++)
                 S(g, "Steam_Puff", x + k * 0.15f, baseY + 4.2f + k * 1.6f, z, 1.2f + k * 0.7f, steam);
         }
@@ -1226,7 +1340,7 @@ namespace Underlord.Gameplay
                 {
                     case Theme.RedMesa:
                         if (i == 0) SigMesaMission(c, g);
-                        else if (i == 1) SigWaterTower(c, g, new Color(0.80f, 0.55f, 0.36f), TownSurface.Stucco, new Color(0.34f, 0.22f, 0.14f), "RED MESA", 15f);
+                        else if (i == 1) SigWaterTower(c, g, Hex(0xD8C49E), TownSurface.Stucco, 0x4E3F33, "RED MESA", 15f);
                         else SigMesaMotelSign(c, g);
                         break;
                     case Theme.Millport:
@@ -1236,13 +1350,13 @@ namespace Underlord.Gameplay
                         break;
                     case Theme.StJude:
                         if (i == 0) SigStJudeCathedral(c, g);
-                        else if (i == 1) SigWaterTower(c, g, new Color(0.40f, 0.28f, 0.18f), TownSurface.Wood, new Color(0.22f, 0.30f, 0.18f), "ST. JUDE", 12f);
+                        else if (i == 1) SigWaterTower(c, g, Hex(0x7A6048), TownSurface.Wood, 0x3A3D42, "ST. JUDE", 12f);
                         else SigStJudeTownHall(c, g);
                         break;
                     case Theme.Timberline:
                         if (i == 0) SigTimberMill(c, g);
                         else if (i == 1) SigRailDepot(c, g);
-                        else if (i == 2) SigWaterTower(c, g, new Color(0.44f, 0.30f, 0.18f), TownSurface.Wood, new Color(0.20f, 0.24f, 0.22f), "TIMBERLINE", 16f);
+                        else if (i == 2) SigWaterTower(c, g, Hex(0x7A6048), TownSurface.Wood, 0x3A3D42, "TIMBERLINE", 16f);
                         else SigTimberChurch(c, g);
                         break;
                     case Theme.CedarCrest:
@@ -1263,19 +1377,19 @@ namespace Underlord.Gameplay
                         break;
                     default:
                         if (i == 0) SigStJudeTownHall(c, g);
-                        else SigWaterTower(c, g, new Color(0.40f, 0.28f, 0.18f), TownSurface.Wood, new Color(0.22f, 0.30f, 0.18f), "TOWN SQUARE", 14f);
+                        else SigWaterTower(c, g, Hex(0x7A6048), TownSurface.Wood, 0x3A3D42, "TOWN SQUARE", 14f);
                         break;
                 }
             }
         }
 
-        // --- shared: classic elevated wooden/steel water tower
-        private static void SigWaterTower(Ctx c, Transform g, Color tankCol, TownSurface tankSurf, Color roofCol, string label, float tankTopY)
+        // --- shared: classic elevated smooth-cylinder water tower with tapered roof
+        private static void SigWaterTower(Ctx c, Transform g, Color tankCol, TownSurface tankSurf, uint roofHex, string label, float tankTopY)
         {
             Material tank = MatTex(c, tankCol, tankSurf, 2f, 0.04f, 0.25f);
-            Material leg = MatTex(c, new Color(0.30f, 0.24f, 0.18f), TownSurface.Wood, 2f);
-            Material roof = MatTex(c, roofCol, TownSurface.Corrugated, 2.5f, 0.35f, 0.35f);
-            Material steel = Mat(c, new Color(0.30f, 0.32f, 0.34f), 0.6f, 0.4f);
+            Material leg = Wood(c);
+            Material roof = MatTex(c, Hex(roofHex), TownSurface.Corrugated, 2.5f, 0.35f, 0.35f);
+            Material steel = SteelPlain(c);
             float legH = tankTopY - 5.6f;
             for (int k = 0; k < 4; k++)
             {
@@ -1290,30 +1404,29 @@ namespace Underlord.Gameplay
             C(g, "WT_Tank", 0f, legH, 0f, 7.6f, 5.6f, tank);
             C(g, "WT_TankBandA", 0f, legH + 1.4f, 0f, 7.8f, 0.16f, steel);
             C(g, "WT_TankBandB", 0f, legH + 3.8f, 0f, 7.8f, 0.16f, steel);
-            C(g, "WT_ConeBase", 0f, legH + 5.6f, 0f, 8.3f, 0.32f, roof);
-            C(g, "WT_ConeMid", 0f, legH + 6.24f, 0f, 5.8f, 0.48f, roof);
-            C(g, "WT_ConeTop", 0f, legH + 7.2f, 0f, 2.8f, 0.42f, roof);
-            C(g, "WT_Finial", 0f, legH + 8.04f, 0f, 0.22f, 0.7f, steel);
-            Label(g, label, new Vector3(0f, legH + 2.6f, -3.9f), 0.34f, new Color(1f, 0.94f, 0.82f), 180f);
+            C(g, "WT_ConeBase", 0f, legH + 5.6f, 0f, 8.3f, 0.30f, roof);
+            TaperSeg(g, "WT_Cone", 0f, legH + 5.8f, 0f, 8.0f, 0.35f, 1.9f, roof);
+            C(g, "WT_Finial", 0f, legH + 7.70f, 0f, 0.22f, 0.7f, steel);
+            Label(g, label, new Vector3(0f, legH + 2.6f, -3.9f), 0.34f, new Color(1f, 0.95f, 0.86f), 180f);
         }
 
-        // --- Red Mesa: adobe mission, water tower, googie motel sign
+        // --- Red Mesa: adobe mission, water tower, muted googie motel sign
         private static void SigMesaMission(Ctx c, Transform g)
         {
-            Material adobe = MatTex(c, new Color(0.82f, 0.58f, 0.38f), TownSurface.Stucco, 1.5f, 0.02f, 0.1f);
-            Material adobeD = MatTex(c, new Color(0.64f, 0.40f, 0.26f), TownSurface.Stucco, 1.5f, 0.02f, 0.1f);
-            Material stone = MatTex(c, new Color(0.74f, 0.62f, 0.46f), TownSurface.Stone, 2f);
-            Material wood = MatTex(c, new Color(0.36f, 0.23f, 0.14f), TownSurface.Wood, 2f);
-            Material win = Glow(c, new Color(1f, 0.74f, 0.38f), 1.9f);
+            Material adobe = SandTex(c);
+            Material adobeD = Stone(c);
+            Material stone = Stone(c);
+            Material wood = Wood(c);
+            Material warm = Warm(c);
             B(g, "Mission_Nave", 0f, 0f, 1.5f, 11.5f, 7.5f, 13f, adobe, true);
             B(g, "Mission_Espadana", 0f, 0f, -5.2f, 7.4f, 11.5f, 1.6f, adobe, false);
-            B(g, "Mission_BellArchL", -1.6f, 6.6f, -6.06f, 1.5f, 2.4f, 0.3f, adobeD);
-            B(g, "Mission_BellArchR", 1.6f, 6.6f, -6.06f, 1.5f, 2.4f, 0.3f, adobeD);
-            B(g, "Mission_BellL", -1.6f, 7.0f, -6.20f, 0.8f, 1.0f, 0.16f, wood);
-            B(g, "Mission_BellR", 1.6f, 7.0f, -6.20f, 0.8f, 1.0f, 0.16f, wood);
+            Arch(g, "Mission_BellArchL", -1.6f, 6.6f, -6.02f, 1.5f, 2.4f, 0.26f, adobeD);
+            Arch(g, "Mission_BellArchR", 1.6f, 6.6f, -6.02f, 1.5f, 2.4f, 0.26f, adobeD);
+            B(g, "Mission_BellL", -1.6f, 6.85f, -6.20f, 0.8f, 1.0f, 0.16f, wood);
+            B(g, "Mission_BellR", 1.6f, 6.85f, -6.20f, 0.8f, 1.0f, 0.16f, wood);
             B(g, "Mission_CrossV", 0f, 9.2f, -6.05f, 0.4f, 3.0f, 0.4f, wood);
             B(g, "Mission_CrossH", 0f, 10.8f, -6.05f, 1.8f, 0.4f, 0.4f, wood);
-            B(g, "Mission_Door", 0f, 0f, -6.08f, 2.6f, 4.0f, 0.22f, wood);
+            Arch(g, "Mission_Door", 0f, 0f, -6.00f, 2.6f, 4.0f, 0.18f, wood);
             B(g, "Mission_DoorLintel", 0f, 4.0f, -6.12f, 3.4f, 0.42f, 0.3f, adobeD);
             for (int k = 0; k < 4; k++)
             {
@@ -1326,50 +1439,49 @@ namespace Underlord.Gameplay
             B(g, "Mission_ArcadeLintel", 8.4f, 3.6f, 1.0f, 1.6f, 0.5f, 11f, adobeD);
             for (int k = 0; k < 4; k++)
                 C(g, "Mission_ArcadeCol", 8.4f, 0f, -3.8f + k * 3.2f, 0.7f, 3.6f, stone);
-            B(g, "Mission_LancetL", -2.6f, 1.6f, -6.10f, 1.2f, 1.6f, 0.14f, win);
-            B(g, "Mission_LancetR", 2.6f, 1.6f, -6.10f, 1.2f, 1.6f, 0.14f, win);
-            Label(g, "MISSION SAN MESA", new Vector3(0f, 7.6f, -6.24f), 0.18f, new Color(1f, 0.88f, 0.68f), 180f);
+            Arch(g, "Mission_LancetL", -2.6f, 1.6f, -6.02f, 1.2f, 1.9f, 0.12f, warm);
+            Arch(g, "Mission_LancetR", 2.6f, 1.6f, -6.02f, 1.2f, 1.9f, 0.12f, warm);
+            Label(g, "MISSION SAN MESA", new Vector3(0f, 7.6f, -6.24f), 0.18f, new Color(1f, 0.92f, 0.82f), 180f);
         }
 
         private static void SigMesaMotelSign(Ctx c, Transform g)
         {
-            Material stucco = MatTex(c, new Color(0.86f, 0.78f, 0.62f), TownSurface.Stucco, 1.5f);
-            Material teal = Mat(c, new Color(0.20f, 0.62f, 0.60f), 0.2f, 0.4f);
-            Material red = MatTex(c, new Color(0.74f, 0.24f, 0.16f), TownSurface.Stucco, 1.5f);
-            Material neon = Glow(c, new Color(1f, 0.72f, 0.22f), 2.6f);
-            Material neonPink = Glow(c, new Color(1f, 0.30f, 0.46f), 2.4f);
+            Material stucco = SandTex(c);
+            Material accent = AccentCoral(c);
+            Material slate = AccentSlate(c);
+            Material warm = Warm(c);
             B(g, "MotelSign_Plinth", 0f, 0f, 0f, 3.4f, 1.0f, 2.6f, stucco, true);
-            B(g, "MotelSign_Shaft", 0f, 1.0f, 0f, 1.35f, 7.4f, 1.35f, teal, true);
-            Prim(PrimitiveType.Cube, g, "MotelSign_BarL", new Vector3(-1.35f, 8.5f, 0f), new Vector3(3.0f, 0.55f, 0.5f), red, false, new Vector3(0f, 0f, 14f));
-            Prim(PrimitiveType.Cube, g, "MotelSign_BarR", new Vector3(1.35f, 8.5f, 0f), new Vector3(3.0f, 0.55f, 0.5f), red, false, new Vector3(0f, 0f, -14f));
-            Prim(PrimitiveType.Cube, g, "MotelSign_BarTop", new Vector3(0f, 9.7f, 0f), new Vector3(4.6f, 0.55f, 0.5f), teal, false, Vector3.zero);
+            B(g, "MotelSign_Shaft", 0f, 1.0f, 0f, 1.35f, 7.4f, 1.35f, slate, true);
+            BR(g, "MotelSign_BarL", -1.35f, 8.5f, 0f, 3.0f, 0.55f, 0.5f, accent, new Vector3(0f, 0f, 14f));
+            BR(g, "MotelSign_BarR", 1.35f, 8.5f, 0f, 3.0f, 0.55f, 0.5f, accent, new Vector3(0f, 0f, -14f));
+            BR(g, "MotelSign_BarTop", 0f, 9.7f, 0f, 4.6f, 0.55f, 0.5f, slate, Vector3.zero);
             for (int k = 0; k < 4; k++)
             {
                 float a = 25f + k * 30f;
-                Prim(PrimitiveType.Cube, g, "MotelSign_Ray", new Vector3(0f, 12.2f, 0f), new Vector3(0.22f, 2.4f, 0.2f), neon, false, new Vector3(0f, 0f, a));
+                BR(g, "MotelSign_Ray", 0f, 12.2f, 0f, 0.22f, 2.4f, 0.2f, warm, new Vector3(0f, 0f, a));
             }
-            S(g, "MotelSign_StarCore", 0f, 12.2f, 0f, 1.1f, neon);
-            B(g, "MotelSign_TubeV", 0f, 5.2f, -0.72f, 0.5f, 1.6f, 0.1f, neonPink);
-            B(g, "MotelSign_TubeH", 0f, 7.4f, -0.72f, 1.0f, 0.22f, 0.1f, neon);
-            B(g, "MotelSign_ArrowShaft", 2.6f, 3.2f, 0f, 2.4f, 0.36f, 0.24f, neon);
-            Prim(PrimitiveType.Cube, g, "MotelSign_ArrowHead", new Vector3(4.0f, 3.38f, 0f), new Vector3(0.9f, 0.34f, 0.24f), neon, false, new Vector3(0f, 0f, 40f));
-            Label(g, "MOTEL", new Vector3(0f, 6.9f, -0.75f), 0.4f, new Color(1f, 0.92f, 0.7f), 180f);
+            S(g, "MotelSign_StarCore", 0f, 12.2f, 0f, 1.1f, warm);
+            B(g, "MotelSign_TubeV", 0f, 5.2f, -0.72f, 0.5f, 1.6f, 0.1f, accent);
+            B(g, "MotelSign_TubeH", 0f, 7.4f, -0.72f, 1.0f, 0.22f, 0.1f, warm);
+            B(g, "MotelSign_ArrowShaft", 2.6f, 3.2f, 0f, 2.4f, 0.36f, 0.24f, accent);
+            BR(g, "MotelSign_ArrowHead", 4.0f, 3.38f, 0f, 0.9f, 0.34f, 0.24f, accent, new Vector3(0f, 0f, 40f));
+            Label(g, "MOTEL", new Vector3(0f, 6.9f, -0.75f), 0.4f, new Color(0.96f, 0.92f, 0.84f), 180f);
         }
 
-        // --- Millport: riverfront foundry, grain silo, dock crane
+        // --- Millport: iron foundry, grain silo, dock crane
         private static void SigMillportFoundry(Ctx c, Transform g)
         {
-            Material brick = MatTex(c, new Color(0.52f, 0.26f, 0.20f), TownSurface.Brick, 2.5f, 0.04f, 0.2f);
-            Material brickD = MatTex(c, new Color(0.38f, 0.20f, 0.17f), TownSurface.Brick, 2.5f, 0.04f, 0.2f);
-            Material steel = MatTex(c, new Color(0.30f, 0.36f, 0.40f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
-            Material white = MatTex(c, new Color(0.90f, 0.90f, 0.86f), TownSurface.Stone, 2f);
-            Material win = Glow(c, new Color(1f, 0.72f, 0.34f), 1.8f);
-            Material fire = Glow(c, new Color(1f, 0.44f, 0.14f), 2.6f);
+            Material brick = Brick(c);
+            Material brickD = BrickAlt(c);
+            Material steel = Steel(c);
+            Material trim = Trim(c);
+            Material glass = Glass(c);
+            Material warm = Warm(c);
             B(g, "Foundry_Hall", 0f, 0f, 1f, 22f, 11f, 12f, brick, true);
             for (int k = 0; k < 3; k++)
             {
                 B(g, "Foundry_SawRoof", -6.8f + k * 6.8f, 11f, 1f, 5.6f, 1.9f, 10.4f, steel);
-                B(g, "Foundry_SawGlass", -6.8f + k * 6.8f, 11.5f, -4.24f, 4.4f, 1.0f, 0.12f, win);
+                B(g, "Foundry_SawGlass", -6.8f + k * 6.8f, 11.5f, -4.24f, 4.4f, 1.0f, 0.12f, glass);
             }
             B(g, "Foundry_Boiler", -10.4f, 0f, -1.5f, 5.2f, 8f, 6.4f, brickD, true);
             for (int k = 0; k < 3; k++)
@@ -1377,21 +1489,22 @@ namespace Underlord.Gameplay
                 float sx = 4.5f + k * 3.4f;
                 float sz = -2.2f + (k % 2) * 2.6f;
                 float sh = 24f + k * 3.5f;
-                Taper(g, "Foundry_Stack", sx, 0f, sz, 2.6f, 1.7f, sh, 4, brick);
-                C(g, "Foundry_StackBand", sx, sh - 3.0f, sz, 2.2f, 1.4f, white);
+                TaperSeg(g, "Foundry_Stack", sx, 0f, sz, 2.6f, 1.7f, sh, brick);
+                C(g, "Foundry_StackBand", sx, sh - 3.0f, sz, 2.2f, 1.4f, trim);
                 C(g, "Foundry_StackLip", sx, sh, sz, 2.0f, 0.5f, steel);
-                C(g, "Foundry_StackGlow", sx, sh + 0.4f, sz, 1.4f, 0.2f, fire);
+                C(g, "Foundry_StackGlow", sx, sh + 0.4f, sz, 1.4f, 0.2f, warm);
             }
-            Windows(g, 0f, 3.2f, -5.05f, 18f, 4.4f, 2, 6, win, -1f);
-            B(g, "Foundry_Door", 0f, 0f, -5.08f, 3.6f, 4.6f, 0.2f, MatTex(c, new Color(0.20f, 0.22f, 0.24f), TownSurface.Corrugated, 2f, 0.5f, 0.4f));
-            Label(g, "MILLPORT IRON WORKS", new Vector3(0f, 9.6f, -5.15f), 0.24f, new Color(1f, 0.92f, 0.8f), 180f);
+            Windows(g, 0f, 3.2f, -5.05f, 18f, 4.4f, 2, 6, glass, trim, -1f);
+            B(g, "Foundry_Door", 0f, 0f, -5.08f, 3.6f, 4.6f, 0.2f, Mat(c, Hex(0x5B5F63), 0.45f, 0.38f));
+            Label(g, "MILLPORT IRON WORKS", new Vector3(0f, 9.6f, -5.15f), 0.24f, new Color(1f, 0.94f, 0.84f), 180f);
         }
 
         private static void SigGrainSilo(Ctx c, Transform g)
         {
-            Material concrete = MatTex(c, new Color(0.72f, 0.70f, 0.66f), TownSurface.Concrete, 2f, 0.05f, 0.2f);
-            Material steel = MatTex(c, new Color(0.42f, 0.46f, 0.48f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
-            Material win = Glow(c, new Color(1f, 0.80f, 0.44f), 1.7f);
+            Material concrete = Stone(c);
+            Material steel = Steel(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
             for (int k = 0; k < 6; k++)
             {
                 float sx = -4.6f + (k % 3) * 4.6f;
@@ -1401,36 +1514,35 @@ namespace Underlord.Gameplay
             }
             B(g, "Silo_Headhouse", 0f, 0f, -0.2f, 5.2f, 23f, 3.4f, concrete, true);
             B(g, "Silo_HeadRoof", 0f, 23f, -0.2f, 5.6f, 0.6f, 3.8f, steel);
-            Prim(PrimitiveType.Cube, g, "Silo_Conveyor", new Vector3(6.6f, 3.6f, -0.2f), new Vector3(9.8f, 0.9f, 0.9f), steel, false, new Vector3(0f, 0f, 26f));
-            Windows(g, 0f, 15f, -1.96f, 3.4f, 3.0f, 2, 2, win, -1f);
-            B(g, "Silo_Door", 0f, 0f, -1.96f, 2.2f, 3.2f, 0.2f, Mat(c, new Color(0.16f, 0.16f, 0.18f)));
-            Label(g, "MILLPORT GRAIN", new Vector3(0f, 12.4f, -1.9f), 0.22f, new Color(0.94f, 0.92f, 0.86f), 180f);
+            BR(g, "Silo_Conveyor", 6.6f, 3.6f, -0.2f, 9.8f, 0.9f, 0.9f, steel, new Vector3(0f, 0f, 26f));
+            Windows(g, 0f, 15f, -1.96f, 3.4f, 3.0f, 2, 2, glass, trim, -1f);
+            B(g, "Silo_Door", 0f, 0f, -1.96f, 2.2f, 3.2f, 0.2f, DarkMat(c));
+            Label(g, "MILLPORT GRAIN", new Vector3(0f, 12.4f, -1.9f), 0.22f, new Color(0.96f, 0.92f, 0.84f), 180f);
         }
 
         private static void SigMillportDockCrane(Ctx c, Transform g)
         {
-            Material quay = MatTex(c, new Color(0.52f, 0.52f, 0.50f), TownSurface.Concrete, 2f);
-            Material orange = Mat(c, new Color(0.84f, 0.36f, 0.12f), 0.4f, 0.4f);
-            Material steel = MatTex(c, new Color(0.32f, 0.38f, 0.42f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
+            Material quay = Concrete(c);
+            Material rust = Mat(c, Hex(0x8A5A3F), 0.4f, 0.4f);
+            Material steel = Steel(c);
             B(g, "Crane_Quay", -3f, 0f, 0f, 16f, 0.8f, 12f, quay, true);
             GameObject craneGo = new GameObject("Crane_Tower");
             Transform crane = craneGo.transform;
             crane.SetParent(g, false);
             crane.localPosition = new Vector3(-6f, 0.8f, 0f);
-            BuildPortCrane(c, crane, orange, steel, 0f, 0f, 0.42f);
-            B(g, "Quay_ContainerA", -2.35f, 0.8f, 4.4f, 2.2f, 2.3f, 5.4f, MatTex(c, new Color(0.68f, 0.18f, 0.16f), TownSurface.Corrugated, 2f, 0.3f, 0.4f));
-            B(g, "Quay_ContainerB", -2.35f, 3.1f, 4.4f, 2.2f, 2.3f, 5.4f, MatTex(c, new Color(0.16f, 0.36f, 0.58f), TownSurface.Corrugated, 2f, 0.3f, 0.4f));
+            BuildPortCrane(c, crane, rust, steel, 0f, 0f, 0.42f);
+            B(g, "Quay_ContainerA", -2.35f, 0.8f, 4.4f, 2.2f, 2.3f, 5.4f, MatTex(c, Hex(0xA6503F), TownSurface.Corrugated, 2f, 0.3f, 0.4f));
+            B(g, "Quay_ContainerB", -2.35f, 3.1f, 4.4f, 2.2f, 2.3f, 5.4f, MatTex(c, Hex(0x2E4A6B), TownSurface.Corrugated, 2f, 0.3f, 0.4f));
         }
 
         // --- St. Jude: green cathedral, bayou water tower, parish town hall
         private static void SigStJudeCathedral(Ctx c, Transform g)
         {
-            Material white = MatTex(c, new Color(0.90f, 0.90f, 0.84f), TownSurface.Siding, 2.5f);
-            Material green = MatTex(c, new Color(0.16f, 0.42f, 0.26f), TownSurface.Shingle, 2.5f, 0.05f, 0.3f);
-            Material greenD = MatTex(c, new Color(0.12f, 0.32f, 0.20f), TownSurface.Shingle, 2.5f, 0.05f, 0.3f);
-            Material wood = MatTex(c, new Color(0.34f, 0.24f, 0.16f), TownSurface.Wood, 2f);
-            Material win = Glow(c, new Color(1f, 0.84f, 0.46f), 1.9f);
-            Material rose = Glow(c, new Color(0.72f, 0.36f, 1f), 2.0f);
+            Material white = CreamTex(c);
+            Material green = MatTex(c, Hex(0x2F5D45), TownSurface.Shingle, 2.5f, 0.05f, 0.3f);
+            Material greenD = MatTex(c, Hex(0x274E3A), TownSurface.Shingle, 2.5f, 0.05f, 0.3f);
+            Material wood = Wood(c);
+            Material warm = Warm(c);
             B(g, "Cath_Nave", 0f, 0f, 1.5f, 10.5f, 9f, 16f, white, true);
             Gable(g, "Cath_Roof", 0f, 9f, 1.5f, 11.2f, 16.2f, 4.2f, green, 0f);
             B(g, "Cath_Transept", 0f, 0f, 1.5f, 16f, 8f, 6.2f, white, false);
@@ -1440,124 +1552,133 @@ namespace Underlord.Gameplay
                 float tx = k == 0 ? -4.6f : 4.6f;
                 B(g, "Cath_Tower", tx, 0f, -6.8f, 3.6f, 15f, 3.6f, white, true);
                 B(g, "Cath_Belfry", tx, 15f, -6.8f, 3.9f, 1.0f, 3.9f, wood);
-                Taper(g, "Cath_Spire", tx, 16f, -6.8f, 3.4f, 0.4f, 11f, 5, green);
+                TaperSeg(g, "Cath_Spire", tx, 16f, -6.8f, 3.4f, 0.4f, 11f, green);
                 B(g, "Cath_CrossV", tx, 27f, -6.8f, 0.24f, 2.2f, 0.24f, wood);
                 B(g, "Cath_CrossH", tx, 28.1f, -6.8f, 1.2f, 0.24f, 0.24f, wood);
             }
             for (int k = 0; k < 4; k++)
                 B(g, "Cath_Buttress", (k < 2 ? -5.6f : 5.6f), 0f, -1.5f + (k % 2) * 6.4f, 1.0f, 6.6f, 1.0f, white);
-            GameObject roseDisc = C(g, "Cath_Rose", 0f, 0f, 0f, 3.2f, 0.3f, rose);
-            roseDisc.transform.localEulerAngles = new Vector3(90f, 0f, 0f);
-            roseDisc.transform.localPosition = new Vector3(0f, 7.0f, -6.68f);
-            B(g, "Cath_Door", 0f, 0f, -6.62f, 2.8f, 4.6f, 0.25f, wood);
-            B(g, "Cath_DoorArch", 0f, 4.6f, -6.66f, 3.4f, 0.4f, 0.3f, wood);
-            B(g, "Cath_LancetL", -2.1f, 2.0f, -6.58f, 0.7f, 2.2f, 0.14f, win);
-            B(g, "Cath_LancetR", 2.1f, 2.0f, -6.58f, 0.7f, 2.2f, 0.14f, win);
-            Label(g, "ST. JUDE CATHEDRAL", new Vector3(0f, 9.0f, -6.98f), 0.2f, new Color(0.96f, 0.94f, 0.82f), 180f);
+            MeshPart(g, "Cath_Rose", TownMeshKit.SmoothCylinder(20), warm,
+                new Vector3(0f, 7.0f, -6.68f), new Vector3(3.2f, 0.3f, 3.2f), new Vector3(90f, 0f, 0f));
+            Arch(g, "Cath_Door", 0f, 0f, -6.56f, 2.8f, 4.6f, 0.20f, wood);
+            B(g, "Cath_DoorArch", 0f, 4.6f, -6.62f, 3.4f, 0.4f, 0.3f, wood);
+            Arch(g, "Cath_LancetL", -2.1f, 2.0f, -6.52f, 0.7f, 2.4f, 0.12f, warm);
+            Arch(g, "Cath_LancetR", 2.1f, 2.0f, -6.52f, 0.7f, 2.4f, 0.12f, warm);
+            Label(g, "ST. JUDE CATHEDRAL", new Vector3(0f, 9.0f, -6.98f), 0.2f, new Color(0.96f, 0.94f, 0.86f), 180f);
         }
 
         private static void SigStJudeTownHall(Ctx c, Transform g)
         {
-            Material brick = MatTex(c, new Color(0.62f, 0.36f, 0.28f), TownSurface.Brick, 2.5f, 0.05f, 0.25f);
-            Material trim = MatTex(c, new Color(0.90f, 0.88f, 0.82f), TownSurface.Stone, 2f);
-            Material roof = MatTex(c, new Color(0.20f, 0.36f, 0.24f), TownSurface.Corrugated, 2.5f, 0.3f, 0.35f);
-            Material win = Glow(c, new Color(1f, 0.84f, 0.48f), 1.8f);
+            Material brick = Brick(c);
+            Material trim = Trim(c);
+            Material stone = Stone(c);
+            Material roof = RoofCharcoal(c);
+            Material glass = Glass(c);
+            Material wood = Wood(c);
             B(g, "Hall_Body", 0f, 0f, 1.5f, 16f, 8.5f, 10f, brick, true);
             B(g, "Hall_Cornice", 0f, 8.5f, 1.5f, 16.8f, 0.7f, 10.8f, trim);
             Gable(g, "Hall_Roof", 0f, 9.2f, 1.5f, 16.8f, 10.8f, 2.6f, roof, 0f);
             for (int k = 0; k < 4; k++)
-                C(g, "Hall_Column", -5.4f + k * 3.6f, 0f, -4.6f, 0.85f, 7.2f, trim);
+                C(g, "Hall_Column", -5.4f + k * 3.6f, 0f, -4.6f, 0.85f, 7.2f, stone);
             B(g, "Hall_PorticoTop", 0f, 7.2f, -5.0f, 14.6f, 0.8f, 2.6f, trim);
             Gable(g, "Hall_Pediment", 0f, 8.0f, -5.0f, 14.6f, 1.6f, 2.2f, trim, 0f);
-            B(g, "Hall_Door", 0f, 0f, -3.62f, 2.6f, 4.2f, 0.2f, MatTex(c, new Color(0.30f, 0.20f, 0.12f), TownSurface.Wood, 2f));
+            Arch(g, "Hall_Door", 0f, 0f, -3.60f, 2.6f, 4.2f, 0.18f, wood);
             B(g, "Hall_Steps", 0f, 0f, -5.6f, 6.4f, 0.3f, 1.8f, trim);
             B(g, "Hall_CupolaBase", 0f, 9.4f, 1.5f, 3.6f, 3.4f, 3.6f, trim);
-            Taper(g, "Hall_CupolaRoof", 0f, 12.8f, 1.5f, 4.0f, 0.5f, 3.4f, 4, roof);
-            Windows(g, 0f, 2.6f, -3.56f, 12f, 3.2f, 1, 4, win, -1f);
-            Label(g, "ST. JUDE PARISH HALL", new Vector3(0f, 7.6f, -5.25f), 0.2f, new Color(0.94f, 0.9f, 0.78f), 180f);
+            TaperSeg(g, "Hall_CupolaRoof", 0f, 12.8f, 1.5f, 4.0f, 0.5f, 3.4f, roof);
+            Windows(g, 0f, 2.6f, -3.56f, 12f, 3.2f, 1, 4, glass, trim, -1f);
+            Label(g, "ST. JUDE PARISH HALL", new Vector3(0f, 7.6f, -5.25f), 0.2f, new Color(0.96f, 0.92f, 0.84f), 180f);
         }
 
         // --- Timberline: lumber mill, rail depot, timber water tower, church spire
         private static void SigTimberMill(Ctx c, Transform g)
         {
-            Material wood = MatTex(c, new Color(0.42f, 0.28f, 0.16f), TownSurface.Wood, 2.5f, 0.03f, 0.18f);
-            Material log = MatTex(c, new Color(0.32f, 0.20f, 0.12f), TownSurface.Wood, 2f);
-            Material tin = MatTex(c, new Color(0.44f, 0.46f, 0.48f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
-            Material win = Glow(c, new Color(1f, 0.80f, 0.44f), 1.8f);
+            Material wood = Wood(c);
+            Material log = MatTex(c, Hex(0x4A3524), TownSurface.Dirt, 1.5f, 0.03f, 0.18f);
+            Material tin = Steel(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
+            Material metal = Mat(c, Hex(0x5B5F63), 0.45f, 0.38f);
             B(g, "Mill_Shed", 0f, 0f, 1f, 18f, 8f, 12f, wood, true);
             Gable(g, "Mill_Roof", 0f, 8f, 1f, 18.6f, 12.6f, 3.2f, tin, 0f);
             B(g, "Mill_Monitor", -2f, 10.2f, 1f, 6.0f, 1.8f, 3.2f, wood);
-            B(g, "Mill_MonitorWin", -2f, 10.7f, -0.64f, 4.8f, 0.8f, 0.12f, win);
-            C(g, "Mill_Stack", 7.6f, 8f, 3.6f, 1.7f, 12f, MatTex(c, new Color(0.24f, 0.24f, 0.26f), TownSurface.Corrugated, 2f, 0.5f, 0.4f));
+            B(g, "Mill_MonitorWin", -2f, 10.7f, -0.64f, 4.8f, 0.8f, 0.12f, glass);
+            TaperSeg(g, "Mill_Stack", 7.6f, 8f, 3.6f, 1.7f, 1.3f, 12f, metal);
             C(g, "Mill_StackCap", 7.6f, 19.6f, 3.6f, 2.0f, 0.5f, tin);
             B(g, "Mill_BladeStand", -10.2f, 0f, -2.0f, 1.2f, 1.2f, 0.8f, log);
-            GameObject blade = C(g, "Mill_Blade", -10.2f, 0f, -2.0f, 4.6f, 0.22f, Mat(c, new Color(0.78f, 0.80f, 0.82f), 0.8f, 0.8f));
-            blade.transform.localEulerAngles = new Vector3(90f, 0f, 0f);
-            blade.transform.localPosition = new Vector3(-10.2f, 3.4f, -2.0f);
+            MeshPart(g, "Mill_Blade", TownMeshKit.SmoothCylinder(20), SteelPlain(c),
+                new Vector3(-10.2f, 3.4f, -2.0f), new Vector3(4.6f, 0.22f, 4.6f), new Vector3(90f, 0f, 0f));
             B(g, "Mill_LogDeck", 4.5f, 0f, 9.6f, 12f, 0.8f, 3.6f, log);
             for (int r = 0; r < 3; r++)
+            {
                 for (int k = 0; k < 4 - r; k++)
                 {
-                    GameObject lg = C(g, "Mill_Log", 0f, 0f, 0f, 0.95f, 6.4f, log);
-                    lg.transform.localEulerAngles = new Vector3(0f, 0f, 90f);
-                    lg.transform.localPosition = new Vector3(0f, 1.25f + r * 0.86f, 9.2f + k * 0.95f + r * 0.48f);
+                    MeshPart(g, "Mill_Log", TownMeshKit.SmoothCylinder(12), log,
+                        new Vector3(0f, 1.25f + r * 0.86f, 9.2f + k * 0.95f + r * 0.48f),
+                        new Vector3(0.95f, 6.4f, 0.95f), new Vector3(0f, 0f, 90f));
                 }
-            Windows(g, 0f, 2.4f, -5.05f, 14f, 3.2f, 1, 5, win, -1f);
-            Label(g, "TIMBERLINE SAWMILL", new Vector3(0f, 7.0f, -5.45f), 0.26f, new Color(1f, 0.92f, 0.74f), 180f);
+            }
+            Windows(g, 0f, 2.4f, -5.05f, 14f, 3.2f, 1, 5, glass, trim, -1f);
+            Label(g, "TIMBERLINE SAWMILL", new Vector3(0f, 7.0f, -5.45f), 0.26f, new Color(1f, 0.94f, 0.84f), 180f);
         }
 
         private static void SigRailDepot(Ctx c, Transform g)
         {
-            Material wood = MatTex(c, new Color(0.52f, 0.30f, 0.20f), TownSurface.Siding, 2.5f, 0.04f, 0.22f);
-            Material roof = MatTex(c, new Color(0.24f, 0.22f, 0.20f), TownSurface.Shingle, 2.5f, 0.1f, 0.3f);
-            Material stone = MatTex(c, new Color(0.56f, 0.54f, 0.50f), TownSurface.Concrete, 2f, 0.04f, 0.2f);
-            Material steel = MatTex(c, new Color(0.36f, 0.38f, 0.42f), TownSurface.Corrugated, 2.5f, 0.6f, 0.4f);
-            Material win = Glow(c, new Color(1f, 0.82f, 0.46f), 1.8f);
-            Material lamp = Glow(c, new Color(0.4f, 1f, 0.5f), 2.2f);
+            Material wood = MatTex(c, Hex(0x7A6048), TownSurface.Siding, 2.5f, 0.04f, 0.22f);
+            Material roof = RoofCharcoal(c);
+            Material stone = Concrete(c);
+            Material steel = Steel(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
+            Material warm = Warm(c);
+            Material sleeper = Wood(c);
+            Material brick = Brick(c);
             B(g, "Depot_House", 0f, 0f, 0f, 13f, 6f, 7f, wood, true);
             Gable(g, "Depot_Roof", 0f, 6f, 0f, 13.8f, 7.6f, 2.8f, roof, 0f);
-            B(g, "Depot_Chimney", 4.4f, 6f, 1.5f, 1.2f, 4.2f, 1.2f, MatTex(c, new Color(0.48f, 0.24f, 0.20f), TownSurface.Brick, 2.5f));
-            Label(g, "TIMBERLINE DEPOT", new Vector3(0f, 5.0f, -3.62f), 0.24f, new Color(1f, 0.92f, 0.74f), 180f);
-            Windows(g, 0f, 2.0f, -3.56f, 10f, 2.0f, 1, 4, win, -1f);
+            B(g, "Depot_Chimney", 4.4f, 6f, 1.5f, 1.2f, 4.2f, 1.2f, brick);
+            Label(g, "TIMBERLINE DEPOT", new Vector3(0f, 5.0f, -3.62f), 0.24f, new Color(1f, 0.94f, 0.84f), 180f);
+            Windows(g, 0f, 2.0f, -3.56f, 10f, 2.0f, 1, 4, glass, trim, -1f);
             B(g, "Depot_Platform", 0f, 0f, 8.2f, 28f, 0.55f, 4.6f, stone);
             for (int k = 0; k < 4; k++)
-                B(g, "Depot_CanopyPost", -8.4f + k * 5.6f, 0.55f, 6.4f, 0.28f, 3.6f, 0.28f, steel);
+                C(g, "Depot_CanopyPost", -8.4f + k * 5.6f, 0.55f, 6.4f, 0.28f, 3.6f, steel);
             B(g, "Depot_Canopy", 0f, 4.15f, 7.8f, 25f, 0.22f, 4.4f, roof);
             for (int k = 0; k < 2; k++)
                 B(g, "Depot_Rail", 0f, 0.60f, 9.6f + k * 1.35f, 28f, 0.14f, 0.14f, steel);
             for (int k = 0; k < 6; k++)
-                B(g, "Depot_Sleeper", -11.5f + k * 4.6f, 0.55f, 10.3f, 0.4f, 0.10f, 2.4f, MatTex(c, new Color(0.26f, 0.17f, 0.11f), TownSurface.Wood, 2f));
-            B(g, "Depot_SignalPost", 11.4f, 0.55f, 6.2f, 0.24f, 5.4f, 0.24f, steel);
-            S(g, "Depot_SignalLamp", 11.4f, 6.1f, 6.2f, 0.6f, lamp);
+                B(g, "Depot_Sleeper", -11.5f + k * 4.6f, 0.55f, 10.3f, 0.4f, 0.10f, 2.4f, sleeper);
+            C(g, "Depot_SignalPost", 11.4f, 0.55f, 6.2f, 0.24f, 5.4f, steel);
+            S(g, "Depot_SignalLamp", 11.4f, 6.1f, 6.2f, 0.6f, warm);
         }
 
         private static void SigTimberChurch(Ctx c, Transform g)
         {
-            Material white = MatTex(c, new Color(0.88f, 0.86f, 0.80f), TownSurface.Siding, 2.5f);
-            Material roof = MatTex(c, new Color(0.20f, 0.22f, 0.22f), TownSurface.Shingle, 2.5f, 0.05f, 0.3f);
-            Material wood = MatTex(c, new Color(0.34f, 0.22f, 0.12f), TownSurface.Wood, 2f);
-            Material win = Glow(c, new Color(1f, 0.84f, 0.46f), 1.8f);
+            Material white = MatTex(c, Hex(0xE4D8BE), TownSurface.Siding, 2.5f, 0.04f, 0.24f);
+            Material roof = RoofCharcoal(c);
+            Material wood = Wood(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
+            Material warm = Warm(c);
             B(g, "Church_Nave", 0f, 0f, 2f, 9.5f, 7f, 13f, white, true);
             Gable(g, "Church_Roof", 0f, 7f, 2f, 10.2f, 13.8f, 3.6f, roof, 0f);
             B(g, "Church_Tower", 0f, 0f, -5.4f, 4.6f, 14f, 4.6f, white, true);
             B(g, "Church_Belfry", 0f, 14f, -5.4f, 5.0f, 0.8f, 5.0f, wood);
-            Taper(g, "Church_Spire", 0f, 14.8f, -5.4f, 4.4f, 0.3f, 10f, 5, roof);
+            TaperSeg(g, "Church_Spire", 0f, 14.8f, -5.4f, 4.4f, 0.3f, 10f, roof);
             B(g, "Church_CrossV", 0f, 24.8f, -5.4f, 0.22f, 2.0f, 0.22f, wood);
             B(g, "Church_CrossH", 0f, 25.8f, -5.4f, 1.1f, 0.22f, 0.22f, wood);
-            B(g, "Church_Door", 0f, 0f, -7.76f, 2.2f, 3.6f, 0.2f, wood);
-            B(g, "Church_Lancet", 0f, 5.4f, -7.74f, 1.1f, 1.9f, 0.14f, win);
-            Windows(g, 0f, 2.2f, -4.56f, 6.4f, 2.2f, 1, 3, win, -1f);
-            Label(g, "TIMBERLINE CHAPEL", new Vector3(0f, 8.2f, -7.9f), 0.18f, new Color(1f, 0.92f, 0.76f), 180f);
+            Arch(g, "Church_Door", 0f, 0f, -7.70f, 2.2f, 3.6f, 0.16f, wood);
+            Arch(g, "Church_Lancet", 0f, 5.4f, -7.68f, 1.1f, 2.2f, 0.12f, warm);
+            Windows(g, 0f, 2.2f, -4.56f, 6.4f, 2.2f, 1, 3, glass, trim, -1f);
+            Label(g, "TIMBERLINE CHAPEL", new Vector3(0f, 8.2f, -7.9f), 0.18f, new Color(1f, 0.94f, 0.84f), 180f);
         }
 
         // --- Cedar Crest: mountain resort lodge, clock tower, gondola pylon
         private static void SigCedarLodge(Ctx c, Transform g)
         {
-            Material stone = MatTex(c, new Color(0.56f, 0.50f, 0.44f), TownSurface.Stone, 2.5f, 0.04f, 0.2f);
-            Material wood = MatTex(c, new Color(0.44f, 0.28f, 0.16f), TownSurface.Wood, 2.5f, 0.04f, 0.22f);
-            Material roof = MatTex(c, new Color(0.24f, 0.20f, 0.18f), TownSurface.Shingle, 2.5f, 0.06f, 0.25f);
-            Material trim = MatTex(c, new Color(0.88f, 0.82f, 0.70f), TownSurface.Stone, 2f);
-            Material win = Glow(c, new Color(1f, 0.86f, 0.52f), 1.9f);
+            Material stone = Stone(c);
+            Material wood = Wood(c);
+            Material roof = RoofBrown(c);
+            Material trim = Trim(c);
+            Material glass = Glass(c);
             B(g, "Lodge_StoneBase", 0f, 0f, 0f, 22f, 5f, 12f, stone, true);
             B(g, "Lodge_TimberUpper", 0f, 5f, 0f, 20.4f, 4.2f, 10.8f, wood, false);
             Gable(g, "Lodge_Roof", 0f, 9.2f, 0f, 22.4f, 13.2f, 4.6f, roof, 0f);
@@ -1572,25 +1693,25 @@ namespace Underlord.Gameplay
             B(g, "Lodge_EntryCanopy", 0f, 3.6f, -7.6f, 6.4f, 0.4f, 3.2f, wood);
             for (int k = 0; k < 2; k++)
                 C(g, "Lodge_EntryPost", -2.6f + k * 5.2f, 0f, -8.6f, 0.4f, 3.6f, wood);
-            B(g, "Lodge_Door", 0f, 0f, -6.16f, 3.4f, 3.4f, 0.2f, MatTex(c, new Color(0.26f, 0.17f, 0.10f), TownSurface.Wood, 2f));
-            Windows(g, 0f, 1.6f, -6.04f, 16f, 2.4f, 1, 6, win, -1f);
-            Windows(g, 0f, 6.0f, -5.42f, 16f, 2.2f, 1, 6, win, -1f);
-            Label(g, "CEDAR CREST LODGE", new Vector3(0f, 8.4f, -6.2f), 0.26f, new Color(1f, 0.92f, 0.74f), 180f);
+            Arch(g, "Lodge_Door", 0f, 0f, -6.10f, 3.4f, 3.4f, 0.18f, Wood(c));
+            Windows(g, 0f, 1.6f, -6.04f, 16f, 2.4f, 1, 6, glass, trim, -1f);
+            Windows(g, 0f, 6.0f, -5.42f, 16f, 2.2f, 1, 6, glass, trim, -1f);
+            Label(g, "CEDAR CREST LODGE", new Vector3(0f, 8.4f, -6.2f), 0.26f, new Color(1f, 0.94f, 0.84f), 180f);
         }
 
         private static void SigClockTower(Ctx c, Transform g)
         {
-            Material stone = MatTex(c, new Color(0.66f, 0.62f, 0.56f), TownSurface.Stone, 2.5f, 0.06f, 0.25f);
-            Material wood = MatTex(c, new Color(0.44f, 0.28f, 0.16f), TownSurface.Wood, 2f);
-            Material roof = MatTex(c, new Color(0.26f, 0.40f, 0.30f), TownSurface.Shingle, 2.5f, 0.05f, 0.3f);
-            Material face = Mat(c, new Color(0.94f, 0.92f, 0.84f), 0.05f, 0.4f);
-            Material dark = Mat(c, new Color(0.10f, 0.10f, 0.12f));
+            Material stone = Stone(c);
+            Material wood = Wood(c);
+            Material roof = RoofCharcoal(c);
+            Material face = Trim(c);
+            Material dark = DarkMat(c);
             B(g, "Clock_Plinth", 0f, 0f, 0f, 7.4f, 2.2f, 7.4f, stone, true);
             B(g, "Clock_Shaft", 0f, 2.2f, 0f, 5.6f, 18f, 5.6f, stone, true);
             B(g, "Clock_Band", 0f, 14f, 0f, 5.9f, 0.5f, 5.9f, wood);
             B(g, "Clock_Belfry", 0f, 20.2f, 0f, 6.2f, 0.7f, 6.2f, wood);
             B(g, "Clock_BelfryOpen", 0f, 20.9f, 0f, 4.4f, 3.2f, 4.4f, dark);
-            Taper(g, "Clock_Roof", 0f, 24.1f, 0f, 6.0f, 0.5f, 5.4f, 5, roof);
+            TaperSeg(g, "Clock_Roof", 0f, 24.1f, 0f, 6.0f, 0.5f, 5.4f, roof);
             B(g, "Clock_Finial", 0f, 29.5f, 0f, 0.24f, 1.6f, 0.24f, wood);
             for (int k = 0; k < 4; k++)
             {
@@ -1599,9 +1720,8 @@ namespace Underlord.Gameplay
                 dial.SetParent(g, false);
                 dial.localPosition = Vector3.zero;
                 dial.localEulerAngles = new Vector3(0f, k * 90f, 0f);
-                GameObject disc = C(dial, "Clock_Face", 0f, 0f, 0f, 3.4f, 0.18f, face);
-                disc.transform.localEulerAngles = new Vector3(90f, 0f, 0f);
-                disc.transform.localPosition = new Vector3(0f, 17.6f, -2.86f);
+                MeshPart(dial, "Clock_Face", TownMeshKit.SmoothCylinder(20), face,
+                    new Vector3(0f, 17.6f, -2.86f), new Vector3(3.4f, 0.18f, 3.4f), new Vector3(90f, 0f, 0f));
                 B(dial, "Clock_HandH", 0f, 16.8f, -2.96f, 1.3f, 0.16f, 0.08f, dark);
                 B(dial, "Clock_HandV", 0f, 17.7f, -2.96f, 0.16f, 1.5f, 0.08f, dark);
             }
@@ -1609,22 +1729,22 @@ namespace Underlord.Gameplay
 
         private static void SigGondolaPylon(Ctx c, Transform g)
         {
-            Material steel = MatTex(c, new Color(0.34f, 0.38f, 0.42f), TownSurface.Corrugated, 2.5f, 0.6f, 0.4f);
-            Material concrete = MatTex(c, new Color(0.58f, 0.56f, 0.52f), TownSurface.Concrete, 2f);
-            Material cabin = Mat(c, new Color(0.72f, 0.20f, 0.16f), 0.25f, 0.5f);
-            Material glass = Glow(c, new Color(0.86f, 0.94f, 1f), 1.5f);
-            Material cable = Mat(c, new Color(0.10f, 0.10f, 0.12f), 0.5f, 0.4f);
+            Material steel = Steel(c);
+            Material concrete = Concrete(c);
+            Material cabin = AccentCoral(c);
+            Material glass = Glass(c);
+            Material cable = DarkMat(c);
             B(g, "Pylon_Base", 0f, 0f, 0f, 3.6f, 1.0f, 3.6f, concrete, true);
-            Prim(PrimitiveType.Cube, g, "Pylon_LegA", new Vector3(-1.3f, 8.0f, 0f), new Vector3(0.42f, 15.4f, 0.42f), steel, false, new Vector3(0f, 0f, 7f));
-            Prim(PrimitiveType.Cube, g, "Pylon_LegB", new Vector3(1.3f, 8.0f, 0f), new Vector3(0.42f, 15.4f, 0.42f), steel, false, new Vector3(0f, 0f, -7f));
+            BR(g, "Pylon_LegA", -1.3f, 8.0f, 0f, 0.42f, 15.4f, 0.42f, steel, new Vector3(0f, 0f, 7f));
+            BR(g, "Pylon_LegB", 1.3f, 8.0f, 0f, 0.42f, 15.4f, 0.42f, steel, new Vector3(0f, 0f, -7f));
             B(g, "Pylon_BraceA", 0f, 5.0f, 0f, 2.4f, 0.26f, 0.3f, steel);
             B(g, "Pylon_BraceB", 0f, 9.5f, 0f, 1.6f, 0.26f, 0.3f, steel);
             B(g, "Pylon_Head", 0f, 15.2f, 0f, 2.8f, 0.9f, 1.6f, steel);
             B(g, "Pylon_CrossArm", 0f, 15.8f, 0f, 9.6f, 0.42f, 0.6f, steel);
             C(g, "Pylon_SheaveL", -4.2f, 16.1f, 0f, 1.5f, 0.2f, cable);
             C(g, "Pylon_SheaveR", 4.2f, 16.1f, 0f, 1.5f, 0.2f, cable);
-            Prim(PrimitiveType.Cube, g, "Pylon_CableL", new Vector3(-8.6f, 13.6f, 0f), new Vector3(9.6f, 0.10f, 0.10f), cable, false, new Vector3(0f, 0f, -20f));
-            Prim(PrimitiveType.Cube, g, "Pylon_CableR", new Vector3(8.6f, 13.6f, 0f), new Vector3(9.6f, 0.10f, 0.10f), cable, false, new Vector3(0f, 0f, 20f));
+            BR(g, "Pylon_CableL", -8.6f, 13.6f, 0f, 9.6f, 0.10f, 0.10f, cable, new Vector3(0f, 0f, -20f));
+            BR(g, "Pylon_CableR", 8.6f, 13.6f, 0f, 9.6f, 0.10f, 0.10f, cable, new Vector3(0f, 0f, 20f));
             for (int k = 0; k < 2; k++)
             {
                 float cx = k == 0 ? -6.6f : 6.6f;
@@ -1639,12 +1759,14 @@ namespace Underlord.Gameplay
         // --- Caldera: flare-stack refinery, cooling towers, slag heaps
         private static void SigCalderaRefinery(Ctx c, Transform g)
         {
-            Material corr = MatTex(c, new Color(0.30f, 0.26f, 0.24f), TownSurface.Corrugated, 2.5f, 0.5f, 0.38f);
-            Material brick = MatTex(c, new Color(0.34f, 0.18f, 0.14f), TownSurface.Brick, 2.5f, 0.06f, 0.2f);
-            Material concrete = MatTex(c, new Color(0.30f, 0.28f, 0.27f), TownSurface.Concrete, 2f, 0.04f, 0.2f);
-            Material steel = MatTex(c, new Color(0.42f, 0.42f, 0.44f), TownSurface.Corrugated, 2f, 0.6f, 0.4f);
-            Material flare = Glow(c, new Color(1f, 0.44f, 0.12f), 3.0f);
-            Material win = Glow(c, new Color(1f, 0.56f, 0.20f), 1.9f);
+            Material corr = MatTex(c, Hex(0x5B5F63), TownSurface.Corrugated, 2.5f, 0.45f, 0.38f);
+            Material brick = BrickAlt(c);
+            Material concrete = Concrete(c);
+            Material steel = Steel(c);
+            Material warm = Warm(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
+            Material pipe = Mat(c, Hex(0x8A5A3F), 0.4f, 0.4f);
             B(g, "Refinery_Hall", 0f, 0f, 2f, 20f, 9f, 11f, brick, true);
             B(g, "Refinery_Roof", 0f, 9f, 2f, 20.8f, 0.6f, 11.8f, corr);
             B(g, "Refinery_Annex", -12.5f, 0f, -1f, 5.4f, 6f, 7f, corr, true);
@@ -1653,72 +1775,67 @@ namespace Underlord.Gameplay
                 float sx = 3.0f + k * 4.4f;
                 float sz = 9.2f;
                 float sh = 22f + k * 5f;
-                Taper(g, "Refinery_FlareStack", sx, 0f, sz, 2.3f, 1.4f, sh, 4, steel);
-                C(g, "Refinery_FlareTip", sx, sh, sz, 1.5f, 0.4f, flare);
-                S(g, "Refinery_FlarePlume", sx, sh + 1.6f, sz, 2.6f, flare);
+                TaperSeg(g, "Refinery_FlareStack", sx, 0f, sz, 2.3f, 1.4f, sh, steel);
+                C(g, "Refinery_FlareTip", sx, sh, sz, 1.5f, 0.4f, warm);
+                S(g, "Refinery_FlarePlume", sx, sh + 1.4f, sz, 1.6f, warm);
             }
             for (int k = 0; k < 2; k++)
             {
                 C(g, "Refinery_Tank", -11.5f + k * 7.0f, 0f, 9.0f, 5.2f, 7.5f, concrete);
-                C(g, "Refinery_TankDome", -11.5f + k * 7.0f, 7.5f, 9.0f, 5.0f, 0.8f, corr);
+                S3(g, "Refinery_TankDome", -11.5f + k * 7.0f, 7.5f, 9.0f, 5.0f, 1.7f, 5.0f, corr);
             }
-            B(g, "Refinery_PipeA", 0f, 5.0f, 7.2f, 18f, 0.5f, 0.5f, steel);
-            B(g, "Refinery_PipeB", 0f, 5.9f, 7.2f, 18f, 0.4f, 0.4f, Mat(c, new Color(0.72f, 0.34f, 0.12f), 0.5f, 0.4f));
-            Windows(g, 0f, 2.2f, -3.56f, 16f, 3.0f, 1, 6, win, -1f);
-            Label(g, "CALDERA REFINING", new Vector3(0f, 7.6f, -3.68f), 0.24f, new Color(1f, 0.72f, 0.42f), 180f);
+            MeshPart(g, "Refinery_PipeA", TownMeshKit.SmoothCylinder(16), steel,
+                new Vector3(0f, 5.25f, 7.2f), new Vector3(0.5f, 18f, 0.5f), new Vector3(0f, 0f, 90f));
+            MeshPart(g, "Refinery_PipeB", TownMeshKit.SmoothCylinder(16), pipe,
+                new Vector3(0f, 6.10f, 7.2f), new Vector3(0.4f, 18f, 0.4f), new Vector3(0f, 0f, 90f));
+            Windows(g, 0f, 2.2f, -3.56f, 16f, 3.0f, 1, 6, glass, trim, -1f);
+            Label(g, "CALDERA REFINING", new Vector3(0f, 7.6f, -3.68f), 0.24f, new Color(1f, 0.92f, 0.82f), 180f);
         }
 
         private static void SigCoolingTowers(Ctx c, Transform g)
         {
-            Material concrete = MatTex(c, new Color(0.50f, 0.48f, 0.46f), TownSurface.Concrete, 2f, 0.03f, 0.18f);
-            Material steam = Mat(c, new Color(0.84f, 0.84f, 0.86f), 0f, 0.1f);
-            Material steel = MatTex(c, new Color(0.34f, 0.34f, 0.36f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
-            Material win = Glow(c, new Color(1f, 0.52f, 0.18f), 1.8f);
+            Material concrete = Mat(c, Hex(0x8E8A82), 0.03f, 0.20f);
+            Material steam = Mat(c, Hex(0xD9D5CC), 0f, 0.1f);
+            Material steel = Steel(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
             for (int k = 0; k < 2; k++)
-            {
-                float tx = k == 0 ? -6.2f : 6.2f;
-                C(g, "Cooling_Base", tx, 0f, 0f, 11.6f, 4.2f, concrete);
-                C(g, "Cooling_WaistLow", tx, 4.2f, 0f, 8.8f, 5.6f, concrete);
-                C(g, "Cooling_WaistHigh", tx, 9.8f, 0f, 8.8f, 4.4f, concrete);
-                C(g, "Cooling_Top", tx, 14.2f, 0f, 10.2f, 3.0f, concrete);
-                C(g, "Cooling_Rim", tx, 17.2f, 0f, 10.8f, 0.5f, steel);
-                for (int s = 0; s < 3; s++)
-                    S(g, "Cooling_Steam", tx + (s - 1) * 0.6f, 19.2f + s * 2.4f, 0f, 5.0f + s * 1.8f, steam);
-            }
+                CoolingTower(g, "Cooling_Tower", k == 0 ? -6.2f : 6.2f, 0f, 12.0f, 8.8f, 10.4f, 17.5f, concrete, steel, steam);
             B(g, "Cooling_Pumphouse", 0f, 0f, 9.0f, 12f, 5f, 5f, steel, true);
-            B(g, "Cooling_Pipe", 0f, 3.6f, 6.2f, 12.5f, 0.7f, 0.7f, steel);
-            Windows(g, 0f, 1.4f, 6.5f, 9f, 2.0f, 1, 4, win, -1f);
-            Label(g, "CALDERA GEOTHERMAL", new Vector3(0f, 4.4f, 6.4f), 0.2f, new Color(1f, 0.7f, 0.42f), 180f);
+            MeshPart(g, "Cooling_Pipe", TownMeshKit.SmoothCylinder(16), steel,
+                new Vector3(0f, 3.95f, 6.2f), new Vector3(0.7f, 12.5f, 0.7f), new Vector3(0f, 0f, 90f));
+            Windows(g, 0f, 1.4f, 6.5f, 9f, 2.0f, 1, 4, glass, trim, -1f);
+            Label(g, "CALDERA GEOTHERMAL", new Vector3(0f, 4.4f, 6.4f), 0.2f, new Color(1f, 0.92f, 0.82f), 180f);
         }
 
         private static void SigSlagHeaps(Ctx c, Transform g)
         {
-            Material slag = MatTex(c, new Color(0.20f, 0.17f, 0.16f), TownSurface.Stone, 2.5f, 0.15f, 0.25f);
-            Material slag2 = MatTex(c, new Color(0.28f, 0.20f, 0.17f), TownSurface.Stone, 2.5f, 0.15f, 0.25f);
-            Material steel = MatTex(c, new Color(0.34f, 0.34f, 0.36f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
-            Material ember = Glow(c, new Color(1f, 0.36f, 0.08f), 2.8f);
-            Taper(g, "Slag_HeapA", -4.6f, 0f, 1.8f, 12f, 1.6f, 9f, 5, slag);
-            Taper(g, "Slag_HeapB", 4.2f, 0f, 3.4f, 9.5f, 1.2f, 6.6f, 4, slag2);
-            Taper(g, "Slag_HeapC", 0.6f, 0f, -5.4f, 8f, 1.0f, 5.2f, 4, slag);
+            Material slag = MatTex(c, Hex(0x3A3638), TownSurface.Stone, 2.5f, 0.15f, 0.25f);
+            Material slag2 = MatTex(c, Hex(0x4E4847), TownSurface.Stone, 2.5f, 0.15f, 0.25f);
+            Material steel = Steel(c);
+            Material ember = Warm(c);
+            TaperSeg(g, "Slag_HeapA", -4.6f, 0f, 1.8f, 12f, 1.6f, 9f, slag);
+            TaperSeg(g, "Slag_HeapB", 4.2f, 0f, 3.4f, 9.5f, 1.2f, 6.6f, slag2);
+            TaperSeg(g, "Slag_HeapC", 0.6f, 0f, -5.4f, 8f, 1.0f, 5.2f, slag);
             S(g, "Slag_EmberA", -4.6f, 8.6f, 1.8f, 1.4f, ember);
             S(g, "Slag_EmberB", 4.2f, 6.2f, 3.4f, 1.0f, ember);
-            Prim(PrimitiveType.Cube, g, "Slag_Conveyor", new Vector3(-10.4f, 4.6f, 1.8f), new Vector3(10.4f, 0.8f, 0.9f), steel, false, new Vector3(0f, 0f, -24f));
+            BR(g, "Slag_Conveyor", -10.4f, 4.6f, 1.8f, 10.4f, 0.8f, 0.9f, steel, new Vector3(0f, 0f, -24f));
             B(g, "Slag_TrestleA", -8.6f, 0f, 1.8f, 0.4f, 4.2f, 0.4f, steel);
             B(g, "Slag_TrestleB", -11.8f, 0f, 1.8f, 0.4f, 2.4f, 0.4f, steel);
             B(g, "Slag_SignPost", 0.6f, 0f, -7.9f, 0.3f, 6.0f, 0.3f, steel);
-            Label(g, "SLAG POINT", new Vector3(0.6f, 6.3f, -8.1f), 0.24f, new Color(1f, 0.66f, 0.36f), 180f);
+            Label(g, "SLAG POINT", new Vector3(0.6f, 6.3f, -8.1f), 0.24f, new Color(1f, 0.92f, 0.82f), 180f);
         }
 
-        // --- New York: brownstone row, elevated rail, neon theatre marquee, suspension bridge
+        // --- New York: brownstone row, elevated rail, muted theatre marquee, bridge
         private static void SigBrownstoneRow(Ctx c, Transform g)
         {
-            Material brownA = MatTex(c, new Color(0.48f, 0.27f, 0.20f), TownSurface.Brick, 2.5f, 0.04f, 0.22f);
-            Material brownB = MatTex(c, new Color(0.56f, 0.34f, 0.26f), TownSurface.Brick, 2.5f, 0.04f, 0.22f);
-            Material stone = MatTex(c, new Color(0.66f, 0.62f, 0.56f), TownSurface.Stone, 2f, 0.1f, 0.35f);
-            Material wood = MatTex(c, new Color(0.30f, 0.20f, 0.13f), TownSurface.Wood, 2f);
-            Material win = Glow(c, new Color(1f, 0.84f, 0.52f), 1.8f);
-            Material dark = Mat(c, new Color(0.10f, 0.12f, 0.14f), 0.2f, 0.5f);
-            Material steel = MatTex(c, new Color(0.34f, 0.36f, 0.38f), TownSurface.Corrugated, 2f, 0.6f, 0.4f);
+            Material brownA = Brick(c);
+            Material brownB = BrickAlt(c);
+            Material stone = Stone(c);
+            Material wood = Wood(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
+            Material steel = Steel(c);
             for (int k = 0; k < 3; k++)
             {
                 float bx = -6.0f + k * 6.0f;
@@ -1726,91 +1843,91 @@ namespace Underlord.Gameplay
                 B(g, "Brownstone_Body", bx, 0f, 0f, 5.8f, bh, 10f, k % 2 == 0 ? brownA : brownB, true);
                 B(g, "Brownstone_Cornice", bx, bh, 0f, 6.2f, 0.7f, 10.4f, stone);
                 B(g, "Brownstone_Stoop", bx, 0f, -5.8f, 2.4f, 1.3f, 2.2f, stone);
-                B(g, "Brownstone_FrontDoor", bx, 1.3f, -5.06f, 1.2f, 2.5f, 0.16f, wood);
+                Arch(g, "Brownstone_FrontDoor", bx, 1.3f, -5.02f, 1.2f, 2.5f, 0.14f, wood);
                 for (int fl = 0; fl < 3; fl++)
                 {
                     float wy = 4.6f + fl * 2.75f;
                     for (int wx = -1; wx <= 1; wx += 2)
                     {
-                        B(g, "Brownstone_WinFrame", bx + wx * 1.55f, wy - 0.08f, -5.02f, 1.25f, 1.95f, 0.10f, stone);
-                        B(g, "Brownstone_WinGlass", bx + wx * 1.55f, wy, -5.08f, 0.95f, 1.62f, 0.08f, ((k + fl + wx) & 3) == 0 ? dark : win);
+                        B(g, "Brownstone_WinFrame", bx + wx * 1.55f, wy - 0.08f, -5.02f, 1.25f, 1.95f, 0.10f, trim);
+                        B(g, "Brownstone_WinGlass", bx + wx * 1.55f, wy, -5.08f, 0.95f, 1.62f, 0.08f, glass);
                     }
                 }
             }
             B(g, "Row_TankLegA", -6.0f, 14.8f, 0f, 3.0f, 0.14f, 0.14f, steel);
             B(g, "Row_TankLegB", -6.0f, 14.8f, 0f, 0.14f, 0.14f, 3.0f, steel);
-            C(g, "Row_Tank", -6.0f, 16.6f, 0f, 3.4f, 3.4f, wood);
+            C(g, "Row_Tank", -6.0f, 16.6f, 0f, 3.4f, 3.4f, Wood(c));
             C(g, "Row_TankCap", -6.0f, 20.0f, 0f, 3.7f, 0.6f, steel);
         }
 
         private static void SigElevatedRail(Ctx c, Transform g)
         {
-            Material steel = MatTex(c, new Color(0.30f, 0.38f, 0.34f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
-            Material deck = MatTex(c, new Color(0.24f, 0.24f, 0.26f), TownSurface.Concrete, 2f, 0.1f, 0.25f);
-            Material brick = MatTex(c, new Color(0.46f, 0.26f, 0.20f), TownSurface.Brick, 2.5f, 0.04f, 0.22f);
-            Material win = Glow(c, new Color(1f, 0.84f, 0.52f), 1.8f);
-            Material lamp = Glow(c, new Color(1f, 0.22f, 0.2f), 2.4f);
+            Material steel = MatTex(c, Hex(0x5E6B64), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
+            Material deck = Concrete(c);
+            Material brick = Brick(c);
+            Material glass = Glass(c);
+            Material trim = Trim(c);
+            Material warm = Warm(c);
             const float len = 30f;
             for (int k = 0; k < 3; k++)
             {
                 float cx = -11f + k * 11f;
-                B(g, "Rail_ColL", cx, 0f, -2.2f, 0.6f, 7.2f, 0.6f, steel, true);
-                B(g, "Rail_ColR", cx, 0f, 2.2f, 0.6f, 7.2f, 0.6f, steel, true);
+                C(g, "Rail_ColL", cx, 0f, -2.2f, 0.6f, 7.2f, steel, true);
+                C(g, "Rail_ColR", cx, 0f, 2.2f, 0.6f, 7.2f, steel, true);
                 B(g, "Rail_Tie", cx, 6.4f, 0f, 0.7f, 0.6f, 5.6f, steel);
                 B(g, "Rail_ColCap", cx, 7.2f, 0f, 1.0f, 0.5f, 5.6f, steel);
             }
             B(g, "Rail_Deck", 0f, 7.7f, 0f, len, 0.5f, 4.0f, deck);
             B(g, "Rail_GirderL", 0f, 7.55f, -1.85f, len, 0.7f, 0.3f, steel);
             B(g, "Rail_GirderR", 0f, 7.55f, 1.85f, len, 0.7f, 0.3f, steel);
-            B(g, "Rail_TrackA", 0f, 8.2f, -0.55f, len, 0.14f, 0.16f, steel);
-            B(g, "Rail_TrackB", 0f, 8.2f, 0.55f, len, 0.14f, 0.16f, steel);
+            B(g, "Rail_TrackA", 0f, 8.20f, -0.55f, len, 0.14f, 0.16f, steel);
+            B(g, "Rail_TrackB", 0f, 8.20f, 0.55f, len, 0.14f, 0.16f, steel);
             B(g, "Rail_Station", 12.4f, 0f, 5.0f, 5.1f, 5.4f, 3.6f, brick, true);
             B(g, "Rail_StationRoof", 12.4f, 5.4f, 5.0f, 5.5f, 0.4f, 4.0f, deck);
-            Windows(g, 12.4f, 1.3f, 3.18f, 3.6f, 1.8f, 1, 3, win, -1f);
+            Windows(g, 12.4f, 1.3f, 3.18f, 3.6f, 1.8f, 1, 3, glass, trim, -1f);
             B(g, "Rail_SignalPost", -13.6f, 7.9f, 1.8f, 0.22f, 2.4f, 0.22f, steel);
-            S(g, "Rail_SignalLamp", -13.6f, 10.6f, 1.8f, 0.5f, lamp);
-            Label(g, "ELEVATED", new Vector3(12.4f, 4.8f, 3.1f), 0.2f, new Color(1f, 0.9f, 0.7f), 180f);
+            S(g, "Rail_SignalLamp", -13.6f, 10.6f, 1.8f, 0.5f, warm);
+            Label(g, "ELEVATED", new Vector3(12.4f, 4.8f, 3.1f), 0.2f, new Color(0.96f, 0.92f, 0.84f), 180f);
         }
 
         private static void SigTheatreMarquee(Ctx c, Transform g)
         {
-            Material brick = MatTex(c, new Color(0.40f, 0.24f, 0.22f), TownSurface.Brick, 2.5f, 0.04f, 0.22f);
-            Material stone = MatTex(c, new Color(0.84f, 0.80f, 0.72f), TownSurface.Stone, 2f);
-            Material dark = Mat(c, new Color(0.08f, 0.08f, 0.10f), 0.2f, 0.5f);
-            Material yellow = Glow(c, new Color(1f, 0.86f, 0.24f), 2.6f);
-            Material pink = Glow(c, new Color(1f, 0.28f, 0.56f), 2.5f);
-            Material cyan = Glow(c, new Color(0.24f, 0.86f, 1f), 2.4f);
-            Material poster = Glow(c, new Color(1f, 0.72f, 0.4f), 1.4f);
+            Material brick = BrickAlt(c);
+            Material stone = Stone(c);
+            Material dark = DarkMat(c);
+            Material warm = Warm(c);
+            Material navy = AccentNavy(c);
             B(g, "Theatre_Body", 0f, 0f, 0f, 12f, 13f, 11f, brick, true);
             B(g, "Theatre_Cornice", 0f, 13f, 0f, 12.8f, 0.8f, 11.8f, stone);
             B(g, "Theatre_PilasterL", -5.4f, 0f, -5.75f, 1.2f, 13f, 1.4f, stone);
             B(g, "Theatre_PilasterR", 5.4f, 0f, -5.75f, 1.2f, 13f, 1.4f, stone);
             B(g, "Theatre_Frieze", 0f, 11.4f, -5.7f, 10.2f, 1.6f, 0.5f, stone);
             B(g, "Theatre_Marquee", 0f, 3.9f, -7.0f, 8.2f, 1.1f, 3.2f, dark);
-            B(g, "Theatre_MarqueeNeonFront", 0f, 4.95f, -8.62f, 8.3f, 0.16f, 0.1f, yellow);
-            B(g, "Theatre_MarqueeNeonSideL", -4.12f, 4.95f, -7.0f, 0.1f, 0.16f, 3.2f, yellow);
-            B(g, "Theatre_MarqueeNeonSideR", 4.12f, 4.95f, -7.0f, 0.1f, 0.16f, 3.2f, yellow);
-            B(g, "Theatre_MarqueeUnderglow", 0f, 3.88f, -7.2f, 7.4f, 0.10f, 2.4f, poster);
+            // steady warm marquee strip (no multi-colour neon)
+            B(g, "Theatre_MarqueeGlowFront", 0f, 4.95f, -8.62f, 8.3f, 0.16f, 0.1f, warm);
+            B(g, "Theatre_MarqueeGlowSideL", -4.12f, 4.95f, -7.0f, 0.1f, 0.16f, 3.2f, warm);
+            B(g, "Theatre_MarqueeGlowSideR", 4.12f, 4.95f, -7.0f, 0.1f, 0.16f, 3.2f, warm);
+            B(g, "Theatre_MarqueeUnderglow", 0f, 3.88f, -7.2f, 7.4f, 0.10f, 2.4f, warm);
             B(g, "Theatre_BladeBack", 4.9f, 5.6f, -6.4f, 0.34f, 6.6f, 1.5f, dark);
-            B(g, "Theatre_BladeNeonA", 4.9f, 10.8f, -6.95f, 0.24f, 0.7f, 0.62f, pink);
-            B(g, "Theatre_BladeNeonB", 4.9f, 9.4f, -6.95f, 0.24f, 0.7f, 0.62f, cyan);
-            B(g, "Theatre_BladeNeonC", 4.9f, 8.0f, -6.95f, 0.24f, 0.7f, 0.62f, yellow);
-            B(g, "Theatre_BladeNeonD", 4.9f, 6.6f, -6.95f, 0.24f, 0.7f, 0.62f, pink);
-            B(g, "Theatre_Door", 0f, 0f, -5.56f, 3.6f, 3.4f, 0.2f, dark);
-            B(g, "Theatre_GlassDoorL", -1.0f, 1.3f, -5.70f, 1.1f, 2.2f, 0.08f, poster);
-            B(g, "Theatre_GlassDoorR", 1.0f, 1.3f, -5.70f, 1.1f, 2.2f, 0.08f, poster);
-            B(g, "Theatre_PosterL", -4.2f, 1.5f, -5.58f, 1.3f, 1.9f, 0.12f, Glow(c, new Color(0.86f, 0.4f, 1f), 1.5f));
-            B(g, "Theatre_PosterR", 4.2f, 1.5f, -5.58f, 1.3f, 1.9f, 0.12f, poster);
-            Label(g, "THEATRE", new Vector3(0f, 11.75f, -6.0f), 0.36f, new Color(1f, 0.92f, 0.62f), 180f);
+            B(g, "Theatre_BladePanelA", 4.9f, 10.8f, -6.95f, 0.24f, 0.7f, 0.62f, navy);
+            B(g, "Theatre_BladePanelB", 4.9f, 9.4f, -6.95f, 0.24f, 0.7f, 0.62f, stone);
+            B(g, "Theatre_BladePanelC", 4.9f, 8.0f, -6.95f, 0.24f, 0.7f, 0.62f, navy);
+            B(g, "Theatre_BladePanelD", 4.9f, 6.6f, -6.95f, 0.24f, 0.7f, 0.62f, stone);
+            Arch(g, "Theatre_Door", 0f, 0f, -5.54f, 3.6f, 3.4f, 0.16f, dark);
+            B(g, "Theatre_GlassDoorL", -1.0f, 1.3f, -5.70f, 1.1f, 2.2f, 0.08f, warm);
+            B(g, "Theatre_GlassDoorR", 1.0f, 1.3f, -5.70f, 1.1f, 2.2f, 0.08f, warm);
+            B(g, "Theatre_PosterL", -4.2f, 1.5f, -5.58f, 1.3f, 1.9f, 0.12f, warm);
+            B(g, "Theatre_PosterR", 4.2f, 1.5f, -5.58f, 1.3f, 1.9f, 0.12f, warm);
+            Label(g, "THEATRE", new Vector3(0f, 11.75f, -6.0f), 0.36f, new Color(0.96f, 0.92f, 0.84f), 180f);
         }
 
         private static void SigBridge(Ctx c, Transform g)
         {
-            Material stone = MatTex(c, new Color(0.54f, 0.52f, 0.48f), TownSurface.Stone, 2.5f, 0.05f, 0.25f);
-            Material steel = MatTex(c, new Color(0.36f, 0.40f, 0.44f), TownSurface.Corrugated, 2.5f, 0.5f, 0.4f);
-            Material deck = MatTex(c, new Color(0.22f, 0.22f, 0.24f), TownSurface.Asphalt, 3f, 0.05f, 0.25f);
-            Material cable = Mat(c, new Color(0.14f, 0.15f, 0.17f), 0.5f, 0.4f);
-            Material lamp = Glow(c, new Color(1f, 0.86f, 0.52f), 2.0f);
+            Material stone = Stone(c);
+            Material steel = Steel(c);
+            Material deck = MatTex(c, Hex(0x3B3E43), TownSurface.Asphalt, 3f, 0.05f, 0.25f);
+            Material cable = DarkMat(c);
+            Material warm = Warm(c);
             for (int k = 0; k < 2; k++)
             {
                 float tx = k == 0 ? -6.4f : 6.4f;
@@ -1818,7 +1935,7 @@ namespace Underlord.Gameplay
                 B(g, "Bridge_PierR", tx, 0f, 2.6f, 2.6f, 13.2f, 2.6f, stone, true);
                 B(g, "Bridge_TowerBeam", tx, 10.6f, 0f, 2.8f, 1.4f, 8.2f, stone);
                 B(g, "Bridge_TowerArchTop", tx, 12.0f, 0f, 3.0f, 1.2f, 8.6f, stone);
-                S(g, "Bridge_TowerLamp", tx, 13.9f, 0f, 0.9f, lamp);
+                S(g, "Bridge_TowerLamp", tx, 13.9f, 0f, 0.9f, warm);
             }
             B(g, "Bridge_Deck", 0f, 6.4f, 0f, 34f, 0.7f, 6.6f, deck);
             B(g, "Bridge_SideGirderN", 0f, 6.5f, -3.3f, 34f, 1.1f, 0.3f, steel);
@@ -1828,8 +1945,8 @@ namespace Underlord.Gameplay
                 float cz = sz * 3.55f;
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    Prim(PrimitiveType.Cube, g, "Bridge_CableOuter", new Vector3(side * 11.3f, 10.0f, cz), new Vector3(12.4f, 0.24f, 0.24f), cable, false, new Vector3(0f, 0f, -side * 31f));
-                    Prim(PrimitiveType.Cube, g, "Bridge_CableInner", new Vector3(side * 3.2f, 10.7f, cz), new Vector3(8.4f, 0.24f, 0.24f), cable, false, new Vector3(0f, 0f, side * 38f));
+                    BR(g, "Bridge_CableOuter", side * 11.3f, 10.0f, cz, 12.4f, 0.24f, 0.24f, cable, new Vector3(0f, 0f, -side * 31f));
+                    BR(g, "Bridge_CableInner", side * 3.2f, 10.7f, cz, 8.4f, 0.24f, 0.24f, cable, new Vector3(0f, 0f, side * 38f));
                 }
             }
             for (int k = 0; k < 6; k++)
@@ -1843,12 +1960,12 @@ namespace Underlord.Gameplay
             B(g, "Bridge_AnchorE", 16.2f, 0f, 0f, 2.6f, 5.6f, 8.4f, stone, true);
         }
 
-        // ------------------------------------------------------------------ street dressing
+        // ------------------------------------------------------------------ street dressing (small, calm set)
 
         private static void BuildStreetDressing(Ctx c)
         {
             Transform p = Group(c, "ThemedDressing", 0f, 0f, 0f);
-            int count = 16 + (c.layout.sizeSpec != null ? c.layout.sizeSpec.gridHalfExtent * 2 : 0);
+            int count = 6 + (c.layout.sizeSpec != null ? c.layout.sizeSpec.gridHalfExtent : 0);
             for (int i = 0; i < count; i++)
             {
                 float x = (H(i, 41, c.seed) * 2f - 1f) * (c.halfW - 8f);
@@ -1867,66 +1984,63 @@ namespace Underlord.Gameplay
             {
                 case Theme.RedMesa:
                     if (i % 3 == 0) BuildSaguaro(c, g, 0f, 0f, 0f);
-                    else if (i % 3 == 1) B(g, "Adobe_Wall", 0f, 0f, 0f, 4f, 1.4f, 0.6f, MatTex(c, new Color(0.78f, 0.52f, 0.34f), TownSurface.Stucco, 1.5f));
-                    else S(g, "Tumbleweed", 0f, 0.6f, 0f, 1.2f, Mat(c, new Color(0.62f, 0.5f, 0.3f)));
+                    else if (i % 3 == 1) B(g, "Adobe_Wall", 0f, 0f, 0f, 4f, 1.4f, 0.6f, SandTex(c));
+                    else S(g, "Tumbleweed", 0f, 0.6f, 0f, 1.2f, SandTex(c));
                     break;
                 case Theme.Millport:
-                    if (i % 2 == 0) B(g, "Dock_Container", 0f, 0f, 0f, 6f, 2.6f, 2.5f, Mat(c, i % 4 == 0 ? new Color(0.68f, 0.18f, 0.16f) : new Color(0.16f, 0.36f, 0.58f), 0.3f, 0.4f));
-                    else { C(g, "Bollard", 0f, 0f, 0f, 0.7f, 1f, Mat(c, new Color(0.9f, 0.7f, 0.1f))); C(g, "Mooring_Barrel", 1.4f, 0f, 0f, 1f, 1.1f, Mat(c, new Color(0.3f, 0.2f, 0.12f))); }
+                    if (i % 2 == 0)
+                        B(g, "Dock_Container", 0f, 0f, 0f, 6f, 2.6f, 2.5f,
+                            MatTex(c, i % 4 == 0 ? Hex(0xA6503F) : Hex(0x2E4A6B), TownSurface.Corrugated, 2f, 0.3f, 0.4f));
+                    else
+                    {
+                        C(g, "Bollard", 0f, 0f, 0f, 0.7f, 1f, SteelPlain(c));
+                        C(g, "Mooring_Barrel", 1.4f, 0f, 0f, 1f, 1.1f, Wood(c));
+                    }
                     break;
                 case Theme.StJude:
                     if (i % 2 == 0)
-                    {
-                        C(g, "Cypress_Trunk", 0f, 0f, 0f, 1.2f, 6f, Mat(c, new Color(0.22f, 0.17f, 0.12f)));
-                        S(g, "Cypress_Crown", 0f, 7f, 0f, 6f, Mat(c, new Color(0.10f, 0.26f, 0.14f)));
-                        for (int k = 0; k < 4; k++) B(g, "Moss", Mathf.Cos(k * 1.57f) * 2.6f, 3.6f, Mathf.Sin(k * 1.57f) * 2.6f, 0.4f, 3.4f, 0.4f, Mat(c, new Color(0.56f, 0.64f, 0.46f)));
-                    }
-                    else { B(g, "Crate_Stack", 0f, 0f, 0f, 1.6f, 1.2f, 1.6f, Mat(c, new Color(0.40f, 0.30f, 0.20f))); C(g, "Lantern_Post", 2f, 0f, 0f, 0.2f, 3f, Mat(c, new Color(0.2f, 0.2f, 0.2f))); S(g, "Lantern", 2f, 3.2f, 0f, 0.6f, Glow(c, new Color(1f, 0.8f, 0.4f), 2f)); }
+                        B(g, "Crate_Stack", 0f, 0f, 0f, 1.6f, 1.2f, 1.6f, WoodL(c));
+                    else
+                        C(g, "Post", 0f, 0f, 0f, 0.2f, 3.0f, IronMat(c));
+                    C(g, "Lantern_Post", 2f, 0f, 0f, 0.2f, 3f, IronMat(c));
+                    S(g, "Lantern", 2f, 3.2f, 0f, 0.6f, Warm(c));
                     break;
                 case Theme.Timberline:
-                    if (i % 2 == 0) BuildPine(g, 0f, 0f, 9f + H(i, 5, c.seed) * 7f, Mat(c, new Color(0.28f, 0.18f, 0.11f)), Mat(c, new Color(0.08f, 0.26f, 0.14f)));
-                    else
+                    for (int k = 0; k < 3; k++)
                     {
-                        for (int k = 0; k < 3; k++)
-                        {
-                            GameObject lg = C(g, "Log", 0f, 0f, 0f, 0.9f, 4f, Mat(c, new Color(0.28f, 0.18f, 0.11f)));
-                            lg.transform.localEulerAngles = new Vector3(0f, 0f, 90f);
-                            lg.transform.localPosition = new Vector3(0f, 0.45f + (k == 2 ? 0.8f : 0f), (k == 2 ? 0.5f : k) * 0.95f);
-                        }
+                        MeshPart(g, "Log", TownMeshKit.SmoothCylinder(12), WoodL(c),
+                            new Vector3(0f, 0.45f + (k == 2 ? 0.8f : 0f), (k == 2 ? 0.5f : k) * 0.95f),
+                            new Vector3(0.9f, 4f, 0.9f), new Vector3(0f, 0f, 90f));
                     }
                     break;
                 case Theme.CedarCrest:
                     if (i % 2 == 0)
                     {
-                        C(g, "Topiary_Trunk", 0f, 0f, 0f, 0.4f, 2f, Mat(c, new Color(0.3f, 0.2f, 0.12f)));
-                        S(g, "Topiary", 0f, 3f, 0f, 2.6f, Mat(c, new Color(0.14f, 0.44f, 0.18f)));
+                        B(g, "Hedge", 0f, 0f, 0f, 4.4f, 1.2f, 1f, LeafDeep(c));
+                        C(g, "Urn", 3f, 0f, 0f, 0.8f, 1.1f, Stone(c));
                     }
                     else
                     {
-                        B(g, "Hedge", 0f, 0f, 0f, 4.4f, 1.2f, 1f, Mat(c, new Color(0.12f, 0.38f, 0.16f)));
-                        C(g, "Urn", 3f, 0f, 0f, 0.8f, 1.1f, Mat(c, new Color(0.92f, 0.92f, 0.9f)));
+                        B(g, "Hedge", 0f, 0f, 0f, 2.4f, 0.8f, 1.0f, LeafDeep(c));
+                        S(g, "Shrub", 0f, 1.05f, 0f, 1.0f, LeafA(c));
                     }
                     break;
                 case Theme.Caldera:
                     if (i % 2 == 0)
                     {
-                        Taper(g, "Rock_Spike", 0f, 0f, 0f, 2.6f, 0.2f, 4f + H(i, 6, c.seed) * 4f, 4, Mat(c, new Color(0.10f, 0.08f, 0.09f), 0.3f, 0.35f));
-                        C(g, "Ember_Crack", 1.6f, 0.02f, 0f, 1.6f, 0.06f, Glow(c, new Color(1f, 0.38f, 0.08f), 3f));
+                        TaperSeg(g, "Rock_Spike", 0f, 0f, 0f, 2.6f, 0.2f, 4f + H(i, 6, c.seed) * 4f, Mat(c, Hex(0x3A3638), 0.3f, 0.35f));
+                        C(g, "Ember_Crack", 1.6f, 0.02f, 0f, 1.6f, 0.06f, Lava(c));
                     }
                     else
                     {
-                        Taper(g, "Vent_Cone", 0f, 0f, 0f, 2f, 0.9f, 1.2f, 2, Mat(c, new Color(0.16f, 0.13f, 0.13f)));
-                        for (int k = 0; k < 3; k++) S(g, "Vent_Steam", 0f, 1.8f + k * 1.5f, 0f, 1.0f + k * 0.6f, Mat(c, new Color(0.82f, 0.82f, 0.84f)));
+                        TaperSeg(g, "Vent_Cone", 0f, 0f, 0f, 2f, 0.9f, 1.2f, Mat(c, Hex(0x4E4847), 0.2f, 0.3f));
+                        for (int k = 0; k < 3; k++)
+                            S(g, "Vent_Steam", 0f, 1.8f + k * 1.5f, 0f, 1.0f + k * 0.6f, Mat(c, Hex(0xC9C9CC), 0f, 0.1f));
                     }
                     break;
                 case Theme.NewYork:
-                    if (i % 3 == 0) BuildSteamStack(c, g, 0f, 0f, 0f);
-                    else if (i % 3 == 1)
-                    {
-                        C(g, "Hydrant", 0f, 0f, 0f, 0.5f, 0.9f, Mat(c, new Color(0.85f, 0.12f, 0.1f)));
-                        B(g, "Newsstand", 2.4f, 0f, 0f, 2f, 2.4f, 1.4f, Mat(c, new Color(0.10f, 0.30f, 0.46f)));
-                    }
-                    else BuildSubwayEntrance(c, g, 0f, 0f, 0f, Mat(c, new Color(0.4f, 0.42f, 0.46f)), Glow(c, new Color(0.2f, 1f, 0.4f), 2.2f));
+                    if (i % 2 == 0) BuildSteamStack(c, g, 0f, 0f, 0f);
+                    else C(g, "Hydrant", 0f, 0f, 0f, 0.5f, 0.9f, AccentCoral(c));
                     break;
             }
         }

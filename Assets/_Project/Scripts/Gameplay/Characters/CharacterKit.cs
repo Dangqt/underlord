@@ -3,18 +3,18 @@ using System.Collections.Generic;
 
 namespace Underlord.Gameplay.Characters
 {
-    /// <summary>Primitive kinds the kit emits; CharacterMeshBuilder turns each into flat-shaded triangles.</summary>
+    /// <summary>Primitive kinds the kit emits; CharacterMeshBuilder turns each into crisp beveled / smoothly shaded triangles.</summary>
     public enum PrimitiveKind
     {
-        /// <summary>Axis box centred on (X, Y, Z), SizeX x SizeY x SizeZ. 12 tris.</summary>
+        /// <summary>Axis box centred on (X, Y, Z), SizeX x SizeY x SizeZ. Style 0: 60 tris (chamfered octagonal, beveled rims); Style 1/2/3/4 for detail pieces.</summary>
         Box = 0,
-        /// <summary>Tapered box centred on (X, Y, Z): bottom SizeX x SizeZ, height SizeY, top = bottom * TopScale. 12 tris (6 quads).</summary>
+        /// <summary>Tapered box centred on (X, Y, Z): bottom SizeX x SizeZ, height SizeY, top = bottom * TopScale. Style 0: 60 tris (lofted octagonal, beveled rims).</summary>
         TaperedPrism = 1,
-        /// <summary>Capsule between two points: centre (X, Y, Z), length SizeY, end radii SizeX (-Y end) and SizeZ (+Y end), rot aligns +Y with the segment. 4 * Sides tris.</summary>
+        /// <summary>Capsule between two points: centre (X, Y, Z), length SizeY, end radii SizeX (-Y end) and SizeZ (+Y end), rot aligns +Y with the segment. 8 * Sides tris (rounded dome caps).</summary>
         Capsule = 2,
-        /// <summary>Open cylinder band (no caps): centre (X, Y, Z), radius SizeX, height SizeY. 2 * Sides tris.</summary>
+        /// <summary>Open cylinder band (no caps): centre (X, Y, Z), radius SizeX, height SizeY. 2 * Sides tris (smooth normals).</summary>
         Ring = 3,
-        /// <summary>Lathe of CharacterKit.LatheProfiles[Profile], bottom-centre (X, Y, Z): point = (r sin a * SizeX, y * SizeY, r cos a * SizeZ). 2 * Sides * (points - 1) tris (poles become fans).</summary>
+        /// <summary>Lathe of CharacterKit.LatheProfiles[Profile], bottom-centre (X, Y, Z): point = (r sin a * SizeX, y * SizeY, r cos a * SizeZ). Smooth normals; poles become fans.</summary>
         Lathe = 4
     }
 
@@ -37,6 +37,8 @@ namespace Underlord.Gameplay.Characters
         public float TopScaleX, TopScaleZ;
         public int Sides;
         public int Profile;
+        /// <summary>Box / prism detail level: 0 kit default (chamfered octagonal, beveled rims), 1 light top bevel, 2 light double bevel, 3 plain, 4 vertical chamfer only. Rounded kinds ignore it.</summary>
+        public byte Style;
     }
 
     /// <summary>Build-derived width bases in final metres (docs/art/characters/modular-kit.json parts.build).</summary>
@@ -73,9 +75,10 @@ namespace Underlord.Gameplay.Characters
     /// with the recipe (KitColors.Hex). Adding an archetype is a data row: a preset in
     /// CharacterPresets (+ pool entries in CharacterRecipeGenerator).
     ///
-    /// Visual details: recipe.Details (CharacterDetails IDs, default "") appends low-poly accessory
+    /// Visual details: recipe.Details (CharacterDetails IDs, default "") appends high-poly accessory
     /// primitives after the slot parts (AppendDetails). They are additive and palette-driven — with
-    /// Details empty the piece list, mesh and triangle count are exactly the v1.0 catalogue output.
+    /// Details empty the piece list and mesh are exactly the slot-part output (same piece inventory as
+    /// the v1.0 catalogue, rendered with the high-poly beveled / smooth geometry).
     /// </summary>
     public static class CharacterKit
     {
@@ -85,8 +88,8 @@ namespace Underlord.Gameplay.Characters
         /// <summary>Neck pivot in reference metres: the "Head" child sits at (0, HeadPivotY * HeightScale, 0).</summary>
         public const float HeadPivotY = 1.68f;
 
-        /// <summary>Arm capsule sides (catalogue: capsule seg default 6, arms use seg 8).</summary>
-        public const int ArmSides = 8;
+        /// <summary>Arm capsule sides (smooth silhouette: 12 sides around the tapered upper arm / forearm).</summary>
+        public const int ArmSides = 12;
 
         private const double Deg2Rad = Math.PI / 180.0;
 
@@ -113,29 +116,35 @@ namespace Underlord.Gameplay.Characters
         public const int CopCapCrown = 18;
         public const int Bottle = 19;
         public const int ElbowBlob = 20;
+        public const int EarBead = 21;
+        public const int BeanieDome = 22;
+        // High-poly sculpted profiles: same extents as the catalogue v1.0 profiles, with extra rings so
+        // heads, hair lobes, hat crowns and bottles read as smooth tapered forms.
         public static readonly float[][] LatheProfiles =
         {
-            new float[] { 0.0585f, 0f, 0.0897f, 0.045f, 0.0975f, 0.105f, 0.0955f, 0.165f, 0.078f, 0.215f, 0.0312f, 0.24f }, // CraniumRound
-            new float[] { 0.0534f, 0f, 0.0819f, 0.045f, 0.089f, 0.105f, 0.0872f, 0.165f, 0.0712f, 0.215f, 0.0285f, 0.24f }, // CraniumLong
-            new float[] { 0.0615f, 0f, 0.0943f, 0.045f, 0.1025f, 0.105f, 0.1004f, 0.165f, 0.082f, 0.215f, 0.0328f, 0.24f }, // CraniumSquare
-            new float[] { 0.057f, 0f, 0.0874f, 0.045f, 0.095f, 0.105f, 0.0931f, 0.165f, 0.076f, 0.215f, 0.0304f, 0.24f }, // CraniumSoft
-            new float[] { 0.104f, 0f, 0.0998f, 0.0277f, 0.077f, 0.0515f, 0.0333f, 0.066f }, // DomeShort
-            new float[] { 0.105f, 0f, 0.1008f, 0.0269f, 0.0777f, 0.0499f, 0.0336f, 0.064f }, // DomeParted
-            new float[] { 0.104f, 0f, 0.0998f, 0.0252f, 0.077f, 0.0468f, 0.0333f, 0.06f }, // DomeBun
-            new float[] { 0.012f, 0f, 0.04f, 0.012f, 0.046f, 0.035f, 0.03f, 0.062f, 0.008f, 0.07f }, // Bun
-            new float[] { 0.104f, 0f, 0.0998f, 0.026f, 0.077f, 0.0484f, 0.0333f, 0.062f }, // DomePonytail
-            new float[] { 0.1f, 0f, 0.096f, 0.0244f, 0.074f, 0.0452f, 0.032f, 0.058f }, // DomeCurly
-            new float[] { 0.012f, 0f, 0.042f, 0.022f, 0.012f, 0.046f }, // CurlBlobA
-            new float[] { 0.012f, 0f, 0.04f, 0.02f, 0.012f, 0.042f }, // CurlBlobB
-            new float[] { 0.106f, 0f, 0.1018f, 0.026f, 0.0784f, 0.0484f, 0.0339f, 0.062f }, // DomeGrey
-            new float[] { 0.108f, 0f, 0.1037f, 0.0252f, 0.0799f, 0.0468f, 0.0346f, 0.06f }, // DomeMop
-            new float[] { 0.118f, 0f, 0.108f, 0.03f, 0.06f, 0.052f, 0.02f, 0.062f }, // TruckerDome
-            new float[] { 0.1f, 0f, 0.205f, 0.008f, 0.205f, 0f }, // FedoraBrim
-            new float[] { 0.128f, 0f, 0.122f, 0.045f, 0.09f, 0.085f, 0.04f, 0.105f }, // HardHatShell
-            new float[] { 0.128f, 0f, 0.172f, 0.004f, 0.172f, -0.008f }, // HardHatBrim
-            new float[] { 0.1f, 0f, 0.105f, 0.04f, 0.142f, 0.075f, 0.03f, 0.082f }, // CopCapCrown
-            new float[] { 0.037f, 0f, 0.037f, 0.14f, 0.016f, 0.2f, 0.016f, 0.27f, 0.018f, 0.298f }, // Bottle
-            new float[] { 0.012f, 0f, 0.044f, 0.02f, 0.012f, 0.04f }, // ElbowBlob
+            new float[] { 0.0585f, 0f, 0.0755f, 0.018f, 0.0897f, 0.045f, 0.096f, 0.074f, 0.0975f, 0.105f, 0.097f, 0.135f, 0.0955f, 0.165f, 0.089f, 0.193f, 0.078f, 0.215f, 0.055f, 0.2325f, 0.0312f, 0.24f }, // CraniumRound
+            new float[] { 0.0534f, 0f, 0.0689f, 0.018f, 0.0819f, 0.045f, 0.0876f, 0.074f, 0.089f, 0.105f, 0.0885f, 0.135f, 0.0872f, 0.165f, 0.0812f, 0.193f, 0.0712f, 0.215f, 0.0502f, 0.2325f, 0.0285f, 0.24f }, // CraniumLong
+            new float[] { 0.0615f, 0f, 0.0793f, 0.018f, 0.0943f, 0.045f, 0.1009f, 0.074f, 0.1025f, 0.105f, 0.1019f, 0.135f, 0.1004f, 0.165f, 0.0935f, 0.193f, 0.082f, 0.215f, 0.0578f, 0.2325f, 0.0328f, 0.24f }, // CraniumSquare
+            new float[] { 0.057f, 0f, 0.0736f, 0.018f, 0.0874f, 0.045f, 0.0935f, 0.074f, 0.095f, 0.105f, 0.0945f, 0.135f, 0.0931f, 0.165f, 0.0867f, 0.193f, 0.076f, 0.215f, 0.0536f, 0.2325f, 0.0304f, 0.24f }, // CraniumSoft
+            new float[] { 0.104f, 0f, 0.1028f, 0.014f, 0.0998f, 0.0277f, 0.0912f, 0.04f, 0.077f, 0.0515f, 0.0565f, 0.06f, 0.0333f, 0.066f }, // DomeShort
+            new float[] { 0.105f, 0f, 0.1038f, 0.0135f, 0.1008f, 0.0269f, 0.092f, 0.0385f, 0.0777f, 0.0499f, 0.0565f, 0.058f, 0.0336f, 0.064f }, // DomeParted
+            new float[] { 0.104f, 0f, 0.1026f, 0.0126f, 0.0998f, 0.0252f, 0.091f, 0.036f, 0.077f, 0.0468f, 0.056f, 0.0545f, 0.0333f, 0.06f }, // DomeBun
+            new float[] { 0.012f, 0f, 0.03f, 0.004f, 0.04f, 0.012f, 0.046f, 0.023f, 0.046f, 0.035f, 0.038f, 0.049f, 0.03f, 0.062f, 0.008f, 0.07f }, // Bun
+            new float[] { 0.104f, 0f, 0.1026f, 0.013f, 0.0998f, 0.026f, 0.091f, 0.0375f, 0.077f, 0.0484f, 0.056f, 0.056f, 0.0333f, 0.062f }, // DomePonytail
+            new float[] { 0.1f, 0f, 0.0986f, 0.0122f, 0.096f, 0.0244f, 0.0875f, 0.035f, 0.074f, 0.0452f, 0.054f, 0.0525f, 0.032f, 0.058f }, // DomeCurly
+            new float[] { 0.012f, 0f, 0.033f, 0.008f, 0.042f, 0.022f, 0.033f, 0.036f, 0.012f, 0.046f }, // CurlBlobA
+            new float[] { 0.012f, 0f, 0.031f, 0.007f, 0.04f, 0.02f, 0.031f, 0.033f, 0.012f, 0.042f }, // CurlBlobB
+            new float[] { 0.106f, 0f, 0.1046f, 0.013f, 0.1018f, 0.026f, 0.0928f, 0.0375f, 0.0784f, 0.0484f, 0.057f, 0.056f, 0.0339f, 0.062f }, // DomeGrey
+            new float[] { 0.108f, 0f, 0.1066f, 0.0126f, 0.1037f, 0.0252f, 0.0945f, 0.036f, 0.0799f, 0.0468f, 0.058f, 0.0545f, 0.0346f, 0.06f }, // DomeMop
+            new float[] { 0.118f, 0f, 0.1145f, 0.015f, 0.108f, 0.03f, 0.088f, 0.042f, 0.06f, 0.052f, 0.04f, 0.058f, 0.02f, 0.062f }, // TruckerDome
+            new float[] { 0.1f, 0f, 0.155f, 0.006f, 0.205f, 0.008f, 0.205f, 0f }, // FedoraBrim
+            new float[] { 0.128f, 0f, 0.1266f, 0.022f, 0.122f, 0.045f, 0.1105f, 0.066f, 0.09f, 0.085f, 0.067f, 0.097f, 0.04f, 0.105f }, // HardHatShell
+            new float[] { 0.128f, 0f, 0.15f, 0.0025f, 0.172f, 0.004f, 0.172f, -0.008f }, // HardHatBrim
+            new float[] { 0.1f, 0f, 0.103f, 0.02f, 0.105f, 0.04f, 0.122f, 0.058f, 0.142f, 0.075f, 0.085f, 0.081f, 0.03f, 0.082f }, // CopCapCrown
+            new float[] { 0.037f, 0f, 0.037f, 0.12f, 0.037f, 0.14f, 0.03f, 0.172f, 0.016f, 0.2f, 0.016f, 0.27f, 0.018f, 0.298f }, // Bottle
+            new float[] { 0.012f, 0f, 0.034f, 0.007f, 0.044f, 0.02f, 0.034f, 0.033f, 0.012f, 0.04f }, // ElbowBlob
+            new float[] { 0f, 0f, 0.0052f, 0.0078f, 0.007f, 0.0143f, 0.0052f, 0.0208f, 0f, 0.026f }, // EarBead
+            new float[] { 0.104f, 0f, 0.1f, 0.02f, 0.082f, 0.04f, 0.05f, 0.056f, 0.02f, 0.062f }, // BeanieDome
         };
 
 
@@ -147,7 +156,7 @@ namespace Underlord.Gameplay.Characters
 
         private static void AddHeadRound(KitBuilder b)
         {
-            b.Lathe(KitColor.Skin, CraniumRound, 0f, 1.74f, 0f, 8, 1.051f);
+            b.Lathe(KitColor.Skin, CraniumRound, 0f, 1.74f, 0f, 16, 1.051f);
             b.Prism(KitColor.Skin, 0f, 1.7825f, 0.0087f, 0.15f, 0.17f, 0.1814f, 0.1947f, 0.085f);
             b.BoxM(KitColor.Skin, 0.066f, 1.8f, 0.0272f, 0.03f, 0.06f, 0.06f);
             b.Box(KitColor.Skin, 0f, 1.757f, 0.0835f, 0.062f, 0.032f, 0.04f);
@@ -162,7 +171,7 @@ namespace Underlord.Gameplay.Characters
 
         private static void AddHeadLong(KitBuilder b)
         {
-            b.Lathe(KitColor.Skin, CraniumLong, 0f, 1.74f, 0f, 8, 1.208f);
+            b.Lathe(KitColor.Skin, CraniumLong, 0f, 1.74f, 0f, 16, 1.208f);
             b.Prism(KitColor.Skin, 0f, 1.7825f, 0.01f, 0.132f, 0.175f, 0.1655f, 0.2042f, 0.085f);
             b.BoxM(KitColor.Skin, 0.0581f, 1.8f, 0.028f, 0.03f, 0.06f, 0.06f);
             b.Box(KitColor.Skin, 0f, 1.757f, 0.087f, 0.062f, 0.032f, 0.04f);
@@ -177,7 +186,7 @@ namespace Underlord.Gameplay.Characters
 
         private static void AddHeadSquare(KitBuilder b)
         {
-            b.Lathe(KitColor.Skin, CraniumSquare, 0f, 1.74f, 0f, 8, 1.024f);
+            b.Lathe(KitColor.Skin, CraniumSquare, 0f, 1.74f, 0f, 16, 1.024f);
             b.Prism(KitColor.Skin, 0f, 1.7825f, 0.0037f, 0.188f, 0.195f, 0.1906f, 0.1995f, 0.085f);
             b.BoxM(KitColor.Skin, 0.0827f, 1.8f, 0.0312f, 0.03f, 0.06f, 0.06f);
             b.Box(KitColor.Skin, 0f, 1.757f, 0.0895f, 0.062f, 0.032f, 0.04f);
@@ -192,7 +201,7 @@ namespace Underlord.Gameplay.Characters
 
         private static void AddHeadSoft(KitBuilder b)
         {
-            b.Lathe(KitColor.Skin, CraniumSoft, 0f, 1.74f, 0f, 8, 1.053f);
+            b.Lathe(KitColor.Skin, CraniumSoft, 0f, 1.74f, 0f, 16, 1.053f);
             b.Prism(KitColor.Skin, 0f, 1.7825f, 0.0095f, 0.14f, 0.162f, 0.1767f, 0.19f, 0.085f);
             b.BoxM(KitColor.Skin, 0.0616f, 1.8f, 0.0259f, 0.03f, 0.06f, 0.06f);
             b.Box(KitColor.Skin, 0f, 1.757f, 0.0808f, 0.062f, 0.032f, 0.04f);
@@ -214,14 +223,14 @@ namespace Underlord.Gameplay.Characters
 
         private static void AddHairShort(KitBuilder b)
         {
-            b.Lathe(KitColor.Hair, DomeShort, 0f, 1.943f, -0.012f, 8, 1.06f);
+            b.Lathe(KitColor.Hair, DomeShort, 0f, 1.943f, -0.012f, 14, 1.06f);
             b.Box(KitColor.Hair, 0f, 1.955f, 0.092f, 0.175f, 0.034f, 0.03f);
             b.Box(KitColor.Hair, 0f, 1.905f, -0.098f, 0.2f, 0.085f, 0.04f);
         }
 
         private static void AddHairParted(KitBuilder b)
         {
-            b.Lathe(KitColor.Hair, DomeParted, 0f, 1.943f, -0.012f, 8, 1.06f);
+            b.Lathe(KitColor.Hair, DomeParted, 0f, 1.943f, -0.012f, 14, 1.06f);
             b.Box(KitColor.Hair, 0.04f, 1.952f, 0.094f, 0.13f, 0.034f, 0.036f, 0f, 0f, 8f);
             b.Box(KitColor.Hair, -0.095f, 1.925f, 0.025f, 0.02f, 0.06f, 0.075f);
             b.Box(KitColor.Hair, 0.096f, 1.915f, 0.04f, 0.018f, 0.05f, 0.04f);
@@ -230,14 +239,14 @@ namespace Underlord.Gameplay.Characters
 
         private static void AddHairBun(KitBuilder b)
         {
-            b.Lathe(KitColor.Hair, DomeBun, 0f, 1.943f, -0.012f, 8, 1.05f);
+            b.Lathe(KitColor.Hair, DomeBun, 0f, 1.943f, -0.012f, 14, 1.05f);
             b.Box(KitColor.Hair, 0f, 1.91f, -0.096f, 0.19f, 0.07f, 0.04f);
-            b.Lathe(KitColor.Hair, Bun, 0f, 1.86f, -0.142f, 8);
+            b.Lathe(KitColor.Hair, Bun, 0f, 1.86f, -0.142f, 14);
         }
 
         private static void AddHairPonytail(KitBuilder b)
         {
-            b.Lathe(KitColor.Hair, DomePonytail, 0f, 1.943f, -0.012f, 8, 1.05f);
+            b.Lathe(KitColor.Hair, DomePonytail, 0f, 1.943f, -0.012f, 14, 1.05f);
             b.Box(KitColor.Hair, 0f, 1.92f, -0.094f, 0.19f, 0.07f, 0.045f);
             b.Prism(KitColor.Hair, 0f, 1.835f, -0.128f, 0.052f, 0.048f, 0.07f, 0.06f, 0.13f, -8f, 0f, 0f);
             b.Prism(KitColor.Hair, 0f, 1.72f, -0.15f, 0.026f, 0.028f, 0.05f, 0.048f, 0.11f, -10f, 0f, 0f);
@@ -245,16 +254,16 @@ namespace Underlord.Gameplay.Characters
 
         private static void AddHairCurly(KitBuilder b)
         {
-            b.Lathe(KitColor.Hair, DomeCurly, 0f, 1.943f, -0.012f, 8, 1.05f);
-            b.Lathe(KitColor.Hair, CurlBlobA, 0f, 2f, 0f, 6);
-            b.LatheM(KitColor.Hair, CurlBlobA, 0.08f, 1.985f, 0.035f, 6);
-            b.LatheM(KitColor.Hair, CurlBlobA, 0.088f, 1.975f, -0.055f, 6);
-            b.Lathe(KitColor.Hair, CurlBlobB, 0f, 1.955f, 0.088f, 6);
+            b.Lathe(KitColor.Hair, DomeCurly, 0f, 1.943f, -0.012f, 14, 1.05f);
+            b.Lathe(KitColor.Hair, CurlBlobA, 0f, 2f, 0f, 10);
+            b.LatheM(KitColor.Hair, CurlBlobA, 0.08f, 1.985f, 0.035f, 10);
+            b.LatheM(KitColor.Hair, CurlBlobA, 0.088f, 1.975f, -0.055f, 10);
+            b.Lathe(KitColor.Hair, CurlBlobB, 0f, 1.955f, 0.088f, 10);
         }
 
         private static void AddHairGreyShort(KitBuilder b)
         {
-            b.Lathe(KitColor.Hair, DomeGrey, 0f, 1.943f, -0.012f, 8, 1.06f);
+            b.Lathe(KitColor.Hair, DomeGrey, 0f, 1.943f, -0.012f, 14, 1.06f);
             b.Box(KitColor.Hair, 0f, 1.99f, 0.072f, 0.165f, 0.036f, 0.05f, -14f, 0f, 0f);
             b.BoxM(KitColor.Hair, 0.098f, 1.9f, 0.012f, 0.02f, 0.065f, 0.045f);
             b.Box(KitColor.Hair, 0f, 1.905f, -0.098f, 0.2f, 0.09f, 0.04f);
@@ -262,7 +271,7 @@ namespace Underlord.Gameplay.Characters
 
         private static void AddHairMop(KitBuilder b)
         {
-            b.Lathe(KitColor.Hair, DomeMop, 0f, 1.943f, -0.012f, 8, 1.06f);
+            b.Lathe(KitColor.Hair, DomeMop, 0f, 1.943f, -0.012f, 14, 1.06f);
             b.Box(KitColor.Hair, 0f, 1.93f, 0.094f, 0.205f, 0.08f, 0.04f);
             b.BoxM(KitColor.Hair, 0.1f, 1.895f, 0f, 0.03f, 0.115f, 0.095f);
             b.Box(KitColor.Hair, 0f, 1.9f, -0.1f, 0.205f, 0.1f, 0.04f);
@@ -290,7 +299,7 @@ namespace Underlord.Gameplay.Characters
         private static void AddHatTruckerCap(KitBuilder b)
         {
             b.Box(KitColor.Accessory, 0f, 2f, 0.05f, 0.2f, 0.1f, 0.105f);
-            b.Lathe(KitColor.Accessory, TruckerDome, 0f, 2.035f, 0f, 8);
+            b.Lathe(KitColor.Accessory, TruckerDome, 0f, 2.035f, 0f, 14);
             b.Box(KitColor.Accessory, 0f, 1.972f, 0.155f, 0.21f, 0.016f, 0.115f, 10f, 0f, 0f);
             b.Prism(KitColor.Apron, 0f, 2f, -0.055f, 0.185f, 0.1f, 0.17f, 0.085f, 0.1f);
             b.Box(KitColor.Apron, 0f, 1.958f, -0.108f, 0.11f, 0.018f, 0.014f);
@@ -299,22 +308,22 @@ namespace Underlord.Gameplay.Characters
 
         private static void AddHatFedora(KitBuilder b)
         {
-            b.Lathe(KitColor.Accessory, FedoraBrim, 0f, 2.012f, 0.005f, 8);
+            b.Lathe(KitColor.Accessory, FedoraBrim, 0f, 2.012f, 0.005f, 16);
             b.Prism(KitColor.Accessory, 0f, 2.018f, 0f, 0.19f, 0.18f, 0.16f, 0.15f, 0.115f);
             b.Box(KitColor.Apron, 0f, 2.032f, 0f, 0.196f, 0.028f, 0.186f);
         }
 
         private static void AddHatHardHat(KitBuilder b)
         {
-            b.Lathe(KitColor.HardHatYellow, HardHatShell, 0f, 2.005f, 0f, 8);
-            b.Lathe(KitColor.HardHatYellow, HardHatBrim, 0f, 2.01f, 0f, 8);
+            b.Lathe(KitColor.HardHatYellow, HardHatShell, 0f, 2.005f, 0f, 16);
+            b.Lathe(KitColor.HardHatYellow, HardHatBrim, 0f, 2.01f, 0f, 16);
             b.Box(KitColor.HardHatYellow, 0f, 2.108f, 0f, 0.035f, 0.02f, 0.2f);
         }
 
         private static void AddHatCopCap(KitBuilder b)
         {
-            b.Lathe(KitColor.Top, CopCapCrown, 0f, 2f, 0f, 8);
-            b.Ring(KitColor.Accessory, 0f, 2.017f, 0f, 0.103f, 0.034f, 8);
+            b.Lathe(KitColor.Top, CopCapCrown, 0f, 2f, 0f, 14);
+            b.Ring(KitColor.Accessory, 0f, 2.017f, 0f, 0.103f, 0.034f, 14);
             b.Box(KitColor.Accessory, 0f, 2f, 0.145f, 0.175f, 0.014f, 0.095f, 14f, 0f, 0f);
             b.Box(KitColor.TopAccent, 0f, 2.045f, 0.112f, 0.032f, 0.04f, 0.014f);
         }
@@ -504,18 +513,18 @@ namespace Underlord.Gameplay.Characters
             b.Box(KitColor.CrateWood, 0f, 1f, 0.141f, 0.41f, 0.068f, 0.022f);
             b.Box(KitColor.CrateWood, 0f, 1.06f, 0.141f, 0.41f, 0.068f, 0.022f);
             b.Box(KitColor.CrateWood, 0f, 1.12f, 0.141f, 0.41f, 0.068f, 0.022f);
-            b.Lathe(KitColor.BottleAmber, Bottle, -0.165f, 0.955f, 0.31f, 6);
+            b.Lathe(KitColor.BottleAmber, Bottle, -0.165f, 0.955f, 0.31f, 10);
             b.Box(KitColor.LabelCream, -0.165f, 1.03f, 0.31f, 0.064f, 0.075f, 0.084f);
-            b.Ring(KitColor.BottleCap, -0.165f, 1.238f, 0.31f, 0.02f, 0.03f, 6);
-            b.Lathe(KitColor.BottleAmber, Bottle, -0.055f, 0.955f, 0.31f, 6);
+            b.Ring(KitColor.BottleCap, -0.165f, 1.238f, 0.31f, 0.02f, 0.03f, 10);
+            b.Lathe(KitColor.BottleAmber, Bottle, -0.055f, 0.955f, 0.31f, 10);
             b.Box(KitColor.LabelCream, -0.055f, 1.03f, 0.31f, 0.064f, 0.075f, 0.084f);
-            b.Ring(KitColor.BottleCap, -0.055f, 1.238f, 0.31f, 0.02f, 0.03f, 6);
-            b.Lathe(KitColor.BottleAmber, Bottle, 0.055f, 0.955f, 0.31f, 6);
+            b.Ring(KitColor.BottleCap, -0.055f, 1.238f, 0.31f, 0.02f, 0.03f, 10);
+            b.Lathe(KitColor.BottleAmber, Bottle, 0.055f, 0.955f, 0.31f, 10);
             b.Box(KitColor.LabelCream, 0.055f, 1.03f, 0.31f, 0.064f, 0.075f, 0.084f);
-            b.Ring(KitColor.BottleCap, 0.055f, 1.238f, 0.31f, 0.02f, 0.03f, 6);
-            b.Lathe(KitColor.BottleAmber, Bottle, 0.165f, 0.955f, 0.31f, 6);
+            b.Ring(KitColor.BottleCap, 0.055f, 1.238f, 0.31f, 0.02f, 0.03f, 10);
+            b.Lathe(KitColor.BottleAmber, Bottle, 0.165f, 0.955f, 0.31f, 10);
             b.Box(KitColor.LabelCream, 0.165f, 1.03f, 0.31f, 0.064f, 0.075f, 0.084f);
-            b.Ring(KitColor.BottleCap, 0.165f, 1.238f, 0.31f, 0.02f, 0.03f, 6);
+            b.Ring(KitColor.BottleCap, 0.165f, 1.238f, 0.31f, 0.02f, 0.03f, 10);
         }
 
         private static void AddAccessoryRadio(KitBuilder b)
@@ -749,7 +758,7 @@ namespace Underlord.Gameplay.Characters
         //  (DetailFrame.ForKit) and appends the pieces to the kit's part list. Pieces of the Head group
         //  (earrings, beanie) are emitted in kit final space and land in the "Head" child mesh via
         //  BuildHead's pivot shift. With Details empty (or nothing applicable) nothing is appended and
-        //  the mesh, piece list and triangle count equal the v1.0 catalogue output exactly.
+        //  the mesh and piece list equal the slot-part kit output exactly (no extra pieces).
         // ---------------------------------------------------------------------------------------------
 
         private static void AppendDetails(KitBuilder b, CharacterRecipe recipe)
@@ -862,7 +871,7 @@ namespace Underlord.Gameplay.Characters
 
             // elbow joint blob (lathe seg 6, radius scaled by armRadius / 0.054)
             float blobScale = armR / 0.054f;
-            b.LatheScaled(style.Upper, ElbowBlob, eX, ey - 0.02f, eZ, 6, blobScale, blobScale);
+            b.LatheScaled(style.Upper, ElbowBlob, eX, ey - 0.02f, eZ, 10, blobScale, blobScale);
 
             float fdx = wX - eX, fdy = wY - eY, fdz = wZ - eZ;
 

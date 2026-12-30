@@ -702,6 +702,9 @@ namespace Underlord.Gameplay
             MixRgb baseRgb = new MixRgb(_lightBaseColor.r, _lightBaseColor.g, _lightBaseColor.b);
             MixRgb c = MixFeel.TierLightColor(tier, baseRgb);
             qualityLight.color = new Color(c.R, c.G, c.B, _lightBaseColor.a);
+            // Clean look (docs/team/town-clean-highpoly-blueprint.md §1): steady quality light — the lock flash
+            // stays a HUD read-out (LockFlash01), it no longer pulses the viewmodel light's intensity per frame.
+            flash01 = 0f;
             qualityLight.intensity = _lightBaseIntensity * MixFeel.TierLightScale(tier, flash01);
         }
 

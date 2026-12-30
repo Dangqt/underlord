@@ -451,7 +451,7 @@ namespace Underlord.CharacterVerifier
             c.Details = "hood,paper_bag,earrings,pocket_pen,wrist_watch,tool_pouch";
             MeshData cm = CharacterMeshBuilder.BuildCombined(c);
             ValidateMesh(cm, "full customer", true);
-            Check.True(cm.TriangleCount < 2000, "fullest customer stays inside the ~2,000 procedural band: " + cm.TriangleCount);
+            Check.True(cm.TriangleCount <= 6000, "fullest customer stays inside the high-poly ~6,000 procedural band: " + cm.TriangleCount);
             line += " | full customer=" + cm.TriangleCount;
             Console.WriteLine(line);
         }
@@ -585,7 +585,7 @@ namespace Underlord.CharacterVerifier
                 if (!expect) continue;
                 if (ov.Body.TriangleCount > 0) ValidateMesh(ov.Body, "overlay " + r.Archetype + ".body", true);
                 if (ov.Head.TriangleCount > 0) ValidateMesh(ov.Head, "overlay " + r.Archetype + ".head", true);
-                Check.True(ov.TriangleCount <= 200, r.Archetype + ": overlay tri budget (<= 200): " + ov.TriangleCount);
+                Check.True(ov.TriangleCount <= 2 * CharacterDetails.MaxDetailTriangles, r.Archetype + ": overlay tri budget (2 details x MaxDetailTriangles = 192): " + ov.TriangleCount);
                 CheckOverlayBounds(ov, r, r.Archetype.ToString());
                 // unindexed per-submesh buffers: quads share 4 vertices for 2 triangles, tris use 3 -> 2..3 vertices per triangle
                 if (ov.Body.TriangleCount > 0) Check.True(ov.Body.VertexCount >= ov.Body.TriangleCount * 2 && ov.Body.VertexCount <= ov.Body.TriangleCount * 3, r.Archetype + ": body overlay vertex count in [2,3] x tris");
@@ -600,7 +600,7 @@ namespace Underlord.CharacterVerifier
                 if (ov.Body.TriangleCount > 0) ValidateMesh(ov.Body, "overlay Cop(" + seed + ")", true);
                 if (ov.Head.TriangleCount > 0) ValidateMesh(ov.Head, "overlay Cop(" + seed + ")", true);
                 Check.Equal(0, ov.Head.TriangleCount, "Cop(" + seed + "): no head details (beanie over the cap skipped)");
-                Check.True(ov.TriangleCount > 0 && ov.TriangleCount <= 160, "Cop(" + seed + "): overlay tri budget: " + ov.TriangleCount);
+                Check.True(ov.TriangleCount > 0 && ov.TriangleCount <= 3 * CharacterDetails.MaxDetailTriangles, "Cop(" + seed + "): overlay tri budget (3 x 96 = 288): " + ov.TriangleCount);
                 CheckOverlayBounds(ov, cop, "Cop(" + seed + ")");
                 if (ov.TriangleCount < copMin) copMin = ov.TriangleCount;
                 if (ov.TriangleCount > copMax) copMax = ov.TriangleCount;
@@ -612,7 +612,7 @@ namespace Underlord.CharacterVerifier
                 Check.True(ov.HasAny, "Customer(" + seed + "): overlay expected (" + c.Details + ")");
                 if (ov.Body.TriangleCount > 0) ValidateMesh(ov.Body, "overlay Customer(" + seed + ").body", true);
                 if (ov.Head.TriangleCount > 0) ValidateMesh(ov.Head, "overlay Customer(" + seed + ").head", true);
-                Check.True(ov.TriangleCount <= 240, "Customer(" + seed + "): overlay tri budget (<= 240): " + ov.TriangleCount + " [" + c.Details + "]");
+                Check.True(ov.TriangleCount <= 3 * CharacterDetails.MaxDetailTriangles, "Customer(" + seed + "): overlay tri budget (3 x 96 = 288): " + ov.TriangleCount + " [" + c.Details + "]");
                 CheckOverlayBounds(ov, c, "Customer(" + seed + ")");
                 if (ov.TriangleCount < seedMin) seedMin = ov.TriangleCount;
                 if (ov.TriangleCount > seedMax) seedMax = ov.TriangleCount;
@@ -666,7 +666,7 @@ namespace Underlord.CharacterVerifier
             CharacterRecipe mixed = CharacterPresets.Darlene().Clone(); mixed.Details = "bogus,duty_belt"; // duty_belt is applicable (always) -> only it is emitted
             DetailOverlayMeshes ov = BuildOverlay(mixed);
             Check.True(ov.HasAny, "known id next to an unknown one still builds");
-            Check.Equal(72, ov.TriangleCount, "unknown id contributes nothing (duty_belt on a belt-less key = 72 tris)");
+            Check.Equal(96, ov.TriangleCount, "unknown id contributes nothing (duty_belt on a belt-less key = 96 tris)");
         }
 
         [Test]
@@ -678,8 +678,8 @@ namespace Underlord.CharacterVerifier
             cb.Details = CharacterDetails.Beanie + "," + CharacterDetails.Lanyard;
             DetailOverlayMeshes ov = BuildOverlay(cb);
             Check.Equal(1, (cb.Seed & 1), "seed 3 -> CustomerB");
-            Check.Equal(72, ov.Body.TriangleCount, "lanyard -> body overlay (72 tris)");
-            Check.Equal(76, ov.Head.TriangleCount, "beanie -> head overlay (76 tris)");
+            Check.Equal(96, ov.Body.TriangleCount, "lanyard -> body overlay (96 tris)");
+            Check.Equal(92, ov.Head.TriangleCount, "beanie -> head overlay (92 tris)");
             // head mesh is Head-local: around the neck pivot, not at ground level
             float minX, maxX, minY, maxY, minZ, maxZ;
             Bounds(ov.Head, out minX, out maxX, out minY, out maxY, out minZ, out maxZ);
@@ -691,7 +691,7 @@ namespace Underlord.CharacterVerifier
             // without a Head child the same pieces fold into the body mesh at the authored neck pivot (1.50)
             DetailOverlayMeshes folded = CharacterDetailOverlay.Build(cb, "CustomerB", k, false);
             Check.Equal(0, folded.Head.TriangleCount, "folded: no separate head mesh");
-            Check.Equal(148, folded.Body.TriangleCount, "folded: body carries lanyard + beanie");
+            Check.Equal(188, folded.Body.TriangleCount, "folded: body carries lanyard + beanie");
             Bounds(folded.Body, out minX, out maxX, out minY, out maxY, out minZ, out maxZ);
             Check.InRange(maxY, (1.50f + 0.30f) * k, (1.50f + 0.45f) * k, "folded beanie sits above the authored neck pivot 1.50");
 
@@ -699,8 +699,8 @@ namespace Underlord.CharacterVerifier
             CharacterRecipe ca = CharacterRecipeGenerator.Customer(2);
             ca.Details = CharacterDetails.WristWatch + "," + CharacterDetails.Earrings;
             DetailOverlayMeshes ovA = BuildOverlay(ca);
-            Check.Equal(24, ovA.Body.TriangleCount, "wrist watch -> body overlay (24 tris)");
-            Check.Equal(48, ovA.Head.TriangleCount, "earrings -> head overlay (48 tris)");
+            Check.Equal(56, ovA.Body.TriangleCount, "wrist watch -> body overlay (56 tris)");
+            Check.Equal(96, ovA.Head.TriangleCount, "earrings -> head overlay (96 tris)");
             Bounds(ovA.Head, out minX, out maxX, out minY, out maxY, out minZ, out maxZ);
             Check.InRange(minY, 0.05f * k, 0.14f * k, "earring drops hang just above the neck pivot");
         }
@@ -865,7 +865,7 @@ namespace Underlord.CharacterVerifier
             Transform fbxRoot = wrapper.GetChild(0);
             Check.Equal("Darlene", fbxRoot.gameObject.name, "FBX root instance name");
             GameObject overlay = fbxRoot.Find(CharacterDetailOverlay.BodyObjectName) == null ? null : fbxRoot.Find(CharacterDetailOverlay.BodyObjectName).gameObject;
-            CheckOverlayMeshRenderer(overlay, "Darlene body overlay", 124, 9);
+            CheckOverlayMeshRenderer(overlay, "Darlene body overlay", 172, 9);
             Check.True(overlay.transform.parent == fbxRoot, "body overlay is a direct child of the FBX root instance");
             Check.Equal(null, fbxRoot.Find("Head").Find(CharacterDetailOverlay.HeadObjectName), "Darlene has no head overlay");
             Check.Equal(4, pc.Renderers.Length, "Renderers stay the model's own renderers (body + head + LegL + LegR)");
@@ -875,11 +875,11 @@ namespace Underlord.CharacterVerifier
             Check.InRange(wrapper.localScale.x, expectedScale - 1e-3f, expectedScale + 1e-3f, "wrapper scale = Height / natural");
             Check.Equal(1f, overlay.transform.localScale.x, "overlay local scale 1 (inherits the wrapper scale)");
 
-            // Cop(2) = baton extra: body overlay only, 132 tris, sits under the Cop FBX root
+            // Cop(2) = notepad extra: body overlay only, 220 tris (duty_belt 96 + shoulder_mic 76 + notepad 48), sits under the Cop FBX root
             GameObject cop = CharacterAssembler.SpawnCop(2, null, Vector3.zero, 0f);
             ProceduralCharacter copPc = cop.GetComponent<ProceduralCharacter>();
             Transform copRoot = cop.transform.Find("Model").GetChild(0);
-            CheckOverlayMeshRenderer(copRoot.Find(CharacterDetailOverlay.BodyObjectName).gameObject, "Cop(2) overlay", 132, cop.layer);
+            CheckOverlayMeshRenderer(copRoot.Find(CharacterDetailOverlay.BodyObjectName).gameObject, "Cop(2) overlay", 220, cop.layer);
             Check.Equal(6, copPc.Renderers.Length, "Cop Renderers = body + Head + LegL + LegR + ArmL + ArmR (model renderers only, overlay excluded)");
             Check.Equal(null, copRoot.Find("Head").Find(CharacterDetailOverlay.HeadObjectName), "Cop(2) has no head overlay");
 
@@ -891,10 +891,10 @@ namespace Underlord.CharacterVerifier
             ProceduralCharacter bPc = b.GetComponent<ProceduralCharacter>();
             Transform bRoot = b.transform.Find("Model").GetChild(0);
             Check.Equal("CustomerB", bRoot.gameObject.name, "odd seed -> CustomerB model");
-            CheckOverlayMeshRenderer(bRoot.Find(CharacterDetailOverlay.BodyObjectName).gameObject, "CustomerB body overlay", 72, b.layer);
+            CheckOverlayMeshRenderer(bRoot.Find(CharacterDetailOverlay.BodyObjectName).gameObject, "CustomerB body overlay", 96, b.layer);
             Transform bHead = bRoot.Find("Head");
             GameObject headOverlay = bHead.Find(CharacterDetailOverlay.HeadObjectName) == null ? null : bHead.Find(CharacterDetailOverlay.HeadObjectName).gameObject;
-            CheckOverlayMeshRenderer(headOverlay, "CustomerB head overlay", 76, b.layer);
+            CheckOverlayMeshRenderer(headOverlay, "CustomerB head overlay", 92, b.layer);
             Check.True(headOverlay.transform.parent == bHead, "head overlay is a child of the model's Head child (Big Head scales it)");
             Check.True(ReferenceEquals(bPc.HeadTransform, bHead), "HeadTransform is the model's Head child");
             Check.Equal(6, bPc.Renderers.Length, "CustomerB Renderers = body + head + LegL + LegR + ArmL + ArmR (model renderers only)");
@@ -937,7 +937,7 @@ namespace Underlord.CharacterVerifier
             Transform secondRoot = r.transform.Find("Model").GetChild(0);
             Check.Equal("Randy", secondRoot.gameObject.name, "new FBX root after rebuild");
             Check.False(ReferenceEquals(firstRoot, secondRoot), "old model instance replaced");
-            CheckOverlayMeshRenderer(secondRoot.Find(CharacterDetailOverlay.BodyObjectName).gameObject, "Randy overlay after rebuild", 72, 12);
+            CheckOverlayMeshRenderer(secondRoot.Find(CharacterDetailOverlay.BodyObjectName).gameObject, "Randy overlay after rebuild", 160, 12);
             int overlays = 0;
             Transform[] all = r.GetComponentsInChildren<Transform>(true);
             for (int i = 0; i < all.Length; i++) if (all[i].gameObject.name == CharacterDetailOverlay.BodyObjectName || all[i].gameObject.name == CharacterDetailOverlay.HeadObjectName) overlays++;
@@ -960,7 +960,7 @@ namespace Underlord.CharacterVerifier
             Transform[] all2 = c.GetComponentsInChildren<Transform>(true);
             for (int i = 0; i < all2.Length; i++) if (all2[i].gameObject.name == CharacterDetailOverlay.HeadObjectName) headOverlays++;
             Check.Equal(0, headOverlays, "stale head overlay removed with the old model");
-            CheckOverlayMeshRenderer(sRoot.Find(CharacterDetailOverlay.BodyObjectName).gameObject, "Shopkeeper overlay after rebuild", 96, c.layer);
+            CheckOverlayMeshRenderer(sRoot.Find(CharacterDetailOverlay.BodyObjectName).gameObject, "Shopkeeper overlay after rebuild", 192, c.layer);
             }
             finally
             {

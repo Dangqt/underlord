@@ -246,39 +246,38 @@ namespace Underlord.CharacterVerifier
         [Test]
         private void Presets_MatchCataloguePresetTris()
         {
-            // catalogue presetTris[name].total (live from modular-kit.json when found). Rolled sleeves
-            // (shirt, plaid_flannel) split the forearm into a cloth capsule + a bare skin capsule
-            // (+32 tris per arm = +64) on top of the catalogue's 4-capsule base, so those presets land
-            // exactly 64 tris above the catalogue total; the others match it exactly.
-            // Visual details (recipe.Details) are additive: the ten slot parts with Details stripped must
-            // still match the catalogue exactly, and the full preset = catalogue slots + its details.
+            // High-poly rework (Riot-look kit geometry): the slot-part meshes no longer equal the
+            // catalogue's low-poly presetTris table (which assumed 12-tri boxes/prisms, 4*seg capsules,
+            // 2*seg*(points-1) lathes); exact new slot-part totals are pinned here per preset (Details
+            // stripped). Rolled sleeves (shirt, plaid_flannel) still split the forearm into a cloth
+            // capsule + a bare skin capsule, so Darlene / Randy / Shopkeeper carry two extra 12-sided
+            // capsules over an unrolled arm. Visual details are additive: the full preset = base + its
+            // details, and every preset stays inside the high-poly procedural band.
             string[] names = Catalogue.GetPresetNames();
             CharacterRecipe[] recipes =
             {
                 CharacterPresets.Player(), CharacterPresets.Darlene(), CharacterPresets.Randy(),
                 CharacterPresets.Shopkeeper(), CharacterPresets.CustomerDefault(), CharacterPresets.Cop()
             };
+            int[] expectedBase = { 5352, 7172, 6204, 6456, 5520, 5548 };
             Check.Equal(names.Length, recipes.Length, "preset count");
+            Check.Equal(names.Length, expectedBase.Length, "expected base count table length");
             string line = "  preset tris:";
             for (int i = 0; i < names.Length; i++)
             {
-                int catalogueTotal = Catalogue.GetPresetTrisTotal(names[i]);
                 CharacterRecipe bare = recipes[i].Clone();
                 bare.Details = CharacterDetails.None;
                 MeshData baseMesh = CharacterMeshBuilder.BuildCombined(bare);
                 int baseTris = baseMesh.TriangleCount;
-                bool rolled = recipes[i].Top == CharacterPartIds.TopShirt || recipes[i].Top == CharacterPartIds.TopPlaidFlannel;
-                int expected = catalogueTotal + (rolled ? 64 : 0);
-                line += " " + names[i] + "=" + baseTris + "+" + (CharacterMeshBuilder.BuildCombined(recipes[i]).TriangleCount - baseTris) + " details (catalogue " + catalogueTotal + (rolled ? " +64 rolled sleeve" : "") + ")";
-                if (!rolled) Check.Equal(catalogueTotal, baseTris, names[i] + " slot parts (Details stripped) must match the catalogue presetTris total exactly");
-                else Check.Equal(64, baseTris - catalogueTotal, names[i] + " slot parts must be catalogue presetTris + 64 (split rolled-sleeve forearm)");
-                Check.Equal(expected, baseTris, names[i] + " base triangle count");
+                line += " " + names[i] + "=" + baseTris + "+" + (CharacterMeshBuilder.BuildCombined(recipes[i]).TriangleCount - baseTris) + " details";
+                Check.Equal(expectedBase[i], baseTris, names[i] + " slot parts (Details stripped) high-poly triangle count");
                 int full = CharacterMeshBuilder.BuildCombined(recipes[i]).TriangleCount;
-                int delta = full - expected;
+                int delta = full - expectedBase[i];
                 Check.True(delta >= 0, names[i] + " details must only add triangles");
                 if (string.IsNullOrEmpty(recipes[i].Details)) Check.Equal(0, delta, names[i] + " carries no details -> delta 0");
-                else Check.True(delta > 0, names[i] + " carries details -> positive detail delta: " + delta);
-                Check.True(full >= 1100 && full <= 2000, names[i] + " outside the catalogue's ~1,100-2,000 procedural band: " + full);
+                else Check.True(delta > 0 && delta <= 2 * CharacterDetails.MaxDetailTriangles, names[i] + " carries 2 signature details -> positive detail delta within 2 x MaxDetailTriangles: " + delta);
+                Check.True(full >= 2500 && full <= 9000, names[i] + " outside the high-poly 2,500-9,000 procedural band: " + full);
+                Check.True(full < CharacterMeshBuilder.HardTriangleCap, names[i] + " over the hard triangle cap: " + full);
             }
             Console.WriteLine(line);
         }
@@ -707,25 +706,26 @@ namespace Underlord.CharacterVerifier
                 MeshData head = CharacterMeshBuilder.BuildHead(r);
                 int total = body.TriangleCount + head.TriangleCount;
                 line += " " + r.DisplayName.Replace(" ", "_") + "=" + total + " (body " + body.TriangleCount + " + head " + head.TriangleCount + ", " + body.SubMeshCount + " submeshes)";
-                // presets with their signature details stay inside the ~2,000 procedural ceiling
-                Check.True(total <= 2000, r.Archetype + " above the catalogue's ~2,000 triangle procedural ceiling: " + total);
-                Check.True(total >= 1100, r.Archetype + " below the catalogue's ~1,100 triangle target: " + total);
+                // presets with their signature details stay inside the high-poly procedural band (and under the hard cap)
+                Check.True(total <= 9000, r.Archetype + " above the high-poly 9,000 triangle procedural ceiling: " + total);
+                Check.True(total >= 2500, r.Archetype + " below the high-poly 2,500 triangle target: " + total);
+                Check.True(total < CharacterMeshBuilder.HardTriangleCap, r.Archetype + " over the hard triangle cap: " + total);
             }
 
             // pool extremes from the catalogue pools (customerVariation): min = bald_thin + none + no hat +
             // tank_top + trousers + sneakers + none; max = curly + full_grey + trucker_cap + plaid_flannel +
-            // trousers + work_boots + tool_belt (+64 for the split rolled-sleeve forearm capsules).
+            // trousers + work_boots + tool_belt (rolled sleeve split forearm included). Exact high-poly totals.
             CharacterRecipe minRecipe = MakeRecipe("average", "round", "bald_thin", "none", "none", "tank_top", "none", "trousers", "sneakers", "none");
             CharacterRecipe maxRecipe = MakeRecipe("average", "round", "curly", "full_grey", "trucker_cap", "plaid_flannel", "none", "trousers", "work_boots", "tool_belt");
             int cusMin = CharacterMeshBuilder.BuildCombined(minRecipe).TriangleCount;
             int cusMax = CharacterMeshBuilder.BuildCombined(maxRecipe).TriangleCount;
-            Check.Equal(916, cusMin, "customer pool min tris (catalogue 916)");
-            Check.Equal(1456 + 64, cusMax, "customer pool max tris (catalogue 1456 + 64 rolled sleeve)");
+            Check.Equal(4164, cusMin, "customer pool min tris (high-poly kit)");
+            Check.Equal(6672, cusMax, "customer pool max tris (high-poly kit, rolled sleeve included)");
 
             float cusSum = 0f;
             int copTris = 0;
             // Seeded details (CharacterRecipe.Details) are additive: the slot-part mesh (Details stripped)
-            // stays inside the catalogue pool range 916..1520, and the full seeded mesh adds at most
+            // stays inside the customer pool range, and the full seeded mesh adds at most
             // CharacterDetails.CustomerMaxDetails x MaxDetailTriangles (3 x 96 = 288) on top.
             int detailCeiling = CharacterDetails.CustomerMaxDetails * CharacterDetails.MaxDetailTriangles;
             int cusFullMin = int.MaxValue, cusFullMax = int.MinValue, copMin = int.MaxValue, copMax = int.MinValue;
@@ -746,12 +746,12 @@ namespace Underlord.CharacterVerifier
                 copTris = CharacterMeshBuilder.BuildCombined(cop).TriangleCount;
                 CharacterRecipe copBare = cop.Clone();
                 copBare.Details = CharacterDetails.None;
-                Check.Equal(1232, CharacterMeshBuilder.BuildCombined(copBare).TriangleCount, "cop slot-part tris (catalogue presetTris 1232)");
-                Check.True(copTris > 1232 && copTris <= 1232 + 4 * CharacterDetails.MaxDetailTriangles, "cop full tris inside base + detail range: " + copTris);
+                Check.Equal(5548, CharacterMeshBuilder.BuildCombined(copBare).TriangleCount, "cop slot-part tris (high-poly kit)");
+                Check.True(copTris > 5548 && copTris <= 5548 + 4 * CharacterDetails.MaxDetailTriangles, "cop full tris inside base + detail range: " + copTris);
                 if (copTris < copMin) copMin = copTris;
                 if (copTris > copMax) copMax = copTris;
             }
-            line += " | Cop=" + copMin + ".." + copMax + " (base 1232 + duty belt/mic/extra) | Customer pool " + cusMin + ".." + cusMax + " base, " + cusFullMin + ".." + cusFullMax + " with details (avg " + (cusSum / 300f).ToString("0") + " over 300 seeds)";
+            line += " | Cop=" + copMin + ".." + copMax + " (base 5548 + duty belt/mic/extra) | Customer pool " + cusMin + ".." + cusMax + " base, " + cusFullMin + ".." + cusFullMax + " with details (avg " + (cusSum / 300f).ToString("0") + " over 300 seeds)";
             Console.WriteLine(line);
         }
 

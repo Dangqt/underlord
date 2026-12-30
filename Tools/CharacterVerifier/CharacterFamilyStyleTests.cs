@@ -370,11 +370,16 @@ namespace Underlord.CharacterVerifier
                 Check.NotNull(recipe.Palette, key + " recipe palette");
                 Check.NotEqual(def.top, recipe.Palette.top, key + " applied top differs from CustomerDefault");
                 Check.NotEqual(def.topAccent, recipe.Palette.topAccent, key + " applied accent differs from CustomerDefault");
+                // PaletteForModel stays the raw manifest palette; ApplyToRecipe assigns the Riot-look styled
+                // palette (value gradient + hue-shifted shadows) built from it. Skin/hair are untouched.
                 CharacterPalette manifestPal = CharacterFamilyStyle.PaletteForModel(key, json);
+                CharacterPalette styledPal = CharacterFamilyStyle.StylizePalette(manifestPal, CharacterFamilyStyle.FamilyOfModel(key));
                 for (int s = 0; s < CharacterPalette.SlotCount; s++)
                 {
-                    Check.Equal(manifestPal.Get((PaletteSlot)s), recipe.Palette.Get((PaletteSlot)s), key + " applied palette slot " + (PaletteSlot)s);
+                    Check.Equal(styledPal.Get((PaletteSlot)s), recipe.Palette.Get((PaletteSlot)s), key + " applied palette slot = styled manifest palette " + (PaletteSlot)s);
                 }
+                Check.Equal(manifestPal.skin, recipe.Palette.skin, key + " applied skin = raw manifest skin (untouched)");
+                Check.Equal(manifestPal.hair, recipe.Palette.hair, key + " applied hair = raw manifest hair (untouched)");
                 Check.Equal(details, recipe.Details, key + " recipe Details set");
 
                 for (int a = 0; a < ids.Length; a++)
@@ -469,18 +474,22 @@ namespace Underlord.CharacterVerifier
                 CharacterPalette viaResources = CharacterFamilyStyle.PaletteForModel("Char_wren_halloran");
                 Check.NotNull(viaResources, "PaletteForModel(key) via Resources");
                 CharacterPalette expected = CharacterFamilyStyle.PaletteForModel("Char_wren_halloran", json);
-                Check.Equal(expected.top, viaResources.top, "Resources palette top");
-                Check.Equal(expected.apron, viaResources.apron, "Resources palette apron");
-                Check.Equal(expected.topAccent, viaResources.topAccent, "Resources palette accent");
+                Check.Equal(expected.top, viaResources.top, "Resources palette top (raw manifest)");
+                Check.Equal(expected.apron, viaResources.apron, "Resources palette apron (raw manifest)");
+                Check.Equal(expected.topAccent, viaResources.topAccent, "Resources palette accent (raw manifest)");
+                Check.Equal("#B8DC4A", viaResources.top, "wren raw manifest top pinned");
+                Check.Equal("#6B5A3A", viaResources.bottom, "wren raw manifest bottom pinned");
 
-                // ApplyToRecipe pulls the manifest palette through Resources
+                // ApplyToRecipe pulls the manifest palette through Resources and applies the Riot-look gradient
                 CharacterRecipe r = CharacterPresets.CustomerDefault();
                 CharacterFamilyStyle.ApplyToRecipe(r, "Char_bridie_okane");
-                CharacterPalette bridie = CharacterFamilyStyle.PaletteForModel("Char_bridie_okane", json);
-                Check.Equal(bridie.top, r.Palette.top, "applied recipe palette comes from Resources manifest");
-                Check.Equal("#1FA05A", r.Palette.top, "bridie applied top");
-                Check.Equal(bridie.topAccent, r.Palette.topAccent, "bridie applied accent");
-                Check.Equal(bridie.skin, r.Palette.skin, "bridie applied skin");
+                CharacterPalette bridieRaw = CharacterFamilyStyle.PaletteForModel("Char_bridie_okane", json);
+                CharacterPalette bridieStyled = CharacterFamilyStyle.StylizePalette(bridieRaw, CharacterFamilyStyle.FamilyOkane);
+                Check.Equal("#1FA05A", bridieRaw.top, "bridie raw manifest top pinned");
+                Check.Equal(bridieStyled.top, r.Palette.top, "bridie applied top = styled manifest top via Resources");
+                Check.NotEqual(bridieRaw.top, r.Palette.top, "bridie applied top is gradient/hue adjusted from raw manifest");
+                Check.Equal(bridieStyled.topAccent, r.Palette.topAccent, "applied accent = styled manifest accent");
+                Check.Equal(bridieRaw.skin, r.Palette.skin, "bridie applied skin = raw manifest skin (untouched)");
             }
             finally
             {

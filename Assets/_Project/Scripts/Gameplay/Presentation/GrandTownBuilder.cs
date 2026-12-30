@@ -190,6 +190,7 @@ namespace Underlord.Gameplay
             BuildBuildings();
             BuildBlockFill();
             BuildGates();
+            BuildClusterScreens();
             // Street life dressing: trees, traffic signals + crosswalks, benches, hydrants, trash cans, mailboxes,
             // street-name poles, parked cars, fence runs (all on sidewalks / kerb lanes, clear of buildings/gates).
             TownStreetFurniture.Build(_root, _layout, _owned, TownSeed);
@@ -1150,6 +1151,98 @@ namespace Underlord.Gameplay
             GameManager gm = GameManager.Instance;
             if (gm != null && gm.State != null && gm.State.player != null) return Mathf.Max(1, gm.State.player.level);
             return 1;
+        }
+
+        // ------------------------------------------------------------------ legacy cluster end-wall screens
+
+        /// <summary>Clean facade screens over the exposed end walls of the relocated authored clusters
+        /// (Rusty Spur west gable on Founders Ave / Main St West, Hardware Store east gable on Center St, Motel
+        /// rooms west gable on Main St north): muted palette, beveled frames, dark glass, cream text boards
+        /// (TextDepth material). They cover the dark authored Ashford_Wall_Secondary / Ashford_Wall_Primary
+        /// gable slabs so the first views along Main St read clean like the rest of the town.</summary>
+        private void BuildClusterScreens()
+        {
+            Transform root = Group("Grand_ClusterScreens");
+            Material brick = Lit(ShaderOf(), new Color(0.66f, 0.34f, 0.25f), 0.02f, 0.20f);   // #A9563F warm brick
+            TownTextureLibrary.Apply(brick, TownSurface.Brick, 6f);
+            Material stone = Lit(ShaderOf(), new Color(0.81f, 0.77f, 0.69f), 0.02f, 0.22f);   // #CFC4B0 stone
+            TownTextureLibrary.Apply(stone, TownSurface.Stucco, 5f);
+            Material cream = Lit(ShaderOf(), new Color(0.89f, 0.85f, 0.75f), 0.02f, 0.22f);   // #E4D8BE cream stucco
+            TownTextureLibrary.Apply(cream, TownSurface.Stucco, 5f);
+            Material glass = Lit(ShaderOf(), new Color(0.15f, 0.21f, 0.27f), 0.25f, 0.90f);  // #263544 dark glass
+            Material trim = _trim, dark = _signMat, wood = _plank;
+            Color creamText = new Color(0.94f, 0.91f, 0.84f, 1f);
+
+            // 1) Rusty Spur west gable wall (authored wall x -19.0, z 2.3..21.8, y 0.1..4.3, roof 4.3..4.6).
+            float sOuter = -19.20f;
+            Box(root, "SpurScreenBody", new Vector3(sOuter + 0.09f, 2.18f, 12.05f), new Vector3(0.18f, 4.16f, 19.5f), brick, false);
+            Box(root, "SpurScreenPlinth", new Vector3(sOuter - 0.015f, 0.56f, 12.05f), new Vector3(0.16f, 0.92f, 19.58f), trim, false);
+            Box(root, "SpurScreenCornice", new Vector3(sOuter - 0.03f, 4.34f, 12.05f), new Vector3(0.30f, 0.28f, 19.88f), trim, false);
+            float[] spurWinZ = { 6.0f, 10.2f, 14.4f };
+            for (int i = 0; i < spurWinZ.Length; i++) ScreenWindow(root, "SpurScreenWin_" + i, sOuter, -1f, spurWinZ[i], 1.9f, 1.75f, 2.15f, trim, glass);
+            ScreenDoor(root, "SpurScreenDoor", sOuter, -1f, 18.5f, 1.25f, 2.45f, 0.10f, trim, wood, glass);
+            Box(root, "SpurScreenSign", new Vector3(sOuter - 0.055f, 3.56f, 12.05f), new Vector3(0.11f, 0.62f, 7.4f), dark, false);
+            ScreenLabel(root, "SpurScreenText", "THE RUSTY SPUR", new Vector3(sOuter - 0.125f, 3.56f, 12.05f), new Vector3(0f, 90f, 0f), 0.085f, creamText);
+
+            // 2) Hardware Store east gable wall (authored wall x 33.0, z 4.3..21.8, y 0.1..5.1, roof 5.1..5.4) facing Center St.
+            float hOuter = 33.18f;
+            Box(root, "HardwareScreenBody", new Vector3(hOuter - 0.09f, 2.58f, 13.05f), new Vector3(0.18f, 4.96f, 17.3f), stone, false);
+            Box(root, "HardwareScreenPlinth", new Vector3(hOuter + 0.015f, 0.58f, 13.05f), new Vector3(0.16f, 0.96f, 17.38f), trim, false);
+            Box(root, "HardwareScreenCornice", new Vector3(hOuter + 0.03f, 5.12f, 13.05f), new Vector3(0.30f, 0.30f, 17.68f), trim, false);
+            float[] hwWinZ = { 8.0f, 12.4f, 16.8f };
+            for (int i = 0; i < hwWinZ.Length; i++) ScreenWindow(root, "HardwareScreenWin_" + i, hOuter, 1f, hwWinZ[i], 1.9f, 1.8f, 2.95f, trim, glass);
+            Box(root, "HardwareScreenSign", new Vector3(hOuter + 0.055f, 4.32f, 13.05f), new Vector3(0.11f, 0.62f, 7.2f), dark, false);
+            ScreenLabel(root, "HardwareScreenText", "HARDWARE", new Vector3(hOuter + 0.125f, 4.32f, 13.05f), new Vector3(0f, -90f, 0f), 0.09f, creamText);
+
+            // 3) Motel rooms west end wall (x -19.0, z 49.6..56.2, y 0.1..3.3, roof 3.3..3.6) facing Main St north side.
+            float mOuter = -19.18f;
+            Box(root, "MotelScreenBody", new Vector3(mOuter + 0.09f, 1.60f, 52.9f), new Vector3(0.18f, 3.06f, 6.56f), cream, false);
+            Box(root, "MotelScreenPlinth", new Vector3(mOuter - 0.015f, 0.42f, 52.9f), new Vector3(0.16f, 0.66f, 6.6f), trim, false);
+            Box(root, "MotelScreenCornice", new Vector3(mOuter - 0.03f, 3.22f, 52.9f), new Vector3(0.28f, 0.22f, 6.8f), trim, false);
+            ScreenWindow(root, "MotelScreenWin_0", mOuter, -1f, 52.9f, 1.5f, 1.35f, 1.95f, trim, glass);
+            Box(root, "MotelScreenSign", new Vector3(mOuter - 0.055f, 2.86f, 52.9f), new Vector3(0.10f, 0.42f, 3.1f), dark, false);
+            ScreenLabel(root, "MotelScreenText", "MOTEL", new Vector3(mOuter - 0.12f, 2.86f, 52.9f), new Vector3(0f, 90f, 0f), 0.08f, creamText);
+        }
+
+        /// <summary>Framed dark-glass window proud of an end-wall screen. dir = -1 faces -X (west), +1 faces +X (east);
+        /// z = centre along the wall, w/h in metres, yc = window centre height.</summary>
+        private static void ScreenWindow(Transform root, string name, float outer, float dir, float z, float w, float h, float yc, Material trim, Material glass)
+        {
+            Box(root, name + "_Frame", new Vector3(outer + dir * 0.035f, yc, z), new Vector3(0.07f, h + 0.18f, w + 0.18f), trim, false);
+            Box(root, name + "_Glass", new Vector3(outer + dir * 0.07f, yc, z), new Vector3(0.08f, h, w), glass, false);
+            Box(root, name + "_Sill", new Vector3(outer + dir * 0.06f, yc - h * 0.5f - 0.10f, z), new Vector3(0.18f, 0.10f, w + 0.26f), trim, false);
+        }
+
+        /// <summary>Framed timber side door with a dark-glass light and a stone step, proud of an end-wall screen.</summary>
+        private static void ScreenDoor(Transform root, string name, float outer, float dir, float z, float w, float h, float y0, Material trim, Material wood, Material glass)
+        {
+            Box(root, name + "_Frame", new Vector3(outer + dir * 0.04f, y0 + 0.09f + (h + 0.12f) * 0.5f, z), new Vector3(0.08f, h + 0.12f, w + 0.20f), trim, false);
+            Box(root, name + "_Leaf", new Vector3(outer + dir * 0.075f, y0 + 0.09f + h * 0.5f, z), new Vector3(0.07f, h, w), wood, false);
+            Box(root, name + "_Light", new Vector3(outer + dir * 0.115f, y0 + 0.09f + h * 0.66f, z), new Vector3(0.04f, h * 0.40f, w * 0.62f), glass, false);
+            Box(root, name + "_Step", new Vector3(outer + dir * 0.26f, 0.09f, z), new Vector3(0.52f, 0.16f, w + 0.36f), trim, false);
+        }
+
+        /// <summary>World-space label on a cluster screen using the depth-tested TextDepth material (never draws through walls).</summary>
+        private void ScreenLabel(Transform root, string name, string text, Vector3 pos, Vector3 euler, float charSize, Color col)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(root, false);
+            go.transform.position = pos;
+            go.transform.rotation = Quaternion.Euler(euler);
+            TextMesh tm = go.AddComponent<TextMesh>();
+            tm.text = text;
+            tm.font = _font;
+            tm.fontSize = 64;
+            tm.characterSize = charSize;
+            tm.anchor = TextAnchor.MiddleCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.color = col;
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                if (_textMat != null) mr.sharedMaterial = _textMat;
+                else mr.sharedMaterial = _font.material;
+            }
         }
 
         // ------------------------------------------------------------------ primitives

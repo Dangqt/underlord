@@ -9,13 +9,34 @@ namespace Underlord.Gameplay
 {
     /// <summary>
     /// 3D Runtime Procedural City Builder driven by Worley F1 cellular noise (F1CityGenerator).
-    /// Constructs a Schedule I-style multi-street, multi-district procedural city with:
+    /// Constructs a calm, clean, high-poly multi-street, multi-district procedural town (round 3
+    /// "clean look, simplified colours, no flashing lights, high-poly models" -
+    /// docs/team/town-clean-highpoly-blueprint.md):
     ///   - Multi-street asphalt grid (East-West avenues + North-South cross streets)
-    ///   - Raised concrete block sidewalks, 4-way zebra crosswalks &amp; overhead traffic-light gantries
-    ///   - Central Town Square Plaza with illuminated stone fountain &amp; benches
-    ///   - West Waterfront Harbor Edge with shimmering water, timber piers, shipping containers &amp; cranes
-    ///   - 5 distinct level-gated districts with tailored architecture &amp; physical glowing checkpoint gates
+    ///   - Raised concrete block sidewalks, 4-way zebra crosswalks &amp; ONE steady signal mast per junction
+    ///   - Central Town Square Plaza with a smooth stone fountain &amp; benches (2 steady plaza lamps)
+    ///   - West Waterfront Harbor Edge with calm water, timber piers, muted containers &amp; cranes
+    ///   - 5 distinct level-gated districts with tailored architecture &amp; physical checkpoint gates
     ///   - Playable Supply Store, Process Bench &amp; Money Laundering Station in the plaza and every district
+    ///
+    /// Round-3 rules honoured here:
+    ///   - Muted palette only (blueprint §2): walls from warm brick #A9563F / #9A4E3B, cream #E4D8BE,
+    ///     stone #CFC4B0, sage #9DAE94, slate blue #8FA3B0, sand #D8C49E; trim #EDE8DC; roofs charcoal
+    ///     #3A3D42 / dark brown #4E3F33; glass #263544; ONE muted accent per city (profile accent);
+    ///     shop display glow uniform soft warm #F0C878; every emissive is steady (no pulsing / blinking).
+    ///   - Upper-floor windows are uniform dark glass with off-white frames (no random lit checkerboard).
+    ///   - Every mesh comes from TownMeshKit (BeveledBox, SmoothCylinder, TaperedCylinder, SmoothSphere,
+    ///     CurvedAwning, CarShell) through TownMeshKit.MeshObject - no GameObject.CreatePrimitive.
+    ///   - Declutter hard caps: parked cars &lt;= 16, trees &lt;= 26 (street + plaza + yard), bus shelters &lt;= 2,
+    ///     street-name signs &lt;= 6, hydrants &lt;= 8, mailboxes &lt;= 4, bins &lt;= 8, plaza lamps 2.
+    ///   - Parked cars: CarShell + four muted paints only; trees: tapered smooth trunk + 2-3 smooth crown lobes;
+    ///     lamps: smooth pole + beveled arm + steady warm Glow globe; signals: smooth pole + beveled arm/head,
+    ///     steady lenses (one green axis / one red axis, amber dark).
+    ///
+    /// Public API / hooks kept: Instance, IsInProceduralCity, ActiveCityId, ActiveLayout,
+    /// PreviewAllDistrictsUnlocked, ProceduralOrigin (0,0,400), BuildAndTeleport(cityId, unlockLevel),
+    /// ClearProceduralCity, district gate lock logic, TeleportPlayer, playable station interactions
+    /// (SchemeStoreCounterInteractable / SchemeProcessBenchInteractable / MoneyLaunderInteractable), spawnX/Z.
     ///
     /// Press [F7] anytime during play to jump into / cycle procedural cities (Tier 2..8).
     /// Press [F8] inside a procedural city to toggle "Preview All Districts Unlocked".
@@ -38,20 +59,26 @@ namespace Underlord.Gameplay
             public TownBiome biome;
             public string displayName;
             public Color[] facadeColors;
-            public Color towerColor;
+            public Color accent;
             public Color fringeColor;
-            public Color asphaltColor;
-            public Color sidewalkColor;
-            public Color curbColor;
-            public Color trimColor;
             public Color corniceColor;
-            public Color awningA;
-            public Color awningB;
-            public Color neonPrimary;
-            public Color neonSecondary;
-            public Color lampBulbColor;
-            public Color lampLightColor;
-            public bool useYellowCabs;
+            public Color lampColor;
+        }
+
+        /// <summary>All runtime materials for one built city (owned list destroyed in ClearProceduralCity).</summary>
+        private sealed class TownMats
+        {
+            public Material[] facades;
+            public Material motelStucco, downtownBrick, warehouseSteel, warehouseBrick, suburbiaSidingA, suburbiaSidingB;
+            public Material roofShingle, roofBrown, lawnGreen, skyscraperGlass, foundryDark;
+            public Material fringe, asphalt, sidewalk, curb, plazaStone, trim, cornice, darkFrame, doorWood, iron, chrome;
+            public Material awningA, awningB, glass, warmLight, tailLight, mutedRed;
+            public Material laneYellow, crosswalkWhite;
+            public Material water, fountainWater, dockTimber, crane, containerRed, containerBlue, containerTeal, containerAmber;
+            public Material trashCan, tire, bark, foliageA, foliageB, sandstone, siloSteel;
+            public Material[] carBody;
+            public Material[][] carMats;
+            public Material shopGlow, lampGlow, trafficRedOn, trafficGreenOn;
         }
 
         private sealed class DistrictGateVisual
@@ -81,14 +108,13 @@ namespace Underlord.Gameplay
 
         private static readonly int[] PreviewCityTiers = { 2, 3, 4, 5, 6, 7, 8 };
 
-        private static readonly Color[] VintageCarColors =
+        // Round-3 muted car paints only: white, silver, slate blue, dark red (blueprint §2).
+        private static readonly Color[] MutedCarColors =
         {
-            new Color(0.68f, 0.20f, 0.18f, 1f), // vintage burgundy
-            new Color(0.20f, 0.46f, 0.48f, 1f), // retro teal
-            new Color(0.84f, 0.76f, 0.56f, 1f), // desert cream
-            new Color(0.26f, 0.36f, 0.24f, 1f), // forest olive
-            new Color(0.22f, 0.28f, 0.46f, 1f), // midnight navy
-            new Color(0.74f, 0.40f, 0.18f, 1f)  // burnt copper
+            Hex(0xE6E4DE), // white
+            Hex(0xB8BCC0), // silver
+            Hex(0x3F5670), // slate blue
+            Hex(0x7A3B36)  // dark red
         };
 
         public static ProceduralCityBuilder Instance { get; private set; }
@@ -294,6 +320,118 @@ namespace Underlord.Gameplay
 
         // ------------------------------------------------------------------ 3D Construction
 
+        private TownMats BuildMaterials(GeneratedCityLayout layout, TownBiomeProfile p, Shader lit, Shader glow)
+        {
+            TownMats m = new TownMats();
+
+            // Walls (blueprint §2): max 2 wall tones per building, surfaces from TownTextureLibrary.
+            TownSurface facadeSurf = FacadeSurfaceFor(p.biome);
+            float facadeTiling = facadeSurf == TownSurface.Stucco ? 1.5f : (facadeSurf == TownSurface.Stone ? 2.0f : 2.4f);
+            m.facades = new Material[p.facadeColors.Length];
+            for (int i = 0; i < p.facadeColors.Length; i++)
+            {
+                m.facades[i] = MakeLit(lit, p.facadeColors[i], 0.08f, 0.34f);
+                TownTextureLibrary.Apply(m.facades[i], facadeSurf, facadeTiling);
+            }
+
+            // District architectural materials - muted palette only.
+            m.motelStucco = MakeLit(lit, Hex(0xE4D8BE), 0.04f, 0.24f);      // cream
+            TownTextureLibrary.Apply(m.motelStucco, TownSurface.Stucco, 1.5f);
+            m.downtownBrick = MakeLit(lit, Hex(0xA9563F), 0.06f, 0.28f);    // warm brick
+            TownTextureLibrary.Apply(m.downtownBrick, TownSurface.Brick, 2.5f);
+            m.warehouseSteel = MakeLit(lit, Hex(0x7C8892), 0.45f, 0.36f);   // muted steel
+            TownTextureLibrary.Apply(m.warehouseSteel, TownSurface.Corrugated, 3.0f);
+            m.warehouseBrick = MakeLit(lit, Hex(0x9A4E3B), 0.14f, 0.28f);   // brick alt
+            TownTextureLibrary.Apply(m.warehouseBrick, TownSurface.Brick, 2.5f);
+            m.suburbiaSidingA = MakeLit(lit, Hex(0x9DAE94), 0.04f, 0.26f);  // sage
+            TownTextureLibrary.Apply(m.suburbiaSidingA, TownSurface.Siding, 2.5f);
+            m.suburbiaSidingB = MakeLit(lit, Hex(0xE4D8BE), 0.04f, 0.26f);  // cream
+            TownTextureLibrary.Apply(m.suburbiaSidingB, TownSurface.Siding, 2.5f);
+            m.roofShingle = MakeLit(lit, Hex(0x3A3D42), 0.05f, 0.25f);      // charcoal roof
+            TownTextureLibrary.Apply(m.roofShingle, TownSurface.Shingle, 2.5f);
+            m.roofBrown = MakeLit(lit, Hex(0x4E3F33), 0.05f, 0.25f);        // dark brown roof
+            TownTextureLibrary.Apply(m.roofBrown, TownSurface.Shingle, 2.5f);
+            m.lawnGreen = MakeLit(lit, Hex(0x5E8C4A), 0.02f, 0.18f);        // single calm grass
+            TownTextureLibrary.Apply(m.lawnGreen, TownSurface.Grass, 2.5f);
+            m.skyscraperGlass = MakeLit(lit, Hex(0x465A6C), 0.25f, 0.55f);  // muted tower glazing
+            m.foundryDark = MakeLit(lit, Hex(0x5B5F63), 0.45f, 0.38f);
+            TownTextureLibrary.Apply(m.foundryDark, TownSurface.Corrugated, 2.5f);
+
+            // Ground, paving and harbor surfaces.
+            m.fringe = MakeLit(lit, p.fringeColor, 0.04f, 0.18f);
+            TownTextureLibrary.Apply(m.fringe, FringeSurfaceFor(p.biome), Mathf.Clamp((layout.totalWidth + 120f) / 11f, 8f, 48f));
+            m.asphalt = MakeLit(lit, Hex(0x3B3E43), 0.02f, 0.24f);          // asphalt #3B3E43
+            TownTextureLibrary.Apply(m.asphalt, TownSurface.Asphalt, Mathf.Clamp((layout.totalWidth + 16f) / 9f, 6f, 40f));
+            m.sidewalk = MakeLit(lit, Hex(0xB8B3A7), 0.02f, 0.22f);         // sidewalk #B8B3A7
+            TownTextureLibrary.Apply(m.sidewalk, TownSurface.Sidewalk, Mathf.Clamp(layout.sizeSpec.lotSize / 2.75f, 2f, 5f));
+            m.curb = MakeLit(lit, Hex(0xA19C91), 0.04f, 0.26f);
+            m.plazaStone = MakeLit(lit, Hex(0xCFC9BC), 0.06f, 0.34f);       // concrete/plaza #CFC9BC
+            TownTextureLibrary.Apply(m.plazaStone, TownSurface.Concrete, Mathf.Clamp(layout.plazaHalfSize * 1.95f / 4.5f, 2f, 10f));
+            m.trim = MakeLit(lit, Hex(0xEDE8DC), 0.02f, 0.28f);             // trim #EDE8DC
+            m.cornice = MakeLit(lit, Hex(0xDDD5C3), 0.06f, 0.30f);          // soft off-white cornice
+            m.darkFrame = MakeLit(lit, Hex(0x2B2E33), 0.25f, 0.34f);        // charcoal metal
+            m.doorWood = MakeLit(lit, Hex(0x5A4334), 0.05f, 0.28f);
+            TownTextureLibrary.Apply(m.doorWood, TownSurface.Wood, 1.0f);
+            m.iron = MakeLit(lit, Hex(0x2C2F33), 0.35f, 0.45f);
+            m.chrome = MakeLit(lit, Hex(0xA7ADB2), 0.55f, 0.55f);
+            m.awningA = MakeLit(lit, p.accent, 0.04f, 0.24f);               // ONE muted accent per city
+            m.awningB = MakeLit(lit, Hex(0xEDE8DC), 0.04f, 0.24f);          // cream companion
+            m.glass = MakeLit(lit, Hex(0x263544), 0.25f, 0.90f);            // dark blue-grey glass #263544
+            m.warmLight = MakeLit(lit, Hex(0xE8E0C8), 0.10f, 0.60f);        // unlit warm headlight
+            m.tailLight = MakeLit(lit, Hex(0x8C3B33), 0.10f, 0.55f);        // unlit muted red taillight
+            m.mutedRed = MakeLit(lit, Hex(0xA6503F), 0.15f, 0.40f);
+            m.laneYellow = MakeLit(lit, Hex(0xC9A23A), 0.0f, 0.25f);        // muted yellow centre line
+            m.crosswalkWhite = MakeLit(lit, Hex(0xE6E4DE), 0.0f, 0.22f);
+
+            // Harbor waterfront materials (calm, muted).
+            m.water = MakeLit(lit, Hex(0x2B4250), 0.20f, 0.90f);
+            m.fountainWater = MakeLit(lit, Hex(0x4F7F8C), 0.10f, 0.88f);
+            m.dockTimber = MakeLit(lit, Hex(0x6B4A2E), 0.02f, 0.20f);
+            TownTextureLibrary.Apply(m.dockTimber, TownSurface.Wood, 2.0f);
+            m.crane = MakeLit(lit, Hex(0x8A5A3F), 0.40f, 0.42f);            // muted rust
+            m.containerRed = MakeLit(lit, Hex(0xA6503F), 0.30f, 0.40f);
+            TownTextureLibrary.Apply(m.containerRed, TownSurface.Corrugated, 2.0f);
+            m.containerBlue = MakeLit(lit, Hex(0x2E4A6B), 0.30f, 0.40f);
+            TownTextureLibrary.Apply(m.containerBlue, TownSurface.Corrugated, 2.0f);
+            m.containerTeal = MakeLit(lit, Hex(0x44586A), 0.30f, 0.40f);
+            TownTextureLibrary.Apply(m.containerTeal, TownSurface.Corrugated, 2.0f);
+            m.containerAmber = MakeLit(lit, Hex(0x5E7355), 0.30f, 0.40f);
+            TownTextureLibrary.Apply(m.containerAmber, TownSurface.Corrugated, 2.0f);
+
+            // Prop & nature materials.
+            m.trashCan = MakeLit(lit, Hex(0x2F3A33), 0.25f, 0.40f);
+            m.tire = MakeLit(lit, Hex(0x141518), 0.0f, 0.15f);
+            m.bark = MakeLit(lit, Hex(0x4A3524), 0.02f, 0.16f);
+            TownTextureLibrary.Apply(m.bark, TownSurface.Dirt, 1.5f);
+            m.foliageA = MakeLit(lit, Hex(0x4B7A43), 0.02f, 0.22f);         // tree green A
+            TownTextureLibrary.Apply(m.foliageA, TownSurface.Grass, 2.0f);
+            m.foliageB = MakeLit(lit, Hex(0x5B8A4A), 0.02f, 0.22f);         // tree green B
+            TownTextureLibrary.Apply(m.foliageB, TownSurface.Grass, 2.0f);
+            m.sandstone = MakeLit(lit, Hex(0xCFC4B0), 0.04f, 0.24f);        // stone
+            TownTextureLibrary.Apply(m.sandstone, TownSurface.Stone, 1.5f);
+            m.siloSteel = MakeLit(lit, Hex(0x7C8892), 0.50f, 0.42f);
+            TownTextureLibrary.Apply(m.siloSteel, TownSurface.Corrugated, 2.0f);
+
+            // Four muted car paints only (white, silver, slate blue, dark red) + shared dark glass.
+            m.carBody = new Material[4];
+            for (int i = 0; i < 4; i++) m.carBody[i] = MakeLit(lit, MutedCarColors[i], 0.30f, 0.70f);
+            m.carMats = new Material[4][];
+            for (int i = 0; i < 4; i++) m.carMats[i] = new Material[] { m.carBody[i], m.glass };
+
+            // Steady emissive materials only (never pulsed / blinked). Shop display glow = soft warm #F0C878.
+            Color warmBase = Hex(0xF0C878);
+            Color warmEmission = new Color(1.70f, 1.45f, 0.95f, 1f);
+            m.shopGlow = MakeGlow(glow, warmBase, warmEmission);
+            m.lampGlow = MakeGlow(glow, p.lampColor, new Color(1.65f, 1.40f, 0.95f, 1f));
+            m.trafficRedOn = MakeGlow(glow, new Color(0.95f, 0.22f, 0.16f, 1f), new Color(1.50f, 1.35f, 1.35f, 1f));
+            m.trafficGreenOn = MakeGlow(glow, new Color(0.28f, 0.80f, 0.40f, 1f), new Color(1.40f, 1.50f, 1.40f, 1f));
+
+            _gateLockedGlowMat = MakeGlow(glow, new Color(0.80f, 0.30f, 0.22f, 1f), new Color(1.60f, 1.35f, 1.35f, 1f));
+            _gateUnlockedGlowMat = MakeGlow(glow, new Color(0.42f, 0.68f, 0.46f, 1f), new Color(1.35f, 1.50f, 1.35f, 1f));
+
+            return m;
+        }
+
         private void BuildGeometry(GeneratedCityLayout layout, Transform root)
         {
             Shader lit = Shader.Find("Universal Render Pipeline/Lit");
@@ -302,112 +440,7 @@ namespace Underlord.Gameplay
             if (glow == null) glow = lit;
 
             TownBiomeProfile p = ProfileForCity(layout.cityId);
-
-            // Core architectural materials (procedural surface textures via the shared TownTextureLibrary;
-            // the textures are static library assets, NOT owned, so they are never added to _ownedMaterials)
-            TownSurface facadeSurf = FacadeSurfaceFor(p.biome);
-            float facadeTiling = facadeSurf == TownSurface.Stucco ? 1.5f : (facadeSurf == TownSurface.Stone ? 2.0f : 2.4f);
-            Material[] facadeMats = new Material[p.facadeColors.Length];
-            for (int i = 0; i < p.facadeColors.Length; i++)
-            {
-                facadeMats[i] = MakeLit(lit, p.facadeColors[i], 0.08f, 0.34f);
-                TownTextureLibrary.Apply(facadeMats[i], facadeSurf, facadeTiling);
-            }
-
-            // District-tailored architectural materials
-            Material motelStuccoMat = MakeLit(lit, new Color(0.82f, 0.68f, 0.50f, 1f), 0.04f, 0.24f);
-            TownTextureLibrary.Apply(motelStuccoMat, TownSurface.Stucco, 1.5f);
-            Material downtownBrickMat = MakeLit(lit, new Color(0.56f, 0.26f, 0.20f, 1f), 0.06f, 0.28f);
-            TownTextureLibrary.Apply(downtownBrickMat, TownSurface.Brick, 2.5f);
-            Material warehouseSteelMat = MakeLit(lit, new Color(0.32f, 0.38f, 0.42f, 1f), 0.56f, 0.42f);
-            TownTextureLibrary.Apply(warehouseSteelMat, TownSurface.Corrugated, 3.0f);
-            Material warehouseBrickMat = MakeLit(lit, new Color(0.42f, 0.25f, 0.21f, 1f), 0.14f, 0.28f);
-            TownTextureLibrary.Apply(warehouseBrickMat, TownSurface.Brick, 2.5f);
-            Material suburbiaSidingA = MakeLit(lit, new Color(0.76f, 0.78f, 0.72f, 1f), 0.04f, 0.26f);
-            TownTextureLibrary.Apply(suburbiaSidingA, TownSurface.Siding, 2.5f);
-            Material suburbiaSidingB = MakeLit(lit, new Color(0.68f, 0.58f, 0.48f, 1f), 0.04f, 0.26f);
-            TownTextureLibrary.Apply(suburbiaSidingB, TownSurface.Siding, 2.5f);
-            Material roofShingleMat = MakeLit(lit, new Color(0.24f, 0.18f, 0.16f, 1f), 0.06f, 0.24f);
-            TownTextureLibrary.Apply(roofShingleMat, TownSurface.Shingle, 2.5f);
-            Material lawnGreenMat = MakeLit(lit, new Color(0.20f, 0.42f, 0.20f, 1f), 0.02f, 0.18f);
-            TownTextureLibrary.Apply(lawnGreenMat, TownSurface.Grass, 2.5f);
-            Material skyscraperGlassMat = MakeLit(lit, new Color(0.14f, 0.24f, 0.36f, 1f), 0.72f, 0.90f);
-            TownTextureLibrary.Apply(skyscraperGlassMat, TownSurface.Concrete, 2.0f);
-            Material foundryDarkMat = MakeLit(lit, new Color(0.22f, 0.19f, 0.18f, 1f), 0.58f, 0.38f);
-            TownTextureLibrary.Apply(foundryDarkMat, TownSurface.Corrugated, 2.5f);
-
-            // Ground, paving and harbor surfaces (tiling scales with city size so patterns stay readable)
-            Material fringeMat = MakeLit(lit, p.fringeColor, 0.04f, 0.18f);
-            TownTextureLibrary.Apply(fringeMat, FringeSurfaceFor(p.biome), Mathf.Clamp((layout.totalWidth + 120f) / 11f, 8f, 48f));
-            Material asphaltMat = MakeLit(lit, p.asphaltColor, 0.02f, 0.24f);
-            TownTextureLibrary.Apply(asphaltMat, TownSurface.Asphalt, Mathf.Clamp((layout.totalWidth + 16f) / 9f, 6f, 40f));
-            Material sidewalkMat = MakeLit(lit, p.sidewalkColor, 0.02f, 0.22f);
-            TownTextureLibrary.Apply(sidewalkMat, TownSurface.Sidewalk, Mathf.Clamp(layout.sizeSpec.lotSize / 2.75f, 2f, 5f));
-            Material curbMat = MakeLit(lit, p.curbColor, 0.04f, 0.26f);
-            Material plazaStoneMat = MakeLit(lit, new Color(0.56f, 0.54f, 0.50f, 1f), 0.06f, 0.34f);
-            TownTextureLibrary.Apply(plazaStoneMat, TownSurface.Concrete, Mathf.Clamp(layout.plazaHalfSize * 1.95f / 4.5f, 2f, 10f));
-            Material trimMat = MakeLit(lit, p.trimColor, 0.18f, 0.38f);
-            Material corniceMat = MakeLit(lit, p.corniceColor, 0.12f, 0.32f);
-            Material awningMatA = MakeLit(lit, p.awningA, 0.02f, 0.22f);
-            Material awningMatB = MakeLit(lit, p.awningB, 0.02f, 0.22f);
-            Material darkFrameMat = MakeLit(lit, new Color(0.09f, 0.09f, 0.10f, 1f), 0.25f, 0.36f);
-            Material doorWoodMat = MakeLit(lit, new Color(0.28f, 0.18f, 0.11f, 1f), 0.08f, 0.32f);
-            TownTextureLibrary.Apply(doorWoodMat, TownSurface.Wood, 1.0f);
-            Material ironMat = MakeLit(lit, new Color(0.11f, 0.12f, 0.13f, 1f), 0.72f, 0.48f);
-            Material chromeMat = MakeLit(lit, new Color(0.76f, 0.80f, 0.84f, 1f), 0.84f, 0.86f);
-            Material laneYellowMat = MakeLit(lit, new Color(0.92f, 0.72f, 0.16f, 1f), 0.0f, 0.25f);
-            Material crosswalkWhiteMat = MakeLit(lit, new Color(0.90f, 0.90f, 0.88f, 1f), 0.0f, 0.22f);
-            Material hazardYellowMat = MakeLit(lit, new Color(0.94f, 0.68f, 0.10f, 1f), 0.12f, 0.32f);
-
-            // Harbor waterfront materials
-            Material waterMat = MakeLit(lit, new Color(0.05f, 0.20f, 0.36f, 1f), 0.25f, 0.92f);
-            Material fountainWaterMat = MakeLit(lit, new Color(0.16f, 0.56f, 0.78f, 1f), 0.15f, 0.90f);
-            Material dockTimberMat = MakeLit(lit, new Color(0.36f, 0.25f, 0.16f, 1f), 0.02f, 0.20f);
-            TownTextureLibrary.Apply(dockTimberMat, TownSurface.Wood, 2.0f);
-            Material craneOrangeMat = MakeLit(lit, new Color(0.80f, 0.32f, 0.12f, 1f), 0.45f, 0.44f);
-            Material containerRedMat = MakeLit(lit, new Color(0.68f, 0.18f, 0.16f, 1f), 0.38f, 0.42f);
-            TownTextureLibrary.Apply(containerRedMat, TownSurface.Corrugated, 2.0f);
-            Material containerBlueMat = MakeLit(lit, new Color(0.16f, 0.36f, 0.58f, 1f), 0.38f, 0.42f);
-            TownTextureLibrary.Apply(containerBlueMat, TownSurface.Corrugated, 2.0f);
-            Material containerTealMat = MakeLit(lit, new Color(0.14f, 0.46f, 0.44f, 1f), 0.38f, 0.42f);
-            TownTextureLibrary.Apply(containerTealMat, TownSurface.Corrugated, 2.0f);
-            Material containerAmberMat = MakeLit(lit, new Color(0.78f, 0.54f, 0.16f, 1f), 0.38f, 0.42f);
-            TownTextureLibrary.Apply(containerAmberMat, TownSurface.Corrugated, 2.0f);
-
-            // Prop & nature materials
-            Material dumpsterMat = MakeLit(lit, new Color(0.18f, 0.32f, 0.22f, 1f), 0.24f, 0.32f);
-            Material trashCanMat = MakeLit(lit, new Color(0.20f, 0.22f, 0.24f, 1f), 0.55f, 0.42f);
-            Material tireMat = MakeLit(lit, new Color(0.08f, 0.08f, 0.09f, 1f), 0.04f, 0.18f);
-            Material windshieldMat = MakeLit(lit, new Color(0.10f, 0.15f, 0.20f, 1f), 0.35f, 0.90f);
-            Material taxiYellowMat = MakeLit(lit, new Color(0.96f, 0.76f, 0.12f, 1f), 0.28f, 0.68f);
-            Material barkMat = MakeLit(lit, new Color(0.30f, 0.20f, 0.13f, 1f), 0.02f, 0.18f);
-            Material foliageMat = MakeLit(lit, new Color(0.18f, 0.42f, 0.20f, 1f), 0.02f, 0.22f);
-            Material sandstoneMat = MakeLit(lit, new Color(0.74f, 0.60f, 0.42f, 1f), 0.04f, 0.24f);
-            TownTextureLibrary.Apply(sandstoneMat, TownSurface.Stone, 1.5f);
-            Material siloSteelMat = MakeLit(lit, new Color(0.38f, 0.34f, 0.32f, 1f), 0.68f, 0.46f);
-            TownTextureLibrary.Apply(siloSteelMat, TownSurface.Corrugated, 2.0f);
-
-            Material[] carBodyMats = new Material[VintageCarColors.Length];
-            for (int i = 0; i < VintageCarColors.Length; i++)
-                carBodyMats[i] = MakeLit(lit, VintageCarColors[i], 0.30f, 0.70f);
-
-            // Emissive glow materials
-            Material winWarm = MakeGlow(glow, new Color(1f, 0.86f, 0.56f, 1f), new Color(1.85f, 1.40f, 0.62f, 1f));
-            Material winCool = MakeGlow(glow, new Color(0.68f, 0.90f, 1f, 1f), new Color(0.95f, 1.55f, 2.0f, 1f));
-            Material shopGlow = MakeGlow(glow, new Color(1f, 0.90f, 0.68f, 1f), new Color(2.1f, 1.65f, 0.90f, 1f));
-            Material neonPrimary = MakeGlow(glow, p.neonPrimary, p.neonPrimary * 2.3f);
-            Material neonSecondary = MakeGlow(glow, p.neonSecondary, p.neonSecondary * 2.2f);
-            Material lampBulbMat = MakeGlow(glow, p.lampBulbColor, p.lampBulbColor * 2.1f);
-            Material tailLightMat = MakeGlow(glow, new Color(0.96f, 0.14f, 0.12f, 1f), new Color(2.0f, 0.20f, 0.14f, 1f));
-            Material forgeGlowMat = MakeGlow(glow, new Color(1f, 0.42f, 0.12f, 1f), new Color(2.6f, 0.85f, 0.18f, 1f));
-            Material trafficRedMat = MakeGlow(glow, new Color(1f, 0.16f, 0.12f, 1f), new Color(2.5f, 0.22f, 0.16f, 1f));
-            Material trafficAmberMat = MakeGlow(glow, new Color(1f, 0.72f, 0.12f, 1f), new Color(2.4f, 1.55f, 0.18f, 1f));
-            Material trafficGreenMat = MakeGlow(glow, new Color(0.16f, 0.96f, 0.36f, 1f), new Color(0.24f, 2.4f, 0.65f, 1f));
-            Material fountainGlowMat = MakeGlow(glow, new Color(0.45f, 0.92f, 1f, 1f), new Color(0.75f, 1.85f, 2.4f, 1f));
-            Material launderGlowMat = MakeGlow(glow, new Color(0.25f, 0.95f, 0.48f, 1f), new Color(0.35f, 2.2f, 0.75f, 1f));
-
-            _gateLockedGlowMat = MakeGlow(glow, new Color(1f, 0.18f, 0.14f, 1f), new Color(2.8f, 0.28f, 0.16f, 1f));
-            _gateUnlockedGlowMat = MakeGlow(glow, new Color(0.24f, 0.98f, 0.44f, 1f), new Color(0.40f, 2.3f, 0.78f, 1f));
+            TownMats m = BuildMaterials(layout, p, lit, glow);
 
             // Collect sorted arterial roads
             List<RoadArterySpec> nsRoads = new List<RoadArterySpec>();
@@ -420,66 +453,53 @@ namespace Underlord.Gameplay
             nsRoads.Sort((a, b) => a.centerCoord.CompareTo(b.centerCoord));
             ewRoads.Sort((a, b) => a.centerCoord.CompareTo(b.centerCoord));
 
-            float halfW = layout.totalWidth * 0.5f;
-            float halfD = layout.totalDepth * 0.5f;
-            float lotSize = layout.sizeSpec.lotSize;
-
             // 1. Biome Ground Fringe (shifted east so west waterfront is open ocean) + Full Asphalt Bed
             GameObject fringe = Box(root, "Biome_Fringe", new Vector3(38f, -0.38f, 0f),
-                new Vector3(layout.totalWidth + 76f, 0.42f, layout.totalDepth + 120f), fringeMat, true);
-            fringe.layer = 0;
+                new Vector3(layout.totalWidth + 76f, 0.42f, layout.totalDepth + 120f), m.fringe, true);
+            if (fringe != null) fringe.layer = 0;
 
             GameObject ground = Box(root, "Asphalt_Ground", new Vector3(0f, -0.25f, 0f),
-                new Vector3(layout.totalWidth + 16f, 0.50f, layout.totalDepth + 16f), asphaltMat, true);
-            ground.layer = 0;
+                new Vector3(layout.totalWidth + 16f, 0.50f, layout.totalDepth + 16f), m.asphalt, true);
+            if (ground != null) ground.layer = 0;
 
             // 2. Raised Concrete Sidewalks around Every City Block Island
-            BuildBlockSidewalks(root, layout, nsRoads, ewRoads, sidewalkMat, curbMat);
+            BuildBlockSidewalks(root, layout, nsRoads, ewRoads, m.sidewalk, m.curb);
 
             // 3. Multi-Street Dashed Yellow Centerlines on EVERY Avenue & Cross-Street
-            BuildMultiStreetMarkings(root, layout, nsRoads, ewRoads, laneYellowMat);
+            BuildMultiStreetMarkings(root, layout, nsRoads, ewRoads, m.laneYellow);
 
-            // 4. 4-Way Intersections with Zebra Crosswalks & Overhead Traffic-Light Gantries
-            BuildIntersectionsAndTrafficLights(root, nsRoads, ewRoads, crosswalkWhiteMat, ironMat, darkFrameMat, trafficRedMat, trafficAmberMat, trafficGreenMat);
+            // 4. 4-Way Intersections with Zebra Crosswalks & ONE steady traffic-signal mast per junction
+            BuildIntersectionsAndTrafficLights(root, nsRoads, ewRoads, m.crosswalkWhite, m.iron, m.darkFrame, m.trafficRedOn, m.trafficGreenOn);
 
-            // 5. Central Town Square Plaza with Illuminated Stone Fountain, Benches & Welcome Arch
-            BuildCentralTownSquare(root, layout, p, plazaStoneMat, curbMat, trimMat, corniceMat, chromeMat,
-                fountainWaterMat, fountainGlowMat, doorWoodMat, ironMat, barkMat, foliageMat, sandstoneMat,
-                neonPrimary, neonSecondary, lampBulbMat);
+            // 5. Central Town Square Plaza with smooth stone fountain, benches, 2 lamps & welcome arch
+            int treeCount = 0;
+            BuildCentralTownSquare(root, layout, p, m, ref treeCount);
 
             // 6. West Waterfront Harbor Edge (water plane, timber piers, containers, gantry cranes)
-            BuildWestWaterfrontHarbor(root, layout, waterMat, dockTimberMat, curbMat, ironMat, craneOrangeMat,
-                containerRedMat, containerBlueMat, containerTealMat, containerAmberMat, trafficRedMat);
+            BuildWestWaterfrontHarbor(root, layout, m);
 
-            // 7. Distinct District Architecture for All F1-Generated Buildings
-            //    detailBudget bounds the optional realism details (window grids, roof props, blade signs) so the
-            //    total primitive count stays within ~2x of the pre-realism pass for every city size.
-            int billboardCount = 0;
-            int detailBudget = 3200;
+            // 7. Distinct District Architecture for All F1-Generated Buildings (beveled high-poly grammar,
+            //    detailBudget bounds windows / roof units across the whole city).
+            int detailBudget = 3400;
             for (int i = 0; i < layout.buildings.Count; i++)
             {
                 CityBuildingSpec b = layout.buildings[i];
-                BuildDistrictBuilding(root, i, b, layout, p, nsRoads, ewRoads,
-                    facadeMats, motelStuccoMat, downtownBrickMat, warehouseSteelMat, warehouseBrickMat,
-                    suburbiaSidingA, suburbiaSidingB, roofShingleMat, lawnGreenMat, skyscraperGlassMat, foundryDarkMat,
-                    trimMat, corniceMat, darkFrameMat, doorWoodMat, ironMat, siloSteelMat,
-                    awningMatA, awningMatB, winWarm, winCool, shopGlow, neonPrimary, neonSecondary, forgeGlowMat,
-                    barkMat, foliageMat, ref billboardCount, ref detailBudget);
+                BuildDistrictBuilding(root, i, b, layout, p, nsRoads, ewRoads, m, ref detailBudget, ref treeCount);
             }
 
             // 8. Physical Level-Gated District Checkpoints (Districts 2..5)
-            BuildDistrictCheckpoints(root, layout, nsRoads, ewRoads, trimMat, ironMat, chromeMat, hazardYellowMat);
+            BuildDistrictCheckpoints(root, layout, nsRoads, ewRoads, m);
 
-            // 9. Living Street Props across Multiple Streets (Parked Cars/Cabs, Trees, Clutter, Streetlamps)
-            BuildMultiStreetParkedCars(root, layout, p, nsRoads, ewRoads, carBodyMats, taxiYellowMat, windshieldMat, tireMat, chromeMat, winWarm, tailLightMat, neonSecondary);
-            BuildMultiStreetTreesAndClutter(root, layout, nsRoads, ewRoads, barkMat, foliageMat, sandstoneMat, dumpsterMat, darkFrameMat, trashCanMat, chromeMat);
-            BuildMultiStreetLamps(root, layout, p, nsRoads, ewRoads, ironMat, chromeMat, lampBulbMat);
+            // 9. Decluttered living street props (cars <= 16, trees <= 26, lamps steady warm)
+            BuildMultiStreetParkedCars(root, layout, nsRoads, ewRoads, m);
+            BuildMultiStreetTrees(root, layout, nsRoads, ewRoads, m, ref treeCount);
+            BuildMultiStreetLamps(root, layout, p, nsRoads, ewRoads, m);
 
-            // 9b. Civic streetscape: hydrants, mailboxes, bins, bus stops, street-name signs (sidewalk / curb lane only)
-            BuildStreetFurniture(root, layout, nsRoads, ewRoads, ironMat, chromeMat, darkFrameMat, trimMat, hazardYellowMat, neonPrimary);
+            // 9b. Civic streetscape: hydrants <= 8, mailboxes <= 4, bins <= 8, bus stops <= 2, street signs <= 6
+            BuildStreetFurniture(root, layout, nsRoads, ewRoads, m);
 
             // 10. Playable Hubs (Supply Store + Process Bench + Money Laundering Station) in Central Plaza & Every District
-            BuildPlayableDistrictHubs(root, layout, p, trimMat, chromeMat, neonPrimary, winWarm, launderGlowMat);
+            BuildPlayableDistrictHubs(root, layout, p, m);
 
             // 11. Town identity pass: themed terrain ring, skyline, per-district landmarks & street dressing
             TownLandmarksFactory.Build(root, layout, layout.cityId, _ownedMaterials);
@@ -555,7 +575,7 @@ namespace Underlord.Gameplay
             float halfD = layout.totalDepth * 0.5f;
             float plazaClear = layout.plazaHalfSize + 1.5f;
 
-            // North-South dashed yellow centerlines
+            // North-South dashed centre lines (muted yellow)
             for (int r = 0; r < nsRoads.Count; r++)
             {
                 float rx = nsRoads[r].centerCoord;
@@ -568,7 +588,7 @@ namespace Underlord.Gameplay
                 }
             }
 
-            // East-West dashed yellow centerlines
+            // East-West dashed centre lines
             for (int r = 0; r < ewRoads.Count; r++)
             {
                 float rz = ewRoads[r].centerCoord;
@@ -585,7 +605,7 @@ namespace Underlord.Gameplay
         private static void BuildIntersectionsAndTrafficLights(Transform root,
             List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads,
             Material whiteMat, Material ironMat, Material housingMat,
-            Material redMat, Material amberMat, Material greenMat)
+            Material redMat, Material greenMat)
         {
             int idx = 0;
             for (int n = 0; n < nsRoads.Count; n++)
@@ -609,10 +629,10 @@ namespace Underlord.Gameplay
                     BuildZebraCrosswalk(root, idx * 4 + 2, ix + halfNS + 1.5f, iz, ew.width - 1.0f, false, whiteMat);
                     BuildZebraCrosswalk(root, idx * 4 + 3, ix - halfNS - 1.5f, iz, ew.width - 1.0f, false, whiteMat);
 
-                    // Overhead Traffic-Light Gantries on two diagonal corners
+                    // ONE steady signal mast per junction (halved from two): green on one axis, red on the
+                    // other, amber lens dark. Nothing pulses or blinks.
                     bool nsGreen = (idx % 2 == 0);
-                    BuildTrafficGantry(root, idx, ix, iz, halfNS, halfEW, 1f, 1f, nsGreen, ironMat, housingMat, redMat, amberMat, greenMat);
-                    BuildTrafficGantry(root, idx + 500, ix, iz, halfNS, halfEW, -1f, -1f, !nsGreen, ironMat, housingMat, redMat, amberMat, greenMat);
+                    BuildTrafficGantry(root, idx, ix, iz, halfNS, halfEW, 1f, 1f, nsGreen, ironMat, housingMat, redMat, greenMat);
                     idx++;
                 }
             }
@@ -633,8 +653,8 @@ namespace Underlord.Gameplay
         }
 
         private static void BuildTrafficGantry(Transform root, int id, float ix, float iz,
-            float halfNS, float halfEW, float sx, float sz, bool primaryGreen,
-            Material ironMat, Material housingMat, Material redMat, Material amberMat, Material greenMat)
+            float halfNS, float halfEW, float sx, float sz, bool nsGreen,
+            Material ironMat, Material housingMat, Material redMat, Material greenMat)
         {
             float px = ix + sx * (halfNS + 0.75f);
             float pz = iz + sz * (halfEW + 0.75f);
@@ -642,63 +662,60 @@ namespace Underlord.Gameplay
             go.transform.SetParent(root, false);
             go.transform.localPosition = new Vector3(px, 0f, pz);
 
-            // Vertical steel pole
-            Cyl(go.transform, "Pole", new Vector3(0f, 3.1f, 0f), new Vector3(0.16f, 3.1f, 0.16f), ironMat);
-            // Horizontal cantilever arm reaching over the N-S lane
+            // Smooth pole + base, beveled cantilever arm and signal head
+            Taper(go.transform, "PoleBase", new Vector3(0f, 0.35f, 0f), 0.34f, 0.70f, 0.72f, ironMat, 16);
+            Cyl(go.transform, "Pole", new Vector3(0f, 3.15f, 0f), 0.16f, 5.60f, ironMat, 16);
             float armLen = halfNS + 1.2f;
             Box(go.transform, "ArmX", new Vector3(-sx * armLen * 0.5f, 5.85f, 0f), new Vector3(armLen, 0.16f, 0.16f), ironMat, false);
-            // Signal head hanging from arm
             float headX = -sx * (armLen * 0.72f);
             Box(go.transform, "SignalBox", new Vector3(headX, 5.25f, 0f), new Vector3(0.42f, 1.18f, 0.36f), housingMat, false);
-            // Glowing Red / Amber / Green lenses on both faces
+            // Steady lenses on both faces: lit green OR lit red, amber always dark.
             for (int face = -1; face <= 1; face += 2)
             {
                 float fz = face * 0.19f;
-                Sph(go.transform, "LensR_" + face, new Vector3(headX, 5.58f, fz), new Vector3(0.22f, 0.22f, 0.08f), primaryGreen ? housingMat : redMat);
-                Sph(go.transform, "LensY_" + face, new Vector3(headX, 5.25f, fz), new Vector3(0.22f, 0.22f, 0.08f), amberMat);
-                Sph(go.transform, "LensG_" + face, new Vector3(headX, 4.92f, fz), new Vector3(0.22f, 0.22f, 0.08f), primaryGreen ? greenMat : housingMat);
+                Sph(go.transform, "LensR_" + face, new Vector3(headX, 5.58f, fz), new Vector3(0.22f, 0.22f, 0.08f), nsGreen ? housingMat : redMat, 10, 6);
+                Sph(go.transform, "LensY_" + face, new Vector3(headX, 5.25f, fz), new Vector3(0.22f, 0.22f, 0.08f), housingMat, 10, 6);
+                Sph(go.transform, "LensG_" + face, new Vector3(headX, 4.92f, fz), new Vector3(0.22f, 0.22f, 0.08f), nsGreen ? greenMat : housingMat, 10, 6);
             }
         }
 
         // ------------------------------------------------------------------ Central Town Square Plaza
 
         private static void BuildCentralTownSquare(Transform root, GeneratedCityLayout layout, TownBiomeProfile p,
-            Material plazaStoneMat, Material curbMat, Material trimMat, Material corniceMat, Material chromeMat,
-            Material waterMat, Material fountainGlowMat, Material woodMat, Material ironMat,
-            Material barkMat, Material foliageMat, Material sandstoneMat,
-            Material neonA, Material neonB, Material lampMat)
+            TownMats m, ref int treeCount)
         {
             float size = layout.plazaHalfSize * 1.95f;
 
             // Raised decorative Town Square stone apron
-            Box(root, "TownSquare_Base", new Vector3(0f, 0.055f, 0f), new Vector3(size, 0.11f, size), plazaStoneMat, false);
-            Box(root, "TownSquare_Trim", new Vector3(0f, 0.07f, 0f), new Vector3(size + 0.5f, 0.08f, size + 0.5f), curbMat, false);
+            Box(root, "TownSquare_Base", new Vector3(0f, 0.055f, 0f), new Vector3(size, 0.11f, size), m.plazaStone, false);
+            Box(root, "TownSquare_Trim", new Vector3(0f, 0.07f, 0f), new Vector3(size + 0.5f, 0.08f, size + 0.5f), m.curb, false);
 
-            // Central Illuminated Stone Fountain / Monument at (0, 0)
+            // Central smooth stone fountain / monument at (0, 0)
             GameObject fountain = new GameObject("TownSquare_Fountain");
             fountain.transform.SetParent(root, false);
             fountain.transform.localPosition = Vector3.zero;
 
-            Cyl(fountain.transform, "OuterBasin", new Vector3(0f, 0.42f, 0f), new Vector3(5.4f, 0.36f, 5.4f), plazaStoneMat);
-            Cyl(fountain.transform, "OuterRim", new Vector3(0f, 0.78f, 0f), new Vector3(5.7f, 0.10f, 5.7f), corniceMat);
-            Cyl(fountain.transform, "WaterDisc", new Vector3(0f, 0.72f, 0f), new Vector3(4.8f, 0.06f, 4.8f), waterMat);
-            Cyl(fountain.transform, "CenterPedestal", new Vector3(0f, 1.55f, 0f), new Vector3(1.5f, 1.15f, 1.5f), plazaStoneMat);
-            Cyl(fountain.transform, "UpperBowl", new Vector3(0f, 2.45f, 0f), new Vector3(2.4f, 0.18f, 2.4f), corniceMat);
-            Cyl(fountain.transform, "UpperWater", new Vector3(0f, 2.56f, 0f), new Vector3(2.0f, 0.06f, 2.0f), fountainGlowMat);
-            Cyl(fountain.transform, "SpireObelisk", new Vector3(0f, 3.65f, 0f), new Vector3(0.55f, 1.15f, 0.55f), trimMat);
-            Sph(fountain.transform, "FountainCrownGlow", new Vector3(0f, 4.95f, 0f), new Vector3(0.75f, 0.75f, 0.75f), fountainGlowMat);
+            Cyl(fountain.transform, "OuterBasin", new Vector3(0f, 0.21f, 0f), 5.4f, 0.42f, m.plazaStone, 24);
+            Cyl(fountain.transform, "OuterRim", new Vector3(0f, 0.50f, 0f), 5.7f, 0.14f, m.trim, 24);
+            Cyl(fountain.transform, "WaterDisc", new Vector3(0f, 0.54f, 0f), 4.8f, 0.06f, m.fountainWater, 24);
+            Taper(fountain.transform, "CenterPedestal", new Vector3(0f, 1.20f, 0f), 1.70f, 1.35f, 0.62f, m.plazaStone, 20);
+            Cyl(fountain.transform, "UpperBowl", new Vector3(0f, 1.95f, 0f), 2.4f, 0.18f, m.trim, 24);
+            Cyl(fountain.transform, "UpperWater", new Vector3(0f, 2.05f, 0f), 2.0f, 0.05f, m.fountainWater, 24);
+            Taper(fountain.transform, "SpireObelisk", new Vector3(0f, 2.64f, 0f), 0.55f, 1.15f, 0.45f, m.trim, 8);
+            Sph(fountain.transform, "FountainCrownGlow", new Vector3(0f, 3.42f, 0f), new Vector3(0.46f, 0.46f, 0.46f), m.shopGlow, 14, 10);
 
+            // Warm steady fountain light (existed before round 3; kept, toned warm, never animated)
             GameObject fLightGo = new GameObject("FountainLight");
             fLightGo.transform.SetParent(fountain.transform, false);
-            fLightGo.transform.localPosition = new Vector3(0f, 3.8f, 0f);
+            fLightGo.transform.localPosition = new Vector3(0f, 3.2f, 0f);
             Light fl = fLightGo.AddComponent<Light>();
             fl.type = LightType.Point;
-            fl.color = new Color(0.55f, 0.88f, 1f, 1f);
-            fl.intensity = 3.2f;
-            fl.range = 18f;
+            fl.color = new Color(1f, 0.84f, 0.62f, 1f);
+            fl.intensity = 2.2f;
+            fl.range = 16f;
             fl.shadows = LightShadows.None;
 
-            // 4 Park Benches facing the fountain
+            // 4 Park benches facing the fountain (beveled high-poly parts)
             float benchDist = 5.8f;
             Vector3[] benchPos =
             {
@@ -714,38 +731,38 @@ namespace Underlord.Gameplay
                 bench.transform.SetParent(root, false);
                 bench.transform.localPosition = benchPos[b];
                 bench.transform.localRotation = Quaternion.Euler(0f, benchRot[b], 0f);
-                Box(bench.transform, "Seat", new Vector3(0f, 0.48f, 0f), new Vector3(2.2f, 0.10f, 0.58f), woodMat, false);
-                Box(bench.transform, "Back", new Vector3(0f, 0.82f, -0.24f), new Vector3(2.2f, 0.46f, 0.08f), woodMat, false);
-                Box(bench.transform, "LegL", new Vector3(-0.92f, 0.24f, 0f), new Vector3(0.10f, 0.48f, 0.52f), ironMat, false);
-                Box(bench.transform, "LegR", new Vector3(0.92f, 0.24f, 0f), new Vector3(0.10f, 0.48f, 0.52f), ironMat, false);
+                Box(bench.transform, "Seat", new Vector3(0f, 0.48f, 0f), new Vector3(2.2f, 0.10f, 0.58f), m.dockTimber, false);
+                Box(bench.transform, "Back", new Vector3(0f, 0.82f, -0.24f), new Vector3(2.2f, 0.46f, 0.08f), m.dockTimber, false);
+                Box(bench.transform, "LegL", new Vector3(-0.92f, 0.24f, 0f), new Vector3(0.10f, 0.48f, 0.52f), m.iron, false);
+                Box(bench.transform, "LegR", new Vector3(0.92f, 0.24f, 0f), new Vector3(0.10f, 0.48f, 0.52f), m.iron, false);
             }
 
-            // 4 Corner Ornamental Planter Trees
+            // 4 Corner ornamental planter trees (smooth trees, counted toward the 26-tree city cap)
             float treeOff = layout.plazaHalfSize * 0.72f;
             for (int sx = -1; sx <= 1; sx += 2)
             {
                 for (int sz = -1; sz <= 1; sz += 2)
                 {
                     Vector3 tp = new Vector3(sx * treeOff, 0.11f, sz * treeOff);
-                    Box(root, "PlazaPlanter_" + sx + "_" + sz, tp + new Vector3(0f, 0.30f, 0f), new Vector3(1.8f, 0.60f, 1.8f), sandstoneMat, false);
-                    BuildStreetTree(root, (sx + 2) * 10 + (sz + 2), tp + new Vector3(0f, 0.55f, 0f), barkMat, foliageMat);
+                    Box(root, "PlazaPlanter_" + sx + "_" + sz, tp + new Vector3(0f, 0.30f, 0f), new Vector3(1.6f, 0.60f, 1.6f), m.sandstone, false);
+                    if (treeCount < 26)
+                    {
+                        BuildStreetTree(root, (sx + 2) * 10 + (sz + 2), tp + new Vector3(0f, 0.55f, 0f), m);
+                        treeCount++;
+                    }
                 }
             }
 
-            // 4 Ornamental perimeter lamps on the plaza apron (emissive bulbs only, no Light components)
+            // 2 ornamental perimeter lamps on the plaza apron (steady warm Glow globes, no Light components)
             float lampEdge = size * 0.5f - 1.4f;
-            BuildSingleLamp(root, 900, -lampEdge, 0.11f, 1f, 0f, ironMat, lampMat, p.lampLightColor, false);
-            BuildSingleLamp(root, 901, lampEdge, 0.11f, -1f, 0f, ironMat, lampMat, p.lampLightColor, false);
-            BuildSingleLamp(root, 902, 0f, 0.11f, 0f, 1f, ironMat, lampMat, p.lampLightColor, false);
-            BuildSingleLamp(root, 903, 0f, 0.11f, 0f, -1f, ironMat, lampMat, p.lampLightColor, false);
+            BuildSingleLamp(root, 900, -lampEdge, 0f, 1f, 0f, m.iron, m.lampGlow, p.lampColor, false);
+            BuildSingleLamp(root, 901, lampEdge, 0f, -1f, 0f, m.iron, m.lampGlow, p.lampColor, false);
 
-            // Grand Town Welcome Arch at the southern entrance of the plaza
-            BuildWelcomeArch(root, p, -layout.plazaHalfSize - 1.2f, trimMat, corniceMat, chromeMat, neonA, neonB, lampMat);
+            // Clean Town Welcome Arch at the southern entrance of the plaza
+            BuildWelcomeArch(root, p, -layout.plazaHalfSize - 1.2f, m);
         }
 
-        private static void BuildWelcomeArch(Transform root, TownBiomeProfile p, float z,
-            Material pillarMat, Material trimMat, Material chromeMat,
-            Material neonA, Material neonB, Material lampMat)
+        private static void BuildWelcomeArch(Transform root, TownBiomeProfile p, float z, TownMats m)
         {
             GameObject arch = new GameObject("TownWelcomeArch_" + p.biome);
             arch.transform.SetParent(root, false);
@@ -754,50 +771,40 @@ namespace Underlord.Gameplay
             for (int side = -1; side <= 1; side += 2)
             {
                 float px = side * 5.05f;
-                Box(arch.transform, "PillarBase_" + side, new Vector3(px, 0.45f, 0f), new Vector3(0.95f, 0.90f, 0.95f), trimMat, false);
-                Box(arch.transform, "PillarShaft_" + side, new Vector3(px, 3.25f, 0f), new Vector3(0.62f, 5.10f, 0.62f), pillarMat, false);
-                Box(arch.transform, "PillarCap_" + side, new Vector3(px, 5.95f, 0f), new Vector3(0.96f, 0.34f, 0.96f), trimMat, false);
-                Box(arch.transform, "PillarNeon_" + side, new Vector3(px - side * 0.34f, 3.25f, 0f), new Vector3(0.08f, 4.2f, 0.14f), neonB, false);
+                Box(arch.transform, "PillarBase_" + side, new Vector3(px, 0.45f, 0f), new Vector3(0.95f, 0.90f, 0.95f), m.trim, false);
+                Box(arch.transform, "PillarShaft_" + side, new Vector3(px, 3.25f, 0f), new Vector3(0.62f, 5.10f, 0.62f), m.trim, false);
+                Box(arch.transform, "PillarCap_" + side, new Vector3(px, 5.95f, 0f), new Vector3(0.96f, 0.34f, 0.96f), m.trim, false);
+                Box(arch.transform, "PillarAccent_" + side, new Vector3(px - side * 0.34f, 3.25f, 0f), new Vector3(0.06f, 4.2f, 0.14f), m.awningA, false);
             }
 
-            Box(arch.transform, "ArchBeam", new Vector3(0f, 6.15f, 0f), new Vector3(11.2f, 0.48f, 0.72f), trimMat, false);
-            Box(arch.transform, "ArchSignBoard", new Vector3(0f, 7.05f, 0f), new Vector3(8.6f, 1.35f, 0.44f), pillarMat, false);
-            Box(arch.transform, "ArchSignCap", new Vector3(0f, 7.82f, 0f), new Vector3(9.1f, 0.22f, 0.60f), chromeMat, false);
-
-            for (int face = -1; face <= 1; face += 2)
-            {
-                float fz = face * 0.25f;
-                Box(arch.transform, "ArchNeonTop_" + face, new Vector3(0f, 7.46f, fz), new Vector3(8.2f, 0.16f, 0.08f), neonA, false);
-                Box(arch.transform, "ArchNeonMid_" + face, new Vector3(0f, 7.02f, fz), new Vector3(6.6f, 0.36f, 0.08f), neonB, false);
-                Box(arch.transform, "ArchNeonBot_" + face, new Vector3(0f, 6.58f, fz), new Vector3(8.2f, 0.16f, 0.08f), neonA, false);
-            }
+            Box(arch.transform, "ArchBeam", new Vector3(0f, 6.15f, 0f), new Vector3(11.2f, 0.48f, 0.72f), m.trim, false);
+            Box(arch.transform, "ArchSignBoard", new Vector3(0f, 7.05f, 0f), new Vector3(8.6f, 1.35f, 0.44f), m.awningA, false);
+            Box(arch.transform, "ArchSignCap", new Vector3(0f, 7.82f, 0f), new Vector3(9.1f, 0.22f, 0.60f), m.trim, false);
 
             for (int g = -1; g <= 1; g++)
             {
-                Sph(arch.transform, "ArchGlobe_" + g, new Vector3(g * 2.8f, 5.75f, 0f), new Vector3(0.32f, 0.26f, 0.32f), lampMat);
+                Sph(arch.transform, "ArchGlobe_" + g, new Vector3(g * 2.8f, 5.75f, 0f), new Vector3(0.34f, 0.34f, 0.34f), m.lampGlow, 14, 10);
             }
         }
 
         // ------------------------------------------------------------------ West Waterfront Harbor Edge
 
-        private static void BuildWestWaterfrontHarbor(Transform root, GeneratedCityLayout layout,
-            Material waterMat, Material timberMat, Material quayMat, Material ironMat, Material craneMat,
-            Material redMat, Material blueMat, Material tealMat, Material amberMat, Material beaconMat)
+        private static void BuildWestWaterfrontHarbor(Transform root, GeneratedCityLayout layout, TownMats m)
         {
             float westEdgeX = -layout.totalWidth * 0.5f - 8f;
             float depth = layout.totalDepth + 120f;
 
-            // Shimmering deep-blue ocean plane extending west
+            // Calm deep blue-grey ocean plane extending west
             Box(root, "Harbor_Water",
                 new Vector3(westEdgeX - 42f, -0.35f, 0f),
-                new Vector3(84f, 0.20f, depth), waterMat, false);
+                new Vector3(84f, 0.20f, depth), m.water, false);
 
             // Concrete seawall & boardwalk promenade along the harbor edge
             Box(root, "Harbor_Seawall",
                 new Vector3(westEdgeX + 1.5f, 0.08f, 0f),
-                new Vector3(3.2f, 0.85f, layout.totalDepth + 16f), quayMat, true);
+                new Vector3(3.2f, 0.85f, layout.totalDepth + 16f), m.curb, true);
 
-            // 3 Timber Dock Piers jutting west over the water
+            // 3 Timber Dock Piers jutting west over the water (smooth pilings / bollards)
             float pierSpanZ = layout.totalDepth * 0.30f;
             float[] pierZs = { -pierSpanZ, 0f, pierSpanZ };
             for (int i = 0; i < pierZs.Length; i++)
@@ -807,22 +814,21 @@ namespace Underlord.Gameplay
                 pier.transform.SetParent(root, false);
                 pier.transform.localPosition = new Vector3(westEdgeX - 9.5f, 0f, pz);
 
-                Box(pier.transform, "Deck", new Vector3(0f, 0.28f, 0f), new Vector3(19f, 0.24f, 6.2f), timberMat, true);
+                Box(pier.transform, "Deck", new Vector3(0f, 0.28f, 0f), new Vector3(19f, 0.24f, 6.2f), m.dockTimber, true);
                 for (int pIdx = -3; pIdx <= 3; pIdx++)
                 {
                     float px = pIdx * 2.8f;
-                    Cyl(pier.transform, "PilingN_" + pIdx, new Vector3(px, -0.25f, 2.7f), new Vector3(0.32f, 0.85f, 0.32f), timberMat);
-                    Cyl(pier.transform, "PilingS_" + pIdx, new Vector3(px, -0.25f, -2.7f), new Vector3(0.32f, 0.85f, 0.32f), timberMat);
+                    Cyl(pier.transform, "PilingN_" + pIdx, new Vector3(px, -0.25f, 2.7f), 0.32f, 0.85f, m.dockTimber, 12);
+                    Cyl(pier.transform, "PilingS_" + pIdx, new Vector3(px, -0.25f, -2.7f), 0.32f, 0.85f, m.dockTimber, 12);
                 }
-                // Iron mooring bollards on pier
-                Cyl(pier.transform, "BollardEndN", new Vector3(-8.4f, 0.68f, 2.3f), new Vector3(0.28f, 0.36f, 0.28f), ironMat);
-                Cyl(pier.transform, "BollardEndS", new Vector3(-8.4f, 0.68f, -2.3f), new Vector3(0.28f, 0.36f, 0.28f), ironMat);
+                Cyl(pier.transform, "BollardEndN", new Vector3(-8.4f, 0.68f, 2.3f), 0.28f, 0.36f, m.iron, 12);
+                Cyl(pier.transform, "BollardEndS", new Vector3(-8.4f, 0.68f, -2.3f), 0.28f, 0.36f, m.iron, 12);
             }
 
-            // Stacked Colorful Shipping Containers along the waterfront quay
-            Material[] containerMats = { redMat, blueMat, tealMat, amberMat };
+            // Muted container stacks along the waterfront quay (coral / navy / slate / sage only)
+            Material[] containerMats = { m.containerRed, m.containerBlue, m.containerTeal, m.containerAmber };
             int cIdx = 0;
-            for (float z = -layout.totalDepth * 0.42f; z <= layout.totalDepth * 0.42f; z += 14f)
+            for (float z = -layout.totalDepth * 0.42f; z <= layout.totalDepth * 0.42f; z += 18f)
             {
                 if (Mathf.Abs(z) < 7.5f) continue; // keep Central Ave vista open to the main pier
                 Material m1 = containerMats[cIdx % containerMats.Length];
@@ -836,7 +842,7 @@ namespace Underlord.Gameplay
                 cIdx++;
             }
 
-            // 2 Towering Dockside Gantry Crane Silhouettes
+            // 2 Dockside Gantry Crane Silhouettes
             float[] craneZs = { -pierSpanZ * 0.55f, pierSpanZ * 0.55f };
             for (int c = 0; c < craneZs.Length; c++)
             {
@@ -844,26 +850,21 @@ namespace Underlord.Gameplay
                 crane.transform.SetParent(root, false);
                 crane.transform.localPosition = new Vector3(westEdgeX + 1.2f, 0f, craneZs[c]);
 
-                // 4 tall legs
                 for (int lx = -1; lx <= 1; lx += 2)
                 {
                     for (int lz = -1; lz <= 1; lz += 2)
                     {
                         Box(crane.transform, "Leg_" + lx + "_" + lz,
                             new Vector3(lx * 2.2f, 9.5f, lz * 3.0f),
-                            new Vector3(0.55f, 19.0f, 0.55f), craneMat, false);
+                            new Vector3(0.55f, 19.0f, 0.55f), m.crane, false);
                     }
                 }
-                // Cross-bracing & top machinery house
-                Box(crane.transform, "CrossTie", new Vector3(0f, 11.5f, 0f), new Vector3(4.8f, 0.65f, 6.4f), craneMat, false);
-                Box(crane.transform, "MachineryCab", new Vector3(0f, 19.6f, 0f), new Vector3(4.6f, 2.2f, 5.2f), craneMat, false);
-                // Long horizontal boom extending over the water
-                Box(crane.transform, "Boom", new Vector3(-7.5f, 18.2f, 0f), new Vector3(26.0f, 0.95f, 1.4f), craneMat, false);
-                // Hanging cable & spreader hook
-                Box(crane.transform, "Cable", new Vector3(-14.5f, 13.0f, 0f), new Vector3(0.14f, 9.5f, 0.14f), ironMat, false);
-                Box(crane.transform, "Spreader", new Vector3(-14.5f, 8.2f, 0f), new Vector3(2.4f, 0.45f, 4.6f), ironMat, false);
-                // Aviation warning beacon
-                Sph(crane.transform, "CraneBeacon", new Vector3(0f, 21.1f, 0f), new Vector3(0.55f, 0.55f, 0.55f), beaconMat);
+                Box(crane.transform, "CrossTie", new Vector3(0f, 11.5f, 0f), new Vector3(4.8f, 0.65f, 6.4f), m.crane, false);
+                Box(crane.transform, "MachineryCab", new Vector3(0f, 19.6f, 0f), new Vector3(4.6f, 2.2f, 5.2f), m.crane, false);
+                Box(crane.transform, "Boom", new Vector3(-7.5f, 18.2f, 0f), new Vector3(26.0f, 0.95f, 1.4f), m.crane, false);
+                Box(crane.transform, "Cable", new Vector3(-14.5f, 13.0f, 0f), new Vector3(0.14f, 9.5f, 0.14f), m.iron, false);
+                Box(crane.transform, "Spreader", new Vector3(-14.5f, 8.2f, 0f), new Vector3(2.4f, 0.45f, 4.6f), m.iron, false);
+                Sph(crane.transform, "CraneBeacon", new Vector3(0f, 21.1f, 0f), new Vector3(0.5f, 0.5f, 0.5f), m.lampGlow, 12, 8);
             }
         }
 
@@ -872,18 +873,9 @@ namespace Underlord.Gameplay
         private static void BuildDistrictBuilding(Transform root, int idx, CityBuildingSpec b,
             GeneratedCityLayout layout, TownBiomeProfile p,
             List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads,
-            Material[] facadeMats, Material motelStuccoMat, Material downtownBrickMat,
-            Material warehouseSteelMat, Material warehouseBrickMat,
-            Material suburbiaSidingA, Material suburbiaSidingB, Material roofShingleMat, Material lawnGreenMat,
-            Material skyscraperGlassMat, Material foundryDarkMat,
-            Material trimMat, Material corniceMat, Material darkFrameMat, Material doorWoodMat,
-            Material ironMat, Material siloSteelMat, Material awningA, Material awningB,
-            Material winWarm, Material winCool, Material shopGlow, Material neonA, Material neonB,
-            Material forgeGlowMat, Material barkMat, Material foliageMat, ref int billboardCount, ref int detailBudget)
+            TownMats m, ref int detailBudget, ref int treeCount)
         {
-            Material bodyMat = PickDistrictFacadeMaterial(b, facadeMats, motelStuccoMat, downtownBrickMat,
-                warehouseSteelMat, warehouseBrickMat, suburbiaSidingA, suburbiaSidingB, skyscraperGlassMat, foundryDarkMat);
-
+            Material bodyMat = PickDistrictFacadeMaterial(b, m);
             float w = b.width;
             float d = b.depth;
             float h = b.height;
@@ -891,28 +883,28 @@ namespace Underlord.Gameplay
             bool industrial = b.district == CityDistrictKind.Industrial;
             bool tower = b.district == CityDistrictKind.DowntownTower;
 
-            // Main building mass (the only collider of the building)
+            // Main building mass (the only collider of the building body): high-poly beveled box.
             Box(root, "Bldg_" + idx + "_D" + unlock,
                 new Vector3(b.worldX, h * 0.5f, b.worldZ),
                 new Vector3(w, h, d), bodyMat, true);
 
-            // Roof cornice + stepped parapet (skip on pitched-roof suburbia homes)
+            // Roof cornice + parapet cap (skip on pitched-roof suburbia homes)
             if (unlock != 4)
             {
                 Box(root, "RoofCornice_" + idx,
                     new Vector3(b.worldX, h + 0.16f, b.worldZ),
-                    new Vector3(w + 0.30f, 0.32f, d + 0.30f), corniceMat, false);
+                    new Vector3(w + 0.30f, 0.32f, d + 0.30f), m.trim, false);
                 Box(root, "RoofParapet_" + idx,
                     new Vector3(b.worldX, h + 0.50f, b.worldZ),
-                    new Vector3(w - 0.10f, 0.36f, d - 0.10f), corniceMat, false);
+                    new Vector3(w - 0.10f, 0.36f, d - 0.10f), m.roofShingle, false);
             }
 
-            // Brick/stone belt courses on multi-story buildings
+            // Belt courses on multi-story buildings
             if (b.stories >= 3 && unlock != 3)
             {
                 Box(root, "BeltCornice_" + idx,
                     new Vector3(b.worldX, 3.85f, b.worldZ),
-                    new Vector3(w + 0.20f, 0.20f, d + 0.20f), corniceMat, false);
+                    new Vector3(w + 0.20f, 0.20f, d + 0.20f), m.trim, false);
                 if (b.stories >= 5)
                 {
                     float beltY = h * 0.62f;
@@ -920,33 +912,18 @@ namespace Underlord.Gameplay
                     {
                         Box(root, "BeltCourse_" + idx,
                             new Vector3(b.worldX, beltY, b.worldZ),
-                            new Vector3(w + 0.16f, 0.14f, d + 0.16f), trimMat, false);
+                            new Vector3(w + 0.16f, 0.14f, d + 0.16f), m.trim, false);
                     }
                 }
             }
 
-            // Determine nearest street direction so storefronts face the road
+            // Nearest street direction so storefronts face the road
             float faceDirX, faceDirZ;
             bool facesAlongX;
             bool isStreetFacing = FindNearestRoadFacing(b.worldX, b.worldZ, layout.sizeSpec.lotSize * 1.45f, nsRoads, ewRoads, out faceDirX, out faceDirZ, out facesAlongX);
 
-            // Upper-story glowing window bands
-            int startBand = (isStreetFacing && (unlock == 1 || unlock == 2)) ? 1 : 0;
-            int bands = Mathf.Min(b.stories, unlock == 5 ? 9 : 5);
-            Material winMat = (unlock == 5 && tower) ? winCool : winWarm;
-            if (unlock != 3) // warehouses have clerestory windows instead
-            {
-                for (int s = startBand; s < bands; s++)
-                {
-                    float wy = 2.2f + (s * (h - 2.8f) / Mathf.Max(1, bands));
-                    if (wy > h - 0.8f) continue;
-                    Box(root, "WinBand_" + idx + "_" + s,
-                        new Vector3(b.worldX, wy, b.worldZ),
-                        new Vector3(w + 0.06f, 0.68f, d + 0.06f), winMat, false);
-                }
-            }
-
             bool hasStorefront = false;
+            bool glassTower = tower && unlock >= 5 && !industrial;
 
             // District-specific architectural flair
             switch (unlock)
@@ -957,14 +934,12 @@ namespace Underlord.Gameplay
                         // Motel exterior walkway overhang
                         Box(root, "MotelDeck_" + idx,
                             new Vector3(b.worldX, 3.55f, b.worldZ),
-                            new Vector3(w + 0.85f, 0.14f, d + 0.85f), trimMat, false);
+                            new Vector3(w + 0.85f, 0.14f, d + 0.85f), m.trim, false);
                     }
                     if (isStreetFacing)
                     {
                         hasStorefront = true;
-                        BuildStorefront(root, idx, b, faceDirX, faceDirZ, facesAlongX,
-                            darkFrameMat, doorWoodMat, shopGlow, awningA, awningB, corniceMat,
-                            (idx % 2 == 0) ? neonA : neonB, false, ironMat);
+                        BuildStorefront(root, idx, b, faceDirX, faceDirZ, facesAlongX, m, false);
                     }
                     break;
 
@@ -972,27 +947,23 @@ namespace Underlord.Gameplay
                     if (isStreetFacing)
                     {
                         hasStorefront = true;
-                        BuildStorefront(root, idx, b, faceDirX, faceDirZ, facesAlongX,
-                            darkFrameMat, doorWoodMat, shopGlow, awningA, awningB, corniceMat,
-                            (idx % 2 == 0) ? neonA : neonB, false, ironMat);
+                        BuildStorefront(root, idx, b, faceDirX, faceDirZ, facesAlongX, m, false);
                     }
                     if (b.stories >= 4)
                     {
                         Box(root, "DowntownPenthouse_" + idx,
                             new Vector3(b.worldX, h + 1.05f, b.worldZ),
-                            new Vector3(w * 0.48f, 1.8f, d * 0.48f), trimMat, false);
+                            new Vector3(w * 0.48f, 1.8f, d * 0.48f), m.trim, false);
                     }
                     break;
 
-                case 3: // Harbor Docks & Warehouse Row
-                    // Sawtooth / monitor roof skylight ridge
+                case 3: // Harbor Docks & Warehouse Row (clean corrugated sheds)
                     Box(root, "WarehouseMonitor_" + idx,
                         new Vector3(b.worldX, h + 0.72f, b.worldZ),
-                        new Vector3(w * 0.64f, 1.05f, d * 0.86f), warehouseSteelMat, false);
+                        new Vector3(w * 0.64f, 1.05f, d * 0.86f), m.warehouseSteel, false);
                     Box(root, "WarehouseClerestory_" + idx,
-                        new Vector3(b.worldX, h + 0.72f, b.worldZ),
-                        new Vector3(w * 0.66f, 0.42f, d * 0.88f), winWarm, false);
-                    // Metallic roll-up loading bay door + slats + concrete loading dock apron
+                        new Vector3(b.worldX, h + 0.78f, b.worldZ),
+                        new Vector3(w * 0.66f, 0.34f, d * 0.88f), m.glass, false);
                     if (isStreetFacing)
                     {
                         float lx = b.worldX + faceDirX * (w * 0.5f + 0.05f);
@@ -1000,97 +971,57 @@ namespace Underlord.Gameplay
                         float baySpan = facesAlongX ? Mathf.Min(3.4f, d * 0.55f) : Mathf.Min(3.4f, w * 0.55f);
                         Vector3 baySize = facesAlongX ? new Vector3(0.12f, 2.8f, baySpan)
                                                       : new Vector3(baySpan, 2.8f, 0.12f);
-                        Box(root, "LoadingBay_" + idx, new Vector3(lx, 1.45f, lz), baySize, darkFrameMat, false);
-                        float slatOff = 0.10f;
+                        Box(root, "LoadingBay_" + idx, new Vector3(lx, 1.45f, lz), baySize, m.darkFrame, false);
                         if (facesAlongX)
                         {
-                            Box(root, "LoadingBaySlatA_" + idx, new Vector3(lx + faceDirX * slatOff, 2.0f, lz), new Vector3(0.06f, 0.09f, baySpan * 0.92f), siloSteelMat, false);
-                            Box(root, "LoadingBaySlatB_" + idx, new Vector3(lx + faceDirX * slatOff, 1.2f, lz), new Vector3(0.06f, 0.09f, baySpan * 0.92f), siloSteelMat, false);
-                            Box(root, "LoadingDock_" + idx, new Vector3(b.worldX + faceDirX * (w * 0.5f + 0.80f), 0.34f, b.worldZ), new Vector3(1.5f, 0.68f, baySpan + 1.2f), corniceMat, false);
+                            Box(root, "LoadingBaySlatA_" + idx, new Vector3(lx + faceDirX * 0.10f, 2.0f, lz), new Vector3(0.06f, 0.09f, baySpan * 0.92f), m.siloSteel, false);
+                            Box(root, "LoadingDock_" + idx, new Vector3(b.worldX + faceDirX * (w * 0.5f + 0.80f), 0.34f, b.worldZ), new Vector3(1.5f, 0.68f, baySpan + 1.2f), m.cornice, false);
                         }
                         else
                         {
-                            Box(root, "LoadingBaySlatA_" + idx, new Vector3(lx, 2.0f, lz + faceDirZ * slatOff), new Vector3(baySpan * 0.92f, 0.09f, 0.06f), siloSteelMat, false);
-                            Box(root, "LoadingBaySlatB_" + idx, new Vector3(lx, 1.2f, lz + faceDirZ * slatOff), new Vector3(baySpan * 0.92f, 0.09f, 0.06f), siloSteelMat, false);
-                            Box(root, "LoadingDock_" + idx, new Vector3(b.worldX, 0.34f, b.worldZ + faceDirZ * (d * 0.5f + 0.80f)), new Vector3(baySpan + 1.2f, 0.68f, 1.5f), corniceMat, false);
+                            Box(root, "LoadingBaySlatA_" + idx, new Vector3(lx, 2.0f, lz + faceDirZ * 0.10f), new Vector3(baySpan * 0.92f, 0.09f, 0.06f), m.siloSteel, false);
+                            Box(root, "LoadingDock_" + idx, new Vector3(b.worldX, 0.34f, b.worldZ + faceDirZ * (d * 0.5f + 0.80f)), new Vector3(baySpan + 1.2f, 0.68f, 1.5f), m.cornice, false);
                         }
                     }
                     break;
 
-                case 4: // Neon Bayou & Suburbia Heights
-                    // Green front/side yard patch
+                case 4: // Suburbia Heights (calm two-step pitched roof, single green lawn)
                     Box(root, "SuburbYard_" + idx,
                         new Vector3(b.worldX, 0.13f, b.worldZ),
-                        new Vector3(w + 2.2f, 0.04f, d + 2.2f), lawnGreenMat, false);
-                    // Multi-tier pitched gabled roof
+                        new Vector3(w + 2.2f, 0.04f, d + 2.2f), m.lawnGreen, false);
                     Box(root, "SuburbRoof1_" + idx,
-                        new Vector3(b.worldX, h + 0.55f, b.worldZ),
-                        new Vector3(w + 0.55f, 0.62f, d + 0.55f), roofShingleMat, false);
+                        new Vector3(b.worldX, h + 0.45f, b.worldZ),
+                        new Vector3(w + 0.55f, 0.62f, d + 0.55f), m.roofBrown, false);
                     Box(root, "SuburbRoof2_" + idx,
-                        new Vector3(b.worldX, h + 1.15f, b.worldZ),
-                        new Vector3(w * 0.68f, 0.60f, d * 0.86f), roofShingleMat, false);
-                    Box(root, "SuburbRoof3_" + idx,
-                        new Vector3(b.worldX, h + 1.70f, b.worldZ),
-                        new Vector3(w * 0.34f, 0.52f, d * 0.82f), roofShingleMat, false);
-                    // Wrought-iron lounge balcony on 2-story street-facing buildings
+                        new Vector3(b.worldX, h + 1.02f, b.worldZ),
+                        new Vector3(w * 0.64f, 0.56f, d * 0.84f), m.roofBrown, false);
                     if (isStreetFacing && b.stories >= 2)
                     {
                         hasStorefront = true;
-                        BuildStorefront(root, idx, b, faceDirX, faceDirZ, facesAlongX,
-                            darkFrameMat, doorWoodMat, shopGlow, awningA, awningB, corniceMat,
-                            neonB, true, ironMat);
+                        BuildStorefront(root, idx, b, faceDirX, faceDirZ, facesAlongX, m, true);
                     }
-                    // Yard tree on alternating suburban lots
-                    if (idx % 2 == 0)
+                    // Yard tree on alternating lots, bounded so street trees keep a share of the 26-tree cap
+                    // (4 plaza trees + at most 6 yard trees leave >= 16 street trees in every city).
+                    if (idx % 2 == 0 && treeCount < 10)
                     {
-                        BuildStreetTree(root, 2000 + idx, new Vector3(b.worldX + w * 0.5f + 0.9f, 0.14f, b.worldZ + d * 0.35f), barkMat, foliageMat);
+                        BuildStreetTree(root, 2000 + idx, new Vector3(b.worldX + w * 0.5f + 1.3f, 0.14f, b.worldZ + d * 0.35f), m);
+                        treeCount++;
                     }
                     break;
 
                 default: // 5: Financial Skyline & Industrial Foundry
                     if (industrial)
                     {
-                        // Industrial foundry smokestacks & glowing orange vents
+                        // Industrial foundry smokestack (smooth tapered high-poly stack)
                         float sx = b.worldX + w * 0.22f;
                         float sz = b.worldZ - d * 0.20f;
-                        Cyl(root, "FoundryStack_" + idx, new Vector3(sx, h + 3.2f, sz), new Vector3(0.55f, 3.2f, 0.55f), siloSteelMat);
-                        Box(root, "FoundryGlow_" + idx,
-                            new Vector3(b.worldX, h - 1.2f, b.worldZ),
-                            new Vector3(w + 0.14f, 0.38f, d + 0.14f), forgeGlowMat, false);
-                    }
-                    else
-                    {
-                        // Towering glass skyscraper crown, spire & rooftop billboards
-                        Box(root, "SkyCrown_" + idx,
-                            new Vector3(b.worldX, h + 1.6f, b.worldZ),
-                            new Vector3(w * 0.60f, 3.0f, d * 0.60f), trimMat, false);
-                        Cyl(root, "SkySpire_" + idx,
-                            new Vector3(b.worldX, h + 5.8f, b.worldZ),
-                            new Vector3(0.16f, 3.6f, 0.16f), ironMat);
-                        Sph(root, "SkyBeacon_" + idx,
-                            new Vector3(b.worldX, h + 9.4f, b.worldZ),
-                            new Vector3(0.42f, 0.42f, 0.42f), neonB);
-
-                        if (billboardCount < 16)
-                        {
-                            Material bbMat = (billboardCount % 2 == 0) ? neonA : neonB;
-                            // Glowing rooftop billboard facing south toward the city center
-                            float by = h + 2.4f;
-                            float bz = b.worldZ - d * 0.5f - 0.12f;
-                            Box(root, "RoofBillboardFrame_" + idx,
-                                new Vector3(b.worldX, by, bz),
-                                new Vector3(w * 0.84f, 3.2f, 0.22f), ironMat, false);
-                            Box(root, "RoofBillboardGlow_" + idx,
-                                new Vector3(b.worldX, by, bz - 0.14f),
-                                new Vector3(w * 0.74f, 2.6f, 0.08f), bbMat, false);
-                            billboardCount++;
-                        }
+                        Taper(root, "FoundryStack_" + idx, new Vector3(sx, h + 3.0f, sz), 1.15f, 6.0f, 0.72f, m.siloSteel, 16);
                     }
                     break;
             }
 
-            // ---- Realism pass (bounded by detailBudget): framed window grids, bay windows, roof props,
-            //      stepped tower setbacks and projecting neon blade signs. No new colliders/components. ----
+            // ---- Clean high-poly facade pass: framed dark-glass window grids (front + side + back),
+            //      bay windows, 1-2 beveled roof units, tower spandrels / fins / crown dome. No neon. ----
             bool facing = isStreetFacing;
             float frontDirX = faceDirX;
             float frontDirZ = faceDirZ;
@@ -1104,41 +1035,47 @@ namespace Underlord.Gameplay
                 facing = true;
             }
 
-            if (facing && !industrial)
-            {
-                float frontSpan = frontAlongX ? d : w;
-                int cols = Mathf.Clamp(Mathf.RoundToInt(frontSpan / 3.2f), 2, 4);
-                int firstFloor = hasStorefront ? 1 : 0;
-                int rows = Mathf.Min(3, b.stories - firstFloor);
-                float floorH = h / Mathf.Max(1, b.stories);
-                if (rows >= 1)
-                {
-                    int cost = rows * (1 + 2 * cols);
-                    if (detailBudget >= cost + 70)
-                    {
-                        BuildFacadeWindowGrid(root, idx, 0, b, frontDirX, frontDirZ, frontAlongX, rows, cols, firstFloor, floorH,
-                            darkFrameMat, skyscraperGlassMat, corniceMat, winMat, winCool);
-                        detailBudget -= cost;
+            float frontSpan = frontAlongX ? d : w;
+            float floorH = h / Mathf.Max(1, b.stories);
+            int firstFloor = hasStorefront ? 1 : 0;
+            int rows = Mathf.Min(3, b.stories - firstFloor);
 
-                        // Perpendicular side wall gets a smaller 2-bay grid
-                        int sideRows = Mathf.Min(2, rows);
-                        int sideCost = sideRows * 5;
-                        if (detailBudget >= sideCost + 30)
-                        {
-                            float sdx = 0f, sdz = 0f;
-                            if (frontAlongX) sdz = ((idx & 1) == 0) ? 1f : -1f;
-                            else sdx = ((idx & 1) == 0) ? 1f : -1f;
-                            BuildFacadeWindowGrid(root, idx, 1, b, sdx, sdz, !frontAlongX, sideRows, 2, firstFloor, floorH,
-                                darkFrameMat, skyscraperGlassMat, corniceMat, winMat, winCool);
-                            detailBudget -= sideCost;
-                        }
-                    }
+            if (facing && !industrial && !glassTower && rows >= 1)
+            {
+                // Front street facade
+                int cols = Mathf.Clamp(Mathf.RoundToInt(frontSpan / 3.2f), 2, 4);
+                int cost = rows * (1 + 2 * cols);
+                if (detailBudget >= cost + 70)
+                {
+                    BuildFacadeWindowGrid(root, idx, 0, b, frontDirX, frontDirZ, frontAlongX, rows, cols, firstFloor, floorH, m);
+                    detailBudget -= cost;
+                }
+
+                // Perpendicular side wall: smaller 2-bay grid
+                int sideRows = Mathf.Min(2, rows);
+                int sideCost = sideRows * 5;
+                if (detailBudget >= sideCost + 40)
+                {
+                    float sdx = 0f, sdz = 0f;
+                    if (frontAlongX) sdz = ((idx & 1) == 0) ? 1f : -1f;
+                    else sdx = ((idx & 1) == 0) ? 1f : -1f;
+                    BuildFacadeWindowGrid(root, idx, 1, b, sdx, sdz, !frontAlongX, sideRows, 2, firstFloor, floorH, m);
+                    detailBudget -= sideCost;
+                }
+
+                // Back wall: small clean grid
+                int backCols = Mathf.Min(cols, 3);
+                int backCost = sideRows * (1 + 2 * backCols);
+                if (detailBudget >= backCost + 30)
+                {
+                    BuildFacadeWindowGrid(root, idx, 2, b, -frontDirX, -frontDirZ, frontAlongX, sideRows, backCols, firstFloor, floorH, m);
+                    detailBudget -= backCost;
                 }
             }
 
             if (unlock == 4 && isStreetFacing && detailBudget >= 2)
             {
-                // Residential bay window projecting from the street facade
+                // Residential bay window projecting from the street facade (dark glass, no lit pane)
                 GameObject bay = new GameObject("BayWindow_" + idx);
                 bay.transform.SetParent(root, false);
                 float faceDist = facesAlongX ? w * 0.5f : d * 0.5f;
@@ -1148,103 +1085,107 @@ namespace Underlord.Gameplay
                 bay.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
                 float bayW = Mathf.Min(2.4f, span * 0.42f);
                 Box(bay.transform, "BayBody", new Vector3(0.30f, 1.75f, 0f), new Vector3(0.62f, 1.5f, bayW), bodyMat, false);
-                Box(bay.transform, "BayGlass", new Vector3(0.64f, 1.78f, 0f), new Vector3(0.06f, 1.02f, bayW * 0.78f), winWarm, false);
+                Box(bay.transform, "BayGlass", new Vector3(0.64f, 1.78f, 0f), new Vector3(0.06f, 1.02f, bayW * 0.78f), m.glass, false);
                 detailBudget -= 2;
             }
 
-            // Rooftop mechanicals per district (AC units, vents, water tanks, chimneys) + tower setbacks
+            // Rooftop mechanicals per district (1-2 clean beveled / smooth units) + tower crown
             switch (unlock)
             {
                 case 1:
                     Box(root, "RoofAC_" + idx,
                         new Vector3(b.worldX + w * 0.18f, h + 0.68f, b.worldZ - d * 0.12f),
-                        new Vector3(1.5f, 0.55f, 1.1f), trimMat, false);
+                        new Vector3(1.5f, 0.55f, 1.1f), m.trim, false);
                     if ((idx & 1) == 0)
                         Box(root, "RoofAC2_" + idx,
                             new Vector3(b.worldX - w * 0.16f, h + 0.62f, b.worldZ + d * 0.14f),
-                            new Vector3(1.0f, 0.46f, 0.9f), siloSteelMat, false);
+                            new Vector3(1.0f, 0.46f, 0.9f), m.siloSteel, false);
                     break;
                 case 2:
                     Box(root, "RoofAC_" + idx,
                         new Vector3(b.worldX + w * 0.20f, h + 0.68f, b.worldZ + d * 0.16f),
-                        new Vector3(1.6f, 0.55f, 1.2f), siloSteelMat, false);
+                        new Vector3(1.6f, 0.55f, 1.2f), m.siloSteel, false);
                     if (idx % 4 == 1)
-                    {
-                        BuildRoofWaterTank(root, idx, new Vector3(b.worldX - w * 0.16f, h + 0.68f, b.worldZ - d * 0.10f),
-                            1.5f, trimMat, siloSteelMat, ironMat);
-                    }
+                        BuildRoofWaterTank(root, idx, new Vector3(b.worldX - w * 0.16f, h + 0.68f, b.worldZ - d * 0.10f), 1.5f, m);
                     break;
                 case 3:
                     Cyl(root, "RoofVentA_" + idx,
                         new Vector3(b.worldX - w * 0.22f, h + 1.78f, b.worldZ + d * 0.20f),
-                        new Vector3(0.55f, 0.48f, 0.55f), siloSteelMat);
-                    Cyl(root, "RoofVentB_" + idx,
-                        new Vector3(b.worldX + w * 0.24f, h + 1.68f, b.worldZ - d * 0.22f),
-                        new Vector3(0.45f, 0.38f, 0.45f), siloSteelMat);
+                        0.55f, 0.48f, m.siloSteel, 12);
+                    if (idx % 2 == 0)
+                        Cyl(root, "RoofVentB_" + idx,
+                            new Vector3(b.worldX + w * 0.24f, h + 1.68f, b.worldZ - d * 0.22f),
+                            0.45f, 0.38f, m.siloSteel, 12);
                     break;
                 case 4:
                     if (idx % 3 != 0)
-                        Box(root, "Chimney_" + idx,
+                        Taper(root, "Chimney_" + idx,
                             new Vector3(b.worldX + w * 0.22f, h + 1.55f, b.worldZ + d * 0.16f),
-                            new Vector3(0.62f, 2.2f, 0.62f), downtownBrickMat, false);
+                            0.62f, 2.2f, 0.85f, m.downtownBrick, 12);
                     break;
                 default:
                     if (industrial)
                     {
                         Cyl(root, "RoofVentA_" + idx,
                             new Vector3(b.worldX - w * 0.24f, h + 1.72f, b.worldZ + d * 0.18f),
-                            new Vector3(0.58f, 0.42f, 0.58f), siloSteelMat);
-                        Cyl(root, "RoofVentB_" + idx,
-                            new Vector3(b.worldX + w * 0.18f, h + 1.62f, b.worldZ - d * 0.20f),
-                            new Vector3(0.48f, 0.34f, 0.48f), siloSteelMat);
-                    }
-                    else if (h > 26f)
-                    {
-                        // Stepped art-deco tower setbacks below the crown
-                        Box(root, "SkySetback1_" + idx,
-                            new Vector3(b.worldX, h * 0.90f, b.worldZ),
-                            new Vector3(w * 0.86f, h * 0.20f, d * 0.86f), bodyMat, false);
-                        if (h > 36f)
-                            Box(root, "SkySetback2_" + idx,
-                                new Vector3(b.worldX, h * 0.96f, b.worldZ),
-                                new Vector3(w * 0.74f, h * 0.14f, d * 0.74f), bodyMat, false);
+                            0.58f, 0.42f, m.siloSteel, 12);
+                        if (idx % 2 == 0)
+                            Cyl(root, "RoofVentB_" + idx,
+                                new Vector3(b.worldX + w * 0.18f, h + 1.62f, b.worldZ - d * 0.20f),
+                                0.48f, 0.34f, m.siloSteel, 12);
                     }
                     else
                     {
-                        Box(root, "RoofAC_" + idx,
-                            new Vector3(b.worldX + w * 0.18f, h + 0.68f, b.worldZ - d * 0.14f),
-                            new Vector3(1.4f, 0.55f, 1.1f), siloSteelMat, false);
+                        // Glass tower: beveled setbacks below the crown
+                        if (h > 26f)
+                        {
+                            Box(root, "SkySetback1_" + idx,
+                                new Vector3(b.worldX, h * 0.90f, b.worldZ),
+                                new Vector3(w * 0.86f, h * 0.20f, d * 0.86f), bodyMat, false);
+                            if (h > 36f)
+                                Box(root, "SkySetback2_" + idx,
+                                    new Vector3(b.worldX, h * 0.96f, b.worldZ),
+                                    new Vector3(w * 0.74f, h * 0.14f, d * 0.74f), bodyMat, false);
+                        }
+
+                        // Spandrel bands wrapping the shaft + two vertical trim fins on the street facade
+                        Box(root, "TowerSpandrelA_" + idx, new Vector3(b.worldX, 4.2f, b.worldZ), new Vector3(w + 0.12f, 0.28f, d + 0.12f), m.darkFrame, false);
+                        Box(root, "TowerSpandrelB_" + idx, new Vector3(b.worldX, h * 0.55f, b.worldZ), new Vector3(w + 0.12f, 0.28f, d + 0.12f), m.darkFrame, false);
+
+                        float faceDist = frontAlongX ? w * 0.5f : d * 0.5f;
+                        float yaw = frontAlongX ? (frontDirX > 0f ? 0f : 180f) : (frontDirZ > 0f ? -90f : 90f);
+                        float finZ = Mathf.Min(frontSpan * 0.25f, 2.5f);
+                        float finTop = h - 1.2f, finBottom = 4.6f;
+                        if (finTop - finBottom > 2f)
+                        {
+                            GameObject fins = new GameObject("TowerFins_" + idx);
+                            fins.transform.SetParent(root, false);
+                            fins.transform.localPosition = new Vector3(b.worldX + frontDirX * faceDist, 0f, b.worldZ + frontDirZ * faceDist);
+                            fins.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                            float finH = finTop - finBottom;
+                            float finY = (finTop + finBottom) * 0.5f;
+                            Box(fins.transform, "FinA", new Vector3(0.08f, finY, -finZ), new Vector3(0.16f, finH, 0.22f), m.trim, false);
+                            Box(fins.transform, "FinB", new Vector3(0.08f, finY, finZ), new Vector3(0.16f, finH, 0.22f), m.trim, false);
+                        }
+
+                        // Crown: tapered drum + smooth dome + thin antenna (no neon beacon)
+                        float crownBase = h + 0.55f;
+                        float drumDia = Mathf.Min(w, d) * 0.46f;
+                        Taper(root, "SkyCrownDrum_" + idx, new Vector3(b.worldX, crownBase + 0.70f, b.worldZ), drumDia, 1.4f, 0.72f, m.trim, 16);
+                        float domeDia = drumDia * 0.92f;
+                        Sph(root, "SkyCrownDome_" + idx, new Vector3(b.worldX, crownBase + 1.40f + domeDia * 0.17f, b.worldZ),
+                            new Vector3(domeDia, domeDia * 0.62f, domeDia), m.trim, 18, 10);
+                        Cyl(root, "SkySpire_" + idx, new Vector3(b.worldX, crownBase + 1.40f + domeDia * 0.50f + 1.2f, b.worldZ),
+                            0.14f, 2.4f, m.iron, 8);
                     }
                     break;
             }
-
-            // Projecting neon blade sign for neon-flagged buildings (bracket + backing + glowing blade)
-            if (b.hasNeon && detailBudget >= 3)
-            {
-                float faceDist = frontAlongX ? w * 0.5f : d * 0.5f;
-                float span = frontAlongX ? d : w;
-                float yaw = frontAlongX ? (frontDirX > 0f ? 0f : 180f) : (frontDirZ > 0f ? -90f : 90f);
-                GameObject blade = new GameObject("BladeSign_" + idx);
-                blade.transform.SetParent(root, false);
-                blade.transform.localPosition = new Vector3(b.worldX + frontDirX * faceDist, 0f, b.worldZ + frontDirZ * faceDist);
-                blade.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
-                float edgeZ = (span * 0.5f - 0.45f) * (((idx & 2) == 0) ? -1f : 1f);
-                float topY = Mathf.Min(h - 0.55f, 6.4f);
-                float signH = Mathf.Min(2.4f, Mathf.Max(1.2f, topY - 3.7f));
-                if (signH > topY - 0.7f) signH = Mathf.Max(0.8f, topY - 0.7f);
-                float signCy = topY - signH * 0.5f;
-                Material nb = ((idx & 1) == 0) ? neonA : neonB;
-                Box(blade.transform, "BladeArm", new Vector3(0.34f, topY, edgeZ), new Vector3(0.74f, 0.10f, 0.10f), ironMat, false);
-                Box(blade.transform, "BladeBack", new Vector3(0.72f, signCy, edgeZ), new Vector3(0.14f, signH, 0.62f), darkFrameMat, false);
-                Box(blade.transform, "BladeNeon", new Vector3(0.80f, signCy, edgeZ), new Vector3(0.06f, signH * 0.86f, 0.40f), nb, false);
-                detailBudget -= 3;
-            }
         }
 
-        /// <summary>Framed, sill-led window grid (lit + dark glass mix) hugging one facade plane. Boxes only.</summary>
+        /// <summary>Framed window grid hugging one facade plane: off-white trim frames + sills proud of the wall,
+        /// uniform dark glass (#263544) in every cell - no random lit checkerboard.</summary>
         private static void BuildFacadeWindowGrid(Transform root, int idx, int slot, CityBuildingSpec b,
-            float dirX, float dirZ, bool facesAlongX, int rows, int cols, int firstFloor, float floorH,
-            Material frameMat, Material darkGlass, Material sillMat, Material litMat, Material litAlt)
+            float dirX, float dirZ, bool facesAlongX, int rows, int cols, int firstFloor, float floorH, TownMats m)
         {
             GameObject grid = new GameObject("WindowGrid_" + idx + "_" + slot);
             grid.transform.SetParent(root, false);
@@ -1266,57 +1207,39 @@ namespace Underlord.Gameplay
                 float cy = (floorIndex + 0.5f) * floorH;
                 if (cy + winH * 0.5f > clampTop) cy = clampTop - winH * 0.5f;
                 if (cy - winH * 0.5f < 0.5f) continue;
-                // Continuous stone sill / string course under this row
+                // Continuous off-white sill course under this row
                 Box(grid.transform, "Sill_" + r, new Vector3(0.07f, cy - winH * 0.5f - 0.09f, 0f),
-                    new Vector3(0.16f, 0.11f, usable + 0.2f), sillMat, false);
+                    new Vector3(0.16f, 0.11f, usable + 0.2f), m.trim, false);
                 for (int c = 0; c < cols; c++)
                 {
                     float cz = -usable * 0.5f + colW * (c + 0.5f);
-                    bool lit = Hash01(idx * 131 + slot * 977 + r * 17 + c, 7) > 0.42f;
-                    Material glass = lit ? ((((idx + r + c) % 5) == 0) ? litAlt : litMat) : darkGlass;
                     Box(grid.transform, "WFrame_" + r + "_" + c, new Vector3(0.05f, cy, cz),
-                        new Vector3(0.12f, winH + 0.22f, winW + 0.20f), frameMat, false);
+                        new Vector3(0.12f, winH + 0.22f, winW + 0.20f), m.trim, false);
                     Box(grid.transform, "WGlass_" + r + "_" + c, new Vector3(0.09f, cy, cz),
-                        new Vector3(0.08f, winH, winW), glass, false);
+                        new Vector3(0.08f, winH, winW), m.glass, false);
                 }
             }
         }
 
-        /// <summary>Rooftop wooden/steel water tank on cross-braced legs (4 prims).</summary>
-        private static void BuildRoofWaterTank(Transform root, int idx, Vector3 basePos, float radius,
-            Material legMat, Material tankMat, Material capMat)
+        /// <summary>Rooftop smooth-cylinder water tank with tapered cone cap on beveled legs.</summary>
+        private static void BuildRoofWaterTank(Transform root, int idx, Vector3 basePos, float radius, TownMats m)
         {
             float legH = 1.6f;
-            Box(root, "TankLegA_" + idx, basePos + new Vector3(0f, legH * 0.5f, 0f), new Vector3(radius * 1.4f, legH, 0.14f), legMat, false);
-            Box(root, "TankLegB_" + idx, basePos + new Vector3(0f, legH * 0.5f, 0f), new Vector3(0.14f, legH, radius * 1.4f), legMat, false);
-            Cyl(root, "Tank_" + idx, basePos + new Vector3(0f, legH + radius * 0.9f, 0f), new Vector3(radius * 1.9f, radius * 0.9f, radius * 1.9f), tankMat);
-            Cyl(root, "TankCap_" + idx, basePos + new Vector3(0f, legH + radius * 1.92f, 0f), new Vector3(radius * 2.04f, radius * 0.14f, radius * 2.04f), capMat);
+            Box(root, "TankLegA_" + idx, basePos + new Vector3(0f, legH * 0.5f, 0f), new Vector3(radius * 1.4f, legH, 0.16f), m.iron, false);
+            Box(root, "TankLegB_" + idx, basePos + new Vector3(0f, legH * 0.5f, 0f), new Vector3(0.16f, legH, radius * 1.4f), m.iron, false);
+            Cyl(root, "Tank_" + idx, basePos + new Vector3(0f, legH + radius * 0.9f, 0f), radius * 1.9f, radius * 1.8f, m.dockTimber, 20);
+            Taper(root, "TankCap_" + idx, basePos + new Vector3(0f, legH + radius * 1.8f + radius * 0.35f, 0f), radius * 2.04f, radius * 0.7f, 0.28f, m.roofShingle, 16);
         }
 
-        private static float Hash01(int a, int b)
-        {
-            unchecked
-            {
-                uint h = (uint)(a * 374761393) ^ (uint)(b * 668265263);
-                h = (h ^ (h >> 13)) * 1274126177u;
-                h ^= h >> 16;
-                return (h & 0xFFFFFF) / (float)0x1000000;
-            }
-        }
-
-        private static Material PickDistrictFacadeMaterial(CityBuildingSpec b,
-            Material[] facadeMats, Material motelStuccoMat, Material downtownBrickMat,
-            Material warehouseSteelMat, Material warehouseBrickMat,
-            Material suburbiaSidingA, Material suburbiaSidingB,
-            Material skyscraperGlassMat, Material foundryDarkMat)
+        private static Material PickDistrictFacadeMaterial(CityBuildingSpec b, TownMats m)
         {
             switch (b.districtUnlockLevel)
             {
-                case 1: return (b.colorVariant % 2 == 0) ? motelStuccoMat : facadeMats[b.colorVariant % facadeMats.Length];
-                case 2: return (b.colorVariant % 2 == 0) ? downtownBrickMat : facadeMats[b.colorVariant % facadeMats.Length];
-                case 3: return (b.colorVariant % 2 == 0) ? warehouseSteelMat : warehouseBrickMat;
-                case 4: return (b.colorVariant % 2 == 0) ? suburbiaSidingA : suburbiaSidingB;
-                default: return (b.district == CityDistrictKind.Industrial) ? foundryDarkMat : skyscraperGlassMat;
+                case 1: return (b.colorVariant % 2 == 0) ? m.motelStucco : m.facades[b.colorVariant % m.facades.Length];
+                case 2: return (b.colorVariant % 2 == 0) ? m.downtownBrick : m.facades[b.colorVariant % m.facades.Length];
+                case 3: return (b.colorVariant % 2 == 0) ? m.warehouseSteel : m.warehouseBrick;
+                case 4: return (b.colorVariant % 2 == 0) ? m.suburbiaSidingA : m.suburbiaSidingB;
+                default: return (b.district == CityDistrictKind.Industrial) ? m.foundryDark : m.skyscraperGlass;
             }
         }
 
@@ -1357,76 +1280,65 @@ namespace Underlord.Gameplay
             return found;
         }
 
+        /// <summary>Clean round-3 storefront: off-white surround, warm steady display windows, one curved accent
+        /// canvas awning, one clean fascia sign board. Local +X points outward from the facade to the street.</summary>
         private static void BuildStorefront(Transform root, int idx, CityBuildingSpec b,
-            float dirX, float dirZ, bool facesAlongX,
-            Material darkFrame, Material doorMat, Material shopGlow,
-            Material awningA, Material awningB, Material corniceMat,
-            Material neonMat, bool withIronBalcony, Material ironMat)
+            float dirX, float dirZ, bool facesAlongX, TownMats m, bool withIronBalcony)
         {
             GameObject sf = new GameObject("Storefront_" + idx);
             sf.transform.SetParent(root, false);
             float faceDist = facesAlongX ? (b.width * 0.5f) : (b.depth * 0.5f);
             float span = facesAlongX ? b.depth : b.width;
             sf.transform.localPosition = new Vector3(b.worldX + dirX * faceDist, 0f, b.worldZ + dirZ * faceDist);
-
-            // Local +X points outward from the building facade toward the street
             float yaw = facesAlongX ? (dirX > 0f ? 0f : 180f) : (dirZ > 0f ? -90f : 90f);
             sf.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
 
             float usableSpan = Mathf.Max(3.4f, span - 0.8f);
 
             // Storefront cornice overhang
-            Box(sf.transform, "Cornice", new Vector3(0.18f, 3.80f, 0f), new Vector3(0.36f, 0.22f, span + 0.18f), corniceMat, false);
+            Box(sf.transform, "Cornice", new Vector3(0.16f, 3.80f, 0f), new Vector3(0.34f, 0.22f, span + 0.18f), m.trim, false);
 
-            // Fascia sign band between the awning and the cornice
-            Box(sf.transform, "Fascia", new Vector3(0.14f, 3.15f, 0f), new Vector3(0.14f, 0.26f, Mathf.Min(span * 0.9f, 7.2f)), corniceMat, false);
+            // ONE clean fascia sign board: muted accent panel + thin cream letterhead bar
+            float signLen = Mathf.Min(usableSpan * 0.78f, 5.6f);
+            Box(sf.transform, "SignBoard", new Vector3(0.12f, 3.42f, 0f), new Vector3(0.14f, 0.42f, signLen), m.awningA, false);
+            Box(sf.transform, "SignBar", new Vector3(0.20f, 3.42f, 0f), new Vector3(0.05f, 0.10f, signLen * 0.68f), m.trim, false);
 
-            // Recessed center doorway + warm transom light
-            Box(sf.transform, "DoorFrame", new Vector3(0.04f, 1.32f, 0f), new Vector3(0.14f, 2.50f, 1.46f), darkFrame, false);
-            Box(sf.transform, "DoorPanel", new Vector3(0.07f, 1.12f, 0f), new Vector3(0.08f, 2.08f, 1.10f), doorMat, false);
-            Box(sf.transform, "DoorTransom", new Vector3(0.09f, 2.38f, 0f), new Vector3(0.06f, 0.24f, 1.08f), shopGlow, false);
+            // Recessed center doorway + steady warm transom
+            Box(sf.transform, "DoorFrame", new Vector3(0.05f, 1.32f, 0f), new Vector3(0.14f, 2.50f, 1.46f), m.trim, false);
+            Box(sf.transform, "DoorPanel", new Vector3(0.09f, 1.12f, 0f), new Vector3(0.08f, 2.08f, 1.10f), m.doorWood, false);
+            Box(sf.transform, "DoorTransom", new Vector3(0.10f, 2.38f, 0f), new Vector3(0.06f, 0.24f, 1.08f), m.shopGlow, false);
 
-            // Lit shop display windows flanking doorway
+            // Uniform soft-warm display windows flanking the doorway
             float winOffset = Mathf.Min(2.15f, usableSpan * 0.30f);
             float winWidth = Mathf.Clamp(usableSpan * 0.25f, 1.0f, 1.95f);
             for (int side = -1; side <= 1; side += 2)
             {
                 float wz = side * winOffset;
-                Box(sf.transform, "WinFrame_" + side, new Vector3(0.05f, 1.56f, wz), new Vector3(0.16f, 1.80f, winWidth + 0.22f), darkFrame, false);
-                Box(sf.transform, "WinGlass_" + side, new Vector3(0.09f, 1.56f, wz), new Vector3(0.08f, 1.48f, winWidth), shopGlow, false);
-                Box(sf.transform, "WinSill_" + side, new Vector3(0.14f, 0.62f, wz), new Vector3(0.26f, 0.14f, winWidth + 0.30f), corniceMat, false);
+                Box(sf.transform, "WinFrame_" + side, new Vector3(0.05f, 1.56f, wz), new Vector3(0.16f, 1.80f, winWidth + 0.22f), m.trim, false);
+                Box(sf.transform, "WinGlass_" + side, new Vector3(0.10f, 1.56f, wz), new Vector3(0.08f, 1.48f, winWidth), m.shopGlow, false);
+                Box(sf.transform, "WinSill_" + side, new Vector3(0.14f, 0.62f, wz), new Vector3(0.26f, 0.14f, winWidth + 0.30f), m.trim, false);
             }
 
-            // Striped cloth awning (5 alternating stripes)
-            const int stripeCount = 5;
-            float awningSpan = Mathf.Min(span * 0.84f, 6.4f);
-            float stripeZ = awningSpan / stripeCount;
-            float startZ = -awningSpan * 0.5f + stripeZ * 0.5f;
-            for (int s = 0; s < stripeCount; s++)
+            // ONE curved canvas awning in the city accent (quarter-ellipse panel, local +Z -> facade +X)
+            float awningSpan = Mathf.Min(span * 0.82f, 6.2f);
+            GameObject awn = TownMeshKit.MeshObject("Awning",
+                TownMeshKit.CurvedAwning(awningSpan, 1.15f, 0.55f, 0.05f, 10), m.awningA, sf.transform);
+            if (awn != null)
             {
-                Material sm = (s % 2 == 0) ? awningA : awningB;
-                float sz = startZ + s * stripeZ;
-                Box(sf.transform, "AwningTop_" + s, new Vector3(0.60f, 2.96f, sz), new Vector3(1.20f, 0.11f, stripeZ * 0.98f), sm, false);
-                Box(sf.transform, "AwningDrop_" + s, new Vector3(1.16f, 2.76f, sz), new Vector3(0.08f, 0.32f, stripeZ * 0.98f), sm, false);
+                awn.transform.localPosition = new Vector3(0.02f, 3.02f, 0f);
+                awn.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
             }
+            Box(sf.transform, "AwningValance", new Vector3(1.12f, 2.36f, 0f), new Vector3(0.05f, 0.22f, awningSpan), m.awningA, false);
 
-            // Neon sign board above awning
-            if (b.hasNeon)
-            {
-                float signLen = Mathf.Min(span * 0.58f, 4.2f);
-                Box(sf.transform, "SignBack", new Vector3(0.10f, 3.40f, 0f), new Vector3(0.16f, 0.54f, signLen + 0.22f), darkFrame, false);
-                Box(sf.transform, "SignNeon", new Vector3(0.20f, 3.40f, 0f), new Vector3(0.06f, 0.28f, signLen), neonMat, false);
-            }
-
-            // Wrought-iron second-floor balcony (Suburbia / Bayou lounges)
+            // Wrought-iron second-floor balcony (Suburbia lounges)
             if (withIronBalcony && b.stories >= 2)
             {
                 float balSpan = Mathf.Min(span * 0.76f, 5.4f);
-                Box(sf.transform, "BalDeck", new Vector3(0.56f, 4.08f, 0f), new Vector3(1.12f, 0.14f, balSpan), ironMat, false);
-                Box(sf.transform, "BalRail", new Vector3(1.06f, 4.98f, 0f), new Vector3(0.08f, 0.08f, balSpan), ironMat, false);
-                for (int post = -2; post <= 2; post++)
+                Box(sf.transform, "BalDeck", new Vector3(0.56f, 4.08f, 0f), new Vector3(1.12f, 0.14f, balSpan), m.iron, false);
+                Box(sf.transform, "BalRail", new Vector3(1.06f, 4.98f, 0f), new Vector3(0.08f, 0.08f, balSpan), m.iron, false);
+                for (int post = -1; post <= 1; post++)
                 {
-                    Box(sf.transform, "BalPost_" + post, new Vector3(1.06f, 4.54f, post * (balSpan * 0.22f)), new Vector3(0.07f, 0.86f, 0.07f), ironMat, false);
+                    Box(sf.transform, "BalPost_" + post, new Vector3(1.06f, 4.54f, post * (balSpan * 0.44f)), new Vector3(0.07f, 0.86f, 0.07f), m.iron, false);
                 }
             }
         }
@@ -1434,8 +1346,7 @@ namespace Underlord.Gameplay
         // ------------------------------------------------------------------ Physical Level-Gated District Checkpoints
 
         private void BuildDistrictCheckpoints(Transform root, GeneratedCityLayout layout,
-            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads,
-            Material trimMat, Material ironMat, Material chromeMat, Material hazardMat)
+            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads, TownMats m)
         {
             for (int i = 0; i < layout.districts.Count; i++)
             {
@@ -1444,8 +1355,7 @@ namespace Underlord.Gameplay
 
                 // Grand primary archway at the district's main entrance
                 BuildSingleCheckpointGate(root, zone.unlockLevel, zone.name,
-                    new Vector3(zone.gateX, 0f, zone.gateZ), zone.gateFacesZ, 9.6f, true,
-                    trimMat, ironMat, chromeMat, hazardMat);
+                    new Vector3(zone.gateX, 0f, zone.gateZ), zone.gateFacesZ, 9.6f, true, m);
 
                 // Secondary barricades on parallel side streets crossing the same boundary line
                 if (zone.gateFacesZ)
@@ -1455,8 +1365,7 @@ namespace Underlord.Gameplay
                         if (nsRoads[r].gridIndex == 0) continue;
                         if (zone.unlockLevel == 2 && Mathf.Abs(nsRoads[r].centerCoord) >= layout.sizeSpec.lotSize * 2.5f) continue;
                         BuildSingleCheckpointGate(root, zone.unlockLevel, zone.name,
-                            new Vector3(nsRoads[r].centerCoord, 0f, zone.gateZ), true, nsRoads[r].width + 1.0f, false,
-                            trimMat, ironMat, chromeMat, hazardMat);
+                            new Vector3(nsRoads[r].centerCoord, 0f, zone.gateZ), true, nsRoads[r].width + 1.0f, false, m);
                     }
                 }
                 else
@@ -1465,16 +1374,14 @@ namespace Underlord.Gameplay
                     {
                         if (ewRoads[r].gridIndex == 0) continue;
                         BuildSingleCheckpointGate(root, zone.unlockLevel, zone.name,
-                            new Vector3(zone.gateX, 0f, ewRoads[r].centerCoord), false, ewRoads[r].width + 1.0f, false,
-                            trimMat, ironMat, chromeMat, hazardMat);
+                            new Vector3(zone.gateX, 0f, ewRoads[r].centerCoord), false, ewRoads[r].width + 1.0f, false, m);
                     }
                 }
             }
         }
 
         private void BuildSingleCheckpointGate(Transform root, int unlockLevel, string districtName,
-            Vector3 localPos, bool facesZ, float spanWidth, bool isGrandArch,
-            Material trimMat, Material ironMat, Material chromeMat, Material hazardMat)
+            Vector3 localPos, bool facesZ, float spanWidth, bool isGrandArch, TownMats m)
         {
             GameObject gateGo = new GameObject("DistrictGate_Lv" + unlockLevel + (isGrandArch ? "_Main" : "_Side"));
             gateGo.transform.SetParent(root, false);
@@ -1491,31 +1398,32 @@ namespace Underlord.Gameplay
             float halfSpan = spanWidth * 0.5f;
             float archHeight = isGrandArch ? 6.2f : 4.6f;
 
-            // Left & right checkpoint pillars
+            // Left & right checkpoint pillars: beveled stone base, smooth iron shaft, beveled cap, steady status strip
             for (int side = -1; side <= 1; side += 2)
             {
                 float px = side * halfSpan;
-                Box(gateGo.transform, "PillarBase_" + side, new Vector3(px, 0.55f, 0f), new Vector3(0.95f, 1.1f, 0.95f), trimMat, true);
-                Box(gateGo.transform, "PillarShaft_" + side, new Vector3(px, archHeight * 0.5f, 0f), new Vector3(0.55f, archHeight, 0.55f), ironMat, false);
+                Box(gateGo.transform, "PillarBase_" + side, new Vector3(px, 0.55f, 0f), new Vector3(0.95f, 1.1f, 0.95f), m.trim, true);
+                Cyl(gateGo.transform, "PillarShaft_" + side, new Vector3(px, archHeight * 0.5f, 0f), 0.55f, archHeight, m.iron, 16);
+                Box(gateGo.transform, "PillarCap_" + side, new Vector3(px, archHeight + 0.08f, 0f), new Vector3(0.74f, 0.16f, 0.74f), m.trim, false);
 
                 GameObject lightStrip = Box(gateGo.transform, "StatusStrip_" + side,
-                    new Vector3(px - side * 0.30f, archHeight * 0.52f, 0f),
-                    new Vector3(0.10f, archHeight * 0.72f, 0.18f), _gateLockedGlowMat, false);
-                Renderer sr = lightStrip.GetComponent<Renderer>();
+                    new Vector3(px, archHeight * 0.52f, -0.33f),
+                    new Vector3(0.12f, archHeight * 0.60f, 0.10f), _gateLockedGlowMat, false);
+                Renderer sr = lightStrip != null ? lightStrip.GetComponent<Renderer>() : null;
                 if (sr != null) gate.statusRenderers.Add(sr);
             }
 
-            // Overhead archway header beam + glowing status bar
-            Box(gateGo.transform, "HeaderBeam", new Vector3(0f, archHeight, 0f), new Vector3(spanWidth + 1.1f, 0.52f, 0.68f), ironMat, false);
-            GameObject headerGlow = Box(gateGo.transform, "HeaderGlow", new Vector3(0f, archHeight + 0.42f, 0f), new Vector3(spanWidth - 0.6f, 0.24f, 0.76f), _gateLockedGlowMat, false);
-            Renderer hr = headerGlow.GetComponent<Renderer>();
+            // Overhead archway header beam + steady status bar
+            Box(gateGo.transform, "HeaderBeam", new Vector3(0f, archHeight, 0f), new Vector3(spanWidth + 1.1f, 0.52f, 0.68f), m.iron, false);
+            GameObject headerGlow = Box(gateGo.transform, "HeaderGlow", new Vector3(0f, archHeight + 0.42f, 0f), new Vector3(spanWidth - 0.6f, 0.22f, 0.72f), _gateLockedGlowMat, false);
+            Renderer hr = headerGlow != null ? headerGlow.GetComponent<Renderer>() : null;
             if (hr != null) gate.statusRenderers.Add(hr);
 
-            // 3D Signboard & TextMesh on the grand archway
+            // Flat clean signboard & TextMesh on the grand archway
             if (isGrandArch)
             {
-                Box(gateGo.transform, "SignPlate", new Vector3(0f, archHeight + 1.05f, 0f), new Vector3(spanWidth - 0.8f, 1.25f, 0.34f), trimMat, false);
-                Box(gateGo.transform, "SignTrim", new Vector3(0f, archHeight + 1.72f, 0f), new Vector3(spanWidth - 0.4f, 0.16f, 0.44f), chromeMat, false);
+                Box(gateGo.transform, "SignPlate", new Vector3(0f, archHeight + 1.05f, 0f), new Vector3(spanWidth - 0.8f, 1.25f, 0.34f), m.trim, false);
+                Box(gateGo.transform, "SignTrim", new Vector3(0f, archHeight + 1.72f, 0f), new Vector3(spanWidth - 0.4f, 0.16f, 0.44f), m.awningA, false);
 
                 GameObject txtGo = new GameObject("GateSignText");
                 txtGo.transform.SetParent(gateGo.transform, false);
@@ -1525,23 +1433,24 @@ namespace Underlord.Gameplay
                 tm.anchor = TextAnchor.MiddleCenter;
                 tm.characterSize = 0.12f;
                 tm.fontSize = 36;
-                tm.color = new Color(1f, 0.92f, 0.70f, 1f);
+                tm.color = new Color(0.20f, 0.22f, 0.24f, 1f);
                 gate.signText = tm;
             }
 
-            // Movable Physical Barricade + Red Laser Beams (blocks road while locked)
+            // Movable Physical Barricade: simple muted red / cream road-closed bar + steady laser bars
             GameObject barrier = new GameObject("GateBarrier");
             barrier.transform.SetParent(gateGo.transform, false);
             barrier.transform.localPosition = Vector3.zero;
             gate.barrierRoot = barrier;
 
-            Box(barrier.transform, "HazardBar", new Vector3(0f, 1.05f, 0f), new Vector3(spanWidth - 0.4f, 0.32f, 0.24f), hazardMat, false);
+            Box(barrier.transform, "HazardBar", new Vector3(0f, 1.05f, 0f), new Vector3(spanWidth - 0.4f, 0.34f, 0.22f), m.mutedRed, false);
+            Box(barrier.transform, "BarricadeCream", new Vector3(0f, 1.05f, 0f), new Vector3(spanWidth - 0.6f, 0.12f, 0.26f), m.trim, false);
             for (int b = 0; b < 3; b++)
             {
                 GameObject laser = Box(barrier.transform, "LaserBeam_" + b,
                     new Vector3(0f, 1.75f + b * 0.75f, 0f),
-                    new Vector3(spanWidth - 0.5f, 0.11f, 0.11f), _gateLockedGlowMat, false);
-                Renderer lr = laser.GetComponent<Renderer>();
+                    new Vector3(spanWidth - 0.5f, 0.09f, 0.09f), _gateLockedGlowMat, false);
+                Renderer lr = laser != null ? laser.GetComponent<Renderer>() : null;
                 if (lr != null) gate.statusRenderers.Add(lr);
             }
 
@@ -1589,8 +1498,8 @@ namespace Underlord.Gameplay
                         ? (g.districtName + "\nOPEN")
                         : ("LOCKED · LV " + g.unlockLevel + "\n" + g.districtName);
                     g.signText.color = unlocked
-                        ? new Color(0.55f, 1f, 0.68f, 1f)
-                        : new Color(1f, 0.42f, 0.34f, 1f);
+                        ? new Color(0.22f, 0.42f, 0.30f, 1f)
+                        : new Color(0.62f, 0.24f, 0.18f, 1f);
                 }
             }
         }
@@ -1629,137 +1538,118 @@ namespace Underlord.Gameplay
 
         // ------------------------------------------------------------------ Living Street Props (Multi-Street)
 
-        private static void BuildMultiStreetParkedCars(Transform root, GeneratedCityLayout layout, TownBiomeProfile p,
-            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads,
-            Material[] carBodyMats, Material taxiYellowMat, Material windshieldMat,
-            Material tireMat, Material chromeMat, Material headlightMat, Material taillightMat, Material cabSignMat)
+        private static void BuildMultiStreetParkedCars(Transform root, GeneratedCityLayout layout,
+            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads, TownMats m)
         {
             float halfW = layout.totalWidth * 0.5f;
             float halfD = layout.totalDepth * 0.5f;
             float plazaClear = layout.plazaHalfSize + 3.0f;
             int carIdx = 0;
-            int maxCars = Mathf.Clamp(layout.sizeSpec.gridHalfExtent * 3 + 2, 16, 32);
+            const int maxCars = 16; // round-3 hard cap
 
-            // Cars along North-South streets
+            float nsStep = Mathf.Max(19f, (2f * halfD - 24f) / 6f);
             for (int r = 0; r < nsRoads.Count && carIdx < maxCars; r++)
             {
                 RoadArterySpec road = nsRoads[r];
                 float curbOff = road.width * 0.5f - 1.1f;
-                for (float z = -halfD + 12f; z <= halfD - 12f && carIdx < maxCars; z += 19f)
+                for (float z = -halfD + 12f; z <= halfD - 12f && carIdx < maxCars; z += nsStep)
                 {
                     if (Mathf.Abs(road.centerCoord) < plazaClear && Mathf.Abs(z) < plazaClear) continue;
                     if (IsNearAnyRoad(z, ewRoads, 9.5f)) continue;
                     float side = (carIdx % 2 == 0) ? -1f : 1f;
-                    SpawnCar(root, carIdx, new Vector3(road.centerCoord + side * curbOff, 0f, z), 0f,
-                        layout.seed, p.useYellowCabs, carBodyMats, taxiYellowMat, windshieldMat, tireMat, chromeMat, headlightMat, taillightMat, cabSignMat);
+                    SpawnCar(root, carIdx, new Vector3(road.centerCoord + side * curbOff, 0f, z), 0f, layout.seed, m);
                     carIdx++;
                 }
             }
 
-            // Cars along East-West avenues
+            float ewStep = Mathf.Max(21f, (2f * halfW - 24f) / 6f);
             for (int r = 0; r < ewRoads.Count && carIdx < maxCars; r++)
             {
                 RoadArterySpec road = ewRoads[r];
                 float curbOff = road.width * 0.5f - 1.1f;
-                for (float x = -halfW + 12f; x <= halfW - 12f && carIdx < maxCars; x += 21f)
+                for (float x = -halfW + 12f; x <= halfW - 12f && carIdx < maxCars; x += ewStep)
                 {
                     if (Mathf.Abs(x) < plazaClear && Mathf.Abs(road.centerCoord) < plazaClear) continue;
                     if (IsNearAnyRoad(x, nsRoads, 9.5f)) continue;
                     float side = (carIdx % 2 == 0) ? -1f : 1f;
-                    SpawnCar(root, carIdx, new Vector3(x, 0f, road.centerCoord + side * curbOff), 90f,
-                        layout.seed, p.useYellowCabs, carBodyMats, taxiYellowMat, windshieldMat, tireMat, chromeMat, headlightMat, taillightMat, cabSignMat);
+                    SpawnCar(root, carIdx, new Vector3(x, 0f, road.centerCoord + side * curbOff), 90f, layout.seed, m);
                     carIdx++;
                 }
             }
         }
 
-        private static void SpawnCar(Transform root, int carIdx, Vector3 pos, float yawDeg, int seed, bool useYellowCabs,
-            Material[] carBodyMats, Material taxiYellowMat, Material windshieldMat,
-            Material tireMat, Material chromeMat, Material headlightMat, Material taillightMat, Material cabSignMat)
+        /// <summary>High-poly parked sedan: TownMeshKit.CarShell (paint + dark glass), 4 smooth-cylinder tyres +
+        /// hubcaps, beveled paint bumpers, dark grille, small warm headlights / muted red taillights. Four muted
+        /// paints only - no taxi yellow, no vintage colour array.</summary>
+        private static void SpawnCar(Transform root, int carIdx, Vector3 pos, float yawDeg, int seed, TownMats m)
         {
-            bool isCab = (useYellowCabs || (carIdx % 5 == 0)) && (carIdx % 3 != 2);
-            Material bodyMat = isCab ? taxiYellowMat : carBodyMats[((carIdx + seed) & 0x7FFFFFFF) % carBodyMats.Length];
+            int ci = ((carIdx + seed) & 0x7FFFFFFF) % m.carBody.Length;
+            Material paint = m.carBody[ci];
 
             GameObject car = new GameObject("ParkedCar_" + carIdx);
             car.transform.SetParent(root, false);
             car.transform.localPosition = pos;
             car.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
 
-            Box(car.transform, "Body", new Vector3(0f, 0.58f, 0f), new Vector3(1.64f, 0.60f, 3.80f), bodyMat, false);
-            Box(car.transform, "Cabin", new Vector3(0f, 1.06f, -0.12f), new Vector3(1.42f, 0.50f, 1.92f), bodyMat, false);
-            Box(car.transform, "Windshield", new Vector3(0f, 1.06f, -0.12f), new Vector3(1.46f, 0.38f, 1.98f), windshieldMat, false);
-            Box(car.transform, "BumperF", new Vector3(0f, 0.36f, 1.95f), new Vector3(1.66f, 0.16f, 0.14f), chromeMat, false);
-            Box(car.transform, "BumperR", new Vector3(0f, 0.36f, -1.95f), new Vector3(1.66f, 0.16f, 0.14f), chromeMat, false);
+            TownMeshKit.MeshObject("Body", TownMeshKit.CarShell(), m.carMats[ci], car.transform);
 
-            for (int h = -1; h <= 1; h += 2)
-            {
-                Box(car.transform, "Headlight_" + h, new Vector3(h * 0.54f, 0.62f, 1.92f), new Vector3(0.26f, 0.15f, 0.06f), headlightMat, false);
-                Box(car.transform, "Taillight_" + h, new Vector3(h * 0.54f, 0.62f, -1.92f), new Vector3(0.26f, 0.15f, 0.06f), taillightMat, false);
-            }
+            Quaternion axle = Quaternion.Euler(0f, 0f, 90f);
             for (int wx = -1; wx <= 1; wx += 2)
             {
                 for (int wz = -1; wz <= 1; wz += 2)
                 {
-                    Box(car.transform, "Wheel_" + wx + "_" + wz, new Vector3(wx * 0.78f, 0.30f, wz * 1.15f), new Vector3(0.22f, 0.54f, 0.54f), tireMat, false);
+                    Part(car.transform, "Wheel", TownMeshKit.SmoothCylinder(24), m.tire,
+                        new Vector3(wx * 0.80f, 0.31f, wz * 1.38f), new Vector3(0.62f, 0.22f, 0.62f), axle);
+                    Part(car.transform, "Hubcap", TownMeshKit.SmoothCylinder(20), m.chrome,
+                        new Vector3(wx * 0.905f, 0.31f, wz * 1.38f), new Vector3(0.34f, 0.04f, 0.34f), axle);
                 }
             }
-            if (isCab)
+            Box(car.transform, "BumperF", new Vector3(0f, 0.46f, 2.23f), new Vector3(1.86f, 0.16f, 0.18f), paint, false);
+            Box(car.transform, "BumperR", new Vector3(0f, 0.46f, -2.23f), new Vector3(1.86f, 0.16f, 0.18f), paint, false);
+            Box(car.transform, "Grille", new Vector3(0f, 0.665f, 2.235f), new Vector3(0.66f, 0.13f, 0.06f), m.darkFrame, false);
+            for (int h = -1; h <= 1; h += 2)
             {
-                Box(car.transform, "TaxiSign", new Vector3(0f, 1.40f, -0.05f), new Vector3(0.52f, 0.18f, 0.24f), cabSignMat, false);
+                Box(car.transform, "Headlight_" + h, new Vector3(h * 0.44f, 0.665f, 2.232f), new Vector3(0.26f, 0.11f, 0.06f), m.warmLight, false);
+                Box(car.transform, "Taillight_" + h, new Vector3(h * 0.45f, 0.67f, -2.232f), new Vector3(0.28f, 0.10f, 0.06f), m.tailLight, false);
             }
         }
 
-        private static void BuildMultiStreetTreesAndClutter(Transform root, GeneratedCityLayout layout,
-            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads,
-            Material barkMat, Material foliageMat, Material sandstoneMat,
-            Material dumpsterMat, Material lidMat, Material trashCanMat, Material chromeMat)
+        /// <summary>Smooth street trees in planters only (no dumpsters / trash clutter); hard cap 26 trees per city
+        /// shared with plaza + suburb yard trees.</summary>
+        private static void BuildMultiStreetTrees(Transform root, GeneratedCityLayout layout,
+            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads, TownMats m, ref int treeCount)
         {
             float halfD = layout.totalDepth * 0.5f;
             float plazaClear = layout.plazaHalfSize + 2.5f;
             int idx = 0;
+            float step = Mathf.Max(14f, (2f * halfD - 20f) / 6f);
 
-            for (int r = 0; r < nsRoads.Count; r++)
+            for (int r = 0; r < nsRoads.Count && treeCount < 26; r++)
             {
                 RoadArterySpec road = nsRoads[r];
                 float curbX = road.width * 0.5f + 0.75f;
-                for (float z = -halfD + 10f; z <= halfD - 10f && idx < 44; z += 14f)
+                for (float z = -halfD + 10f; z <= halfD - 10f && treeCount < 26; z += step)
                 {
                     if (Mathf.Abs(road.centerCoord) < plazaClear && Mathf.Abs(z) < plazaClear) continue;
                     if (IsNearAnyRoad(z, ewRoads, 8.5f)) continue;
 
                     float side = (idx % 2 == 0) ? -1f : 1f;
                     float sx = road.centerCoord + side * curbX;
-
-                    // Street tree in planter
-                    Box(root, "Planter_" + idx, new Vector3(sx, 0.30f, z), new Vector3(1.1f, 0.42f, 1.1f), sandstoneMat, false);
-                    BuildStreetTree(root, idx, new Vector3(sx, 0.48f, z), barkMat, foliageMat);
-
-                    // Trash can on opposite curb
-                    float ox = road.centerCoord - side * (road.width * 0.5f + 0.45f);
-                    Cyl(root, "TrashCan_" + idx, new Vector3(ox, 0.52f, z), new Vector3(0.40f, 0.38f, 0.40f), trashCanMat);
-                    Cyl(root, "TrashRim_" + idx, new Vector3(ox, 0.90f, z), new Vector3(0.44f, 0.04f, 0.44f), chromeMat);
-
-                    // Alley dumpster every 3rd stop
-                    if (idx % 3 == 0)
-                    {
-                        float dx = road.centerCoord - side * (road.width * 0.5f + 1.85f);
-                        Box(root, "Dumpster_" + idx, new Vector3(dx, 0.62f, z + 3.2f), new Vector3(1.12f, 1.02f, 1.80f), dumpsterMat, false);
-                        Box(root, "DumpsterLid_" + idx, new Vector3(dx, 1.16f, z + 3.2f), new Vector3(1.18f, 0.10f, 1.86f), lidMat, false);
-                    }
+                    Box(root, "Planter_" + idx, new Vector3(sx, 0.30f, z), new Vector3(1.1f, 0.42f, 1.1f), m.sandstone, false);
+                    BuildStreetTree(root, idx, new Vector3(sx, 0.48f, z), m);
+                    treeCount++;
                     idx++;
                 }
             }
         }
 
         private static void BuildMultiStreetLamps(Transform root, GeneratedCityLayout layout, TownBiomeProfile p,
-            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads,
-            Material ironMat, Material chromeMat, Material lampBulbMat)
+            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads, TownMats m)
         {
-            Material postMat = ironMat;
             int lampIdx = 0;
             int lightBudget = 12;
 
-            // Place warm streetlamps at intersections first
+            // Warm steady streetlamps at intersections first
             for (int n = 0; n < nsRoads.Count; n++)
             {
                 for (int e = 0; e < ewRoads.Count; e++)
@@ -1767,7 +1657,7 @@ namespace Underlord.Gameplay
                     if (nsRoads[n].gridIndex == 0 && ewRoads[e].gridIndex == 0) continue;
                     float lx = nsRoads[n].centerCoord - (nsRoads[n].width * 0.5f + 0.55f);
                     float lz = ewRoads[e].centerCoord + (ewRoads[e].width * 0.5f + 0.55f);
-                    BuildSingleLamp(root, lampIdx, lx, lz, 1f, 0f, postMat, lampBulbMat, p.lampLightColor, lampIdx < lightBudget);
+                    BuildSingleLamp(root, lampIdx, lx, lz, 1f, 0f, m.iron, m.lampGlow, p.lampColor, lampIdx < lightBudget);
                     lampIdx++;
                 }
             }
@@ -1778,7 +1668,7 @@ namespace Underlord.Gameplay
             {
                 if (IsNearAnyRoad(z, ewRoads, 8.0f)) continue;
                 float side = (lampIdx % 2 == 0) ? -1f : 1f;
-                BuildSingleLamp(root, lampIdx, side * 4.55f, z, -side, 0f, postMat, lampBulbMat, p.lampLightColor, lampIdx < lightBudget);
+                BuildSingleLamp(root, lampIdx, side * 4.55f, z, -side, 0f, m.iron, m.lampGlow, p.lampColor, lampIdx < lightBudget);
                 lampIdx++;
             }
 
@@ -1795,7 +1685,7 @@ namespace Underlord.Gameplay
                     if (Mathf.Abs(x) < layout.plazaHalfSize + 4f && Mathf.Abs(road.centerCoord) < layout.plazaHalfSize + 4f) continue;
                     float side = (placedHere % 2 == 0) ? 1f : -1f;
                     BuildSingleLamp(root, lampIdx, x, road.centerCoord + side * (road.width * 0.5f + 0.55f), 0f, -side,
-                        postMat, lampBulbMat, p.lampLightColor, false);
+                        m.iron, m.lampGlow, p.lampColor, false);
                     lampIdx++;
                     placedHere++;
                 }
@@ -1805,17 +1695,20 @@ namespace Underlord.Gameplay
         private static void BuildSingleLamp(Transform root, int idx, float x, float z, float armDirX, float armDirZ,
             Material postMat, Material bulbMat, Color lightColor, bool addPointLight)
         {
-            Cyl(root, "LampPost_" + idx, new Vector3(x, 2.65f, z), new Vector3(0.11f, 2.65f, 0.11f), postMat);
+            // Smooth base + smooth pole + beveled arm + steady warm globe
+            Taper(root, "LampBase_" + idx, new Vector3(x, 0.32f, z), 0.30f, 0.64f, 0.62f, postMat, 12);
+            Cyl(root, "LampPost_" + idx, new Vector3(x, 2.85f, z), 0.12f, 5.00f, postMat, 16);
             Box(root, "LampArm_" + idx,
-                new Vector3(x + armDirX * 0.45f, 5.20f, z + armDirZ * 0.45f),
+                new Vector3(x + armDirX * 0.45f, 5.30f, z + armDirZ * 0.45f),
                 new Vector3(armDirZ != 0f ? 0.09f : 0.95f, 0.09f, armDirZ != 0f ? 0.95f : 0.09f), postMat, false);
-            Sph(root, "LampBulb_" + idx, new Vector3(x + armDirX * 0.85f, 5.06f, z + armDirZ * 0.85f), new Vector3(0.34f, 0.26f, 0.34f), bulbMat);
+            Sph(root, "LampGlobe_" + idx, new Vector3(x + armDirX * 0.85f, 5.14f, z + armDirZ * 0.85f),
+                new Vector3(0.34f, 0.30f, 0.34f), bulbMat, 14, 10);
 
             if (addPointLight)
             {
                 GameObject lgo = new GameObject("CityLampLight_" + idx);
                 lgo.transform.SetParent(root, false);
-                lgo.transform.localPosition = new Vector3(x + armDirX * 0.85f, 4.80f, z + armDirZ * 0.85f);
+                lgo.transform.localPosition = new Vector3(x + armDirX * 0.85f, 4.85f, z + armDirZ * 0.85f);
                 Light l = lgo.AddComponent<Light>();
                 l.type = LightType.Point;
                 l.color = lightColor;
@@ -1825,148 +1718,171 @@ namespace Underlord.Gameplay
             }
         }
 
-        private static void BuildStreetTree(Transform root, int idx, Vector3 pos, Material barkMat, Material foliageMat)
+        /// <summary>High-poly street tree: 14-side tapered smooth trunk + 2-3 SmoothSphere(18, 12) crown lobes in
+        /// the two muted greens (#4B7A43 / #5B8A4A).</summary>
+        private static void BuildStreetTree(Transform root, int idx, Vector3 pos, TownMats m)
         {
             GameObject go = new GameObject("StreetTree_" + idx);
             go.transform.SetParent(root, false);
             go.transform.localPosition = pos;
-            Cyl(go.transform, "Trunk", new Vector3(0f, 1.30f, 0f), new Vector3(0.24f, 1.30f, 0.24f), barkMat);
-            Sph(go.transform, "Crown", new Vector3(0f, 3.00f, 0f), new Vector3(2.1f, 1.95f, 2.1f), foliageMat);
+
+            Part(go.transform, "Trunk", TownMeshKit.TaperedCylinder(14, 0.62f), m.bark,
+                new Vector3(0f, 1.45f, 0f), new Vector3(0.34f, 2.9f, 0.34f), Quaternion.identity);
+
+            Mesh crown = TownMeshKit.SmoothSphere(18, 12);
+            int variant = idx % 3;
+            if (variant == 0)
+            {
+                // Broad street tree: 3 crown lobes
+                Part(go.transform, "CrownA", crown, m.foliageA, new Vector3(0f, 3.85f, 0f), new Vector3(3.2f, 2.8f, 3.2f), Quaternion.identity);
+                Part(go.transform, "CrownB", crown, m.foliageB, new Vector3(-0.74f, 3.32f, 0.26f), new Vector3(2.6f, 2.3f, 2.6f), Quaternion.identity);
+                Part(go.transform, "CrownC", crown, m.foliageA, new Vector3(0.68f, 3.48f, -0.30f), new Vector3(2.5f, 2.2f, 2.5f), Quaternion.identity);
+            }
+            else if (variant == 1)
+            {
+                // Compact ornamental tree: 2 crown lobes
+                Part(go.transform, "CrownA", crown, m.foliageB, new Vector3(0f, 3.70f, 0f), new Vector3(2.8f, 2.5f, 2.8f), Quaternion.identity);
+                Part(go.transform, "CrownB", crown, m.foliageA, new Vector3(0.12f, 4.54f, -0.10f), new Vector3(2.4f, 2.2f, 2.4f), Quaternion.identity);
+            }
+            else
+            {
+                // Tall avenue tree: 3 stacked crown lobes
+                Part(go.transform, "CrownA", crown, m.foliageA, new Vector3(0f, 3.62f, 0f), new Vector3(2.8f, 2.4f, 2.8f), Quaternion.identity);
+                Part(go.transform, "CrownB", crown, m.foliageB, new Vector3(0f, 4.48f, 0f), new Vector3(2.6f, 2.3f, 2.6f), Quaternion.identity);
+                Part(go.transform, "CrownC", crown, m.foliageA, new Vector3(0f, 5.20f, 0f), new Vector3(2.4f, 2.1f, 2.4f), Quaternion.identity);
+            }
         }
 
         // ------------------------------------------------------------------ Civic Streetscape (sidewalk / curb lane props)
 
         private static void BuildStreetFurniture(Transform root, GeneratedCityLayout layout,
-            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads,
-            Material ironMat, Material chromeMat, Material darkFrameMat, Material trimMat,
-            Material hydrantMat, Material accentMat)
+            List<RoadArterySpec> nsRoads, List<RoadArterySpec> ewRoads, TownMats m)
         {
             float halfW = layout.totalWidth * 0.5f;
             float halfD = layout.totalDepth * 0.5f;
             float plazaClear = layout.plazaHalfSize + 3.0f;
             float propY = 0.10f;
 
-            // Curb-lane props (hydrants, mailboxes, litter bins) along the primary N-S boulevard
-            int idx = 0;
-            for (int r = 0; r < nsRoads.Count; r++)
+            // Hard caps: hydrants <= 8, mailboxes <= 4, bins <= 8 (20 curb-lane props max).
+            int hydrants = 0, mailboxes = 0, bins = 0, idx = 0;
+
+            for (int r = 0; r < nsRoads.Count && (hydrants < 8 || mailboxes < 4 || bins < 8); r++)
             {
                 RoadArterySpec road = nsRoads[r];
                 if (!road.isPrimary) continue;
                 float curbX = road.width * 0.5f + 0.62f;
-                for (float z = -halfD + 17f; z <= halfD - 17f && idx < 10; z += 28f)
+                for (float z = -halfD + 17f; z <= halfD - 17f && (hydrants < 8 || mailboxes < 4 || bins < 8); z += 34f)
                 {
                     if (Mathf.Abs(road.centerCoord) < plazaClear && Mathf.Abs(z) < plazaClear) continue;
                     if (IsNearAnyRoad(z, ewRoads, 9.0f)) continue;
                     float side = (idx % 2 == 0) ? 1f : -1f;
                     Vector3 pos = new Vector3(road.centerCoord + side * curbX, propY, z);
-                    if ((idx % 3) == 0) BuildHydrant(root, idx, pos, hydrantMat, chromeMat);
-                    else if ((idx % 3) == 1) BuildMailbox(root, idx, pos, ironMat, accentMat);
-                    else BuildLitterBin(root, idx, pos, darkFrameMat, chromeMat);
+                    PlaceCivicProp(root, idx, pos, ref hydrants, ref mailboxes, ref bins, m);
                     idx++;
                 }
             }
 
-            // Curb-lane props along the primary E-W avenue
-            for (int r = 0; r < ewRoads.Count; r++)
+            for (int r = 0; r < ewRoads.Count && (hydrants < 8 || mailboxes < 4 || bins < 8); r++)
             {
                 RoadArterySpec road = ewRoads[r];
                 if (!road.isPrimary) continue;
                 float curbZ = road.width * 0.5f + 0.62f;
-                for (float x = -halfW + 17f; x <= halfW - 17f && idx < 20; x += 28f)
+                for (float x = -halfW + 17f; x <= halfW - 17f && (hydrants < 8 || mailboxes < 4 || bins < 8); x += 34f)
                 {
                     if (Mathf.Abs(x) < plazaClear && Mathf.Abs(road.centerCoord) < plazaClear) continue;
                     if (IsNearAnyRoad(x, nsRoads, 9.0f)) continue;
                     float side = (idx % 2 == 0) ? 1f : -1f;
                     Vector3 pos = new Vector3(x, propY, road.centerCoord + side * curbZ);
-                    if ((idx % 3) == 0) BuildHydrant(root, idx, pos, hydrantMat, chromeMat);
-                    else if ((idx % 3) == 1) BuildMailbox(root, idx, pos, ironMat, accentMat);
-                    else BuildLitterBin(root, idx, pos, darkFrameMat, chromeMat);
+                    PlaceCivicProp(root, idx, pos, ref hydrants, ref mailboxes, ref bins, m);
                     idx++;
                 }
             }
 
-            // Bus-stop shelters on the sidewalk just outside the plaza rim (2 per primary avenue)
+            // Bus-stop shelters: at most 2 (one per side of the primary boulevard)
             float stopOut = layout.plazaHalfSize + 12f;
             for (int r = 0; r < nsRoads.Count; r++)
             {
                 RoadArterySpec road = nsRoads[r];
                 if (!road.isPrimary) continue;
                 float off = road.width * 0.5f + 1.35f;
-                BuildBusStop(root, 0, road.centerCoord + off, stopOut, 0f, ironMat, trimMat, darkFrameMat, accentMat);
-                BuildBusStop(root, 1, road.centerCoord - off, -stopOut, 180f, ironMat, trimMat, darkFrameMat, accentMat);
-            }
-            for (int r = 0; r < ewRoads.Count; r++)
-            {
-                RoadArterySpec road = ewRoads[r];
-                if (!road.isPrimary) continue;
-                float off = road.width * 0.5f + 1.35f;
-                BuildBusStop(root, 2, stopOut, road.centerCoord + off, -90f, ironMat, trimMat, darkFrameMat, accentMat);
-                BuildBusStop(root, 3, -stopOut, road.centerCoord - off, 90f, ironMat, trimMat, darkFrameMat, accentMat);
+                BuildBusStop(root, 0, road.centerCoord + off, stopOut, 0f, m);
+                BuildBusStop(root, 1, road.centerCoord - off, -stopOut, 180f, m);
+                break;
             }
 
-            // Street-name signs (TextMesh) on the free corner of primary intersections
+            // Street-name signs (TextMesh) on the free corner of primary intersections: at most 6
             int signIdx = 0;
-            for (int n = 0; n < nsRoads.Count && signIdx < 12; n++)
+            for (int n = 0; n < nsRoads.Count && signIdx < 6; n++)
             {
-                for (int e = 0; e < ewRoads.Count && signIdx < 12; e++)
+                for (int e = 0; e < ewRoads.Count && signIdx < 6; e++)
                 {
                     if (!nsRoads[n].isPrimary && !ewRoads[e].isPrimary) continue;
                     if (nsRoads[n].gridIndex == 0 && ewRoads[e].gridIndex == 0) continue;
                     float sx = nsRoads[n].centerCoord + nsRoads[n].width * 0.5f + 0.75f;
                     float sz = ewRoads[e].centerCoord - (ewRoads[e].width * 0.5f + 0.75f);
                     if (Mathf.Abs(sx) < layout.plazaHalfSize + 1.5f && Mathf.Abs(sz) < layout.plazaHalfSize + 1.5f) continue;
-                    BuildStreetSign(root, signIdx, sx, sz, nsRoads[n].roadName, ewRoads[e].roadName, ironMat, trimMat);
+                    BuildStreetSign(root, signIdx, sx, sz, nsRoads[n].roadName, ewRoads[e].roadName, m);
                     signIdx++;
                 }
             }
         }
 
-        private static void BuildHydrant(Transform root, int idx, Vector3 pos, Material bodyMat, Material capMat)
+        private static void PlaceCivicProp(Transform root, int idx, Vector3 pos, ref int hydrants, ref int mailboxes, ref int bins, TownMats m)
         {
-            Cyl(root, "Hydrant_" + idx, new Vector3(pos.x, pos.y + 0.24f, pos.z), new Vector3(0.30f, 0.24f, 0.30f), bodyMat);
-            Cyl(root, "HydrantCap_" + idx, new Vector3(pos.x, pos.y + 0.51f, pos.z), new Vector3(0.22f, 0.07f, 0.22f), capMat);
-            Box(root, "HydrantArms_" + idx, new Vector3(pos.x, pos.y + 0.36f, pos.z), new Vector3(0.52f, 0.10f, 0.14f), bodyMat, false);
+            int want = idx % 3;
+            for (int k = 0; k < 3; k++)
+            {
+                int t = (want + k) % 3;
+                if (t == 0 && hydrants < 8) { BuildHydrant(root, idx, pos, m); hydrants++; return; }
+                if (t == 1 && mailboxes < 4) { BuildMailbox(root, idx, pos, m); mailboxes++; return; }
+                if (t == 2 && bins < 8) { BuildLitterBin(root, idx, pos, m); bins++; return; }
+            }
         }
 
-        private static void BuildMailbox(Transform root, int idx, Vector3 pos, Material postMat, Material boxMat)
+        private static void BuildHydrant(Transform root, int idx, Vector3 pos, TownMats m)
         {
-            Box(root, "MailboxPost_" + idx, new Vector3(pos.x, pos.y + 0.45f, pos.z), new Vector3(0.10f, 0.90f, 0.10f), postMat, false);
-            Box(root, "MailboxBody_" + idx, new Vector3(pos.x, pos.y + 1.06f, pos.z), new Vector3(0.50f, 0.34f, 0.40f), boxMat, false);
-            Box(root, "MailboxTop_" + idx, new Vector3(pos.x, pos.y + 1.27f, pos.z), new Vector3(0.54f, 0.09f, 0.44f), postMat, false);
+            Taper(root, "Hydrant_" + idx, new Vector3(pos.x, pos.y + 0.26f, pos.z), 0.30f, 0.52f, 0.70f, m.mutedRed, 12);
+            Cyl(root, "HydrantCap_" + idx, new Vector3(pos.x, pos.y + 0.55f, pos.z), 0.20f, 0.08f, m.chrome, 12);
+            Box(root, "HydrantArms_" + idx, new Vector3(pos.x, pos.y + 0.36f, pos.z), new Vector3(0.48f, 0.10f, 0.14f), m.mutedRed, false);
         }
 
-        private static void BuildLitterBin(Transform root, int idx, Vector3 pos, Material bodyMat, Material rimMat)
+        private static void BuildMailbox(Transform root, int idx, Vector3 pos, TownMats m)
         {
-            Cyl(root, "LitterBin_" + idx, new Vector3(pos.x, pos.y + 0.42f, pos.z), new Vector3(0.46f, 0.42f, 0.46f), bodyMat);
-            Cyl(root, "LitterBinRim_" + idx, new Vector3(pos.x, pos.y + 0.86f, pos.z), new Vector3(0.50f, 0.04f, 0.50f), rimMat);
+            Cyl(root, "MailboxPost_" + idx, new Vector3(pos.x, pos.y + 0.45f, pos.z), 0.10f, 0.90f, m.iron, 10);
+            Box(root, "MailboxBody_" + idx, new Vector3(pos.x, pos.y + 1.06f, pos.z), new Vector3(0.50f, 0.34f, 0.40f), m.awningA, false);
+            Box(root, "MailboxTop_" + idx, new Vector3(pos.x, pos.y + 1.27f, pos.z), new Vector3(0.54f, 0.09f, 0.44f), m.iron, false);
         }
 
-        private static void BuildBusStop(Transform root, int idx, float x, float z, float yawDeg,
-            Material postMat, Material roofMat, Material frameMat, Material signMat)
+        private static void BuildLitterBin(Transform root, int idx, Vector3 pos, TownMats m)
+        {
+            Cyl(root, "LitterBin_" + idx, new Vector3(pos.x, pos.y + 0.42f, pos.z), 0.46f, 0.84f, m.trashCan, 14);
+            Cyl(root, "LitterBinRim_" + idx, new Vector3(pos.x, pos.y + 0.86f, pos.z), 0.50f, 0.05f, m.chrome, 14);
+        }
+
+        private static void BuildBusStop(Transform root, int idx, float x, float z, float yawDeg, TownMats m)
         {
             GameObject go = new GameObject("BusStop_" + idx);
             go.transform.SetParent(root, false);
             go.transform.localPosition = new Vector3(x, 0.10f, z);
             go.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
             // local +X is the shelter back (away from the road); the open front faces the curb
-            Box(go.transform, "StopPole", new Vector3(0f, 1.45f, 1.55f), new Vector3(0.09f, 2.9f, 0.09f), postMat, false);
-            Box(go.transform, "StopSign", new Vector3(0f, 2.80f, 1.55f), new Vector3(0.06f, 0.44f, 0.62f), signMat, false);
-            Box(go.transform, "ShelterRoof", new Vector3(0.10f, 2.42f, 0f), new Vector3(1.50f, 0.10f, 2.8f), roofMat, false);
-            Box(go.transform, "ShelterBack", new Vector3(0.70f, 1.30f, 0f), new Vector3(0.08f, 2.05f, 2.6f), frameMat, false);
-            Box(go.transform, "ShelterPostA", new Vector3(0.70f, 1.22f, -1.26f), new Vector3(0.10f, 2.44f, 0.10f), postMat, false);
-            Box(go.transform, "ShelterPostB", new Vector3(0.70f, 1.22f, 1.26f), new Vector3(0.10f, 2.44f, 0.10f), postMat, false);
-            Box(go.transform, "ShelterBench", new Vector3(0.38f, 0.52f, 0f), new Vector3(0.44f, 0.10f, 2.0f), roofMat, false);
+            Cyl(go.transform, "StopPole", new Vector3(0f, 1.45f, 1.55f), 0.08f, 2.90f, m.iron, 10);
+            Box(go.transform, "StopSign", new Vector3(0f, 2.80f, 1.55f), new Vector3(0.06f, 0.44f, 0.62f), m.awningA, false);
+            Box(go.transform, "ShelterRoof", new Vector3(0.10f, 2.42f, 0f), new Vector3(1.50f, 0.10f, 2.8f), m.trim, false);
+            Box(go.transform, "ShelterBack", new Vector3(0.70f, 1.30f, 0f), new Vector3(0.07f, 2.05f, 2.6f), m.glass, false);
+            Cyl(go.transform, "ShelterPostA", new Vector3(0.70f, 1.22f, -1.26f), 0.10f, 2.44f, m.iron, 10);
+            Cyl(go.transform, "ShelterPostB", new Vector3(0.70f, 1.22f, 1.26f), 0.10f, 2.44f, m.iron, 10);
+            Box(go.transform, "ShelterBench", new Vector3(0.38f, 0.52f, 0f), new Vector3(0.44f, 0.10f, 2.0f), m.dockTimber, false);
         }
 
-        private static void BuildStreetSign(Transform root, int idx, float x, float z, string nsName, string ewName,
-            Material postMat, Material plateMat)
+        private static void BuildStreetSign(Transform root, int idx, float x, float z, string nsName, string ewName, TownMats m)
         {
             GameObject go = new GameObject("StreetSign_" + idx);
             go.transform.SetParent(root, false);
             go.transform.localPosition = new Vector3(x, 0.10f, z);
-            Cyl(go.transform, "Post", new Vector3(0f, 1.55f, 0f), new Vector3(0.09f, 1.55f, 0.09f), postMat);
-            BuildSignBlade(go.transform, "BladeEW", new Vector3(0.34f, 3.02f, 0f), 0f, 1.5f, ewName, plateMat);
-            BuildSignBlade(go.transform, "BladeNS", new Vector3(0f, 2.72f, 0.34f), 90f, 1.5f, nsName, plateMat);
+            Cyl(go.transform, "Post", new Vector3(0f, 1.55f, 0f), 0.09f, 3.10f, m.iron, 10);
+            BuildSignBlade(go.transform, "BladeEW", new Vector3(0.34f, 3.02f, 0f), 0f, 1.5f, ewName, m.trim);
+            BuildSignBlade(go.transform, "BladeNS", new Vector3(0f, 2.72f, 0.34f), 90f, 1.5f, nsName, m.trim);
         }
 
         private static void BuildSignBlade(Transform parent, string name, Vector3 lp, float yaw, float len, string text, Material plateMat)
@@ -1991,18 +1907,17 @@ namespace Underlord.Gameplay
 
         // ------------------------------------------------------------------ Playable Hubs in Plaza & Every District
 
-        private void BuildPlayableDistrictHubs(Transform root, GeneratedCityLayout layout, TownBiomeProfile p,
-            Material bodyMat, Material topMat, Material storeGlow, Material benchGlow, Material launderGlow)
+        private void BuildPlayableDistrictHubs(Transform root, GeneratedCityLayout layout, TownBiomeProfile p, TownMats m)
         {
             string cityProduct = ProductForCity(layout.cityId);
 
             // Central Town Square Plaza Hub (all 3 stations right by the fountain!)
             BuildStoreStation(root, "Plaza_Store", new Vector3(-5.8f, 0.11f, -3.5f),
-                p.displayName + " Plaza Supply & Fence", cityProduct, layout.cityId + "_plaza", bodyMat, topMat, storeGlow);
+                p.displayName + " Plaza Supply & Fence", cityProduct, layout.cityId + "_plaza", m.trim, m.siloSteel, m.shopGlow);
             BuildBenchStation(root, "Plaza_Bench", new Vector3(5.8f, 0.11f, -3.5f),
-                p.displayName + " Plaza Process Bench", cityProduct, bodyMat, topMat, benchGlow);
+                p.displayName + " Plaza Process Bench", cityProduct, m.trim, m.siloSteel, m.shopGlow);
             BuildLaunderStation(root, "Plaza_Launder", new Vector3(0f, 0.11f, -8.8f),
-                p.displayName + " Town Square Wash", layout.cityId + "_plaza_wash", 18, 12, 600, 1, bodyMat, topMat, launderGlow);
+                p.displayName + " Town Square Wash", layout.cityId + "_plaza_wash", 18, 12, 600, 1, m.trim, m.siloSteel, m.shopGlow);
 
             // Dedicated playable hub (Store + Bench + Launder) in each of the 5 districts
             string[] districtProducts = { cityProduct, "pods", "packs", "herb", "blocks" };
@@ -2030,11 +1945,11 @@ namespace Underlord.Gameplay
                 }
 
                 BuildStoreStation(root, "Hub_D" + z.unlockLevel + "_Store", storePos,
-                    z.name + " Supply & Fence", prod, siteId, bodyMat, topMat, storeGlow);
+                    z.name + " Supply & Fence", prod, siteId, m.trim, m.siloSteel, m.shopGlow);
                 BuildBenchStation(root, "Hub_D" + z.unlockLevel + "_Bench", benchPos,
-                    z.name + " Process Bench", prod, bodyMat, topMat, benchGlow);
+                    z.name + " Process Bench", prod, m.trim, m.siloSteel, m.shopGlow);
                 BuildLaunderStation(root, "Hub_D" + z.unlockLevel + "_Launder", launderPos,
-                    z.name + " Cash Wash", siteId + "_wash", 20 - i * 2, 12 - i, washCaps[i % washCaps.Length], 1, bodyMat, topMat, launderGlow);
+                    z.name + " Cash Wash", siteId + "_wash", 20 - i * 2, 12 - i, washCaps[i % washCaps.Length], 1, m.trim, m.siloSteel, m.shopGlow);
             }
         }
 
@@ -2079,7 +1994,12 @@ namespace Underlord.Gameplay
             return go;
         }
 
-        // ------------------------------------------------------------------ Town Biome Profiles
+        // ------------------------------------------------------------------ Town Biome Profiles (muted palette)
+
+        private static Color Hex(uint rgb)
+        {
+            return new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, 1f);
+        }
 
         private static TownSurface FacadeSurfaceFor(TownBiome biome)
         {
@@ -2106,204 +2026,104 @@ namespace Underlord.Gameplay
 
             if (id.Contains("mesa") || id == "city_b")
             {
+                // Red Mesa: sandstone mix (sand / stone / brick) + ONE coral accent
                 return new TownBiomeProfile
                 {
                     biome = TownBiome.RedMesa,
                     displayName = "RED MESA",
-                    facadeColors = new[]
-                    {
-                        new Color(0.76f, 0.42f, 0.28f),
-                        new Color(0.84f, 0.54f, 0.36f),
-                        new Color(0.66f, 0.34f, 0.22f),
-                        new Color(0.86f, 0.66f, 0.44f)
-                    },
-                    towerColor = new Color(0.70f, 0.38f, 0.24f),
-                    fringeColor = new Color(0.78f, 0.58f, 0.38f),
-                    asphaltColor = new Color(0.16f, 0.14f, 0.13f),
-                    sidewalkColor = new Color(0.54f, 0.44f, 0.35f),
-                    curbColor = new Color(0.64f, 0.52f, 0.40f),
-                    trimColor = new Color(0.42f, 0.24f, 0.16f),
-                    corniceColor = new Color(0.84f, 0.64f, 0.46f),
-                    awningA = new Color(0.74f, 0.28f, 0.16f),
-                    awningB = new Color(0.92f, 0.84f, 0.70f),
-                    neonPrimary = new Color(1.0f, 0.52f, 0.18f, 1f),
-                    neonSecondary = new Color(0.20f, 0.84f, 0.78f, 1f),
-                    lampBulbColor = new Color(1.0f, 0.82f, 0.46f, 1f),
-                    lampLightColor = new Color(1.0f, 0.76f, 0.40f, 1f)
+                    facadeColors = new[] { Hex(0xD8C49E), Hex(0xCFC4B0), Hex(0xA9563F), Hex(0x9A4E3B) },
+                    accent = Hex(0xA6503F),
+                    fringeColor = Hex(0xC9B58F),
+                    corniceColor = Hex(0x4E3F33),
+                    lampColor = new Color(1f, 0.84f, 0.60f, 1f)
                 };
             }
 
             if (id.Contains("millport"))
             {
+                // Millport: warm brick + stone + slate blue + ONE slate accent
                 return new TownBiomeProfile
                 {
                     biome = TownBiome.Millport,
                     displayName = "MILLPORT",
-                    facadeColors = new[]
-                    {
-                        new Color(0.24f, 0.40f, 0.44f),
-                        new Color(0.52f, 0.28f, 0.24f),
-                        new Color(0.20f, 0.32f, 0.38f),
-                        new Color(0.40f, 0.46f, 0.48f)
-                    },
-                    towerColor = new Color(0.22f, 0.36f, 0.44f),
-                    fringeColor = new Color(0.20f, 0.30f, 0.26f),
-                    asphaltColor = new Color(0.11f, 0.12f, 0.14f),
-                    sidewalkColor = new Color(0.34f, 0.36f, 0.38f),
-                    curbColor = new Color(0.44f, 0.46f, 0.48f),
-                    trimColor = new Color(0.16f, 0.22f, 0.26f),
-                    corniceColor = new Color(0.56f, 0.60f, 0.62f),
-                    awningA = new Color(0.14f, 0.30f, 0.44f),
-                    awningB = new Color(0.88f, 0.90f, 0.90f),
-                    neonPrimary = new Color(0.20f, 0.90f, 0.98f, 1f),
-                    neonSecondary = new Color(0.96f, 0.36f, 0.28f, 1f),
-                    lampBulbColor = new Color(0.68f, 0.94f, 1.0f, 1f),
-                    lampLightColor = new Color(0.64f, 0.90f, 1.0f, 1f)
+                    facadeColors = new[] { Hex(0xA9563F), Hex(0x9A4E3B), Hex(0xCFC4B0), Hex(0x8FA3B0) },
+                    accent = Hex(0x44586A),
+                    fringeColor = Hex(0x5E8C4A),
+                    corniceColor = Hex(0x3A3D42),
+                    lampColor = new Color(1f, 0.84f, 0.60f, 1f)
                 };
             }
 
             if (id.Contains("jude"))
             {
+                // St. Jude Parish: cream + sage + stone + ONE oldtown green accent
                 return new TownBiomeProfile
                 {
                     biome = TownBiome.StJude,
                     displayName = "ST. JUDE PARISH",
-                    facadeColors = new[]
-                    {
-                        new Color(0.60f, 0.46f, 0.44f),
-                        new Color(0.40f, 0.50f, 0.44f),
-                        new Color(0.48f, 0.36f, 0.54f),
-                        new Color(0.70f, 0.58f, 0.40f)
-                    },
-                    towerColor = new Color(0.42f, 0.32f, 0.48f),
-                    fringeColor = new Color(0.18f, 0.26f, 0.18f),
-                    asphaltColor = new Color(0.12f, 0.11f, 0.13f),
-                    sidewalkColor = new Color(0.38f, 0.34f, 0.32f),
-                    curbColor = new Color(0.46f, 0.42f, 0.38f),
-                    trimColor = new Color(0.18f, 0.16f, 0.20f),
-                    corniceColor = new Color(0.76f, 0.66f, 0.52f),
-                    awningA = new Color(0.48f, 0.18f, 0.62f),
-                    awningB = new Color(0.90f, 0.72f, 0.20f),
-                    neonPrimary = new Color(0.84f, 0.32f, 1.0f, 1f),
-                    neonSecondary = new Color(1.0f, 0.80f, 0.22f, 1f),
-                    lampBulbColor = new Color(1.0f, 0.84f, 0.48f, 1f),
-                    lampLightColor = new Color(1.0f, 0.78f, 0.40f, 1f)
+                    facadeColors = new[] { Hex(0xE4D8BE), Hex(0x9DAE94), Hex(0xCFC4B0) },
+                    accent = Hex(0x2F5D45),
+                    fringeColor = Hex(0x5E8C4A),
+                    corniceColor = Hex(0x3A3D42),
+                    lampColor = new Color(1f, 0.84f, 0.60f, 1f)
                 };
             }
 
             if (id.Contains("timber"))
             {
+                // Timberline: cream + sand + brick alt + ONE sage accent
                 return new TownBiomeProfile
                 {
                     biome = TownBiome.Timberline,
                     displayName = "TIMBERLINE",
-                    facadeColors = new[]
-                    {
-                        new Color(0.34f, 0.22f, 0.15f),
-                        new Color(0.28f, 0.32f, 0.35f),
-                        new Color(0.44f, 0.30f, 0.20f),
-                        new Color(0.22f, 0.28f, 0.24f)
-                    },
-                    towerColor = new Color(0.24f, 0.28f, 0.32f),
-                    fringeColor = new Color(0.20f, 0.28f, 0.22f),
-                    asphaltColor = new Color(0.12f, 0.13f, 0.14f),
-                    sidewalkColor = new Color(0.34f, 0.36f, 0.38f),
-                    curbColor = new Color(0.44f, 0.46f, 0.48f),
-                    trimColor = new Color(0.18f, 0.20f, 0.22f),
-                    corniceColor = new Color(0.46f, 0.34f, 0.22f),
-                    awningA = new Color(0.14f, 0.38f, 0.22f),
-                    awningB = new Color(0.88f, 0.84f, 0.74f),
-                    neonPrimary = new Color(0.34f, 0.92f, 0.52f, 1f),
-                    neonSecondary = new Color(1.0f, 0.74f, 0.28f, 1f),
-                    lampBulbColor = new Color(1.0f, 0.86f, 0.54f, 1f),
-                    lampLightColor = new Color(1.0f, 0.80f, 0.46f, 1f)
+                    facadeColors = new[] { Hex(0xE4D8BE), Hex(0xD8C49E), Hex(0x9A4E3B) },
+                    accent = Hex(0x5E7355),
+                    fringeColor = Hex(0x5E8C4A),
+                    corniceColor = Hex(0x4E3F33),
+                    lampColor = new Color(1f, 0.84f, 0.60f, 1f)
                 };
             }
 
             if (id.Contains("cedar"))
             {
+                // Cedar Crest: stone + cream + sand + sage + ONE oldtown green accent
                 return new TownBiomeProfile
                 {
                     biome = TownBiome.CedarCrest,
                     displayName = "CEDAR CREST",
-                    facadeColors = new[]
-                    {
-                        new Color(0.70f, 0.54f, 0.34f),
-                        new Color(0.56f, 0.42f, 0.30f),
-                        new Color(0.44f, 0.38f, 0.38f),
-                        new Color(0.76f, 0.62f, 0.42f)
-                    },
-                    towerColor = new Color(0.58f, 0.44f, 0.30f),
-                    fringeColor = new Color(0.58f, 0.46f, 0.30f),
-                    asphaltColor = new Color(0.14f, 0.13f, 0.12f),
-                    sidewalkColor = new Color(0.54f, 0.46f, 0.36f),
-                    curbColor = new Color(0.66f, 0.56f, 0.42f),
-                    trimColor = new Color(0.36f, 0.26f, 0.18f),
-                    corniceColor = new Color(0.84f, 0.72f, 0.52f),
-                    awningA = new Color(0.80f, 0.48f, 0.16f),
-                    awningB = new Color(0.94f, 0.88f, 0.76f),
-                    neonPrimary = new Color(1.0f, 0.78f, 0.26f, 1f),
-                    neonSecondary = new Color(0.98f, 0.48f, 0.38f, 1f),
-                    lampBulbColor = new Color(1.0f, 0.84f, 0.48f, 1f),
-                    lampLightColor = new Color(1.0f, 0.78f, 0.42f, 1f)
+                    facadeColors = new[] { Hex(0xCFC4B0), Hex(0xE4D8BE), Hex(0xD8C49E), Hex(0x9DAE94) },
+                    accent = Hex(0x2F5D45),
+                    fringeColor = Hex(0x5E8C4A),
+                    corniceColor = Hex(0x3A3D42),
+                    lampColor = new Color(1f, 0.84f, 0.60f, 1f)
                 };
             }
 
             if (id.Contains("caldera"))
             {
+                // Caldera City: brick alt + stone + slate blue + ONE coral accent
                 return new TownBiomeProfile
                 {
                     biome = TownBiome.Caldera,
                     displayName = "CALDERA CITY",
-                    facadeColors = new[]
-                    {
-                        new Color(0.32f, 0.22f, 0.20f),
-                        new Color(0.24f, 0.25f, 0.28f),
-                        new Color(0.46f, 0.26f, 0.18f),
-                        new Color(0.20f, 0.20f, 0.22f)
-                    },
-                    towerColor = new Color(0.28f, 0.20f, 0.18f),
-                    fringeColor = new Color(0.18f, 0.14f, 0.13f),
-                    asphaltColor = new Color(0.10f, 0.09f, 0.09f),
-                    sidewalkColor = new Color(0.26f, 0.24f, 0.24f),
-                    curbColor = new Color(0.38f, 0.26f, 0.20f),
-                    trimColor = new Color(0.22f, 0.16f, 0.14f),
-                    corniceColor = new Color(0.48f, 0.28f, 0.18f),
-                    awningA = new Color(0.84f, 0.32f, 0.12f),
-                    awningB = new Color(0.18f, 0.18f, 0.20f),
-                    neonPrimary = new Color(1.0f, 0.36f, 0.16f, 1f),
-                    neonSecondary = new Color(0.98f, 0.22f, 0.22f, 1f),
-                    lampBulbColor = new Color(1.0f, 0.62f, 0.28f, 1f),
-                    lampLightColor = new Color(1.0f, 0.54f, 0.22f, 1f)
+                    facadeColors = new[] { Hex(0x9A4E3B), Hex(0xCFC4B0), Hex(0x8FA3B0) },
+                    accent = Hex(0xA6503F),
+                    fringeColor = Hex(0x6B625C),
+                    corniceColor = Hex(0x3A3D42),
+                    lampColor = new Color(1f, 0.82f, 0.56f, 1f)
                 };
             }
 
-            // Default / New York Metropolis (Tier 8)
+            // Default / New York Metropolis (Tier 8): stone + brick + slate blue + cream + ONE navy accent
             return new TownBiomeProfile
             {
                 biome = TownBiome.NewYork,
                 displayName = "NEW YORK",
-                facadeColors = new[]
-                {
-                    new Color(0.20f, 0.26f, 0.34f),
-                    new Color(0.28f, 0.30f, 0.34f),
-                    new Color(0.16f, 0.22f, 0.30f),
-                    new Color(0.38f, 0.36f, 0.34f)
-                },
-                towerColor = new Color(0.14f, 0.22f, 0.34f),
-                fringeColor = new Color(0.14f, 0.16f, 0.20f),
-                asphaltColor = new Color(0.10f, 0.10f, 0.12f),
-                sidewalkColor = new Color(0.34f, 0.35f, 0.38f),
-                curbColor = new Color(0.46f, 0.48f, 0.52f),
-                trimColor = new Color(0.16f, 0.18f, 0.22f),
-                corniceColor = new Color(0.54f, 0.56f, 0.60f),
-                awningA = new Color(0.12f, 0.24f, 0.44f),
-                awningB = new Color(0.92f, 0.78f, 0.24f),
-                neonPrimary = new Color(0.24f, 0.86f, 1.0f, 1f),
-                neonSecondary = new Color(1.0f, 0.84f, 0.22f, 1f),
-                lampBulbColor = new Color(0.96f, 0.94f, 0.84f, 1f),
-                lampLightColor = new Color(0.96f, 0.90f, 0.76f, 1f),
-                useYellowCabs = true
+                facadeColors = new[] { Hex(0xCFC4B0), Hex(0xA9563F), Hex(0x8FA3B0), Hex(0xE4D8BE) },
+                accent = Hex(0x2E4A6B),
+                fringeColor = Hex(0x5E8C4A),
+                corniceColor = Hex(0x3A3D42),
+                lampColor = new Color(1f, 0.86f, 0.64f, 1f)
             };
         }
 
@@ -2398,47 +2218,53 @@ namespace Underlord.Gameplay
             return m;
         }
 
-        private static GameObject Box(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat, bool keepCollider)
+        // ------------------------------------------------------------------ TownMeshKit helpers (no engine primitives)
+
+        /// <summary>Bevel fraction for a BeveledBox so the chamfer is ~bevelM metres along the longest axis,
+        /// quantised to 0.005 (keeps the TownMeshKit beveled-box cache small).</summary>
+        private static float BevelFrac(Vector3 size, float bevelM)
         {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            if (!keepCollider)
-            {
-                Collider c = go.GetComponent<Collider>();
-                if (c != null) Destroy(c);
-            }
-            go.name = name;
-            go.transform.SetParent(parent, false);
+            float maxDim = Mathf.Max(Mathf.Abs(size.x), Mathf.Max(Mathf.Abs(size.y), Mathf.Abs(size.z)));
+            float b = Mathf.Clamp(2f * bevelM / Mathf.Max(0.05f, maxDim), 0.01f, 0.32f);
+            return Mathf.Clamp(Mathf.Round(b * 200f) / 200f, 0.01f, 0.32f);
+        }
+
+        private static GameObject Part(Transform parent, string name, Mesh mesh, Material mat, Vector3 localPos, Vector3 scale, Quaternion rot)
+        {
+            GameObject go = TownMeshKit.MeshObject(name, mesh, mat, parent);
+            if (go == null) return null;
             go.transform.localPosition = localPos;
             go.transform.localScale = scale;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && mat != null) r.sharedMaterial = mat;
+            go.transform.localRotation = rot;
             return go;
         }
 
-        private static void Cyl(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat)
+        /// <summary>High-poly beveled box (centered at localPos). BoxCollider is added only when keepCollider.</summary>
+        private static GameObject Box(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat, bool keepCollider)
         {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            Collider c = go.GetComponent<Collider>();
-            if (c != null) Destroy(c);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = localPos;
-            go.transform.localScale = scale;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && mat != null) r.sharedMaterial = mat;
+            Mesh mesh = TownMeshKit.BeveledBox(BevelFrac(scale, 0.07f));
+            GameObject go = Part(parent, name, mesh, mat, localPos, scale, Quaternion.identity);
+            if (go != null && keepCollider) go.AddComponent<BoxCollider>();
+            return go;
         }
 
-        private static void Sph(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat)
+        /// <summary>Smooth cylinder (TownMeshKit.SmoothCylinder): center at centerPos, diameter / height in metres.</summary>
+        private static GameObject Cyl(Transform parent, string name, Vector3 centerPos, float diameter, float height, Material mat, int sides = 16)
         {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            Collider c = go.GetComponent<Collider>();
-            if (c != null) Destroy(c);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = localPos;
-            go.transform.localScale = scale;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && mat != null) r.sharedMaterial = mat;
+            return Part(parent, name, TownMeshKit.SmoothCylinder(sides), mat, centerPos, new Vector3(diameter, height, diameter), Quaternion.identity);
+        }
+
+        /// <summary>Smooth sphere (TownMeshKit.SmoothSphere): center at centerPos, size = (dx, dy, dz) diameters.</summary>
+        private static GameObject Sph(Transform parent, string name, Vector3 centerPos, Vector3 scale, Material mat, int lon = 18, int lat = 12)
+        {
+            return Part(parent, name, TownMeshKit.SmoothSphere(lon, lat), mat, centerPos, scale, Quaternion.identity);
+        }
+
+        /// <summary>Tapered smooth cylinder (TownMeshKit.TaperedCylinder): base diameter baseDia, top = baseDia * topScale, centered at centerPos.</summary>
+        private static GameObject Taper(Transform parent, string name, Vector3 centerPos, float baseDia, float height, float topScale, Material mat, int sides = 16)
+        {
+            float ts = Mathf.Clamp(Mathf.Round(topScale * 20f) / 20f, 0.05f, 1.5f);
+            return Part(parent, name, TownMeshKit.TaperedCylinder(sides, ts), mat, centerPos, new Vector3(baseDia, height, baseDia), Quaternion.identity);
         }
     }
 }

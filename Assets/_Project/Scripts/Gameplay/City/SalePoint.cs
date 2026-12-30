@@ -382,6 +382,8 @@ namespace Underlord.Gameplay
 
         private readonly List<BottleStock> _fallbackCounterStock = new List<BottleStock>();
         private readonly List<GameObject> _counterBottleProps = new List<GameObject>();
+        private Material _fallbackBottleGlassMat;
+        private Material _fallbackBottleCapMat;
 
         private void OnEnable()
         {
@@ -392,6 +394,14 @@ namespace Underlord.Gameplay
         private void OnDisable()
         {
             GameEvents.OnStateReplaced -= HandleStateReplaced;
+        }
+
+        private void OnDestroy()
+        {
+            if (_fallbackBottleGlassMat != null) Destroy(_fallbackBottleGlassMat);
+            if (_fallbackBottleCapMat != null) Destroy(_fallbackBottleCapMat);
+            _fallbackBottleGlassMat = null;
+            _fallbackBottleCapMat = null;
         }
 
         private void HandleStateReplaced()
@@ -483,15 +493,46 @@ namespace Underlord.Gameplay
             }
             else
             {
-                go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                Collider col = go.GetComponent<Collider>();
-                if (col != null) Destroy(col);
+                // High-poly fallback bottle (TownMeshKit smooth cylinders / tapered shoulder; no colliders):
+                // 0.28 m tall, 0.085 m dia, pivot at the same centre (worldPos + 0.14 y) as the old primitive.
+                go = new GameObject("BarCounter_Bottle_" + slotIndex);
                 go.transform.position = worldPos + new Vector3(0f, 0.14f, 0f);
-                go.transform.localScale = new Vector3(0.08f, 0.14f, 0.08f);
+                go.transform.rotation = Quaternion.identity;
+                Material glass = EnsureFallbackBottleMaterial(ref _fallbackBottleGlassMat, new Color(0.306f, 0.231f, 0.173f, 1f), 0.20f, 0.82f);
+                Material cap = EnsureFallbackBottleMaterial(ref _fallbackBottleCapMat, new Color(0.169f, 0.180f, 0.192f, 1f), 0.15f, 0.45f);
+                AddFallbackBottlePart(go.transform, "Body", TownMeshKit.SmoothCylinder(24), new Vector3(0f, -0.05f, 0f), new Vector3(0.085f, 0.18f, 0.085f), glass);
+                AddFallbackBottlePart(go.transform, "Shoulder", TownMeshKit.TaperedCylinder(20, 0.42f), new Vector3(0f, 0.0625f, 0f), new Vector3(0.085f, 0.045f, 0.085f), glass);
+                AddFallbackBottlePart(go.transform, "Neck", TownMeshKit.SmoothCylinder(24), new Vector3(0f, 0.105f, 0f), new Vector3(0.034f, 0.04f, 0.034f), glass);
+                AddFallbackBottlePart(go.transform, "Cap", TownMeshKit.SmoothCylinder(24), new Vector3(0f, 0.1325f, 0f), new Vector3(0.040f, 0.015f, 0.040f), cap);
             }
             go.name = "BarCounter_Bottle_" + slotIndex;
             go.transform.SetParent(transform, true);
             _counterBottleProps.Add(go);
+        }
+
+        private static void AddFallbackBottlePart(Transform parent, string name, Mesh mesh, Vector3 localPos, Vector3 localScale, Material mat)
+        {
+            GameObject part = TownMeshKit.MeshObject(name, mesh, mat, parent);
+            if (part == null) return;
+            part.transform.localPosition = localPos;
+            part.transform.localRotation = Quaternion.identity;
+            part.transform.localScale = localScale;
+        }
+
+        private static Material EnsureFallbackBottleMaterial(ref Material slot, Color color, float metallic, float smoothness)
+        {
+            if (slot != null) return slot;
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) shader = Shader.Find("Standard");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
+            if (shader == null) return null;
+            Material m = new Material(shader);
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", color);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothness);
+            slot = m;
+            return m;
         }
 
         private void RemoveFrontCounterBottleProp()

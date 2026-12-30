@@ -21,10 +21,13 @@ namespace Underlord.Gameplay
     ///      Main St north sidewalk (z 36..38) in the C3 block, west of East Avenue (x 109..123) and east of lot_vapes (70..92).
     /// Every station footprint (max 1.30 x 0.70 m) stays inside its 2 m sidewalk band, clear of the Main St asphalt
     /// (z 24..36) and of every rework building footprint. Layer 8 (Interactable) + solid BoxCollider, zero floating geometry.
+    /// High-poly rebuild: parts come from TownMeshKit (BeveledBox / SmoothCylinder); clean muted palette with steady
+    /// warm #F0C878 accent lights (no neon, no flashing).
     /// </summary>
     public sealed class MoneyLaunderStations : MonoBehaviour
     {
         private const int InteractableLayer = 8;
+        private static readonly Color WarmLightColor = new Color(0.941f, 0.784f, 0.471f, 1f); // #F0C878
 
         private Material _obsidianMat;
         private Material _steelMat;
@@ -90,16 +93,19 @@ namespace Underlord.Gameplay
             Shader emissive = Shader.Find("Underlord/EmissiveGlow");
             if (emissive == null) emissive = lit;
 
-            _obsidianMat = MakeLit(lit, new Color(0.11f, 0.13f, 0.14f, 1f), 0.25f, 0.55f);
-            _steelMat = MakeLit(lit, new Color(0.62f, 0.66f, 0.68f, 1f), 0.78f, 0.76f);
-            _walnutMat = MakeLit(lit, new Color(0.28f, 0.17f, 0.10f, 1f), 0.05f, 0.42f);
-            _mahoganyMat = MakeLit(lit, new Color(0.21f, 0.09f, 0.06f, 1f), 0.08f, 0.52f);
-            _brassMat = MakeLit(lit, new Color(0.82f, 0.64f, 0.24f, 1f), 0.82f, 0.78f);
-            _leatherMat = MakeLit(lit, new Color(0.08f, 0.24f, 0.16f, 1f), 0.04f, 0.35f);
-            _paperMat = MakeLit(lit, new Color(0.92f, 0.89f, 0.81f, 1f), 0.0f, 0.15f);
+            // Clean muted palette (docs/team/town-clean-highpoly-blueprint.md section 2): charcoal / steel / dark brown /
+            // muted brick / muted amber / deep green / cream, steady warm #F0C878 emissives (no neon, no flashing).
+            _obsidianMat = MakeLit(lit, new Color(0.169f, 0.180f, 0.192f, 1f), 0.25f, 0.55f);   // charcoal #2B2E31
+            _steelMat = MakeLit(lit, new Color(0.541f, 0.565f, 0.588f, 1f), 0.78f, 0.76f);      // steel #8A9096
+            _walnutMat = MakeLit(lit, new Color(0.306f, 0.247f, 0.200f, 1f), 0.05f, 0.42f);     // dark brown #4E3F33
+            _mahoganyMat = MakeLit(lit, new Color(0.604f, 0.306f, 0.231f, 1f), 0.08f, 0.52f);   // brick #9A4E3B
+            _brassMat = MakeLit(lit, new Color(0.788f, 0.635f, 0.227f, 1f), 0.82f, 0.78f);      // muted amber #C9A23A
+            _leatherMat = MakeLit(lit, new Color(0.184f, 0.365f, 0.271f, 1f), 0.04f, 0.35f);    // deep green #2F5D45
+            _paperMat = MakeLit(lit, new Color(0.894f, 0.847f, 0.745f, 1f), 0.0f, 0.15f);       // cream #E4D8BE
 
-            _emeraldGlowMat = MakeGlow(emissive, new Color(0.16f, 0.92f, 0.56f, 1f), new Color(0.22f, 1.95f, 1.05f, 1f));
-            _goldGlowMat = MakeGlow(emissive, new Color(1.00f, 0.82f, 0.30f, 1f), new Color(2.10f, 1.55f, 0.38f, 1f));
+            // Steady accent displays: muted sage / muted amber base + warm #F0C878 emissive.
+            _emeraldGlowMat = MakeGlow(emissive, new Color(0.616f, 0.682f, 0.580f, 1f), new Color(0.66f, 0.55f, 0.33f, 1f));
+            _goldGlowMat = MakeGlow(emissive, new Color(0.788f, 0.635f, 0.227f, 1f), new Color(0.80f, 0.67f, 0.40f, 1f));
         }
 
         private void SpawnAllStations()
@@ -165,7 +171,7 @@ namespace Underlord.Gameplay
             Box(t, "PrinterBody", new Vector3(0.30f, 1.08f, 0.02f), new Vector3(0.28f, 0.20f, 0.24f), _steelMat);
             Box(t, "ReceiptSlip", new Vector3(0.30f, 1.19f, 0.04f), new Vector3(0.14f, 0.06f, 0.02f), _paperMat);
 
-            AddAccentLight(t, "ScreenGlow", new Vector3(0f, 1.32f, 0.34f), new Color(0.22f, 0.96f, 0.58f), 1.4f, 3.8f);
+            AddAccentLight(t, "ScreenGlow", new Vector3(0f, 1.32f, 0.34f), WarmLightColor, 1.1f, 3.8f);
 
             AttachColliderAndInteractable(
                 go,
@@ -208,7 +214,7 @@ namespace Underlord.Gameplay
             Box(t, "CalcBody", new Vector3(0.36f, 1.03f, -0.04f), new Vector3(0.34f, 0.26f, 0.26f), _obsidianMat);
             Box(t, "CalcScreen", new Vector3(0.36f, 1.07f, 0.095f), new Vector3(0.26f, 0.12f, 0.02f), _goldGlowMat);
 
-            AddAccentLight(t, "LampGlow", new Vector3(-0.30f, 1.26f, 0.08f), new Color(0.96f, 0.82f, 0.36f), 1.4f, 3.8f);
+            AddAccentLight(t, "LampGlow", new Vector3(-0.30f, 1.26f, 0.08f), WarmLightColor, 1.1f, 3.8f);
 
             AttachColliderAndInteractable(
                 go,
@@ -245,7 +251,7 @@ namespace Underlord.Gameplay
             // Leather bar ledger stacked flush on left side of bar top (1.00 -> 1.06)
             Box(t, "BarLedger", new Vector3(-0.36f, 1.03f, 0.04f), new Vector3(0.32f, 0.06f, 0.24f), _leatherMat);
 
-            AddAccentLight(t, "SpurLedgerGlow", new Vector3(0.08f, 1.38f, 0.32f), new Color(0.28f, 0.94f, 0.52f), 1.4f, 3.8f);
+            AddAccentLight(t, "SpurLedgerGlow", new Vector3(0.08f, 1.38f, 0.32f), WarmLightColor, 1.1f, 3.8f);
 
             AttachColliderAndInteractable(
                 go,
@@ -279,7 +285,7 @@ namespace Underlord.Gameplay
             Box(t, "MarqueeGlowFront", new Vector3(0f, 1.85f, 0.275f), new Vector3(0.68f, 0.09f, 0.02f), _goldGlowMat);
             Box(t, "MarqueeGlowBack", new Vector3(0f, 1.85f, -0.315f), new Vector3(0.68f, 0.09f, 0.02f), _emeraldGlowMat);
 
-            AddAccentLight(t, "AtmGlow", new Vector3(0f, 1.56f, 0.48f), new Color(0.18f, 0.96f, 0.56f), 1.8f, 4.5f);
+            AddAccentLight(t, "AtmGlow", new Vector3(0f, 1.56f, 0.48f), WarmLightColor, 1.3f, 4.5f);
 
             AttachColliderAndInteractable(
                 go,
@@ -343,29 +349,27 @@ namespace Underlord.Gameplay
             return m;
         }
 
+        // High-poly geometry via the shared TownMeshKit (beveled boxes, smooth cylinders). No colliders on parts:
+        // the station root carries the single BoxCollider + MoneyLaunderInteractable (layer 8), as before.
         private static void Box(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat)
         {
-            Prim(parent, name, PrimitiveType.Cube, localPos, scale, mat);
+            MeshPart(parent, name, TownMeshKit.BeveledBox(0.08f), localPos, scale, mat);
         }
 
         private static void Cyl(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat)
         {
-            Prim(parent, name, PrimitiveType.Cylinder, localPos, scale, mat);
+            // Legacy callers pass Unity cylinder scale (2 units tall): convert to the unit-height smooth cylinder.
+            MeshPart(parent, name, TownMeshKit.SmoothCylinder(24), localPos, new Vector3(scale.x, scale.y * 2f, scale.z), mat);
         }
 
-        private static void Prim(Transform parent, string name, PrimitiveType kind, Vector3 localPos, Vector3 scale, Material mat)
+        private static void MeshPart(Transform parent, string name, Mesh mesh, Vector3 localPos, Vector3 scale, Material mat)
         {
-            GameObject go = GameObject.CreatePrimitive(kind);
-            Collider col = go.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            go.name = name;
+            GameObject go = TownMeshKit.MeshObject(name, mesh, mat, parent);
+            if (go == null) return;
             go.layer = InteractableLayer;
-            go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localRotation = Quaternion.identity;
             go.transform.localScale = scale;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null && mat != null) r.sharedMaterial = mat;
         }
     }
 

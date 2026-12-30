@@ -788,6 +788,204 @@ namespace Underlord.EditorTools
             Debug.Log("[ReworkDiag] residual active colliders inside old block rect (excluding GrandTown_Geometry): " + residual);
         }
 
+        // ---- F1 procedural town probe: builds one F1 city in edit mode (ProceduralCityBuilder.BuildAndTeleport)
+        //      and renders aerial + street + plaza + district hub views into <UL_PROBE_DIR>/f1_<city>/ ------------
+        [MenuItem("Underlord/Render Procedural F1 Town")]
+        public static void CaptureProceduralTown()
+        {
+            string dir = Environment.GetEnvironmentVariable("UL_PROBE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
+            string cityId = Environment.GetEnvironmentVariable("UL_PROBE_CITY");
+            if (string.IsNullOrEmpty(cityId)) cityId = "millport";
+            string outDir = Path.Combine(dir, "f1_" + cityId); Directory.CreateDirectory(outDir);
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.62f, 0.68f, 0.78f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.48f, 0.48f, 0.50f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.30f, 0.28f, 0.26f, 1f);
+            RenderSettings.fog = false;
+            GameObject sunGo = new GameObject("ProbeSun");
+            Light sun = sunGo.AddComponent<Light>();
+            sun.type = LightType.Directional; sun.color = new Color(1f, 0.95f, 0.86f); sun.intensity = 1.15f; sun.shadows = LightShadows.Soft;
+            sunGo.transform.rotation = Quaternion.Euler(46f, 215f, 0f);
+            RenderSettings.sun = sun;
+
+            GameObject bcGo = new GameObject("ProbeProcBuilder");
+            Underlord.Gameplay.ProceduralCityBuilder b = bcGo.AddComponent<Underlord.Gameplay.ProceduralCityBuilder>();
+            Underlord.Core.GeneratedCityLayout layout = null;
+            try { b.BuildAndTeleport(cityId, 1); layout = b.ActiveLayout; }
+            catch (Exception e) { Debug.LogError("[RenderProbe] f1 build failed: " + e); }
+            if (layout == null) { Debug.Log("[RenderProbe] f1 " + cityId + ": no layout (cityId unknown?)"); UnityEngine.Object.DestroyImmediate(bcGo); return; }
+            Vector3 origin = Underlord.Gameplay.ProceduralCityBuilder.ProceduralOrigin;
+            float tw = layout.totalWidth, td = layout.totalDepth;
+            Debug.Log("[RenderProbe] f1 " + cityId + " built: buildings=" + layout.buildings.Count + " roads=" + layout.roads.Count + " districts=" + layout.districts.Count + " size=" + tw.ToString("F0") + "x" + td.ToString("F0") + " spawn=(" + layout.spawnX.ToString("F0") + "," + layout.spawnZ.ToString("F0") + ")");
+
+            // primary EW boulevard for the street view
+            float roadZ = 0f; bool foundRoad = false;
+            for (int i = 0; i < layout.roads.Count; i++)
+            {
+                Underlord.Core.RoadArterySpec r = layout.roads[i];
+                if (r.isEastWest && r.isPrimary) { roadZ = r.centerCoord; foundRoad = true; break; }
+            }
+            if (!foundRoad) { for (int i = 0; i < layout.roads.Count; i++) { Underlord.Core.RoadArterySpec r = layout.roads[i]; if (r.isEastWest) { roadZ = r.centerCoord; break; } } }
+            float hubX = 0f, hubZ = 0f;
+            if (layout.districts.Count > 1) { hubX = layout.districts[1].centerX; hubZ = layout.districts[1].centerZ; }
+
+            string[] names = { "aerial_sw", "aerial_se", "street_main", "plaza", "district2" };
+            Vector3[] pos =
+            {
+                new Vector3(origin.x - tw * 0.24f, 62f, origin.z - td * 0.40f),
+                new Vector3(origin.x + tw * 0.26f, 68f, origin.z - td * 0.44f),
+                new Vector3(origin.x - tw * 0.20f, 1.75f, origin.z + roadZ + 3.2f),
+                new Vector3(origin.x, 1.8f, origin.z + layout.plazaHalfSize + 9f),
+                new Vector3(origin.x + hubX + 9f, 1.75f, origin.z + hubZ + 9f)
+            };
+            Vector3[] look =
+            {
+                new Vector3(origin.x, 0f, origin.z), new Vector3(origin.x, 0f, origin.z),
+                new Vector3(origin.x + tw * 0.12f, 2.4f, origin.z + roadZ + 3.2f),
+                new Vector3(origin.x, 2.6f, origin.z),
+                new Vector3(origin.x + hubX, 2.4f, origin.z + hubZ)
+            };
+            float[] fov = { 55f, 55f, 62f, 60f, 62f };
+
+            GameObject camGo = new GameObject("ProbeF1Cam");
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.1f; cam.farClipPlane = 900f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.10f, 0.11f, 0.13f, 1f); cam.depth = 0;
+            UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = false; data.renderShadows = true;
+            const int w = 1280, h = 720;
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create(); cam.targetTexture = rt;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            int ok = 0;
+            try
+            {
+                for (int v = 0; v < names.Length; v++)
+                {
+                    cam.fieldOfView = fov[v];
+                    cam.transform.position = pos[v];
+                    cam.transform.rotation = Quaternion.LookRotation((look[v] - pos[v]).normalized, Vector3.up);
+                    cam.Render();
+                    RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                    File.WriteAllBytes(Path.Combine(outDir, "f1_" + cityId + "_" + names[v] + ".png"), tex.EncodeToPNG()); ok++;
+                }
+            }
+            catch (Exception e) { Debug.LogError("[RenderProbe] f1 capture failed: " + e); }
+            cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();
+            Debug.Log("[RenderProbe] f1 " + cityId + ": " + ok + "/" + names.Length + " views into " + outDir);
+        }
+
+        // ---- character lookdev sheet: hero models on a clean neutral stage into <UL_PROBE_DIR>/chars/ -------
+        private static GameObject SpawnForProbe(string modelKey, Vector3 pos, float yaw)
+        {
+            Underlord.Gameplay.Characters.CharacterRecipe r = Underlord.Gameplay.Characters.CharacterPresets.CustomerDefault();
+            r.ModelKey = modelKey;
+            Underlord.Gameplay.Characters.CharacterFamilyStyle.ApplyToRecipe(r, modelKey);
+            r.DisplayName = "";
+            GameObject m = Underlord.Gameplay.Characters.CharacterAssembler.Spawn(r, null, pos, yaw);
+            if (m == null) return null;
+            Underlord.Gameplay.Characters.Nameplates.CharacterNameplate[] plates = m.GetComponentsInChildren<Underlord.Gameplay.Characters.Nameplates.CharacterNameplate>(true);
+            for (int i = 0; i < plates.Length; i++) if (plates[i] != null) UnityEngine.Object.DestroyImmediate(plates[i].gameObject);
+            Underlord.Gameplay.Characters.CharacterFillLight[] fills = m.GetComponentsInChildren<Underlord.Gameplay.Characters.CharacterFillLight>(true);
+            for (int i = 0; i < fills.Length; i++) if (fills[i] != null) fills[i].gameObject.SetActive(false);
+            Collider[] cols = m.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < cols.Length; i++) if (cols[i] != null) cols[i].enabled = false;
+            return m;
+        }
+
+        private static Light MakeDirLight(Transform parent, string name, Vector3 euler, Color color, float intensity)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.rotation = Quaternion.Euler(euler);
+            Light l = go.AddComponent<Light>();
+            l.type = LightType.Directional;
+            l.color = color;
+            l.intensity = intensity;
+            l.shadows = LightShadows.Soft;
+            return l;
+        }
+
+        [MenuItem("Underlord/Render Character Lineup")]
+        public static void CaptureCharacterLineup()
+        {
+            string dir = Environment.GetEnvironmentVariable("UL_PROBE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), "Temp", "render-probe");
+            string outDir = Path.Combine(dir, "chars"); Directory.CreateDirectory(outDir);
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.62f, 0.66f, 0.72f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.46f, 0.46f, 0.48f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.26f, 0.25f, 0.24f, 1f);
+            RenderSettings.fog = false;
+            RenderSettings.sun = null;
+
+            GameObject stage = new GameObject("ProbeCharStage");
+            // character faces +Z (camera at +Z). Key from front-right-top (yaw ~195 = travels toward -Z), fill front-left, rim behind.
+            MakeDirLight(stage.transform, "Key", new Vector3(32f, 200f, 0f), new Color(1f, 0.94f, 0.86f), 1.15f);
+            MakeDirLight(stage.transform, "Fill", new Vector3(18f, 150f, 0f), new Color(0.72f, 0.82f, 1f), 0.40f);
+            MakeDirLight(stage.transform, "Rim", new Vector3(16f, 20f, 0f), new Color(1f, 0.80f, 0.55f), 0.85f);
+
+            string[] keys =
+            {
+                "Char_bridie_okane", "Char_mac_tulley", "Char_tessa_mae_keenan",
+                "Char_dash_beaumont", "Char_simone_beaumont", "Char_lorna_bouchard",
+                "Char_wren_halloran", "Char_joe_teller", "Char_ines_montoya"
+            };
+            float[] xs = new float[keys.Length];
+            int spawnedOk = 0;
+            for (int i = 0; i < keys.Length; i++)
+            {
+                float x = (i - 4) * 1.12f;
+                xs[i] = x;
+                GameObject m = SpawnForProbe(keys[i], new Vector3(x, 0f, 0f), 0f);
+                if (m != null) spawnedOk++;
+                else Debug.LogWarning("[RenderProbe] lineup: model missing " + keys[i]);
+            }
+            Debug.Log("[RenderProbe] lineup spawned " + spawnedOk + "/" + keys.Length);
+            GameObject camGo = new GameObject("ProbeCharCam");
+            Camera cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.05f; cam.farClipPlane = 200f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.085f, 0.095f, 0.115f, 1f); cam.depth = 0;
+            UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
+            data.renderPostProcessing = false; data.renderShadows = true;
+            const int w = 1280, h = 720;
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); rt.Create(); cam.targetTexture = rt;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+
+            string[] names = { "lineup", "trio_okane", "trio_beaumont", "trio_halloran", "bust_bridie", "bust_dash", "bust_wren", "bust_bridie_34" };
+            Vector3[] pos =
+            {
+                new Vector3(0f, 1.0f, 9.6f), new Vector3(-3.36f, 0.95f, 3.9f), new Vector3(1.12f, 0.95f, 3.9f), new Vector3(3.36f, 0.95f, 3.9f),
+                new Vector3(-4.48f, 1.42f, 1.55f), new Vector3(0f, 1.42f, 1.55f), new Vector3(2.24f, 1.42f, 1.55f), new Vector3(-3.62f, 1.42f, 1.32f)
+            };
+            Vector3[] look =
+            {
+                new Vector3(0f, 0.96f, 0f), new Vector3(-3.36f, 0.92f, 0f), new Vector3(1.12f, 0.92f, 0f), new Vector3(3.36f, 0.92f, 0f),
+                new Vector3(-4.48f, 1.38f, 0f), new Vector3(0f, 1.38f, 0f), new Vector3(2.24f, 1.38f, 0f), new Vector3(-4.48f, 1.38f, 0f)
+            };
+            float[] fov = { 34f, 36f, 36f, 36f, 30f, 30f, 30f, 30f };
+            int ok = 0;
+            try
+            {
+                for (int v = 0; v < names.Length; v++)
+                {
+                    cam.fieldOfView = fov[v];
+                    cam.transform.position = pos[v];
+                    cam.transform.rotation = Quaternion.LookRotation((look[v] - pos[v]).normalized, Vector3.up);
+                    cam.Render();
+                    RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                    File.WriteAllBytes(Path.Combine(outDir, "chars_" + names[v] + ".png"), tex.EncodeToPNG()); ok++;
+                }
+            }
+            catch (Exception e) { Debug.LogError("[RenderProbe] lineup failed: " + e); }
+            cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();
+            Debug.Log("[RenderProbe] lineup: " + ok + "/" + names.Length + " views into " + outDir);
+        }
+
         private static string PathOf(Transform t)
         {
             string s = t.name;

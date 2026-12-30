@@ -58,6 +58,7 @@ namespace Underlord.Gameplay
         private Material _gridMat;
         private Material _ghostValidMat;
         private Material _ghostInvalidMat;
+        private Material _fallbackPropMat;
 
         private int _selectedCatalogIndex;
         private int _rotationSteps;
@@ -125,6 +126,7 @@ namespace Underlord.Gameplay
             if (_gridMat != null) Destroy(_gridMat);
             if (_ghostValidMat != null) Destroy(_ghostValidMat);
             if (_ghostInvalidMat != null) Destroy(_ghostInvalidMat);
+            if (_fallbackPropMat != null) Destroy(_fallbackPropMat);
         }
 
         private void HandleStateReplaced()
@@ -465,10 +467,13 @@ namespace Underlord.Gameplay
             }
             else
             {
-                GameObject box = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                box.transform.SetParent(root.transform, false);
-                box.transform.localPosition = new Vector3(0f, 0.55f, 0f);
-                box.transform.localScale = new Vector3(def.FootprintW * 0.85f, 1.1f, def.FootprintD * 0.85f);
+                // High-poly fallback prop: beveled box with a muted stone material (no collider; root carries the BoxCollider).
+                GameObject box = TownMeshKit.MeshObject("FallbackProp", TownMeshKit.BeveledBox(0.08f), EnsureFallbackPropMaterial(), root.transform);
+                if (box != null)
+                {
+                    box.transform.localPosition = new Vector3(0f, 0.55f, 0f);
+                    box.transform.localScale = new Vector3(def.FootprintW * 0.85f, 1.1f, def.FootprintD * 0.85f);
+                }
             }
 
             BoxCollider col = root.AddComponent<BoxCollider>();
@@ -490,14 +495,31 @@ namespace Underlord.Gameplay
             if (unlit == null) unlit = Shader.Find("Sprites/Default");
             if (unlit == null) return;
 
+            // Clean muted palette: muted amber grid, sage valid ghost, muted red invalid ghost.
             _gridMat = new Material(unlit);
-            _gridMat.color = new Color(1f, 0.82f, 0.38f, 0.55f);
+            _gridMat.color = new Color(0.788f, 0.635f, 0.227f, 0.55f);          // #C9A23A
 
             _ghostValidMat = new Material(unlit);
-            _ghostValidMat.color = new Color(0.22f, 0.88f, 0.45f, 0.45f);
+            _ghostValidMat.color = new Color(0.616f, 0.682f, 0.580f, 0.45f);    // #9DAE94
 
             _ghostInvalidMat = new Material(unlit);
-            _ghostInvalidMat.color = new Color(0.92f, 0.25f, 0.22f, 0.45f);
+            _ghostInvalidMat.color = new Color(0.651f, 0.314f, 0.247f, 0.45f);  // #A6503F
+        }
+
+        private Material EnsureFallbackPropMaterial()
+        {
+            if (_fallbackPropMat != null) return _fallbackPropMat;
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+            if (lit == null) lit = Shader.Find("Standard");
+            if (lit == null) lit = Shader.Find("Sprites/Default");
+            if (lit == null) return null;
+            Material m = new Material(lit);
+            Color stone = new Color(0.812f, 0.769f, 0.690f, 1f); // #CFC4B0
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", stone);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", stone);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.25f);
+            _fallbackPropMat = m;
+            return m;
         }
 
         private void BuildGridVisuals(BuildZone zone)
@@ -531,14 +553,11 @@ namespace Underlord.Gameplay
 
         private void CreateGridBar(Vector3 pos, Vector3 scale)
         {
-            GameObject bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            Collider col = bar.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            bar.transform.SetParent(_gridRoot.transform, false);
+            // Clean high-poly grid bar: TownMeshKit beveled box (no collider; visual overlay only).
+            GameObject bar = TownMeshKit.MeshObject("BuildGrid_Bar", TownMeshKit.BeveledBox(0.08f), _gridMat, _gridRoot.transform);
+            if (bar == null) return;
             bar.transform.position = pos;
             bar.transform.localScale = scale;
-            Renderer r = bar.GetComponent<Renderer>();
-            if (r != null && _gridMat != null) r.sharedMaterial = _gridMat;
             _gridLines.Add(bar);
         }
 
@@ -546,11 +565,9 @@ namespace Underlord.Gameplay
         {
             EnsureMaterials();
             if (_ghostObj != null) return;
-            _ghostObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            _ghostObj.name = "BuildGrid_Ghost";
-            Collider col = _ghostObj.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            _ghostObj.transform.SetParent(transform, false);
+            // Clean high-poly placement ghost: TownMeshKit beveled box (no collider).
+            _ghostObj = TownMeshKit.MeshObject("BuildGrid_Ghost", TownMeshKit.BeveledBox(0.08f), (Material)null, transform);
+            if (_ghostObj == null) return;
             _ghostRenderer = _ghostObj.GetComponent<Renderer>();
             _ghostObj.SetActive(false);
         }
