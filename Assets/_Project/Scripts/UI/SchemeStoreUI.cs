@@ -306,8 +306,8 @@ namespace Underlord.UI
 
             DrawRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.03f, 0.03f, 0.04f, 0.72f));
 
-            float pw = Mathf.Min(880f, Screen.width - 48f);
-            float ph = Mathf.Min(560f, Screen.height - 48f);
+            float pw = Mathf.Min(Mathf.Clamp(Screen.width * 0.80f, 960f, 1320f), Screen.width - 36f);
+            float ph = Mathf.Min(Mathf.Clamp(Screen.height * 0.80f, 620f, 820f), Screen.height - 36f);
             float px = (Screen.width - pw) * 0.5f;
             float py = (Screen.height - ph) * 0.5f;
 

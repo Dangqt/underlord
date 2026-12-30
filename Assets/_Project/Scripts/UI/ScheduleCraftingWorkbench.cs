@@ -437,8 +437,8 @@ namespace Underlord.UI
             // Dimmer backdrop
             DrawRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.03f, 0.03f, 0.04f, 0.78f));
 
-            float pw = Mathf.Min(920f, Screen.width - 40f);
-            float ph = Mathf.Min(610f, Screen.height - 40f);
+            float pw = Mathf.Min(Mathf.Clamp(Screen.width * 0.86f, 1020f, 1440f), Screen.width - 32f);
+            float ph = Mathf.Min(Mathf.Clamp(Screen.height * 0.86f, 680f, 900f), Screen.height - 32f);
             float px = (Screen.width - pw) * 0.5f;
             float py = (Screen.height - ph) * 0.5f;
 
