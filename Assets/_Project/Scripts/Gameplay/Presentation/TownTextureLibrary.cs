@@ -40,6 +40,14 @@ namespace Underlord.Gameplay
     /// Because the height field is periodic and the gradient wraps, normal maps tile seamlessly and line up
     /// with the albedo texels exactly (same 256 px lattice, same Repeat/bilinear setup).
     ///
+    /// Procedural noise pass (2026-12-31, "soft matte painterly" look): every surface adds low-contrast procedural
+    /// noise weathering on top of its layout - tileable multi-octave value-noise fBm patches (Fbm) for gentle tonal
+    /// variation / rain streaks / moss patches, a tileable Worley cellular edge mask (WorleyEdge / AsphaltCrack) for
+    /// soft hairline cracks in asphalt, concrete and sidewalk (in both the albedo and the height field, so the normal
+    /// map grooves line up), wider per-brick / per-block / per-tab / per-plank tone variety and broader grass / dirt /
+    /// stucco octaves. All of it is deterministic integer-hash noise (no UnityEngine.Random), tiles seamlessly and stays
+    /// within the target-mean affine normalisation (quiet, never gritty).
+    ///
     /// Textures are cached per surface (two arrays indexed by TownSurface, no per-call allocations), created once,
     /// 256 x 256 RGBA32 with a full mip chain, wrap Repeat, bilinear filtering, HideFlags.HideAndDontSave
     /// (normal maps are created linear: true). Every albedo surface is normalised at build time to a fixed target
@@ -474,15 +482,17 @@ namespace Underlord.Gameplay
                     int e = jx - 1 < jy - 1 ? jx - 1 : jy - 1;
                     float bevel = Smooth01(e * 0.25f);
                     float slab = 0.40f * (Hash((x >> 7) + 3, y >> 7, 81) - 0.5f);
-                    float trowel = 0.55f * (Noise(x, y, 64, 83) - 0.5f) + 0.18f * (Noise(x, y, 16, 85) - 0.5f);
-                    return -1.3f + 1.3f * bevel + (slab + trowel) * bevel;
+                    float trowel = 0.55f * (Noise(x, y, 64, 83) - 0.5f) + 0.18f * (Noise(x, y, 16, 85) - 0.5f)
+                        + 0.50f * (Fbm(x, y, 32, 3, 223) - 0.5f);
+                    return -1.3f + 1.3f * bevel + (slab + trowel) * bevel - 1.0f * WorleyEdge(x, y, 4, 225, 2.0f);
                 }
                 case TownSurface.Asphalt:
                 {
                     // Fine aggregate grain (1-2 px mix, shallow) over a gentle evenness drift.
                     float agg = 0.55f * Hash(x, y, 91) + 0.45f * Hash(x >> 1, y >> 1, 97);
                     float drift = Noise(x, y, 64, 101) - 0.5f;
-                    return 2.1f * (agg - 0.5f) + 0.65f * drift;
+                    float patches = Fbm(x, y, 64, 3, 231) - 0.5f;
+                    return 2.1f * (agg - 0.5f) + 0.65f * drift + 0.60f * patches - 1.6f * AsphaltCrack(x, y);
                 }
                 case TownSurface.Sidewalk:
                 {
@@ -500,19 +510,22 @@ namespace Underlord.Gameplay
                     h += 0.30f * (Hash(x / slab, y / slab, 111) - 0.5f);
                     h += 0.40f * (Noise(x, y, 16, 115) - 0.5f) + 0.28f * (Noise(x, y, 64, 117) - 0.5f);
                     h += 0.55f * (Hash(x >> 1, y >> 1, 113) - 0.5f);
+                    h -= 0.75f * WorleyEdge(x, y, 4, 239, 1.8f) + 0.40f * (Fbm(x, y, 32, 2, 237) - 0.5f);
                     return h;
                 }
                 case TownSurface.Grass:
                 {
                     // Soft clumpy gentle bumps: three smooth noise octaves (no blades, no speckle).
-                    float clump = 0.50f * (Noise(x, y, 64, 121) - 0.5f) + 0.32f * (Noise(x, y, 16, 123) - 0.5f) + 0.18f * (Noise(x, y, 8, 125) - 0.5f);
-                    return 4.2f * clump;
+                    float clump = 0.44f * (Noise(x, y, 64, 121) - 0.5f) + 0.26f * (Noise(x, y, 16, 123) - 0.5f)
+                        + 0.16f * (Noise(x, y, 8, 125) - 0.5f) + 0.14f * (Fbm(x, y, 8, 2, 241) - 0.5f);
+                    return 4.6f * clump;
                 }
                 case TownSurface.Dirt:
                 {
                     // Soft lumps: three smooth noise octaves, broader and rounder than grass.
-                    float lump = 0.48f * (Noise(x, y, 64, 139) - 0.5f) + 0.34f * (Noise(x, y, 32, 141) - 0.5f) + 0.18f * (Noise(x, y, 16, 143) - 0.5f);
-                    return 4.4f * lump;
+                    float lump = 0.40f * (Noise(x, y, 64, 139) - 0.5f) + 0.30f * (Noise(x, y, 32, 141) - 0.5f)
+                        + 0.18f * (Noise(x, y, 16, 143) - 0.5f) + 0.12f * (Fbm(x, y, 8, 2, 243) - 0.5f);
+                    return 4.8f * lump;
                 }
                 case TownSurface.Wood:
                 {
@@ -555,14 +568,16 @@ namespace Underlord.Gameplay
                     int lx = bx - brick * brickW;
                     if (lx < 2 || ly < 2)
                         return 0.835f + 0.012f * (Noise(x, y, 16, 13) - 0.5f);
-                    float tone = 0.915f + 0.034f * (Hash(brick, course, 17) - 0.5f);       // per-brick tone (quiet)
+                    float tone = 0.915f + 0.050f * (Hash(brick, course, 17) - 0.5f);       // per-brick tone (gentle variety)
                     float bevel = 1f;
                     if (ly >= courseH - 3) bevel = 1.012f;                                  // lit top edge of the brick
                     else if (ly <= 4) bevel = 0.966f;                                       // soft foot shadow above the bed joint
                     else if (lx >= brickW - 2) bevel = 0.988f;
                     else if (lx <= 2) bevel = 1.007f;
-                    float grain = 1f + 0.018f * (Noise(x, y, 8, 21) - 0.5f) + 0.012f * (Noise(x, y, 32, 19) - 0.5f);
-                    return tone * bevel * grain;
+                    float grain = 1f + 0.022f * (Noise(x, y, 8, 21) - 0.5f) + 0.012f * (Noise(x, y, 32, 19) - 0.5f);
+                    // procedural noise: broad fBm weather patches (gentle tonal variation across the wall)
+                    float weather = 1f + 0.060f * (Fbm(x, y, 64, 3, 201) - 0.5f) + 0.022f * (Fbm(x, y, 16, 2, 203) - 0.5f);
+                    return tone * bevel * grain * weather;
                 }
                 case TownSurface.Stone:
                 {
@@ -576,8 +591,9 @@ namespace Underlord.Gameplay
                     int lx = bx - block * blockW;
                     if (lx < 2 || ly < 2)
                         return 0.815f + 0.014f * (Noise(x, y, 16, 25) - 0.5f);
-                    float tone = 0.91f + 0.040f * (Hash(block, row, 29) - 0.5f);
-                    float mott = 1f + 0.030f * (Noise(x, y, 32, 31) - 0.5f) + 0.016f * (Noise(x, y, 64, 33) - 0.5f);
+                    float tone = 0.91f + 0.058f * (Hash(block, row, 29) - 0.5f);
+                    float mott = 1f + 0.034f * (Noise(x, y, 32, 31) - 0.5f) + 0.016f * (Noise(x, y, 64, 33) - 0.5f)
+                        + 0.060f * (Fbm(x, y, 64, 3, 211) - 0.5f);
                     float bevel = 1f;
                     if (ly >= rowH - 4) bevel = 1.014f; else if (ly <= 4) bevel = 0.962f;
                     else if (lx >= blockW - 3) bevel = 1.006f; else if (lx <= 3) bevel = 0.988f;
@@ -589,7 +605,8 @@ namespace Underlord.Gameplay
                     float m1 = Noise(x, y, 64, 41) - 0.5f;
                     float m2 = Noise(x, y, 16, 43) - 0.5f;
                     float m3 = Noise(x, y, 8, 45) - 0.5f;
-                    return 0.92f + 0.052f * m1 + 0.022f * m2 + 0.010f * m3;
+                    float weather = Fbm(x, y, 32, 3, 213) - 0.5f;
+                    return 0.92f + 0.082f * m1 + 0.040f * m2 + 0.022f * m3 + 0.040f * weather;
                 }
                 case TownSurface.Siding:
                 {
@@ -601,9 +618,11 @@ namespace Underlord.Gameplay
                     float shade;
                     if (ly < 2) shade = 0.82f;
                     else shade = 0.875f + 0.062f * f;
-                    float tone = 0.985f + 0.014f * (Hash(0, board, 53) - 0.5f);
-                    float grain = 1f + 0.016f * (Noise2(x, y, 32, 8, 59) - 0.5f);
-                    return shade * tone * grain;
+                    float tone = 0.985f + 0.022f * (Hash(0, board, 53) - 0.5f);
+                    float grain = 1f + 0.018f * (Noise2(x, y, 32, 8, 59) - 0.5f);
+                    // procedural noise: soft broad weather patches + faint vertical rain streaks
+                    float weather = 1f + 0.050f * (Fbm(x, y, 64, 2, 215) - 0.5f) + 0.022f * (Noise2(x, y, 8, 64, 217) - 0.5f);
+                    return shade * tone * grain * weather;
                 }
                 case TownSurface.Shingle:
                 {
@@ -615,7 +634,7 @@ namespace Underlord.Gameplay
                     int sx = (x + (course & 1) * (tabW / 2)) & (Size - 1);
                     int tab = sx / tabW;
                     int lx = sx - tab * tabW;
-                    float tone = 0.93f + 0.036f * (Hash(tab, course, 67) - 0.5f);
+                    float tone = 0.93f + 0.054f * (Hash(tab, course, 67) - 0.5f);
                     float shade;
                     if (ly < 3) shade = 0.835f;                                  // soft lap shadow under the course above
                     else if (ly < 9) shade = 0.875f + 0.0055f * (ly - 3);        // shadow ramp 0.875 -> 0.908
@@ -623,7 +642,9 @@ namespace Underlord.Gameplay
                     else shade = 0.952f;                                         // gentle bottom lip
                     if (lx < 2) tone *= 0.925f;                                  // tab slot shadow
                     float grain = 1f + 0.008f * (Hash(x >> 1, y >> 1, 71) - 0.5f);
-                    return tone * shade * grain;
+                    // procedural noise: soft moss / wear patches across the roof
+                    float weather = 1f + 0.070f * (Fbm(x, y, 32, 3, 219) - 0.5f);
+                    return tone * shade * grain * weather;
                 }
                 case TownSurface.Corrugated:
                 {
@@ -633,8 +654,10 @@ namespace Underlord.Gameplay
                     float c = 0.5f - 0.5f * Mathf.Cos(phase * 2f * Mathf.PI);
                     float rib = (float)Math.Pow(c, 0.80);
                     float v = 0.845f + 0.100f * rib;
-                    float streak = 1f + 0.014f * (Noise2(x, y, 8, 64, 73) - 0.5f);
-                    return v * streak;
+                    float streak = 1f + 0.022f * (Noise2(x, y, 8, 64, 73) - 0.5f);
+                    // procedural noise: soft broad weathering bands (old galvanised panels)
+                    float weather = 1f + 0.055f * (Fbm(x, y, 64, 3, 221) - 0.5f);
+                    return v * streak * weather;
                 }
                 case TownSurface.Concrete:
                 {
@@ -642,18 +665,23 @@ namespace Underlord.Gameplay
                     int jx = x & 127, jy = y & 127;
                     if (jx < 2 || jy < 2) return 0.80f + 0.010f * (Hash(x, y, 79) - 0.5f);
                     float tone = 0.905f + 0.050f * (Hash((x >> 7) + 3, y >> 7, 81) - 0.5f);
-                    float blot = 0.050f * (Noise(x, y, 64, 83) - 0.5f) + 0.030f * (Noise(x, y, 16, 85) - 0.5f);
+                    float blot = 0.050f * (Noise(x, y, 64, 83) - 0.5f) + 0.030f * (Noise(x, y, 16, 85) - 0.5f)
+                        + 0.060f * (Fbm(x, y, 32, 4, 223) - 0.5f);
+                    float crack = WorleyEdge(x, y, 4, 225, 2.0f);
                     float bevel = 1f;
                     if (jx < 4 || jy < 4) bevel = 1.016f;
                     else if (jx >= 125 || jy >= 125) bevel = 0.968f;
-                    return (tone + blot) * bevel;
+                    return (tone + blot) * bevel * (1f - 0.075f * crack);
                 }
                 case TownSurface.Asphalt:
                 {
-                    // Fine low-contrast speckle only: 1-2 px aggregate mix + slow evenness drift; no chips, patches or cracks.
+                    // Procedural-noise pass: fine aggregate speckle + slow evenness drift + broad fBm weathering
+                    // patches + a soft, sparse hairline crack network (tileable Worley edges, two cell scales).
                     float agg = 0.55f * Hash(x, y, 91) + 0.45f * Hash(x >> 1, y >> 1, 97);
                     float drift = Noise(x, y, 64, 101) - 0.5f;
-                    return 0.90f + 0.060f * (agg - 0.5f) + 0.030f * drift;
+                    float patches = Fbm(x, y, 64, 4, 231) - 0.5f;
+                    float crack = AsphaltCrack(x, y);
+                    return 0.90f + 0.050f * (agg - 0.5f) + 0.060f * drift + 0.090f * patches - 0.110f * crack;
                 }
                 case TownSurface.Sidewalk:
                 {
@@ -661,26 +689,30 @@ namespace Underlord.Gameplay
                     const int slab = 128;
                     int jx = x % slab, jy = y % slab;
                     if (jx < 2 || jy < 2) return 0.80f + 0.010f * (Hash(x, y, 109) - 0.5f);
-                    float tone = 0.905f + 0.038f * (Hash(x / slab, y / slab, 111) - 0.5f);
-                    float speck = 0.030f * (Noise(x, y, 16, 115) - 0.5f) + 0.030f * (Noise(x, y, 64, 117) - 0.5f) + 0.018f * (Hash(x >> 1, y >> 1, 113) - 0.5f);
+                    float tone = 0.905f + 0.050f * (Hash(x / slab, y / slab, 111) - 0.5f);
+                    float speck = 0.030f * (Noise(x, y, 16, 115) - 0.5f) + 0.030f * (Noise(x, y, 64, 117) - 0.5f) + 0.018f * (Hash(x >> 1, y >> 1, 113) - 0.5f)
+                        + 0.070f * (Fbm(x, y, 32, 3, 237) - 0.5f);
+                    float crack = WorleyEdge(x, y, 4, 239, 1.8f);
                     float bevel = 1f;
                     if (jy >= slab - 3) bevel = 1.014f;
                     else if (jy >= 2 && jy < 5) bevel = 0.97f;
                     else if (jx >= slab - 3) bevel = 1.010f;
                     else if (jx >= 2 && jx < 4) bevel = 0.975f;
-                    return (tone + speck) * bevel;
+                    return (tone + speck) * bevel * (1f - 0.045f * crack);
                 }
                 case TownSurface.Grass:
                 {
-                    // Soft mottle: three smooth noise octaves, no blade streaks or per-pixel speckle.
-                    float clump = 0.50f * (Noise(x, y, 64, 121) - 0.5f) + 0.32f * (Noise(x, y, 16, 123) - 0.5f) + 0.18f * (Noise(x, y, 8, 125) - 0.5f);
-                    return 0.88f + 0.150f * clump;
+                    // Soft mottle: smooth noise octaves down to 4 px + broad fBm patches (no blade streaks / speckle).
+                    float clump = 0.44f * (Noise(x, y, 64, 121) - 0.5f) + 0.26f * (Noise(x, y, 16, 123) - 0.5f)
+                        + 0.16f * (Noise(x, y, 8, 125) - 0.5f) + 0.14f * (Fbm(x, y, 8, 2, 241) - 0.5f);
+                    return 0.88f + 0.165f * clump;
                 }
                 case TownSurface.Dirt:
                 {
-                    // Soft packed earth: three smooth noise octaves, no pebbles, pits or grain.
-                    float pack = 0.45f * (Noise(x, y, 64, 139) - 0.5f) + 0.35f * (Noise(x, y, 16, 141) - 0.5f) + 0.20f * (Noise(x, y, 8, 143) - 0.5f);
-                    return 0.88f + 0.125f * pack;
+                    // Soft packed earth: smooth noise octaves + broad fBm patches (no pebbles, pits or grain).
+                    float pack = 0.40f * (Noise(x, y, 64, 139) - 0.5f) + 0.30f * (Noise(x, y, 16, 141) - 0.5f)
+                        + 0.18f * (Noise(x, y, 8, 143) - 0.5f) + 0.12f * (Fbm(x, y, 8, 2, 243) - 0.5f);
+                    return 0.88f + 0.145f * pack;
                 }
                 case TownSurface.Wood:
                 {
@@ -689,13 +721,15 @@ namespace Underlord.Gameplay
                     int plank = y / plankH;
                     int ly = y - plank * plankH;
                     if (ly < 2) return 0.755f + 0.012f * (Noise2(x, y, 32, 8, 151 + plank) - 0.5f);
-                    float tone = 0.95f + 0.070f * (Hash(0, plank, 153) - 0.5f);
+                    float tone = 0.95f + 0.085f * (Hash(0, plank, 153) - 0.5f);
                     float f = (ly - 2) / (float)(plankH - 3);
                     float shade = 0.875f + 0.095f * f;
                     float g1 = Noise2(x, y, 64, 8, 157 + plank) - 0.5f;
                     float g2 = Noise2(x, y, 16, 4, 159) - 0.5f;
-                    float grain = 1f + 0.075f * g1 + 0.035f * g2;
-                    return tone * shade * grain;
+                    float grain = 1f + 0.085f * g1 + 0.045f * g2;
+                    // procedural noise: soft broad weathering across the planks
+                    float weather = 1f + 0.045f * (Fbm(x, y, 64, 2, 245) - 0.5f);
+                    return tone * shade * grain * weather;
                 }
                 default:
                     return 0.9f;
@@ -739,6 +773,60 @@ namespace Underlord.Gameplay
             float a = Hash(x0, y0, salt), b = Hash(x1, y0, salt), c = Hash(x0, y1, salt), d = Hash(x1, y1, salt);
             float top = a + (b - a) * fx, bot = c + (d - c) * fx;
             return top + (bot - top) * fy;
+        }
+
+        /// <summary>
+        /// Tileable multi-octave value-noise fBm in [0,1] (procedural-noise pass 2026-12-31): octave periods
+        /// period, period/2, ... down to 4 px, amplitude halving per octave, normalised. Soft broad patches of
+        /// tonal variation (weathering / paint wear / moss) for the matte painterly surfaces. Deterministic.
+        /// </summary>
+        private static float Fbm(int x, int y, int period, int octaves, int salt)
+        {
+            float sum = 0f, amp = 1f, norm = 0f;
+            int p = period;
+            for (int o = 0; o < octaves && p >= 4; o++)
+            {
+                sum += amp * Noise2(x, y, p, p, salt + o * 17);
+                norm += amp;
+                amp *= 0.5f;
+                p >>= 1;
+            }
+            return norm > 0f ? sum / norm : 0.5f;
+        }
+
+        /// <summary>
+        /// Tileable Worley (cellular) edge mask in [0,1]: 1 on the seam between the two nearest feature points and
+        /// 0 away from it (soft falloff over width px, one feature point per cell jittered by the hash). Used for
+        /// soft hairline cracks in asphalt / concrete / sidewalk albedo + height (cells divides Size: 4 -> 64 px
+        /// cells, 8 -> 32 px cells; lattice wraps at 'cells' so the crack network tiles seamlessly). Deterministic.
+        /// </summary>
+        private static float WorleyEdge(int x, int y, int cells, int salt, float width)
+        {
+            int cell = Size / cells;
+            int cx = x / cell, cy = y / cell;
+            float fx = x - cx * cell, fy = y - cy * cell;
+            float d1 = float.MaxValue, d2 = float.MaxValue;
+            for (int oy = -1; oy <= 1; oy++)
+            {
+                for (int ox = -1; ox <= 1; ox++)
+                {
+                    int gx = cx + ox, gy = cy + oy;
+                    int wx = ((gx % cells) + cells) % cells, wy = ((gy % cells) + cells) % cells;
+                    float px = ox * cell + Hash(wx, wy, salt) * cell;
+                    float py = oy * cell + Hash(wx, wy, salt + 7) * cell;
+                    float dx = px - fx, dy = py - fy;
+                    float d = (float)Math.Sqrt(dx * dx + dy * dy);
+                    if (d < d1) { d2 = d1; d1 = d; }
+                    else if (d < d2) d2 = d;
+                }
+            }
+            return 1f - Smooth01((d2 - d1) / (width > 0.5f ? width : 0.5f));
+        }
+
+        /// <summary>Shared asphalt crack mask: a broad sparse network (64 px cells) plus a finer web (32 px cells).</summary>
+        private static float AsphaltCrack(int x, int y)
+        {
+            return 0.62f * WorleyEdge(x, y, 4, 233, 2.6f) + 0.38f * WorleyEdge(x, y, 8, 235, 1.7f);
         }
     }
 }
