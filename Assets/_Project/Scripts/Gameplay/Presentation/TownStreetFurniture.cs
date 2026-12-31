@@ -14,9 +14,10 @@ namespace Underlord.Gameplay
     /// What is built (everything is placed at world coordinates under the parent, deterministic from the layout and
     /// seed via a local Hash01):
     ///   - street trees along Main St (West / Main / East) and the main avenues / boulevard only, alternating sides;
-    ///     high-poly: tapered 14-side smooth trunk + 2-3 SmoothSphere(18, 12) crown lobes in two muted greens; each
+    ///     hybrid geometry: tapered 14-side SMOOTH trunk + 2-3 blatantly FACETED, flat-shaded icosphere crown lobes
+    ///     (TownMeshKit.FacetedIcoSphere(1, variant), variant = (treeIndex + lobe) % 4) in two muted greens; each
     ///     tree root carries a LODGroup: LOD0 = trunk + crown lobes (0.10), LOD1 = TaperedCylinder(8, 0.62) low trunk
-    ///     + one SmoothSphere(10, 6) canopy envelope (0.025), then culled;
+    ///     + one FacetedIcoSphere(1, variant) canopy envelope (0.025), then culled;
     ///   - a quiet set of sidewalk furniture (benches, hydrants, trash cans, mailboxes) in a muted palette, built
     ///     from TownMeshKit smooth cylinders / smooth spheres / beveled boxes; benches may pair with a matching bin;
     ///     every small prop root (bench, hydrant, bin, mailbox, bus shelter, STOP sign, street-name pole, planter,
@@ -29,7 +30,9 @@ namespace Underlord.Gameplay
     ///     beveled head, three lenses — green STEADY on the east-west axis, red STEADY on the north-south axis, the
     ///     unlit lenses dark; nothing pulses, blinks or animates. The arm reaches the near-lane centre (v5 lane
     ///     offset = half - 1.5 m), so the head hangs over the lane on every road width; the Signal_<n> groups carry
-    ///     NO LODGroup on purpose (intersection markers that must read at distance);
+    ///     NO LODGroup on purpose (intersection markers that must read at distance); the mast poles, street-name
+    ///     posts and STOP posts are oxidized teal (poleGreen #3E7A76) with a short slightly-wider grime collar
+    ///     (poleGrime #2C5551, SmoothCylinder(16), 0.22 m tall) sitting on the sidewalk at each base;
     ///   - zebra crosswalks: every leg of every intersection of two non-alley streets of at least 6 m asphalt width
     ///     (away from places) and a stop bar across each approach lane (all on the road top, clipped to asphalt).
     ///     The zebra span is width - 2 m (1 m kerb margin each side); bars are 0.58 m wide with a gap of at least
@@ -81,6 +84,13 @@ namespace Underlord.Gameplay
         private const float StripeTopY = 0.053f;              // 23 mm proud of RoadTopY 0.03 (was 0.045 = 15 mm: z-fight shimmer at distance)
         private const float MarkingLift = 0.007f;             // stop bars / parking lines: centre = RoadTopY + lift, 0.03 tall -> top 22 mm proud
         private const float ReworkClearance = 3.0f;
+
+        // Oxidized-teal pole grime collar: one short SmoothCylinder(16) band at the base of every signal mast,
+        // street-name post and STOP post, bottom on the sidewalk top (local y 0 in each pole group), diameter 1.15x
+        // the wrapped base (pole diameter * 1.15; the signal mast wraps its 0.42 m PoleBase footprint, because a
+        // 0.24 * 1.15 band would sit inside the 0.42 m PoleBase box and never show).
+        private const float PoleGrimeHeight = 0.22f;
+        private const float PoleGrimeRadiusScale = 1.15f;
 
         // Intersections (crosswalks, stop bars, signals, street-name poles, STOP signs) exist wherever two non-alley
         // streets of at least this asphalt width cross. v5: the narrowest road is 6.0 m (core grid), so every
@@ -209,11 +219,13 @@ namespace Underlord.Gameplay
             public List<float>[] carAlong;
 
             // Shared high-poly meshes (TownMeshKit, cached once per Build call).
-            public Mesh bev, bevRound, bevSharp, flat, cyl12, cyl14, cyl16, cyl20, cyl24, sph18, sph16, sphLens, trunk, carShell;
-            public Mesh trunkLow, sphLow;
+            public Mesh bev, bevRound, bevSharp, flat, cyl12, cyl14, cyl16, cyl20, cyl24, sph16, sphLens, trunk, carShell;
+            public Mesh trunkLow;
+            // Faceted flat-shaded icosphere crown meshes, subdiv 1, variants 0..3 (index = variant % 4).
+            public Mesh[] ico1;
 
             // Calm, muted palette.
-            public Material bark, leafA, leafB, hedge, planterStone, wood, iron, poleGreen, signalHead;
+            public Material bark, leafA, leafB, hedge, planterStone, wood, iron, poleGreen, poleGrime, signalHead;
             public Material mutedRed, trashBody, mailNavy, marking, markingFaint, trimWhite;
             public Material glass, tire, hub, lampWarm, lampRed, lensRedOff, lensAmberOff, lensGreenOff;
             public Material signFace, signFaceBlue, textMat;
@@ -462,7 +474,8 @@ namespace Underlord.Gameplay
             c.planterStone = LitMat(c, Hex(0xBDB7A9), 0.03f, 0.25f, TownSurface.Concrete, 1f);  // warm limestone
             c.wood = LitMat(c, Hex(0x6B4A2E), 0.03f, 0.34f, TownSurface.Wood, 2f);            // bench / shelter timber
             c.iron = LitMat(c, Hex(0x3E454C), 0.35f, 0.45f);                                   // gunmetal: bench metal, bin rims, shelter roof
-            c.poleGreen = LitMat(c, Hex(0x2E3B35), 0.30f, 0.42f);                             // dark forest green: signal / stop / street-name / shelter poles
+            c.poleGreen = LitMat(c, Hex(0x3E7A76), 0.30f, 0.42f);                             // oxidized teal: signal / stop / street-name / shelter poles
+            c.poleGrime = LitMat(c, Hex(0x2C5551), 0.25f, 0.35f);                             // teal pole grime collar near the base
             c.signalHead = LitMat(c, Hex(0x2E3338), 0.25f, 0.35f);                            // signal heads / bases
             c.mutedRed = LitMat(c, Hex(0xA6503F), 0.15f, 0.40f);                              // hydrants + STOP plates
             c.trashBody = LitMat(c, Hex(0x2F3A33), 0.25f, 0.40f);                             // bins
@@ -512,15 +525,17 @@ namespace Underlord.Gameplay
             c.cyl16 = TownMeshKit.SmoothCylinder(16);
             c.cyl20 = TownMeshKit.SmoothCylinder(20);
             c.cyl24 = TownMeshKit.SmoothCylinder(24);
-            c.sph18 = TownMeshKit.SmoothSphere(18, 12);
             c.sph16 = TownMeshKit.SmoothSphere(16, 10);
             c.sphLens = TownMeshKit.SmoothSphere(10, 6);
             c.trunk = TownMeshKit.TaperedCylinder(14, 0.62f);
             c.carShell = TownMeshKit.CarShell();
-            // v5 LOD meshes (same TownMeshKit cache + materials, no new geometry authored): low tree trunk 8 sides
-            // and a single 10 x 6 canopy sphere.
+            // Hybrid-geometry crown meshes: blatantly faceted, flat-shaded icospheres (subdiv 1 = 80 tris, 4
+            // deterministic jitter variants) for both the LOD0 crown lobes and the LOD1 canopy envelope; trunks stay
+            // smooth. The shared TownMeshKit cache builds each variant once.
+            c.ico1 = new Mesh[4];
+            for (int i = 0; i < 4; i++) c.ico1[i] = TownMeshKit.FacetedIcoSphere(1, i);
+            // v5 LOD meshes (same TownMeshKit cache + materials, no new geometry authored): low tree trunk 8 sides.
             c.trunkLow = TownMeshKit.TaperedCylinder(8, 0.62f);
-            c.sphLow = TownMeshKit.SmoothSphere(10, 6);
         }
 
         // ------------------------------------------------------------------ layout precomputation
@@ -984,6 +999,7 @@ namespace Underlord.Gameplay
             GameObject pole = Part(c, g, "Pole", c.cyl14, c.poleGreen, 0f, 2.875f, 0f, 0.24f, 5.75f, 0.24f);
             AddCollider(pole);
             BoxR(c, g, "PoleBase", 0f, 0.15f, 0f, 0.42f, 0.30f, 0.42f, c.signalHead);
+            PoleGrimeBand(c, g, 0.42f);                    // grime collar wraps the 0.42 m PoleBase footprint
             float half = ewStreet ? hE : hN;              // half width of the road the arm reaches over
             // v5: pole sits half + SignalPoleInset from the centreline; the arm runs SignalPoleInset +
             // SignalLaneInset + SignalHeadLead long and the head hangs SignalHeadLead back from its tip, so the
@@ -1214,22 +1230,35 @@ namespace Underlord.Gameplay
                 Material leaf = r2 < 0.5f ? c.leafA : c.leafB;                 // two muted greens only
                 float yaw = alongYaw + ((int)(r2 * 4f) % 4) * 90f;
                 Transform g = Group(root, "Tree_" + c.trees, new Vector3(x, SidewalkTopY, z), yaw);
-                BuildTree(c, g, variant, leaf);
+                BuildTree(c, g, c.trees, variant, leaf);
                 AddOcc(c, si, side, p, 1.0f);
                 c.trees++;
             }
         }
 
-        /// <summary>High-poly tree with a root LODGroup: LOD0 = 14-side tapered smooth trunk (0.34 m, 2.6-3.1 m
-        /// tall) + 2-3 SmoothSphere(18, 12) crown lobes (2.4-3.2 m across, slightly flattened vertically) at
-        /// TreeLod0Transition; LOD1 = low 8-side trunk TaperedCylinder(8, 0.62) + one SmoothSphere(10, 6) canopy
-        /// envelope sized to the bounding box of the high crown lobes at TreeLod1Transition, then culled. All LOD1
-        /// renderers are children of the tree root (the LODGroup's GameObject) and reuse the same materials.</summary>
-        private static void BuildTree(Ctx c, Transform g, int variant, Material leaf)
+        /// <summary>Faceted icosphere crown mesh, variant folded into 0..3 (null when the mesh cache is empty).</summary>
+        private static Mesh Ico1(Ctx c, int variant)
+        {
+            if (c.ico1 == null || c.ico1.Length == 0) return null;
+            int i = ((variant % c.ico1.Length) + c.ico1.Length) % c.ico1.Length;
+            return c.ico1[i];
+        }
+
+        /// <summary>Hybrid-geometry tree with a root LODGroup: LOD0 = 14-side tapered SMOOTH trunk (0.34 m, 2.6-3.1 m
+        /// tall) + 2-3 FACETED, flat-shaded icosphere crown lobes (TownMeshKit.FacetedIcoSphere(1, variant), variant
+        /// = (treeIndex + lobe) % 4; 2.4-3.2 m across, slightly flattened vertically) at TreeLod0Transition; LOD1 =
+        /// low 8-side smooth trunk TaperedCylinder(8, 0.62) + one faceted FacetedIcoSphere(1, variant) canopy
+        /// envelope sized to the bounding box of the high crown lobes at TreeLod1Transition, then culled. Lobe
+        /// positions and scales are unchanged from the old SmoothSphere(18, 12) / SmoothSphere(10, 6) lobes (the +-9 %
+        /// icosphere jitter stays inside the LOD1 envelope). All LOD1 renderers are children of the tree root (the
+        /// LODGroup's GameObject) and reuse the same materials.</summary>
+        private static void BuildTree(Ctx c, Transform g, int treeIndex, int variant, Material leaf)
         {
             Renderer[] hi = new Renderer[4];
             Renderer[] lo = new Renderer[2];
             int hn = 0, ln = 0;
+            int salt = treeIndex & 3;
+            Mesh icoA = Ico1(c, salt), icoB = Ico1(c, salt + 1), icoC = Ico1(c, salt + 2);
             float h, lowY, lowSx, lowSy, lowSz;
             if (variant == 0)
             {
@@ -1237,9 +1266,9 @@ namespace Underlord.Gameplay
                 // z -1.60..1.56 -> low canopy centroid (0, h + 0.81, 0), envelope 4.1 x 3.1 x 3.2 m.
                 h = 2.9f;
                 hn = CollectRenderer(hi, hn, Part(c, g, "Trunk", c.trunk, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f));
-                hn = CollectRenderer(hi, hn, Part(c, g, "CrownA", c.sph18, leaf, 0f, h + 0.95f, 0f, 3.2f, 2.8f, 3.2f));
-                hn = CollectRenderer(hi, hn, Part(c, g, "CrownB", c.sph18, leaf, -0.74f, h + 0.42f, 0.26f, 2.6f, 2.3f, 2.6f));
-                hn = CollectRenderer(hi, hn, Part(c, g, "CrownC", c.sph18, leaf, 0.68f, h + 0.58f, -0.30f, 2.5f, 2.2f, 2.5f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownA", icoA, leaf, 0f, h + 0.95f, 0f, 3.2f, 2.8f, 3.2f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownB", icoB, leaf, -0.74f, h + 0.42f, 0.26f, 2.6f, 2.3f, 2.6f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownC", icoC, leaf, 0.68f, h + 0.58f, -0.30f, 2.5f, 2.2f, 2.5f));
                 lowY = h + 0.81f; lowSx = 4.1f; lowSy = 3.1f; lowSz = 3.2f;
             }
             else if (variant == 1)
@@ -1248,8 +1277,8 @@ namespace Underlord.Gameplay
                 // -> low canopy centroid (0, h + 1.15, 0), envelope 2.8 x 3.2 x 2.8 m.
                 h = 2.6f;
                 hn = CollectRenderer(hi, hn, Part(c, g, "Trunk", c.trunk, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f));
-                hn = CollectRenderer(hi, hn, Part(c, g, "CrownA", c.sph18, leaf, 0f, h + 0.80f, 0f, 2.8f, 2.5f, 2.8f));
-                hn = CollectRenderer(hi, hn, Part(c, g, "CrownB", c.sph18, leaf, 0.12f, h + 1.64f, -0.10f, 2.4f, 2.2f, 2.4f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownA", icoA, leaf, 0f, h + 0.80f, 0f, 2.8f, 2.5f, 2.8f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownB", icoB, leaf, 0.12f, h + 1.64f, -0.10f, 2.4f, 2.2f, 2.4f));
                 lowY = h + 1.15f; lowSx = 2.8f; lowSy = 3.2f; lowSz = 2.8f;
             }
             else
@@ -1258,14 +1287,15 @@ namespace Underlord.Gameplay
                 // -> low canopy centroid (0, h + 1.44, 0), envelope 2.8 x 3.9 x 2.8 m.
                 h = 3.1f;
                 hn = CollectRenderer(hi, hn, Part(c, g, "Trunk", c.trunk, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f));
-                hn = CollectRenderer(hi, hn, Part(c, g, "CrownA", c.sph18, leaf, 0f, h + 0.72f, 0f, 2.8f, 2.4f, 2.8f));
-                hn = CollectRenderer(hi, hn, Part(c, g, "CrownB", c.sph18, leaf, 0f, h + 1.58f, 0f, 2.6f, 2.3f, 2.6f));
-                hn = CollectRenderer(hi, hn, Part(c, g, "CrownC", c.sph18, leaf, 0f, h + 2.30f, 0f, 2.4f, 2.1f, 2.4f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownA", icoA, leaf, 0f, h + 0.72f, 0f, 2.8f, 2.4f, 2.8f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownB", icoB, leaf, 0f, h + 1.58f, 0f, 2.6f, 2.3f, 2.6f));
+                hn = CollectRenderer(hi, hn, Part(c, g, "CrownC", icoC, leaf, 0f, h + 2.30f, 0f, 2.4f, 2.1f, 2.4f));
                 lowY = h + 1.44f; lowSx = 2.8f; lowSy = 3.9f; lowSz = 2.8f;
             }
-            // LOD1 (light): low 8-side trunk (same height / radius) + one SmoothSphere(10, 6) scaled to the canopy.
+            // LOD1 (light): low 8-side smooth trunk (same height / radius) + one faceted icosphere (variant salt + 3)
+            // scaled to the canopy envelope.
             ln = CollectRenderer(lo, ln, Part(c, g, "TrunkLow", c.trunkLow, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f));
-            ln = CollectRenderer(lo, ln, Part(c, g, "CrownLow", c.sphLow, leaf, 0f, lowY, 0f, lowSx, lowSy, lowSz));
+            ln = CollectRenderer(lo, ln, Part(c, g, "CrownLow", Ico1(c, salt + 3), leaf, 0f, lowY, 0f, lowSx, lowSy, lowSz));
             LOD[] levels = BuildTwoLevelLods(hi, hn, lo, ln, TreeLod0Transition, TreeLod1Transition);
             if (levels != null)
             {
@@ -1400,6 +1430,7 @@ namespace Underlord.Gameplay
                     Transform g = Group(root, "StreetNamePole_" + c.namePoles, new Vector3(x, SidewalkTopY, z), ownYaw);
                     GameObject post = Part(c, g, "Post", c.cyl14, c.poleGreen, 0f, 1.525f, 0f, 0.09f, 3.05f, 0.09f);
                     AddCollider(post);
+                    PoleGrimeBand(c, g, 0.09f);                // grime collar: 0.09 * 1.15 wide, on the sidewalk top
                     BoxR(c, g, "Crossbar", 0f, 2.86f, 0f, 0.18f, 0.06f, 0.18f, c.poleGreen);
                     string own = UpperName(s);
                     string other = onEw ? nsName : ewName;
@@ -1566,6 +1597,7 @@ namespace Underlord.Gameplay
         {
             GameObject post = Part(c, g, "Post", c.cyl14, c.poleGreen, 0f, 1.225f, 0f, 0.075f, 2.45f, 0.075f);
             AddCollider(post);
+            PoleGrimeBand(c, g, 0.075f);                   // grime collar: 0.075 * 1.15 wide, on the sidewalk top
             BoxR(c, g, "PlateA", 0f, 2.18f, 0f, 0.66f, 0.66f, 0.035f, c.mutedRed);
             PartRot(c, g, "PlateB", c.bevRound, c.mutedRed, 0f, 2.18f, 0f, 0.66f, 0.66f, 0.035f, new Vector3(0f, 0f, 45f));
             BoxR(c, g, "PlateFace", 0f, 2.18f, 0f, 0.60f, 0.60f, 0.05f, c.mutedRed);
@@ -1828,6 +1860,16 @@ namespace Underlord.Gameplay
         }
 
         // ------------------------------------------------------------------ mesh objects (TownMeshKit)
+
+        /// <summary>Short slightly-wider oxidized-teal grime collar at a teal pole's base: one SmoothCylinder(16)
+        /// band, PoleGrimeHeight tall, diameter = wrapped base diameter * PoleGrimeRadiusScale, bottom on the sidewalk
+        /// top (local y 0 in every pole group: Signal_&lt;n&gt;, StreetNamePole_&lt;n&gt;, StopSign_&lt;n&gt;). One mesh per pole;
+        /// it is a direct child of the group root, so the prop LODGroup / signal group picks it up with the pole.</summary>
+        private static GameObject PoleGrimeBand(Ctx c, Transform g, float baseDiameter)
+        {
+            float d = baseDiameter * PoleGrimeRadiusScale;
+            return Part(c, g, "PoleGrime", c.cyl16, c.poleGrime, 0f, PoleGrimeHeight * 0.5f, 0f, d, PoleGrimeHeight, d);
+        }
 
         private static Transform Group(Transform parent, string name, Vector3 worldPos, float yaw)
         {

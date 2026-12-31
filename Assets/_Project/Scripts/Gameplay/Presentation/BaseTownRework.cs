@@ -263,6 +263,19 @@ namespace Underlord.Gameplay
             Add(r, "RuntimeRoot/Npcs/Darlene", RowADx, RowADz);
             Add(r, "RuntimeRoot/Npcs/Shopkeeper", RowADx, RowADz);
             Add(r, "RuntimeRoot/Npcs/June", RowADx, RowADz);
+            // Leap-2 stations that were placed on the old sidewalk in front of the Hardware / Spur (old z 23.0 / 23.1):
+            // they were missing from the row_a relocation and stayed at old-block coordinates (inside the relocated
+            // Hardware store interior -> their world labels + interact pills floated in mid-air). row_a -25/+3.0 puts
+            // the 4 civic desks on the new south sidewalk in front of the Spur (-13.5..-3, z 26.0) and the two notice
+            // boards + wiretap in front of the Hardware east front (24 / 26.5 / 29, z 26.1); visible props under each
+            // station are built by Leap2PromptProps.
+            Add(r, "RuntimeRoot/Interactables/CivicDesk_sheriff", RowADx, RowADz);
+            Add(r, "RuntimeRoot/Interactables/CivicDesk_judge", RowADx, RowADz);
+            Add(r, "RuntimeRoot/Interactables/CivicDesk_mayor", RowADx, RowADz);
+            Add(r, "RuntimeRoot/Interactables/CivicDesk_union_boss", RowADx, RowADz);
+            Add(r, "RuntimeRoot/Interactables/ConvoyBoard", RowADx, RowADz);
+            Add(r, "RuntimeRoot/Interactables/MarketBoard", RowADx, RowADz);
+            Add(r, "RuntimeRoot/Interactables/Wiretap", RowADx, RowADz);
 
             // ---- carwash (-7, +3.0): old 62..90, 8..22 -> 55..83, 11.0..25.0
             Add(r, "Ashford_Geometry/Zone_CarWash", CarWashDx, CarWashDz);

@@ -220,6 +220,91 @@ namespace Underlord.Gameplay
             });
         }
 
+        /// <summary>
+        /// Unit-diameter FACETED, FLAT-SHADED icosphere for the stylized low-poly tree canopies ("hybrid geometry":
+        /// chunky mid-poly buildings + blatantly faceted clustered-icosphere crowns on smooth trunks). Icosahedron
+        /// subdivided <paramref name="subdivisions"/> times (0 = 20 tris, 1 = 80 tris, 2 = 320 tris), projected to
+        /// radius 0.5, deterministically jittered (+-22 % radial, salted by <paramref name="variant"/> 0..3) so the
+        /// silhouette reads hand-cut, and emitted with 3 fresh vertices per triangle carrying the face normal (hard
+        /// edges, no smoothing). Cached per (subdivisions, variant); UVs/tangents come from FinishMesh (planar).
+        /// </summary>
+        public static Mesh FacetedIcoSphere(int subdivisions = 1, int variant = 0)
+        {
+            subdivisions = Mathf.Clamp(subdivisions, 0, 3);
+            variant = ((variant % 4) + 4) % 4;
+            string key = "ico" + subdivisions + "v" + variant;
+            return Get(key, () =>
+            {
+                float t = (1f + Mathf.Sqrt(5f)) * 0.5f;
+                List<Vector3> p = new List<Vector3>(12)
+                {
+                    new Vector3(-1f, t, 0f), new Vector3(1f, t, 0f), new Vector3(-1f, -t, 0f), new Vector3(1f, -t, 0f),
+                    new Vector3(0f, -1f, t), new Vector3(0f, 1f, t), new Vector3(0f, -1f, -t), new Vector3(0f, 1f, -t),
+                    new Vector3(t, 0f, -1f), new Vector3(t, 0f, 1f), new Vector3(-t, 0f, -1f), new Vector3(-t, 0f, 1f)
+                };
+                List<int> f = new List<int>(60)
+                {
+                    0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11,
+                    1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                    3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
+                    4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1
+                };
+                for (int i = 0; i < p.Count; i++) p[i] = p[i].normalized;
+                for (int sd = 0; sd < subdivisions; sd++)
+                {
+                    Dictionary<long, int> mid = new Dictionary<long, int>();
+                    List<int> nf = new List<int>(f.Count * 4);
+                    for (int i = 0; i < f.Count; i += 3)
+                    {
+                        int a = f[i], b = f[i + 1], c = f[i + 2];
+                        int ab = IcoMid(p, mid, a, b), bc = IcoMid(p, mid, b, c), ca = IcoMid(p, mid, c, a);
+                        nf.Add(a); nf.Add(ab); nf.Add(ca);
+                        nf.Add(b); nf.Add(bc); nf.Add(ab);
+                        nf.Add(c); nf.Add(ca); nf.Add(bc);
+                        nf.Add(ab); nf.Add(bc); nf.Add(ca);
+                    }
+                    f = nf;
+                }
+                for (int i = 0; i < p.Count; i++)
+                {
+                    Vector3 d = p[i];
+                    uint h = unchecked((uint)(Mathf.RoundToInt(d.x * 1000f) * 73856093) ^ (uint)(Mathf.RoundToInt(d.y * 1000f) * 19349663)
+                        ^ (uint)(Mathf.RoundToInt(d.z * 1000f) * 83492791) ^ (uint)(variant * 265443576 + 0x632BE5A));
+                    h ^= h >> 13; h *= 0x85EBCA6Bu; h ^= h >> 16;
+                    // +-22 % radial jitter: enough for flat-shaded facets to read as blatantly faceted icosphere lumps.
+                    float j = 1f + (((h & 0xFFFF) / 65535f) - 0.5f) * 0.44f;
+                    p[i] = d * (0.5f * j);
+                }
+                List<Vector3> v = new List<Vector3>(f.Count);
+                List<Vector3> n = new List<Vector3>(f.Count);
+                List<int> tris = new List<int>(f.Count);
+                for (int i = 0; i < f.Count; i += 3)
+                {
+                    Vector3 a = p[f[i]], b = p[f[i + 1]], c = p[f[i + 2]];
+                    Vector3 fn = Vector3.Cross(b - a, c - a);
+                    Vector3 cen = (a + b + c) / 3f;
+                    if (Vector3.Dot(fn, cen) < 0f) { Vector3 tmp = b; b = c; c = tmp; fn = -fn; }
+                    fn = fn.sqrMagnitude > 1e-12f ? fn.normalized : cen.normalized;
+                    int k = v.Count;
+                    v.Add(a); v.Add(b); v.Add(c);
+                    n.Add(fn); n.Add(fn); n.Add(fn);
+                    tris.Add(k); tris.Add(k + 1); tris.Add(k + 2);
+                }
+                return FinishMesh(v, n, new List<int>[] { tris });
+            });
+        }
+
+        private static int IcoMid(List<Vector3> p, Dictionary<long, int> mid, int a, int b)
+        {
+            long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+            int idx;
+            if (mid.TryGetValue(key, out idx)) return idx;
+            p.Add(((p[a] + p[b]) * 0.5f).normalized);
+            idx = p.Count - 1;
+            mid[key] = idx;
+            return idx;
+        }
+
         /// <summary>Unit-diameter, unit-height smooth cylinder centered at the origin (Y up, flat caps).</summary>
         public static Mesh SmoothCylinder(int sides = 24)
         {

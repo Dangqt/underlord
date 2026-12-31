@@ -302,7 +302,8 @@ namespace Underlord.Gameplay
 
         // ---- visual upgrade (Gemini art direction 2026-12-31, docs/team/visual-upgrade-2026-12-31.md) ----
         /// <summary>Distance fog (ExponentialSquared) blended with the skybox day / dusk / night weights: pale blue-grey
-        /// by day (#C9D3DC, density 0.0028), dusty violet at dusk (#483C57, 0.0036), deep navy at night (#141826, 0.0048).
+        /// by day (#C9D3DC, density 0.0030), warm dusty rose-mauve at dusk (#7A5C78, 0.0052 - washes the far street into
+        /// the sunset haze), deep navy at night (#181A2C, 0.0056).
         /// Gives the town aerial perspective so distant blocks and the skyline fade into the sky instead of reading as
         /// flat dark silhouettes. Skipped while an F1 procedural city is active (ProceduralCityBuilder sets its own
         /// per-city fog hint). Colours are authored sRGB and converted to linear so they match the skybox in linear space.</summary>
@@ -312,14 +313,14 @@ namespace Underlord.Gameplay
             if (proc != null && proc.IsInProceduralCity) return;
             float wDay, wDusk, wNight;
             SkyboxBlend.Weights(t, out wDay, out wDusk, out wNight);
-            Color day = Srgb(0xC9, 0xD3, 0xDC), dusk = Srgb(0x48, 0x3C, 0x57), night = Srgb(0x14, 0x18, 0x26);
+            Color day = Srgb(0xC9, 0xD3, 0xDC), dusk = Srgb(0x7A, 0x5C, 0x78), night = Srgb(0x18, 0x1A, 0x2C);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = new Color(
                 day.r * wDay + dusk.r * wDusk + night.r * wNight,
                 day.g * wDay + dusk.g * wDusk + night.g * wNight,
                 day.b * wDay + dusk.b * wDusk + night.b * wNight, 1f);
-            RenderSettings.fogDensity = 0.0028f * wDay + 0.0036f * wDusk + 0.0048f * wNight;
+            RenderSettings.fogDensity = 0.0030f * wDay + 0.0052f * wDusk + 0.0056f * wNight;
         }
 
         private static Color Srgb(byte r, byte g, byte b)

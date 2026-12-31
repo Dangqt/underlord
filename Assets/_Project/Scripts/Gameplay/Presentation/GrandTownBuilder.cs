@@ -169,7 +169,7 @@ namespace Underlord.Gameplay
         private readonly List<GateWatch> _gates = new List<GateWatch>();
 
         private Material _asphalt, _sidewalk, _ground, _water, _plaza, _plank, _trim, _iron, _lampPost, _lampGlow, _signMat, _lineWhite, _lineYellow, _textMat;
-        private Material _gatePost, _barrierRed, _barrierCream, _bladeMat;
+        private Material _gatePost, _barrierRed, _barrierCream, _bladeMat, _poleGrime;
         // Facade palettes per district theme: only used as the House placeholder box colour now (non-house lots
         // take their theme palette from TownBuildingKit).
         private readonly Dictionary<string, Material[]> _facades = new Dictionary<string, Material[]>();
@@ -223,9 +223,10 @@ namespace Underlord.Gameplay
             // Shared procedural surface textures (lead-owned TownTextureLibrary): _BaseColor stays the tint.
             // Visual upgrade pass (docs/team/visual-upgrade-2026-12-31.md Seat V2): Heartland olive grass #455E2E,
             // warm charcoal asphalt #4D4D4E, warm limestone sidewalk #A39C8C, warm concrete plaza #D1C7B3, muted
-            // amber line #A87D2B, off-white line #B3ADA3, dark forest green lamp posts #1F2B24, sodium-amber lamp
-            // glow, street-sign blade dark green #28543B; gate iron #2E3A33, muted red barricade #A6503F + cream
-            // #EDE8DC unchanged. Textured boxes map 0..1 UV per
+            // amber line #A87D2B, off-white line #B3ADA3, sodium-amber lamp glow; hybrid geometry + dusk palette
+            // (seat S2): oxidized teal-dark main-street lamp + street-sign poles #21473F, oxidized teal street-sign
+            // blade #245C59 + darker teal pole-base grime #17302E; gate iron #2E3A33, muted red barricade #A6503F
+            // + cream #EDE8DC unchanged. Textured boxes map 0..1 UV per
             // face, so the tiling is a compromise between the short street slabs and the long ones: grass 12 over
             // the full-world slab, Asphalt 8, Sidewalk 6. No neon / beacon / dumpster materials exist any more.
             _ground = Lit(lit, new Color(0.27f, 0.37f, 0.18f), 0.02f, 0.12f);            // grass Heartland olive #455E2E
@@ -241,7 +242,7 @@ namespace Underlord.Gameplay
             TownTextureLibrary.Apply(_plank, TownSurface.Wood, 2f);
             _trim = Lit(lit, new Color(0.76f, 0.68f, 0.54f), 0.14f, 0.32f);           // warm trim #C2AD8A
             _iron = Lit(lit, new Color(0.11f, 0.12f, 0.13f), 0.70f, 0.46f);
-            _lampPost = Lit(lit, new Color(0.12f, 0.17f, 0.14f), 0.35f, 0.45f);       // dark forest green #1F2B24
+            _lampPost = Lit(lit, new Color(0.13f, 0.28f, 0.27f), 0.30f, 0.42f);       // oxidized teal-dark poles #21473F
             _lampGlow = Glow(glow, new Color(1f, 0.75f, 0.45f), new Color(1.9f, 1.35f, 0.62f)); // steady sodium-amber static head #FFBE73
             _signMat = Lit(lit, new Color(0.14f, 0.17f, 0.19f), 0.2f, 0.3f);
             _lineWhite = Lit(lit, new Color(0.70f, 0.68f, 0.64f), 0.0f, 0.20f);        // off-white #B3ADA3
@@ -249,7 +250,8 @@ namespace Underlord.Gameplay
             _gatePost = Lit(lit, new Color(0.18f, 0.23f, 0.20f), 0.45f, 0.42f);         // dark-green iron #2E3A33
             _barrierRed = Lit(lit, new Color(0.65f, 0.31f, 0.25f), 0.05f, 0.30f);       // muted red #A6503F
             _barrierCream = Lit(lit, new Color(0.93f, 0.91f, 0.86f), 0.05f, 0.28f);     // cream #EDE8DC
-            _bladeMat = Lit(lit, new Color(0.16f, 0.33f, 0.23f), 0.10f, 0.34f);         // street-sign blade dark green #28543B
+            _bladeMat = Lit(lit, new Color(0.14f, 0.36f, 0.35f), 0.10f, 0.34f);        // oxidized teal street-sign blade #245C59
+            _poleGrime = Lit(lit, new Color(0.09f, 0.19f, 0.18f), 0.20f, 0.30f);        // darker teal grime band at the sign-pole base #17302E
 
             AddFacade("oldtown", new Color(0.50f, 0.24f, 0.18f), new Color(0.58f, 0.42f, 0.28f), new Color(0.64f, 0.56f, 0.44f),
                 new Color(0.42f, 0.28f, 0.22f), new Color(0.72f, 0.62f, 0.48f), new Color(0.46f, 0.34f, 0.24f));
@@ -668,7 +670,9 @@ namespace Underlord.Gameplay
             Transform g = Group(_propsRoot, "StreetSign_" + CleanName(s.name)).transform;
             g.position = new Vector3(px, SidewalkTopY, pz);
             Box(g, "Pole", new Vector3(0f, 1.55f, 0f), new Vector3(0.08f, 3.1f, 0.08f), _lampPost, false);
-            // Painted street-name blade behind the floating text: dark-green box (~0.36 m per character + 0.30 m
+            // Short, slightly wider darker-teal grime band hugging the pole base (0.22 m tall, 0.115 m square).
+            Box(g, "PoleGrime", new Vector3(0f, 0.11f, 0f), new Vector3(0.115f, 0.22f, 0.115f), _poleGrime, false);
+            // Painted street-name blade behind the floating text: oxidized teal box (~0.36 m per character + 0.30 m
             // padding long, 0.52 m tall, 0.06 m thick) with a slightly larger cream border box behind it (0.05 m
             // thick, so the green face stays 5 mm proud and the cream reads as a frame around the blade).
             float bladeLen = 0.36f * s.name.Length + 0.30f;
@@ -761,7 +765,8 @@ namespace Underlord.Gameplay
         private Material _barkMat, _foliageMat, _foliageMat2;
         private void Tree(Vector3 pos, int idx, Transform parent = null)
         {
-            // High-poly smooth tree: tapered trunk + smooth crown, two muted greens alternating by index.
+            // Hybrid tree: smooth tapered trunk + faceted low-poly icosphere crown (4 cached variants, flat-shaded),
+            // two muted greens alternating by index.
             if (_barkMat == null)
             {
                 _barkMat = Lit(ShaderOf(), new Color(0.18f, 0.14f, 0.10f), 0.02f, 0.18f);   // bark #2E241A
@@ -774,7 +779,8 @@ namespace Underlord.Gameplay
             string tag = idx + "_" + pos.x.ToString("0", CultureInfo.InvariantCulture) + "_" + pos.z.ToString("0", CultureInfo.InvariantCulture);
             GameObject trunk = TownMeshKit.MeshObject("TreeTrunk_" + tag, TownMeshKit.TaperedCylinder(12, 0.62f), _barkMat, par);
             if (trunk != null) { trunk.transform.localPosition = pos + new Vector3(0f, h * 0.5f, 0f); trunk.transform.localScale = new Vector3(0.34f, h, 0.34f); }
-            Sph(par, "TreeCrown_" + tag, pos + new Vector3(0f, h + 0.78f, 0f), new Vector3(2.6f, 2.2f, 2.6f), (idx & 1) == 0 ? _foliageMat : _foliageMat2);
+            GameObject crown = TownMeshKit.MeshObject("TreeCrown_" + tag, TownMeshKit.FacetedIcoSphere(1, idx % 4), (idx & 1) == 0 ? _foliageMat : _foliageMat2, par);
+            if (crown != null) { crown.transform.localPosition = pos + new Vector3(0f, h + 0.78f, 0f); crown.transform.localScale = new Vector3(2.6f, 2.2f, 2.6f); }
         }
 
         // ------------------------------------------------------------------ pocket lots (optional plan field)

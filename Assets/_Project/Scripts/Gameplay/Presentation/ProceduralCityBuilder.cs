@@ -1803,7 +1803,9 @@ namespace Underlord.Gameplay
             hn = CollectRenderer(hi, hn, Part(go.transform, "Trunk", TownMeshKit.TaperedCylinder(14, 0.62f), m.bark,
                 new Vector3(0f, trunkH * 0.5f, 0f), new Vector3(0.34f, trunkH, 0.34f), Quaternion.identity));
 
-            Mesh crown = TownMeshKit.SmoothSphere(18, 12);
+            // Hybrid-geometry style (Gemini concept): blatantly faceted, flat-shaded icosphere crown lobes on the
+            // smooth tapered trunk (4 cached variants salted by tree index), same positions/scales as before.
+            Mesh crown = TownMeshKit.FacetedIcoSphere(1, idx % 4);
             Vector3 bMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
             Vector3 bMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
             Material crownAMat;
@@ -1840,7 +1842,7 @@ namespace Underlord.Gameplay
             int ln = 0;
             ln = CollectRenderer(lo, ln, Part(go.transform, "TrunkLow", TownMeshKit.TaperedCylinder(8, 0.62f), m.bark,
                 new Vector3(0f, trunkH * 0.5f, 0f), new Vector3(0.34f, trunkH, 0.34f), Quaternion.identity));
-            ln = CollectRenderer(lo, ln, Part(go.transform, "CrownLow", TownMeshKit.SmoothSphere(10, 6), crownAMat,
+            ln = CollectRenderer(lo, ln, Part(go.transform, "CrownLow", TownMeshKit.FacetedIcoSphere(1, idx % 4), crownAMat,
                 lowCenter, lowSize, Quaternion.identity));
 
             for (int i = 0; i < ln; i++) if (lo[i] != null) lo[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

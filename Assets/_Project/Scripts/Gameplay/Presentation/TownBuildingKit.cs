@@ -51,8 +51,9 @@ namespace Underlord.Gameplay
     /// frames dark bronze #3A3530 (brick / stone / industrial / oldtown-family themes) or muted slate #4A525C
     /// (downtown / financial / waterfront / motel); roofs rotate per building through 5 shingle tints (smoothness
     /// 0.10) - gravel-grey #5A5C60, warm tar-tan #6E655A, muted clay #8A5444, slate-blue #4A5564, oxidized sage
-    /// #5C6E60; ONE accent per district (oldtown deep green #2F5D45, downtown navy #2E4A6B, motel coral #A6503F,
-    /// waterfront slate, industrial green, suburb sage, financial navy); reflective sky glass #58758A (metallic
+    /// #5C6E60; ONE accent per district (oldtown oxidized teal #2F6A63, downtown navy #2E4A6B, motel coral
+    /// #A6503F, waterfront oxidized teal #3C7470, industrial green #4A6B58, suburb sage, financial navy);
+    /// reflective sky glass #58758A (metallic
     /// 0.15, smoothness 0.78); tower curtain wall mid slate blue #5E7689 (metallic 0.20, smoothness 0.55 - readable
     /// glazing in shade, not a black slab); shop display glass soft warm lit #F0C878 (uniform, steady Glow
     /// material, exactly 3 usages: shop display + apartment lobby + tower lobby); lit rooms warm glow #FFD28E
@@ -504,10 +505,10 @@ namespace Underlord.Gameplay
             Color cOchre = Hex(0xC49A5C);          // warm ochre #C49A5C
             Color cOchreTint = Hex(0xCDA96C);      // ochre tint (sided suburb walls) #CDA96C
             Color cCedar = Hex(0x5E4C3E);          // weathered cedar #5E4C3E
-            Color cAccent = Hex(0x2F5D45);         // oldtown deep green accent #2F5D45
+            Color cAccent = Hex(0x2F6A63);         // oldtown oxidized teal accent #2F6A63
             Color cNavy = Hex(0x2E4A6B);           // downtown / financial navy accent #2E4A6B
             Color cCoral = Hex(0xA6503F);          // motel coral accent #A6503F
-            Color cSlateAccent = Hex(0x3F5A63);    // waterfront muted slate accent
+            Color cSlateAccent = Hex(0x3C7470);    // waterfront oxidized teal accent #3C7470
             Color cGreenAccent = Hex(0x4A6B58);    // industrial muted green accent
             Color cSageAccent = Hex(0x6E8B6A);     // suburb sage accent
             Color cMetal = Hex(0x5E666C);

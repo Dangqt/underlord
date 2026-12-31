@@ -701,22 +701,33 @@ namespace Underlord.EditorTools
             System.Reflection.MethodInfo build = typeof(Underlord.Gameplay.GrandTownBuilder).GetMethod("Build",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             if (build != null) build.Invoke(builder, null);
+            // Leap-2 station props (runtime builder runs from Start in play mode; in edit mode invoke Build directly).
+            try
+            {
+                Underlord.Gameplay.Leap2PromptProps props = new GameObject("Probe_Leap2PromptProps").AddComponent<Underlord.Gameplay.Leap2PromptProps>();
+                System.Reflection.MethodInfo pb = typeof(Underlord.Gameplay.Leap2PromptProps).GetMethod("Build", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (pb != null) pb.Invoke(props, null);
+            }
+            catch (Exception e) { Debug.LogWarning("[RenderProbe] leap2 props: " + e.Message); }
             LogLodStats("rework");
             Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.52f);
-            string[] names = { "top_core", "top_wide", "aerial_sw", "aerial_se", "main_st_east", "main_st_spur", "motel_court", "kiosk_strip" };
+            string[] names = { "top_core", "top_wide", "aerial_sw", "aerial_se", "main_st_east", "main_st_spur", "motel_court", "kiosk_strip",
+                "civic_desks", "notice_boards", "lab_bench" };
             Vector3[] pos = {
                 new Vector3(35f, 90f, 30f), new Vector3(35f, 220f, 35f),
                 new Vector3(-50f, 55f, -70f), new Vector3(150f, 60f, -75f),
                 new Vector3(2f, 1.75f, 31.5f), new Vector3(-46f, 1.75f, 32f),
-                new Vector3(30f, 1.9f, 41f), new Vector3(46f, 1.7f, 29.5f) };
+                new Vector3(30f, 1.9f, 41f), new Vector3(46f, 1.7f, 29.5f),
+                new Vector3(-8f, 1.75f, 31.8f), new Vector3(26.5f, 1.75f, 32.2f), new Vector3(25.5f, 1.7f, 45.6f) };
             Vector3[] look = {
                 new Vector3(35f, 0f, 30f), new Vector3(35f, 0f, 35f),
                 new Vector3(40f, 0f, 30f), new Vector3(50f, 0f, 30f),
                 new Vector3(90f, 2.4f, 30f), new Vector3(24f, 2.3f, 26.5f),
-                new Vector3(4f, 2.6f, 48.5f), new Vector3(86f, 2.2f, 17f) };
-            float[] fov = { 40f, 40f, 55f, 55f, 62f, 66f, 64f, 64f };
-            bool[] ortho = { true, true, false, false, false, false, false, false };
-            float[] orthoSize = { 46f, 125f, 0f, 0f, 0f, 0f, 0f, 0f };
+                new Vector3(4f, 2.6f, 48.5f), new Vector3(86f, 2.2f, 17f),
+                new Vector3(-8f, 0.9f, 25.9f), new Vector3(26.5f, 0.9f, 26.0f), new Vector3(25.5f, 0.8f, 49.3f) };
+            float[] fov = { 40f, 40f, 55f, 55f, 62f, 66f, 64f, 64f, 62f, 62f, 62f };
+            bool[] ortho = { true, true, false, false, false, false, false, false, false, false, false };
+            float[] orthoSize = { 46f, 125f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f };
 
             GameObject camGo = new GameObject("ProbeCameraRework");
             Camera cam = camGo.AddComponent<Camera>();
@@ -748,7 +759,7 @@ namespace Underlord.EditorTools
                 // Dusk sun/sky pass (phase 0.30 = the calibrated dusk look): the street-level views + one aerial.
                 Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
                 if (RenderSettings.skybox != null) cam.clearFlags = CameraClearFlags.Skybox;
-                int[] dusk = { 2, 4, 5, 6, 7 };
+                int[] dusk = { 2, 4, 5, 6, 7, 8, 9 };
                 for (int q = 0; q < dusk.Length; q++)
                 {
                     int i = dusk[q];

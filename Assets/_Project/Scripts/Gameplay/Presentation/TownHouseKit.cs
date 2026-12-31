@@ -6,7 +6,8 @@
 // (<= MaxYardParts = 28 high-poly mesh parts, all built through the lead-owned TownMeshKit):
 //   green lawn slabs (one grass tone), concrete walkway + sidewalk apron, [driveway + ribbed garage door],
 //   WHITE picket fence only (one tone; panels + gate posts carry the yard BoxColliders), ONE big leafy tree
-//   (tapered smooth trunk TaperedCylinder(14, 0.62) + 3 SmoothSphere(18, 12) crown lobes, two greens),
+//   (hybrid geometry: tapered smooth trunk TaperedCylinder(14, 0.62) + 3 faceted flat-shaded icosphere crown lobes,
+//   TownMeshKit.FacetedIcoSphere(1, variant) salted by the house key, two greens),
 //   1-2 smooth shrubs (SmoothSphere(14, 10)) beside the walk, mailbox (smooth cylinder post + beveled box),
 //   1-2 bins (smooth cylinder body + lid), a steady warm porch light (emissive box, NO Light component) and a
 //   house-number plate. No garden rows, flower beds, stepping stones, hedges, stoop canopy, second tree,
@@ -38,9 +39,9 @@
 //   - always visible (NOT listed in any LOD level): the imported FBX house renderers, lawn slabs, walkway +
 //     sidewalk apron, driveway, white picket fence panels and gate posts (collider carriers stay visible);
 //   - LOD0 (transition 0.09): yard detail parts - garage door panel + 4 slats, shrubs, mailbox post + box,
-//     bins + lids, porch light, house number plate and the FULL tree (trunk 14 + 3 crowns 18x12);
-//   - LOD1 (transition 0.025, culled below): low tree proxies - low trunk TaperedCylinder(8, 0.62) (same scale /
-//     bark material) + ONE low crown SmoothSphere(10, 6) scaled to the big tree's canopy bounds (leafA material).
+//     bins + lids, porch light, house number plate and the FULL tree (smooth trunk 14 + 3 faceted crowns);
+//   - LOD1 (transition 0.025, culled below): low tree proxies - low smooth trunk TaperedCylinder(8, 0.62) (same scale /
+//     bark material) + ONE low faceted crown FacetedIcoSphere(1, variant) scaled to the big tree's canopy bounds (leafA).
 //     The 2 proxies are NOT counted against MaxYardParts (LOD0 budget stays <= 28; <= MaxYardParts + 2 yard meshes);
 //     a lot without a tree gets a single-level LODGroup (LOD0 only) and no proxies.
 //
@@ -253,7 +254,11 @@ namespace Underlord.Gameplay
 
             Mesh slabBox = TownMeshKit.BeveledBox(0.02f);
             Mesh box = TownMeshKit.BeveledBox(0.08f);
-            Mesh sphere = TownMeshKit.SmoothSphere(18, 12);
+            // Hybrid-geometry tree crowns: faceted flat-shaded icospheres (subdiv 1, 4 deterministic jitter variants),
+            // indexed by the house key so neighbouring yards never share the same crown cut.
+            Mesh[] crownIco = new Mesh[4];
+            for (int i = 0; i < 4; i++) crownIco[i] = TownMeshKit.FacetedIcoSphere(1, i);
+            int crownSalt = key & 3;
             Mesh shrubSphere = TownMeshKit.SmoothSphere(14, 10);
             Mesh trunkMesh = TownMeshKit.TaperedCylinder(14, 0.62f);
             Mesh cyl16 = TownMeshKit.SmoothCylinder(16);
@@ -492,7 +497,7 @@ namespace Underlord.Gameplay
                 if (postR) y.Part("Fence_PostR", box, gateHalf, GroundTopY + 0.52f, fenceFront, new Vector3(0.11f, 1.04f, 0.11f), fenceMat, true);
             }
 
-            // ---------------------------------------------------------------- ONE big leafy tree (high poly: tapered trunk + 3 smooth crown lobes)
+            // ---------------------------------------------------------------- ONE big leafy tree (hybrid: smooth tapered trunk + 3 faceted crown lobes)
             if (pick1 >= 0 && y.HasRoom(4))
             {
                 Material bark = Get(ref _barkMat, HexColor(0x524438), 0.02f, 0.18f, owned);
@@ -503,12 +508,12 @@ namespace Underlord.Gameplay
                 float canopy = 2.62f + ((h >> 14) & 3) * 0.14f;
                 float bias = ((h >> 16) & 1) == 0 ? 1f : -1f;
                 float treeX = candX[pick1], treeZ = candZ[pick1];
-                if (BuildTree(y, "Tree_1", treeX, treeZ, trunkH, thick, canopy, bias, trunkMesh, sphere, bark, leafA, leafB))
+                if (BuildTree(y, "Tree_1", treeX, treeZ, trunkH, thick, canopy, bias, trunkMesh, crownIco, crownSalt, bark, leafA, leafB))
                 {
                     // LOD1 low tree proxies (not counted against MaxYardParts): low trunk + ONE low crown sized to the
                     // combined bounds of the three full-detail lobes (x ~ +-0.62c, y -0.23c..+0.77c about trunk top, z ~ +-0.50c).
-                    Mesh lowTrunk = TownMeshKit.TaperedCylinder(8, 0.62f);
-                    Mesh lowCrown = TownMeshKit.SmoothSphere(10, 6);
+                    Mesh lowTrunk = TownMeshKit.TaperedCylinder(8, 0.62f);          // stays smooth
+                    Mesh lowCrown = CrownMesh(crownIco, crownSalt + 3);           // stays faceted (FacetedIcoSphere(1, v))
                     y.Proxy("Tree_1_LOD1_Trunk", lowTrunk, treeX, GroundTopY + trunkH * 0.5f, treeZ,
                         new Vector3(thick, trunkH, thick), bark, lod1);
                     y.Proxy("Tree_1_LOD1_Crown", lowCrown, treeX, GroundTopY + trunkH + canopy * 0.27f, treeZ,
@@ -691,22 +696,32 @@ namespace Underlord.Gameplay
             y.Part(name, box, (x0 + x1) * 0.5f, top - h * 0.5f, (z0 + z1) * 0.5f, size, mat, true);
         }
 
-        // High-poly tree: TaperedCylinder trunk + 3 SmoothSphere crown lobes (two muted greens) - all LOD0 details.
+        // Hybrid-geometry tree: smooth TaperedCylinder trunk + 3 faceted FacetedIcoSphere(1, variant) crown lobes (two
+        // muted greens) - all LOD0 details. Lobe positions / scales are unchanged from the old SmoothSphere(18, 12)
+        // lobes; variants are salted by the house key (crownSalt + lobe index, folded into 0..3).
         // Returns true when at least one full-detail tree part was placed (so the LOD1 proxies are only built then).
         private static bool BuildTree(Yard y, string name, float lx, float lz, float trunkHeight, float trunkWidth, float canopySize,
-            float sideBias, Mesh trunkMesh, Mesh sphere, Material bark, Material leafA, Material leafB)
+            float sideBias, Mesh trunkMesh, Mesh[] crownIco, int crownSalt, Material bark, Material leafA, Material leafB)
         {
             bool built = false;
             if (trunkMesh != null)
                 built |= y.Detail(name + "_Trunk", trunkMesh, lx, GroundTopY + trunkHeight * 0.5f, lz, new Vector3(trunkWidth, trunkHeight, trunkWidth), bark) != null;
-            if (sphere == null) return built;
-            built |= y.Detail(name + "_CrownA", sphere, lx, GroundTopY + trunkHeight + canopySize * 0.20f, lz,
+            if (crownIco == null) return built;
+            built |= y.Detail(name + "_CrownA", CrownMesh(crownIco, crownSalt), lx, GroundTopY + trunkHeight + canopySize * 0.20f, lz,
                 new Vector3(canopySize, canopySize * 0.86f, canopySize), leafA) != null;
-            built |= y.Detail(name + "_CrownB", sphere, lx + sideBias * canopySize * 0.26f, GroundTopY + trunkHeight + canopySize * 0.46f, lz + canopySize * 0.10f,
+            built |= y.Detail(name + "_CrownB", CrownMesh(crownIco, crownSalt + 1), lx + sideBias * canopySize * 0.26f, GroundTopY + trunkHeight + canopySize * 0.46f, lz + canopySize * 0.10f,
                 new Vector3(canopySize * 0.70f, canopySize * 0.62f, canopySize * 0.70f), leafB) != null;
-            built |= y.Detail(name + "_CrownC", sphere, lx - sideBias * canopySize * 0.30f, GroundTopY + trunkHeight + canopySize * 0.14f, lz - canopySize * 0.12f,
+            built |= y.Detail(name + "_CrownC", CrownMesh(crownIco, crownSalt + 2), lx - sideBias * canopySize * 0.30f, GroundTopY + trunkHeight + canopySize * 0.14f, lz - canopySize * 0.12f,
                 new Vector3(canopySize * 0.64f, canopySize * 0.56f, canopySize * 0.64f), leafB) != null;
             return built;
+        }
+
+        // Faceted crown mesh for a salt value, folded into 0..crownIco.Length-1 (null when the array is empty / mesh missing).
+        private static Mesh CrownMesh(Mesh[] crownIco, int salt)
+        {
+            if (crownIco == null || crownIco.Length == 0) return null;
+            int i = ((salt % crownIco.Length) + crownIco.Length) % crownIco.Length;
+            return crownIco[i];
         }
 
         private static bool NoOverlap(float ax0, float ax1, float az0, float az1, float bx0, float bx1, float bz0, float bz1)

@@ -1567,7 +1567,7 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(k, "Color cRoofBrown = Hex(0x6E655A);"), "warm tar-tan roof #6E655A (visual upgrade)");
             Assert.IsTrue(Has(k, "Color cGlass = Hex(0x58758A);"), "reflective sky glass #58758A (visual upgrade)");
             Assert.IsTrue(Has(k, "Color cTowerGlass = Hex(0x5E7689);"), "tower curtain wall mid slate blue #5E7689 (readable in shade)");
-            Assert.IsTrue(Has(k, "Color cAccent = Hex(0x2F5D45);"), "oldtown deep green accent #2F5D45");
+            Assert.IsTrue(Has(k, "Color cAccent = Hex(0x2F6A63);"), "oldtown oxidized teal accent #2F6A63 (hybrid-geometry pass)");
             Assert.IsTrue(Has(k, "Color cNavy = Hex(0x2E4A6B);"), "downtown / financial navy accent #2E4A6B");
             Assert.IsTrue(Has(k, "Color cCoral = Hex(0xA6503F);"), "motel coral accent #A6503F");
             Assert.IsTrue(Has(k, "p.LitShop = Glow(Hex(0xF0C878), new Color(1.22f, 0.98f, 0.60f), owned);"), "ONE uniform soft warm shop display glow #F0C878");
@@ -1890,7 +1890,7 @@ namespace Underlord.Core.Tests
             Assert.IsTrue(Has(b, "const float spacing = 30f;"), "street lamps spaced ~30 m");
             string tree = Between(b, "private void Tree(", "// ------------------------------------------------------------------ pocket lots");
             Assert.IsTrue(Has(tree, "TownMeshKit.TaperedCylinder(12, 0.62f)"), "tree trunk = tapered smooth cylinder");
-            Assert.IsTrue(Has(tree, "Sph(par, \"TreeCrown_\" + tag,"), "tree crown = smooth sphere helper");
+            Assert.IsTrue(Has(tree, "TownMeshKit.MeshObject(\"TreeCrown_\" + tag, TownMeshKit.FacetedIcoSphere(1, idx % 4)"), "tree crown = faceted low-poly icosphere (clustered-icosphere look)");
             Assert.IsTrue(Has(tree, "(idx & 1) == 0 ? _foliageMat : _foliageMat2"), "two muted crown greens");
             // 2. simplified muted palette in the builder (hex in comments) + noisy materials removed
             Assert.IsTrue(Has(b, "// grass Heartland olive #455E2E"), "ground grass Heartland olive");
