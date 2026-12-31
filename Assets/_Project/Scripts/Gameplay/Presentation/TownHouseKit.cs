@@ -247,7 +247,7 @@ namespace Underlord.Gameplay
             int h = Hash(seed, key, 17);
 
             // Shared muted yard materials + high-poly meshes (cached by TownMeshKit / static material slots).
-            Material concrete = GetTex(ref _pathMat, HexColor(0xCFC9BC), 0.02f, 0.22f, TownSurface.Concrete, 2f, owned);
+            Material concrete = GetTex(ref _pathMat, HexColor(0xBCB6AA), 0.02f, 0.22f, TownSurface.Concrete, 2f, owned);   // warm limestone walkway / apron
             Material woodPostMat = GetTex(ref _woodPost, HexColor(0x5C422E), 0.02f, 0.20f, TownSurface.Wood, 2f, owned);
             Material glowMat = GetGlow(ref _porchGlow, new Color(1f, 0.86f, 0.58f), new Color(2.1f, 1.65f, 0.80f), owned);
 
@@ -464,10 +464,10 @@ namespace Underlord.Gameplay
             //  BUILD (priority order; Yard.Part refuses anything past MaxYardParts)
             // =================================================================================================
 
-            // ---------------------------------------------------------------- lawn slabs (one grass tone #5E8C4A, top 0.03)
+            // ---------------------------------------------------------------- lawn slabs (one grass tone #6E8A4B, top 0.03)
             if (lawnL || lawnR)
             {
-                Material lawnMat = GetTex(ref _lawnMat, HexColor(0x5E8C4A), 0.02f, 0.10f, TownSurface.Grass, 2.6f, owned);
+                Material lawnMat = GetTex(ref _lawnMat, HexColor(0x6E8A4B), 0.02f, 0.10f, TownSurface.Grass, 2.6f, owned);   // Heartland olive, brighter than the old #5E8C4A
                 float lc = (lz0 + lz1) * 0.5f;
                 if (lawnL)
                 {
@@ -495,9 +495,9 @@ namespace Underlord.Gameplay
             // ---------------------------------------------------------------- ONE big leafy tree (high poly: tapered trunk + 3 smooth crown lobes)
             if (pick1 >= 0 && y.HasRoom(4))
             {
-                Material bark = Get(ref _barkMat, HexColor(0x4D3826), 0.02f, 0.18f, owned);
-                Material leafA = Get(ref _leafA, HexColor(0x4B7A43), 0.02f, 0.16f, owned);
-                Material leafB = Get(ref _leafB, HexColor(0x5B8A4A), 0.02f, 0.16f, owned);
+                Material bark = Get(ref _barkMat, HexColor(0x524438), 0.02f, 0.18f, owned);
+                Material leafA = Get(ref _leafA, HexColor(0x5E7A48), 0.02f, 0.16f, owned);
+                Material leafB = Get(ref _leafB, HexColor(0x738F54), 0.02f, 0.16f, owned);
                 float trunkH = 2.75f + ((h >> 9) % 4) * 0.16f;
                 float thick = 0.28f + ((h >> 12) % 3) * 0.03f;
                 float canopy = 2.62f + ((h >> 14) & 3) * 0.14f;
@@ -519,7 +519,7 @@ namespace Underlord.Gameplay
             // ---------------------------------------------------------------- porch shrubs (smooth spheres, no colliders)
             if (shrubL || shrubR)
             {
-                Material shrubMat = Get(ref _leafB, HexColor(0x5B8A4A), 0.02f, 0.16f, owned);
+                Material shrubMat = Get(ref _leafB, HexColor(0x738F54), 0.02f, 0.16f, owned);
                 if (shrubMat != null)
                 {
                     if (shrubL && y.HasRoom(1))

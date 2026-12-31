@@ -295,6 +295,36 @@ namespace Underlord.Gameplay
 
             // ---- optional skybox blend (default off: no-op unless material + all three textures are assigned) ----
             ApplySkybox(t);
+
+            // ---- distance fog (aerial perspective) follows the same day / dusk / night weights ----
+            ApplyFog(t);
+        }
+
+        // ---- visual upgrade (Gemini art direction 2026-12-31, docs/team/visual-upgrade-2026-12-31.md) ----
+        /// <summary>Distance fog (ExponentialSquared) blended with the skybox day / dusk / night weights: pale blue-grey
+        /// by day (#C9D3DC, density 0.0028), dusty violet at dusk (#483C57, 0.0036), deep navy at night (#141826, 0.0048).
+        /// Gives the town aerial perspective so distant blocks and the skyline fade into the sky instead of reading as
+        /// flat dark silhouettes. Skipped while an F1 procedural city is active (ProceduralCityBuilder sets its own
+        /// per-city fog hint). Colours are authored sRGB and converted to linear so they match the skybox in linear space.</summary>
+        private static void ApplyFog(float t)
+        {
+            ProceduralCityBuilder proc = ProceduralCityBuilder.Instance;
+            if (proc != null && proc.IsInProceduralCity) return;
+            float wDay, wDusk, wNight;
+            SkyboxBlend.Weights(t, out wDay, out wDusk, out wNight);
+            Color day = Srgb(0xC9, 0xD3, 0xDC), dusk = Srgb(0x48, 0x3C, 0x57), night = Srgb(0x14, 0x18, 0x26);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = new Color(
+                day.r * wDay + dusk.r * wDusk + night.r * wNight,
+                day.g * wDay + dusk.g * wDusk + night.g * wNight,
+                day.b * wDay + dusk.b * wDusk + night.b * wNight, 1f);
+            RenderSettings.fogDensity = 0.0028f * wDay + 0.0036f * wDusk + 0.0048f * wNight;
+        }
+
+        private static Color Srgb(byte r, byte g, byte b)
+        {
+            return new Color(Mathf.GammaToLinearSpace(r / 255f), Mathf.GammaToLinearSpace(g / 255f), Mathf.GammaToLinearSpace(b / 255f), 1f);
         }
 
         /// <summary>
@@ -482,43 +512,43 @@ namespace Underlord.Gameplay
         public const int MaxGradientKeys = 8;
 
         /// <summary>Sun / moon tint (8 keys, night held by clamping): slate-blue #9FB0E0 at night (clamped 0.00-0.18),
-        /// amber #FFB36B at dawn (0.27-0.30; 0.30 = #FFB36B, the old SunHex), warm #FFE6C4 0.42, neutral #FFF1DC
-        /// midday (0.52-0.60; 0.55 = #FFF1DC), amber #FFB36B 0.75, slate-blue #9FB0E0 1.00 (moon).</summary>
+        /// low amber #E8925A at dawn/dusk (0.27-0.30 / 0.75), warm #FFD9A8 0.42, warm mid-afternoon #FFE3B8 midday
+        /// (0.52-0.60), slate-blue #9FB0E0 1.00 (moon). (Visual upgrade: warmer afternoon sun, amber key at dusk.)</summary>
         public static Gradient DefaultSunTint()
         {
             return MakeGradient(
                 new[] { 0.18f, 0.27f, 0.30f, 0.42f, 0.52f, 0.60f, 0.75f, 1.00f },
-                new[] { "#9FB0E0", "#FFB36B", "#FFB36B", "#FFE6C4", "#FFF1DC", "#FFF1DC", "#FFB36B", "#9FB0E0" });
+                new[] { "#9FB0E0", "#E8925A", "#E8925A", "#FFD9A8", "#FFE3B8", "#FFE3B8", "#E8925A", "#9FB0E0" });
         }
 
-        /// <summary>Ambient sky tint (8 keys): night indigo #2E2C4E (clamped 0.00-0.18), lifted dusk-slate #5E5278
-        /// (0.27-0.30; 0.30 = #5E5278), #7C8EC6 0.40, day blue #8FA6D8 (0.50-0.60; 0.55 = #8FA6D8), dusk #5E5278 0.75,
-        /// night #2E2C4E 0.90 (held to 1.00).</summary>
+        /// <summary>Ambient sky tint (8 keys): night indigo #2A2A4A (clamped 0.00-0.18), dusk slate-indigo #44507A
+        /// (0.27-0.30; 0.30 = #44507A), #5F79A4 0.40, day cerulean #8EB2D1 (0.50-0.60; 0.55 = #8EB2D1), dusk #44507A
+        /// 0.75, night #2A2A4A 0.90 (held to 1.00).</summary>
         public static Gradient DefaultSkyTint()
         {
             return MakeGradient(
                 new[] { 0.18f, 0.27f, 0.30f, 0.40f, 0.50f, 0.60f, 0.75f, 0.90f },
-                new[] { "#2E2C4E", "#5E5278", "#5E5278", "#7C8EC6", "#8FA6D8", "#8FA6D8", "#5E5278", "#2E2C4E" });
+                new[] { "#2A2A4A", "#44507A", "#44507A", "#5F79A4", "#8EB2D1", "#8EB2D1", "#44507A", "#2A2A4A" });
         }
 
-        /// <summary>Ambient equator tint (8 keys): night slate #3A3450 (clamped 0.00-0.18), lifted dusk-slate #4A4159
-        /// (0.30), #9C9490 0.40, day #D8D2C8 (0.50-0.60; 0.55 = #D8D2C8), sunset #9A7E70 0.70, dusk #4A4159 0.75,
-        /// night #3A3450 0.90 (held to 1.00).</summary>
+        /// <summary>Ambient equator tint (8 keys): night #2B2A33 (clamped 0.00-0.18), dusk mauve #6E556B (0.30),
+        /// #9A8C8E 0.40, warm day #C8B9A3 (0.50-0.60; 0.55 = #C8B9A3), sunset #9A7E70 0.70, dusk #6E556B 0.75,
+        /// night #2B2A33 0.90 (held to 1.00).</summary>
         public static Gradient DefaultEquatorTint()
         {
             return MakeGradient(
                 new[] { 0.18f, 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.75f, 0.90f },
-                new[] { "#3A3450", "#4A4159", "#9C9490", "#D8D2C8", "#D8D2C8", "#9A7E70", "#4A4159", "#3A3450" });
+                new[] { "#2B2A33", "#6E556B", "#9A8C8E", "#C8B9A3", "#C8B9A3", "#9A7E70", "#6E556B", "#2B2A33" });
         }
 
         /// <summary>Ambient ground tint (8 keys; what lights ceilings / overhangs undersides and bar fronts): night
-        /// #262230 (clamped 0.00-0.18), warm-dark dusk ground #3B3135 (0.30), #524C58 0.40, day #6A6470 (0.50-0.60;
-        /// 0.55 = #6A6470), sunset #503F40 0.70, dusk #3B3135 0.75, night #262230 0.90 (held to 1.00).</summary>
+        /// #1E1D26 (clamped 0.00-0.18), warm-dark dusk ground #2F2E3A (0.30), #48423E 0.40, warm day #625A50
+        /// (0.50-0.60; 0.55 = #625A50), sunset #3E3636 0.70, dusk #2F2E3A 0.75, night #1E1D26 0.90 (held to 1.00).</summary>
         public static Gradient DefaultGroundTint()
         {
             return MakeGradient(
                 new[] { 0.18f, 0.30f, 0.40f, 0.50f, 0.60f, 0.70f, 0.75f, 0.90f },
-                new[] { "#262230", "#3B3135", "#524C58", "#6A6470", "#6A6470", "#503F40", "#3B3135", "#262230" });
+                new[] { "#1E1D26", "#2F2E3A", "#48423E", "#625A50", "#625A50", "#3E3636", "#2F2E3A", "#1E1D26" });
         }
 
         private static Gradient MakeGradient(float[] times, string[] hexes)

@@ -213,7 +213,7 @@ namespace Underlord.Gameplay
             public Mesh trunkLow, sphLow;
 
             // Calm, muted palette.
-            public Material bark, leafA, leafB, hedge, planterStone, wood, iron, signalHead;
+            public Material bark, leafA, leafB, hedge, planterStone, wood, iron, poleGreen, signalHead;
             public Material mutedRed, trashBody, mailNavy, marking, markingFaint, trimWhite;
             public Material glass, tire, hub, lampWarm, lampRed, lensRedOff, lensAmberOff, lensGreenOff;
             public Material signFace, signFaceBlue, textMat;
@@ -455,19 +455,20 @@ namespace Underlord.Gameplay
             // Round-3 muted palette (docs/team/town-clean-highpoly-blueprint.md). Textured props take the calm
             // TownTextureLibrary surfaces: bark = dirt, foliage / hedge = grass, planter / trim stone = concrete,
             // benches / mailbox posts = wood. Metal, paint, glass and road paint stay smooth.
-            c.bark = LitMat(c, Hex(0x4A3524), 0.02f, 0.16f, TownSurface.Dirt, 1.5f);
-            c.leafA = LitMat(c, Hex(0x4B7A43), 0.02f, 0.22f, TownSurface.Grass, 2f);          // tree green A
-            c.leafB = LitMat(c, Hex(0x5B8A4A), 0.02f, 0.22f, TownSurface.Grass, 2f);          // tree green B
-            c.hedge = LitMat(c, Hex(0x3F6A3E), 0.02f, 0.20f, TownSurface.Grass, 2f);
-            c.planterStone = LitMat(c, Hex(0xB8B3A7), 0.03f, 0.25f, TownSurface.Concrete, 1f);
+            c.bark = LitMat(c, Hex(0x524438), 0.02f, 0.16f, TownSurface.Dirt, 1.5f);
+            c.leafA = LitMat(c, Hex(0x5E7A48), 0.02f, 0.22f, TownSurface.Grass, 2f);          // sunlit olive A #5E7A48
+            c.leafB = LitMat(c, Hex(0x738F54), 0.02f, 0.22f, TownSurface.Grass, 2f);          // sunlit sage B #738F54
+            c.hedge = LitMat(c, Hex(0x4E7048), 0.02f, 0.20f, TownSurface.Grass, 2f);
+            c.planterStone = LitMat(c, Hex(0xBDB7A9), 0.03f, 0.25f, TownSurface.Concrete, 1f);  // warm limestone
             c.wood = LitMat(c, Hex(0x6B4A2E), 0.03f, 0.34f, TownSurface.Wood, 2f);            // bench / shelter timber
-            c.iron = LitMat(c, Hex(0x2B2E31), 0.35f, 0.45f);                                   // signals, bench metal, bin rims
-            c.signalHead = LitMat(c, Hex(0x24272A), 0.25f, 0.35f);                            // signal heads / bases
+            c.iron = LitMat(c, Hex(0x3E454C), 0.35f, 0.45f);                                   // gunmetal: bench metal, bin rims, shelter roof
+            c.poleGreen = LitMat(c, Hex(0x2E3B35), 0.30f, 0.42f);                             // dark forest green: signal / stop / street-name / shelter poles
+            c.signalHead = LitMat(c, Hex(0x2E3338), 0.25f, 0.35f);                            // signal heads / bases
             c.mutedRed = LitMat(c, Hex(0xA6503F), 0.15f, 0.40f);                              // hydrants + STOP plates
             c.trashBody = LitMat(c, Hex(0x2F3A33), 0.25f, 0.40f);                             // bins
             c.mailNavy = LitMat(c, Hex(0x2E4A6B), 0.20f, 0.45f);                              // mailboxes
-            c.marking = LitMat(c, Hex(0xD9D4C8), 0.00f, 0.20f);                               // crosswalk / stop-bar paint
-            c.markingFaint = LitMat(c, Hex(0xBDB9AD), 0.00f, 0.18f);                          // short parking-lane marks
+            c.marking = LitMat(c, Hex(0xD9D5CC), 0.00f, 0.20f);                               // crosswalk / stop-bar off-white #D9D5CC
+            c.markingFaint = LitMat(c, Hex(0xC9C3B4), 0.00f, 0.18f);                          // short parking-lane marks warm #C9C3B4
             c.trimWhite = LitMat(c, Hex(0xEDE8DC), 0.00f, 0.25f);
             // Dark tinted automotive glass (car shell submesh 1, shelter panes): deep blue-grey, glossy.
             c.glass = LitMat(c, Hex(0x263544), 0.20f, 0.90f);
@@ -980,7 +981,7 @@ namespace Underlord.Gameplay
 
             bool showGreen = ewStreet;                     // EW axis steady green, NS axis steady red
             Transform g = Group(root, "Signal_" + c.signals, new Vector3(px, SidewalkTopY, pz), 0f);
-            GameObject pole = Part(c, g, "Pole", c.cyl14, c.iron, 0f, 2.875f, 0f, 0.24f, 5.75f, 0.24f);
+            GameObject pole = Part(c, g, "Pole", c.cyl14, c.poleGreen, 0f, 2.875f, 0f, 0.24f, 5.75f, 0.24f);
             AddCollider(pole);
             BoxR(c, g, "PoleBase", 0f, 0.15f, 0f, 0.42f, 0.30f, 0.42f, c.signalHead);
             float half = ewStreet ? hE : hN;              // half width of the road the arm reaches over
@@ -995,8 +996,8 @@ namespace Underlord.Gameplay
             float hx = ax * (reach - 0.15f), hz = az * (reach - 0.15f);
             if (ewStreet)
             {
-                BoxR(c, g, "MastArm", ax * reach * 0.5f, 5.50f, az * reach * 0.5f, 0.15f, 0.15f, reach, c.iron);
-                BoxR(c, g, "Bracket", hx, 5.44f, hz, 0.09f, 0.14f, 0.09f, c.iron);
+                BoxR(c, g, "MastArm", ax * reach * 0.5f, 5.50f, az * reach * 0.5f, 0.15f, 0.15f, reach, c.poleGreen);
+                BoxR(c, g, "Bracket", hx, 5.44f, hz, 0.09f, 0.14f, 0.09f, c.poleGreen);
                 Box(c, g, "Head", hx, 4.84f, hz, 0.30f, 1.08f, 0.42f, c.signalHead);
                 float lx = hx + sz * 0.17f;
                 Part(c, g, "LensRed", c.sphLens, showGreen ? c.lensRedOff : c.sigRedOn, lx, 5.16f, hz, 0.09f, 0.25f, 0.25f);
@@ -1005,8 +1006,8 @@ namespace Underlord.Gameplay
             }
             else
             {
-                BoxR(c, g, "MastArm", ax * reach * 0.5f, 5.50f, az * reach * 0.5f, reach, 0.15f, 0.15f, c.iron);
-                BoxR(c, g, "Bracket", hx, 5.44f, hz, 0.09f, 0.14f, 0.09f, c.iron);
+                BoxR(c, g, "MastArm", ax * reach * 0.5f, 5.50f, az * reach * 0.5f, reach, 0.15f, 0.15f, c.poleGreen);
+                BoxR(c, g, "Bracket", hx, 5.44f, hz, 0.09f, 0.14f, 0.09f, c.poleGreen);
                 Box(c, g, "Head", hx, 4.84f, hz, 0.42f, 1.08f, 0.30f, c.signalHead);
                 float lz = hz - sx * 0.17f;               // high-x side traffic travels +Z (approaches from -Z): face normal -sx
                 Part(c, g, "LensRed", c.sphLens, showGreen ? c.lensRedOff : c.sigRedOn, hx, 5.16f, lz, 0.25f, 0.25f, 0.09f);
@@ -1397,9 +1398,9 @@ namespace Underlord.Gameplay
                     if (!SidewalkSpot(c, si, side, along, 1.05f, 0.45f, 0.30f, 0.45f, 0.45f, out float x, out float z)) continue;
                     float ownYaw = s.eastWest ? 0f : 90f;
                     Transform g = Group(root, "StreetNamePole_" + c.namePoles, new Vector3(x, SidewalkTopY, z), ownYaw);
-                    GameObject post = Part(c, g, "Post", c.cyl14, c.iron, 0f, 1.525f, 0f, 0.09f, 3.05f, 0.09f);
+                    GameObject post = Part(c, g, "Post", c.cyl14, c.poleGreen, 0f, 1.525f, 0f, 0.09f, 3.05f, 0.09f);
                     AddCollider(post);
-                    BoxR(c, g, "Crossbar", 0f, 2.86f, 0f, 0.18f, 0.06f, 0.18f, c.iron);
+                    BoxR(c, g, "Crossbar", 0f, 2.86f, 0f, 0.18f, 0.06f, 0.18f, c.poleGreen);
                     string own = UpperName(s);
                     string other = onEw ? nsName : ewName;
                     if (!string.IsNullOrEmpty(own)) NameBlade(c, g, own, 2.86f, 0, PlateWidthFor(own));
@@ -1492,21 +1493,21 @@ namespace Underlord.Gameplay
         /// with two-sided BUS labels.</summary>
         private static void BuildBusShelter(Ctx c, Transform g)
         {
-            BoxR(c, g, "Roof", 0f, 2.32f, -0.06f, 3.34f, 0.12f, 1.50f, c.iron);
+            BoxR(c, g, "Roof", 0f, 2.32f, -0.06f, 3.34f, 0.12f, 1.50f, c.poleGreen);
             BoxS(c, g, "BackGlass", 0f, 1.20f, -0.62f, 2.92f, 1.90f, 0.05f, c.glass);
             BoxS(c, g, "SideGlassL", -1.44f, 1.20f, -0.20f, 0.05f, 1.90f, 0.80f, c.glass);
             BoxS(c, g, "SideGlassR", 1.44f, 1.20f, -0.20f, 0.05f, 1.90f, 0.80f, c.glass);
-            GameObject postL = Part(c, g, "PostL", c.cyl12, c.iron, -1.44f, 1.12f, 0.48f, 0.10f, 2.24f, 0.10f);
+            GameObject postL = Part(c, g, "PostL", c.cyl12, c.poleGreen, -1.44f, 1.12f, 0.48f, 0.10f, 2.24f, 0.10f);
             AddCollider(postL);
-            GameObject postR = Part(c, g, "PostR", c.cyl12, c.iron, 1.44f, 1.12f, 0.48f, 0.10f, 2.24f, 0.10f);
+            GameObject postR = Part(c, g, "PostR", c.cyl12, c.poleGreen, 1.44f, 1.12f, 0.48f, 0.10f, 2.24f, 0.10f);
             AddCollider(postR);
-            Part(c, g, "BackPostL", c.cyl12, c.iron, -1.44f, 1.12f, -0.62f, 0.09f, 2.24f, 0.09f);
-            Part(c, g, "BackPostR", c.cyl12, c.iron, 1.44f, 1.12f, -0.62f, 0.09f, 2.24f, 0.09f);
+            Part(c, g, "BackPostL", c.cyl12, c.poleGreen, -1.44f, 1.12f, -0.62f, 0.09f, 2.24f, 0.09f);
+            Part(c, g, "BackPostR", c.cyl12, c.poleGreen, 1.44f, 1.12f, -0.62f, 0.09f, 2.24f, 0.09f);
             BoxR(c, g, "Seat", 0f, 0.52f, -0.28f, 2.10f, 0.08f, 0.42f, c.wood);
             BoxR(c, g, "LegL", -0.85f, 0.26f, -0.28f, 0.08f, 0.52f, 0.34f, c.iron);
             BoxR(c, g, "LegR", 0.85f, 0.26f, -0.28f, 0.08f, 0.52f, 0.34f, c.iron);
             // Route sign at the up-street end: plate faces along the walk (readable approaching from both sides).
-            Part(c, g, "RoutePole", c.cyl12, c.iron, 2.05f, 1.21f, -0.50f, 0.07f, 2.42f, 0.07f);
+            Part(c, g, "RoutePole", c.cyl12, c.poleGreen, 2.05f, 1.21f, -0.50f, 0.07f, 2.42f, 0.07f);
             BoxS(c, g, "RouteFace", 2.05f, 2.16f, -0.50f, 0.07f, 0.52f, 0.62f, c.signFaceBlue != null ? c.signFaceBlue : c.mailNavy);
             string bus = "BUS";
             float fit = FitScaleX(bus, 0.48f, BusTextCharSize);
@@ -1563,7 +1564,7 @@ namespace Underlord.Gameplay
         /// a proud beveled face and a cream STOP label.</summary>
         private static void BuildStopSign(Ctx c, Transform g)
         {
-            GameObject post = Part(c, g, "Post", c.cyl14, c.iron, 0f, 1.225f, 0f, 0.075f, 2.45f, 0.075f);
+            GameObject post = Part(c, g, "Post", c.cyl14, c.poleGreen, 0f, 1.225f, 0f, 0.075f, 2.45f, 0.075f);
             AddCollider(post);
             BoxR(c, g, "PlateA", 0f, 2.18f, 0f, 0.66f, 0.66f, 0.035f, c.mutedRed);
             PartRot(c, g, "PlateB", c.bevRound, c.mutedRed, 0f, 2.18f, 0f, 0.66f, 0.66f, 0.035f, new Vector3(0f, 0f, 45f));

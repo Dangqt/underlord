@@ -40,7 +40,7 @@
 //      eye / sclera / mouth / stubble / shoes / belt / wood / metal / gold / lens / glasses / bottle / label stay on
 //      URP Lit, and any material with a _BaseMap (Darlene's plaid top) stays on URP Lit too.
 //   6. Post profile Settings/Lighting/Ashford_PostProfile.asset: ACES kept; ColorAdjustments 0.00 / +6 / -4 /
-//      #F4F1EE; WhiteBalance -6 / 0; Bloom 1.20 / 0.30 / 0.60; Vignette 0.22 / 0.40; ShadowsMidtonesHighlights
+//      #F4F1EE; WhiteBalance -6 / 0; Bloom 1.05 / 0.32 / 0.62; Vignette 0.18 / 0.40; ShadowsMidtonesHighlights
 //      shadows (0.94, 0.97, 1.08) highlights (1.06, 1.02, 0.95); + ScreenSpaceAmbientOcclusionVolumeOverride
 //      (the URP 17.7 SSAO driver): mode SSAO, quality High, intensity 1.4, radius 0.45, direct 0.35, falloffDistance
 //      12 m (URP's falloff is a distance, default 100 m), depth normals.

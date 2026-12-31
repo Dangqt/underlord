@@ -720,8 +720,12 @@ namespace Underlord.EditorTools
 
             GameObject camGo = new GameObject("ProbeCameraRework");
             Camera cam = camGo.AddComponent<Camera>();
-            cam.nearClipPlane = 0.1f; cam.farClipPlane = 900f; cam.allowHDR = true; cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.10f, 0.11f, 0.13f, 1f); cam.depth = 0;
+            cam.nearClipPlane = 0.1f; cam.farClipPlane = 900f; cam.allowHDR = true;
+            // Real skybox (DayNightLightingRig sets RenderSettings.skybox for the applied phase) instead of a black
+            // backdrop, so probe shots show the in-game sky + ambient light exactly as the player sees them.
+            if (RenderSettings.skybox != null) cam.clearFlags = CameraClearFlags.Skybox;
+            else { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.52f, 0.62f, 0.74f, 1f); }
+            cam.depth = 0;
             UniversalAdditionalCameraData data = camGo.AddComponent<UniversalAdditionalCameraData>();
             data.renderPostProcessing = true; data.renderShadows = true; data.requiresColorOption = CameraOverrideOption.On; data.requiresDepthOption = CameraOverrideOption.On;
             const int w = 1280, h = 720;
@@ -741,6 +745,23 @@ namespace Underlord.EditorTools
                     RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
                     File.WriteAllBytes(Path.Combine(outDir, "rework_" + names[i] + ".png"), tex.EncodeToPNG()); ok++;
                 }
+                // Dusk sun/sky pass (phase 0.30 = the calibrated dusk look): the street-level views + one aerial.
+                Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
+                if (RenderSettings.skybox != null) cam.clearFlags = CameraClearFlags.Skybox;
+                int[] dusk = { 2, 4, 5, 6, 7 };
+                for (int q = 0; q < dusk.Length; q++)
+                {
+                    int i = dusk[q];
+                    if (ortho[i]) { cam.orthographic = true; cam.orthographicSize = orthoSize[i]; }
+                    else { cam.orthographic = false; cam.fieldOfView = fov[i]; }
+                    cam.transform.position = pos[i];
+                    Vector3 d = look[i] - pos[i];
+                    cam.transform.rotation = ortho[i] ? Quaternion.LookRotation(Vector3.down, Vector3.forward) : Quaternion.LookRotation(d.normalized, Vector3.up);
+                    cam.Render();
+                    RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                    File.WriteAllBytes(Path.Combine(outDir, "rework_dusk_" + names[i] + ".png"), tex.EncodeToPNG());
+                }
+                Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.52f);
             }
             catch (Exception e) { Debug.LogError("[RenderProbe] rework failed: " + e); }
             cam.targetTexture = null; UnityEngine.Object.DestroyImmediate(camGo); rt.Release();

@@ -205,10 +205,10 @@ namespace Underlord.EditorTools
         // VisualToneBuilder.RetunePost writes the same numbers + ShadowsMidtonesHighlights + the SSAO volume override.
         // CC0 normalisation pass: postExposure 0.25 -> 0.00, bloom threshold 1.10 -> 1.20, intensity 0.40 -> 0.30
         // (VisualToneBuilder.RetunePost writes the same numbers).
-        public const float BloomThreshold = 1.20f, BloomIntensity = 0.30f, BloomScatter = 0.60f;
+        public const float BloomThreshold = 1.05f, BloomIntensity = 0.32f, BloomScatter = 0.62f;
         public const float PostExposure = 0.0f, Contrast = 6f, Saturation = -4f;
         public const string ColorFilterHex = "#F4F1EE";
-        public const float VignetteIntensity = 0.22f, VignetteSmoothness = 0.40f, WhiteBalanceTemperature = -6f;
+        public const float VignetteIntensity = 0.18f, VignetteSmoothness = 0.40f, WhiteBalanceTemperature = -6f;
 
         // ---- URP shadow tweaks -----------------------------------------------------------------------------------
         // PERF (2026-12-31): shadow budget trimmed from 65 m / 4 cascades / 4096 to 45 m / 3 cascades / 2048 (the

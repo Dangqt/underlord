@@ -11,7 +11,8 @@ namespace Underlord.Gameplay
     /// One call builds one non-house building for a TownBuildingLot, using the shared high-poly TownMeshKit meshes
     /// (beveled boxes, curved canvas awnings, arched panels, smooth cylinders / tapered cylinders / spheres) - no
     /// Unity cube primitives, no glowing strips, no hanging signs, no striped awnings, no shutters, planters, downpipes
-    /// or hazard stripes. One clean accent colour per district; every upper window is plain dark glass.
+    /// or hazard stripes. One clean accent colour per district; 4 wall tones per theme; every upper window is
+    /// reflective sky glass and a deterministic ~40% of the FRONT upper windows are warm lit rooms (side / back never).
     ///   RowShop   - beveled plinth + wall body, white shopfront surround with ONE uniformly warm-lit display strip
     ///               behind white mullions, door + step, ONE curved canvas awning (district accent) + valance, ONE
     ///               clean fascia sign board (beveled dark panel + cream letterhead bar), uniform dark-glass upper
@@ -33,19 +34,31 @@ namespace Underlord.Gameplay
     ///               small high dark-glass window per side (sides / back otherwise stay clean corrugated).
     ///
     /// All four faces are dressed (round 3 follow-up): lots attach wall-to-wall, so the exposed side (+/-X) and
-    /// back (-Z) walls of RowShop / Townhouse / Apartment carry the same white-frame dark-glass window grid as
+    /// back (-Z) walls of RowShop / Townhouse / Apartment carry the same dark-frame reflective-glass window grid as
     /// the front (aligned with the front floor bands, 0.6 m corner margin, plain p.Glass - no lit windows, no
     /// doors / awnings / signs; attached party walls simply occlude them) and the tower podium gets dark framed
     /// bays + a plain accent strip on both sides and the back. Side / back frames sit 0.035 proud of the wall,
     /// glass 0.07 proud (same build-up as the front).
     ///
-    /// Palette (docs/team/town-clean-highpoly-blueprint.md §2, sRGB hex constants): walls warm brick #A9563F /
-    /// #9A4E3B, cream #E4D8BE, stone #CFC4B0, sage #9DAE94, slate blue #8FA3B0, sand #D8C49E (one wall tone per
-    /// building); trim off-white #EDE8DC; roofs charcoal #3A3D42 or dark brown #4E3F33; ONE accent per district
-    /// (oldtown deep green #2F5D45, downtown navy #2E4A6B, motel coral #A6503F, waterfront slate, industrial green,
-    /// suburb sage, financial navy); glass dark blue-grey #263544; tower curtain wall mid slate blue #5E7689
-    /// (metallic 0.20, smoothness 0.55 - readable glazing in shade, not a black slab); shop display glass soft
-    /// warm lit #F0C878 (uniform, steady Glow material). No Light components.
+    /// Palette (docs/team/town-clean-highpoly-blueprint.md §2 + visual-upgrade-2026-12-31.md Seat V1, sRGB hex
+    /// constants): 4 wall tones per theme out of warm brick #A9563F / brick alt #9A4E3B / terracotta #9C4D3B /
+    /// sunlit sandstone #D6C6AA / cream #E4D8BE / stone #CFC4B0 / sage #9DAE94 / dusty sage #89947E / slate blue
+    /// #8FA3B0 / muted slate-blue #4B5B6E / sand #D8C49E / warm ochre #C49A5C / ochre tint #CDA96C / weathered
+    /// cedar #5E4C3E (one wall tone per building: oldtown brick/brickAlt/sandstone/ochre, downtown sandstone/cream/
+    /// brickAlt/slate, motel cream/sand/dusty sage/slate blue, waterfront slate blue/stone/dusty sage/cedar,
+    /// industrial brickAlt/slate blue/sandstone/ochre, suburb sage/cream/sand/ochre tint, financial stone/slate
+    /// blue/cream/sandstone); trim off-white #EDE8DC (cornices, belts, caps, parapets, sills, stoops); window
+    /// frames dark bronze #3A3530 (brick / stone / industrial / oldtown-family themes) or muted slate #4A525C
+    /// (downtown / financial / waterfront / motel); roofs rotate per building through 5 shingle tints (smoothness
+    /// 0.10) - gravel-grey #5A5C60, warm tar-tan #6E655A, muted clay #8A5444, slate-blue #4A5564, oxidized sage
+    /// #5C6E60; ONE accent per district (oldtown deep green #2F5D45, downtown navy #2E4A6B, motel coral #A6503F,
+    /// waterfront slate, industrial green, suburb sage, financial navy); reflective sky glass #58758A (metallic
+    /// 0.15, smoothness 0.78); tower curtain wall mid slate blue #5E7689 (metallic 0.20, smoothness 0.55 - readable
+    /// glazing in shade, not a black slab); shop display glass soft warm lit #F0C878 (uniform, steady Glow
+    /// material, exactly 3 usages: shop display + apartment lobby + tower lobby); lit rooms warm glow #FFD28E
+    /// (emission 1.05/0.86/0.50) on a deterministic ~40% subset of the FRONT upper windows (Win_* / GroundWin_*,
+    /// stable hash of the building seed/variant + window index, no engine RNG); side / back windows are never lit.
+    /// No Light components.
     ///
     /// Frame convention: parent is the caller's per-building root, ALREADY positioned at the lot centre on the
     /// ground (world y = 0) and NOT rotated (GrandTownBuilder: Group(_buildingsRoot, "Bldg_i_theme"), position =
@@ -78,7 +91,8 @@ namespace Underlord.Gameplay
     /// (SurfaceForTheme picks Brick/Stone/Stucco/Siding/Corrugated/Concrete per district theme; roof = Shingle,
     /// plinth = Concrete, timber = Wood). The material cache key includes the surface + tiling, and every material
     /// is created once in Lit/Glow (TownTextureLibrary.Apply is called in exactly one place, the Lit factory).
-    /// Tower glass stays smooth, shop display glass is the single Glow material.
+    /// Tower glass stays smooth, shop display glass keeps the warm shop Glow material and the lit rooms add the
+    /// second Glow material (p.LitRoom: warm #FFD28E on a deterministic ~40% of the front upper windows).
     /// </summary>
     public static class TownBuildingKit
     {
@@ -120,6 +134,7 @@ namespace Underlord.Gameplay
             c.variant = variant;
             c.pal = MakePalette(themeId, owned);
             int hseed = unchecked(seed * 73856093 ^ variant * 19349663 ^ lot.rowIndex * 83492791 ^ ((int)lot.kind + 1) * 265443576);
+            c.hseed = hseed;
             c.rng = new Rng(hseed);
 
             switch (lot.kind)
@@ -154,7 +169,7 @@ namespace Underlord.Gameplay
         /// <summary>Essential (always-visible) parts matched on the full child renderer name.</summary>
         private static readonly string[] EssentialExact =
         {
-            "Body", "ShopFrame", "ShopDisplay", "LobbyGlow", "LobbyGlass", "BayGlass", "BaseBand", "BrickBase",
+            "Body", "ShopFrame", "ShopDisplay", "LobbyGlow", "LobbyGlass", "BayGlass", "BayFrame", "BaseBand", "BrickBase",
             "MechBox", "WaterTank", "Belt", "Eave"
         };
 
@@ -175,7 +190,7 @@ namespace Underlord.Gameplay
         /// RoofFront / RoofBack / RoofRidge / RoofDeck, Parapet* / ParapetCap / ParapetFront, Plinth /
         /// PlinthWrap / PodiumBase*, StoopTop / StoopStep, ShopFrame + ShopDisplay, Door / DoorFrame /
         /// DoorGlass / DoorArch / DoorFanlight, Awning / AwningValance, Win_* glass + WinFrame_* frames,
-        /// BayGlass*, LobbyGlow / LobbyGlass, BaseBand, RollDoor_* leaves, SpandrelBand_*, CrownBase /
+        /// BayGlass / BayFrame*, LobbyGlow / LobbyGlass, BaseBand, RollDoor_* leaves, SpandrelBand_*, CrownBase /
         /// CrownDrum / CrownDome, WaterTank / TankRoof / TankStand, MechBox, Belt, Eave.
         /// False = detail part hidden when the building is far: SillBand_* / SillWrap_* / PlinthCap / GroundSill,
         /// GroundFrame_* / GroundWin_*, GableFill*, Chimney / ChimneyCap, RoofUnit_*, Fascia / SignBar,
@@ -246,7 +261,8 @@ namespace Underlord.Gameplay
         private sealed class Palette
         {
             public Material[] Walls;
-            public Material WallAlt, Plinth, Trim, Dark, Glass, TowerGlass, LitShop, Roof, RoofBrown, RoofMetal, Corr, Metal, MetalLight, Wood, Accent, Brick, Stone;
+            public Material[] RoofTints;
+            public Material WallAlt, Plinth, Trim, Frame, Dark, Glass, TowerGlass, LitShop, LitRoom, Roof, RoofBrown, RoofClay, RoofSlate, RoofSage, RoofMetal, Corr, Metal, MetalLight, Wood, Accent, Brick, Stone;
         }
 
         // ------------------------------------------------------------------ surface grammar (pure helpers)
@@ -296,6 +312,7 @@ namespace Underlord.Gameplay
             public TownBuildingLot lot;
             public float w, d, y0;
             public int variant;
+            public int hseed;
             public Palette pal;
             public Rng rng;
         }
@@ -323,6 +340,39 @@ namespace Underlord.Gameplay
         {
             int n = p.Walls.Length;
             return p.Walls[((idx % n) + n) % n];
+        }
+
+        /// <summary>
+        /// Per-building roof tint rotation (visual upgrade): gravel-grey / warm tar-tan / muted clay / slate-blue /
+        /// oxidized sage, picked deterministically from the building tone index (variant + row) - no engine RNG.
+        /// </summary>
+        private static Material RoofTint(Palette p, int pick)
+        {
+            Material[] r = p.RoofTints;
+            return r[((pick % r.Length) + r.Length) % r.Length];
+        }
+
+        /// <summary>
+        /// Deterministic ~40% warm lit-room pick for a FRONT upper window: stable hash of the building seed/variant
+        /// (c.hseed) + the window index (no engine RNG). Side / back windows never call this.
+        /// </summary>
+        private static bool IsLitWindow(Ctx c, int windowIndex)
+        {
+            unchecked
+            {
+                uint h = (uint)c.hseed * 2654435761u;
+                h ^= (uint)(windowIndex + 1) * 2246822519u;
+                h ^= h >> 15; h *= 3266489917u;
+                h ^= h >> 13; h *= 668265263u;
+                h ^= h >> 16;
+                return (h % 100u) < 40u;
+            }
+        }
+
+        /// <summary>FRONT window glass material: warm lit room (p.LitRoom) on the ~40% lit subset, else p.Glass.</summary>
+        private static Material FrontGlass(Ctx c, int windowIndex, Palette p)
+        {
+            return IsLitWindow(c, windowIndex) ? p.LitRoom : p.Glass;
         }
 
         // ------------------------------------------------------------------ materials (static cache, reset-safe)
@@ -425,22 +475,35 @@ namespace Underlord.Gameplay
         private static Palette MakePalette(string theme, List<Material> owned)
         {
             Palette p = new Palette();
-            // Simplified muted palette (docs/team/town-clean-highpoly-blueprint.md §2): ONE cohesive set, hex constants.
-            Color cGlass = Hex(0x263544);          // dark blue-grey glass #263544
-            float glassMetal = 0.25f, glassSmooth = 0.90f;
+            // Simplified muted palette (docs/team/town-clean-highpoly-blueprint.md §2) + the visual-upgrade hues
+            // (docs/team/visual-upgrade-2026-12-31.md Seat V1): hex constants, sRGB.
+            Color cGlass = Hex(0x58758A);          // reflective sky glass #58758A (was near-black #263544)
+            float glassMetal = 0.15f, glassSmooth = 0.78f;
             Color cTowerGlass = Hex(0x5E7689);     // tower curtain wall mid slate blue #5E7689 (readable in shade)
-            Color cTrim = Hex(0xEDE8DC);           // off-white trim / frames #EDE8DC
+            Color cTrim = Hex(0xEDE8DC);           // off-white trim #EDE8DC (cornices, belts, caps, parapets, sills, stoops)
+            Color cFrameBronze = Hex(0x3A3530);    // warm dark bronze window frames #3A3530
+            Color cFrameSlate = Hex(0x4A525C);     // muted slate window frames #4A525C
             Color cDark = Hex(0x2B2E33);           // charcoal trim (mullions, fascia panel, spandrels)
-            Color cRoof = Hex(0x3A3D42);           // charcoal roof #3A3D42
-            Color cRoofBrown = Hex(0x4E3F33);      // dark brown roof #4E3F33
+            Color cRoof = Hex(0x5A5C60);           // gravel-grey roof #5A5C60 (tint 0)
+            Color cRoofBrown = Hex(0x6E655A);      // warm tar-tan roof #6E655A (tint 1)
+            Color cRoofClay = Hex(0x8A5444);       // muted clay roof #8A5444 (tint 2)
+            Color cRoofSlate = Hex(0x4A5564);      // slate-blue roof #4A5564 (tint 3)
+            Color cRoofSage = Hex(0x5C6E60);       // oxidized sage roof #5C6E60 (tint 4)
             Color cPl = Hex(0x8E8A82);             // concrete plinth
             Color cBrick = Hex(0xA9563F);          // warm brick #A9563F
             Color cBrickAlt = Hex(0x9A4E3B);       // brick alt #9A4E3B
+            Color cTerracotta = Hex(0x9C4D3B);     // terracotta #9C4D3B (brick chimney / warehouse base band)
             Color cCream = Hex(0xE4D8BE);          // cream #E4D8BE
             Color cStone = Hex(0xCFC4B0);          // stone #CFC4B0
             Color cSage = Hex(0x9DAE94);           // sage #9DAE94
+            Color cDustySage = Hex(0x89947E);      // dusty sage #89947E
             Color cSlateBlue = Hex(0x8FA3B0);      // slate blue #8FA3B0
+            Color cSlateMuted = Hex(0x4B5B6E);     // muted slate-blue #4B5B6E
             Color cSand = Hex(0xD8C49E);           // sand #D8C49E
+            Color cSandstone = Hex(0xD6C6AA);      // sunlit sandstone #D6C6AA
+            Color cOchre = Hex(0xC49A5C);          // warm ochre #C49A5C
+            Color cOchreTint = Hex(0xCDA96C);      // ochre tint (sided suburb walls) #CDA96C
+            Color cCedar = Hex(0x5E4C3E);          // weathered cedar #5E4C3E
             Color cAccent = Hex(0x2F5D45);         // oldtown deep green accent #2F5D45
             Color cNavy = Hex(0x2E4A6B);           // downtown / financial navy accent #2E4A6B
             Color cCoral = Hex(0xA6503F);          // motel coral accent #A6503F
@@ -450,15 +513,16 @@ namespace Underlord.Gameplay
             Color cMetal = Hex(0x5E666C);
             Color cMetalL = Hex(0x9AA3A8);
             Color cWood = Hex(0x5A4334);
-            Color[] walls = { cBrick, cBrickAlt, cStone }; // oldtown: warm brick #A9563F / #9A4E3B + stone #CFC4B0
+            Color cFrame = cFrameBronze;           // bronze for brick / stone / industrial / oldtown-family themes; slate for the modern / waterfront / motel themes
+            Color[] walls = { cBrick, cBrickAlt, cSandstone, cOchre }; // oldtown: brick #A9563F / #9A4E3B, sandstone #D6C6AA, ochre #C49A5C
             switch (theme ?? "")
             {
-                case "downtown": walls = new[] { cStone, cSand, cBrickAlt }; cAccent = cNavy; break;
-                case "motel": walls = new[] { cCream, cSand, cSlateBlue }; cAccent = cCoral; break;
-                case "waterfront": walls = new[] { cSlateBlue, cStone, cSage }; cAccent = cSlateAccent; break;
-                case "industrial": walls = new[] { cBrickAlt, cSlateBlue, cStone }; cAccent = cGreenAccent; break;
-                case "suburb": walls = new[] { cSage, cCream, cSand }; cAccent = cSageAccent; break;
-                case "financial": walls = new[] { cStone, cSlateBlue, cCream }; cAccent = cNavy; break;
+                case "downtown": walls = new[] { cSandstone, cCream, cBrickAlt, cSlateMuted }; cAccent = cNavy; cFrame = cFrameSlate; break;
+                case "motel": walls = new[] { cCream, cSand, cDustySage, cSlateBlue }; cAccent = cCoral; cFrame = cFrameSlate; break;
+                case "waterfront": walls = new[] { cSlateBlue, cStone, cDustySage, cCedar }; cAccent = cSlateAccent; cFrame = cFrameSlate; break;
+                case "industrial": walls = new[] { cBrickAlt, cSlateBlue, cSandstone, cOchre }; cAccent = cGreenAccent; break;
+                case "suburb": walls = new[] { cSage, cCream, cSand, cOchreTint }; cAccent = cSageAccent; break;
+                case "financial": walls = new[] { cStone, cSlateBlue, cCream, cSandstone }; cAccent = cNavy; cFrame = cFrameSlate; break;
                 default: break; // "oldtown" (and any unknown theme)
             }
 
@@ -472,21 +536,30 @@ namespace Underlord.Gameplay
             p.WallAlt = Lit(cCream, 0.02f, 0.24f, owned, wallSurf, wallTiling);
             p.Plinth = Lit(cPl, 0.02f, 0.20f, owned, TownSurface.Concrete, TilingForSurface(TownSurface.Concrete));
             p.Trim = Lit(cTrim, 0.02f, 0.28f, owned);
+            p.Frame = Lit(cFrame, 0.35f, 0.40f, owned);
             p.Dark = Lit(cDark, 0.25f, 0.34f, owned);
             p.Glass = Lit(cGlass, glassMetal, glassSmooth, owned);
             p.TowerGlass = Lit(cTowerGlass, 0.20f, 0.55f, owned);
-            p.Roof = Lit(cRoof, 0.05f, 0.25f, owned, TownSurface.Shingle, TilingForSurface(TownSurface.Shingle));
-            p.RoofBrown = Lit(cRoofBrown, 0.05f, 0.25f, owned, TownSurface.Shingle, TilingForSurface(TownSurface.Shingle));
+            // 5 roof tints rotated per building (shingle surface, smoothness 0.10): gravel-grey, warm tar-tan, muted
+            // clay, slate-blue, oxidized sage. Palette.Roof / RoofBrown keep their names (tints 0 / 1).
+            p.Roof = Lit(cRoof, 0.05f, 0.10f, owned, TownSurface.Shingle, TilingForSurface(TownSurface.Shingle));
+            p.RoofBrown = Lit(cRoofBrown, 0.05f, 0.10f, owned, TownSurface.Shingle, TilingForSurface(TownSurface.Shingle));
+            p.RoofClay = Lit(cRoofClay, 0.05f, 0.10f, owned, TownSurface.Shingle, TilingForSurface(TownSurface.Shingle));
+            p.RoofSlate = Lit(cRoofSlate, 0.05f, 0.10f, owned, TownSurface.Shingle, TilingForSurface(TownSurface.Shingle));
+            p.RoofSage = Lit(cRoofSage, 0.05f, 0.10f, owned, TownSurface.Shingle, TilingForSurface(TownSurface.Shingle));
+            p.RoofTints = new[] { p.Roof, p.RoofBrown, p.RoofClay, p.RoofSlate, p.RoofSage };
             p.RoofMetal = Lit(Hex(0x8A8782), 0.40f, 0.34f, owned, TownSurface.Corrugated, 3f);
             p.Corr = Lit(cMetalL, 0.45f, 0.36f, owned, TownSurface.Corrugated, 3.5f);
             p.Metal = Lit(cMetal, 0.55f, 0.42f, owned);
             p.MetalLight = Lit(cMetalL, 0.50f, 0.45f, owned);
             p.Wood = Lit(cWood, 0.02f, 0.22f, owned, TownSurface.Wood, TilingForSurface(TownSurface.Wood));
-            p.Brick = Lit(cBrick, 0.02f, 0.24f, owned, TownSurface.Brick, TilingForSurface(TownSurface.Brick));
+            p.Brick = Lit(cTerracotta, 0.02f, 0.24f, owned, TownSurface.Brick, TilingForSurface(TownSurface.Brick));
             p.Stone = Lit(cStone, 0.02f, 0.24f, owned, TownSurface.Stone, TilingForSurface(TownSurface.Stone));
             p.Accent = Lit(cAccent, 0.04f, 0.24f, owned);
             // ONE shop display glow: soft warm #F0C878, uniform on every shop / lobby pane, steady (no animation).
             p.LitShop = Glow(Hex(0xF0C878), new Color(1.22f, 0.98f, 0.60f), owned);
+            // Lit rooms at dusk: warm #FFD28E, emission (1.05, 0.86, 0.50) - between the shop glow and plain glass.
+            p.LitRoom = Glow(Hex(0xFFD28E), new Color(1.05f, 0.86f, 0.50f), owned);
             return p;
         }
 
@@ -576,19 +649,19 @@ namespace Underlord.Gameplay
 
         /// <summary>
         /// Framed dark-glass window on a +/-X side wall (sx = -1 left / +1 right; wall plane x = sx * halfW):
-        /// clear glass ww wide along Z x wh tall, centred at (z, y). Same build-up as the front windows - white
-        /// frame 0.07 proud of the wall, dark glass 0.04 proud of the frame - rotated to face the side.
+        /// clear glass ww wide along Z x wh tall, centred at (z, y). Same build-up as the front windows - dark
+        /// p.Frame frame 0.07 proud of the wall, p.Glass 0.04 proud of the frame - rotated to face the side.
         /// </summary>
         private static void SideWin(Transform g, string name, float sx, float halfW, float z, float y, float ww, float wh, Palette p)
         {
-            Bevel(g, name + "Frame", new Vector3(sx * (halfW + 0.035f), y, z), new Vector3(0.07f, wh + 0.18f, ww + 0.18f), p.Trim);
+            Bevel(g, name + "Frame", new Vector3(sx * (halfW + 0.035f), y, z), new Vector3(0.07f, wh + 0.18f, ww + 0.18f), p.Frame);
             Bevel(g, name + "Glass", new Vector3(sx * (halfW + 0.07f), y, z), new Vector3(0.08f, wh, ww), p.Glass);
         }
 
         /// <summary>Framed dark-glass window on the back wall (z = -halfD) centred at (x, y): same build-up as the front windows.</summary>
         private static void BackWin(Transform g, string name, float halfD, float x, float y, float ww, float wh, Palette p)
         {
-            Bevel(g, name + "Frame", new Vector3(x, y, -(halfD + 0.035f)), new Vector3(ww + 0.18f, wh + 0.18f, 0.07f), p.Trim);
+            Bevel(g, name + "Frame", new Vector3(x, y, -(halfD + 0.035f)), new Vector3(ww + 0.18f, wh + 0.18f, 0.07f), p.Frame);
             Bevel(g, name + "Glass", new Vector3(x, y, -(halfD + 0.07f)), new Vector3(ww, wh, 0.08f), p.Glass);
         }
 
@@ -621,7 +694,7 @@ namespace Underlord.Gameplay
             if (upper < 2.4f) upper = 2.4f;
             int tone = Mathf.Abs(c.variant + c.lot.rowIndex);
             Material wall = Wall(p, tone);
-            Material roof = (tone & 1) == 0 ? p.Roof : p.RoofBrown;
+            Material roof = RoofTint(p, tone);
 
             // ONE solid wall body - the building's BoxCollider covers the full footprint.
             SolidBody(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall);
@@ -668,7 +741,8 @@ namespace Underlord.Gameplay
             Curved(g, "Awning", new Vector3(0f, awnY, zf + 0.03f), aw, awnDepth, awnDrop, p.Accent);
             Bevel(g, "AwningValance", new Vector3(0f, awnY - awnDrop - 0.09f, zf + 0.03f + awnDepth - 0.02f), new Vector3(aw, 0.22f, 0.06f), p.Accent);
 
-            // Upper storeys: uniform dark-glass grid with white frames + a white sill band per floor (no lit checkerboard).
+            // Upper storeys: uniform reflective-glass grid with dark bronze/slate frames + a cream sill band per floor;
+            // the FRONT upper glass is p.Glass with a deterministic ~40% warm lit-room subset (FrontGlass, no engine RNG).
             int cols = Mathf.Clamp(Mathf.FloorToInt((w - 1.1f) / 3.1f), 2, 3);
             float span = w - 1.1f;
             float step = span / cols;
@@ -683,15 +757,15 @@ namespace Underlord.Gameplay
                     float wx = -span * 0.5f + step * (k + 0.5f);
                     float ww = Mathf.Min(step - 0.5f, 2.0f);
                     float wcy = sillY2 + 0.06f + wh * 0.5f;
-                    Bevel(g, "WinFrame_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.035f), new Vector3(ww + 0.18f, wh + 0.18f, 0.07f), p.Trim);
-                    Bevel(g, "Win_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.07f), new Vector3(ww, wh, 0.08f), p.Glass);
+                    Bevel(g, "WinFrame_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.035f), new Vector3(ww + 0.18f, wh + 0.18f, 0.07f), p.Frame);
+                    Bevel(g, "Win_" + f + "_" + k, new Vector3(wx, wcy, zf + 0.07f), new Vector3(ww, wh, 0.08f), FrontGlass(c, f * 8 + k, p));
                 }
             }
 
             // All four faces: the plinth band + upper-storey window grid wrap onto both +/-X sides and the back
             // (-Z) so wall-to-wall rows never show a blank slab from the side or the lane behind. Upper rows line
-            // up with the front floor bands; ground windows sit at the front display sill height. Same white
-            // frames + plain dark glass, no doors / awnings / signs on the sides or back.
+            // up with the front floor bands; ground windows sit at the front display sill height. Same dark
+            // p.Frame frames + plain p.Glass, no doors / awnings / signs on the sides or back.
             WrapBand(g, "PlinthWrap", w, d, y0 + 0.18f, 0.36f, p.Plinth);
             float sideSpan = Mathf.Max(1.2f, d - 1.2f);          // 0.6 m edge margin at each corner
             int sideCols = d >= 8.4f ? 2 : 1;
@@ -753,7 +827,7 @@ namespace Underlord.Gameplay
             if (upper > 3.5f) upper = 3.5f;
             int tone = Mathf.Abs(c.variant * 2 + c.lot.rowIndex + 1);
             Material wall = Wall(p, tone);
-            Material roof = (tone & 1) == 0 ? p.RoofBrown : p.Roof;
+            Material roof = RoofTint(p, tone);
 
             SolidBody(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall);
             Bevel(g, "Plinth", new Vector3(0f, y0 + 0.42f, zf + 0.03f), new Vector3(w + 0.06f, 0.84f, 0.14f), p.Plinth);
@@ -781,7 +855,8 @@ namespace Underlord.Gameplay
                 float bh = gh - 0.95f;
                 Bevel(g, "BayBase", new Vector3(bx, 0.32f, zf + 0.30f), new Vector3(bw + 0.14f, 0.70f, 0.72f), p.Plinth);
                 Bevel(g, "BayBody", new Vector3(bx, 0.66f + bh * 0.5f, zf + 0.27f), new Vector3(bw, bh, 0.58f), wall);
-                Bevel(g, "BayGlass", new Vector3(bx, 0.66f + bh * 0.52f, zf + 0.585f), new Vector3(bw - 0.46f, bh - 0.52f, 0.07f), p.Glass);
+                Bevel(g, "BayFrame", new Vector3(bx, 0.66f + bh * 0.52f, zf + 0.59f), new Vector3(bw - 0.30f, bh - 0.36f, 0.07f), p.Frame);
+                Bevel(g, "BayGlass", new Vector3(bx, 0.66f + bh * 0.52f, zf + 0.625f), new Vector3(bw - 0.46f, bh - 0.52f, 0.08f), p.Glass);
                 Bevel(g, "BayCap", new Vector3(bx, 0.66f + bh + 0.08f, zf + 0.30f), new Vector3(bw + 0.22f, 0.16f, 0.80f), p.Trim);
             }
             else if (bayAvail > 1.5f)
@@ -792,12 +867,13 @@ namespace Underlord.Gameplay
                 for (int k = 0; k < n; k++)
                 {
                     float wx = bayLeft + stepx * (k + 0.5f);
-                    Bevel(g, "GroundFrame_" + k, new Vector3(wx, 1.65f, zf + 0.03f), new Vector3(1.22f, 2.06f, 0.07f), p.Trim);
-                    Bevel(g, "GroundWin_" + k, new Vector3(wx, 1.65f, zf + 0.065f), new Vector3(1.04f, 1.88f, 0.08f), p.Glass);
+                    Bevel(g, "GroundFrame_" + k, new Vector3(wx, 1.65f, zf + 0.03f), new Vector3(1.22f, 2.06f, 0.07f), p.Frame);
+                    Bevel(g, "GroundWin_" + k, new Vector3(wx, 1.65f, zf + 0.065f), new Vector3(1.04f, 1.88f, 0.08f), FrontGlass(c, 64 + k, p));
                 }
             }
 
-            // Upper storeys: uniform dark-glass grid with white frames + a white sill band per floor.
+            // Upper storeys: uniform reflective-glass grid with dark frames + a cream sill band per floor (front
+            // upper glass has a deterministic ~40% warm lit-room subset).
             int cols = Mathf.Clamp(Mathf.FloorToInt((w - 1.0f) / 2.25f), 2, 3);
             float spanU = w - 1.2f;
             float stepU = spanU / cols;
@@ -810,13 +886,13 @@ namespace Underlord.Gameplay
                 {
                     float wx = -spanU * 0.5f + stepU * (k + 0.5f);
                     float wwU = Mathf.Min(stepU - 0.66f, 1.08f);
-                    Bevel(g, "WinFrame_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.035f), new Vector3(wwU + 0.18f, whU + 0.18f, 0.07f), p.Trim);
-                    Bevel(g, "Win_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.07f), new Vector3(wwU, whU, 0.08f), p.Glass);
+                    Bevel(g, "WinFrame_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.035f), new Vector3(wwU + 0.18f, whU + 0.18f, 0.07f), p.Frame);
+                    Bevel(g, "Win_" + f + "_" + k, new Vector3(wx, baseY + 0.78f + whU * 0.5f, zf + 0.07f), new Vector3(wwU, whU, 0.08f), FrontGlass(c, f * 8 + k, p));
                 }
             }
 
             // All four faces: plinth + string course wrap around both +/-X sides and the back (-Z); the upper grid
-            // and ground windows repeat there with the same white frames + plain dark glass (no arch / stoop / bay).
+            // and ground windows repeat there with the same dark frames + plain p.Glass (no arch / stoop / bay, never lit).
             WrapBand(g, "PlinthWrap", w, d, y0 + 0.42f, 0.84f, p.Plinth);
             WrapBand(g, "StringWrap", w, d, gh - 0.12f, 0.16f, p.Trim);
             float sideSpan = Mathf.Max(1.2f, d - 1.2f);          // 0.6 m edge margin at each corner
@@ -896,7 +972,7 @@ namespace Underlord.Gameplay
             if (upper < 2.7f) upper = 2.7f;
             int tone = Mathf.Abs(c.variant + c.lot.rowIndex * 2 + 2);
             Material wall = Wall(p, tone);
-            Material roof = (tone & 1) == 0 ? p.Roof : p.RoofBrown;
+            Material roof = RoofTint(p, tone);
 
             SolidBody(g, "Body", new Vector3(0f, (top + y0) * 0.5f, 0f), new Vector3(w, top - y0, d), wall);
             Bevel(g, "Plinth", new Vector3(0f, y0 + 0.45f, zf + 0.03f), new Vector3(w + 0.08f, 0.90f, 0.14f), p.Plinth);
@@ -910,7 +986,7 @@ namespace Underlord.Gameplay
             Bevel(g, "EntryCanopy", new Vector3(0f, gh - 0.74f, zf + 0.70f), new Vector3(3.3f, 0.18f, 1.5f), p.Trim);
             Bevel(g, "CanopyEdge", new Vector3(0f, gh - 0.82f, zf + 1.44f), new Vector3(3.3f, 0.20f, 0.08f), p.Accent);
 
-            // Ground-floor windows flanking the entrance (plain dark glass + white frames).
+            // Ground-floor windows flanking the entrance (p.Glass + dark p.Frame frames; front, so ~40% lit rooms).
             float sideW = w * 0.5f - 1.45f;
             float gww = Mathf.Min(sideW - 0.30f, 1.45f);
             if (gww >= 0.6f)
@@ -918,12 +994,13 @@ namespace Underlord.Gameplay
                 for (int s = -1; s <= 1; s += 2)
                 {
                     float wx = s * (1.45f + sideW * 0.5f);
-                    Bevel(g, "GroundFrame_" + s, new Vector3(wx, y0 + 1.75f, zf + 0.03f), new Vector3(gww + 0.18f, 1.56f, 0.07f), p.Trim);
-                    Bevel(g, "GroundWin_" + s, new Vector3(wx, y0 + 1.75f, zf + 0.065f), new Vector3(gww, 1.40f, 0.08f), p.Glass);
+                    Bevel(g, "GroundFrame_" + s, new Vector3(wx, y0 + 1.75f, zf + 0.03f), new Vector3(gww + 0.18f, 1.56f, 0.07f), p.Frame);
+                    Bevel(g, "GroundWin_" + s, new Vector3(wx, y0 + 1.75f, zf + 0.065f), new Vector3(gww, 1.40f, 0.08f), FrontGlass(c, 64 + (s > 0 ? 1 : 0), p));
                 }
             }
 
-            // Upper storeys: uniform dark-glass window grid (white frames + sill band per floor).
+            // Upper storeys: uniform reflective-glass window grid (dark frames + cream sill band per floor; front
+            // upper glass has a deterministic ~40% warm lit-room subset).
             int cols = w >= 12.5f ? 3 : 2;
             float span = w - 1.3f;
             float step = span / cols;
@@ -937,15 +1014,15 @@ namespace Underlord.Gameplay
                     float wx = -span * 0.5f + step * (k + 0.5f);
                     float wwA = Mathf.Min(step - 0.62f, 1.95f);
                     float wy = baseY + 0.93f + wh * 0.5f;
-                    Bevel(g, "WinFrame_" + f + "_" + k, new Vector3(wx, wy, zf + 0.035f), new Vector3(wwA + 0.18f, wh + 0.18f, 0.07f), p.Trim);
-                    Bevel(g, "Win_" + f + "_" + k, new Vector3(wx, wy, zf + 0.07f), new Vector3(wwA, wh, 0.08f), p.Glass);
+                    Bevel(g, "WinFrame_" + f + "_" + k, new Vector3(wx, wy, zf + 0.035f), new Vector3(wwA + 0.18f, wh + 0.18f, 0.07f), p.Frame);
+                    Bevel(g, "Win_" + f + "_" + k, new Vector3(wx, wy, zf + 0.07f), new Vector3(wwA, wh, 0.08f), FrontGlass(c, f * 8 + k, p));
                 }
             }
 
             // All four faces: the plinth band and one white sill band per upper floor wrap around both +/-X sides
             // and the back (-Z) (1 mesh per floor instead of side / back strips); the upper window grid repeats
-            // there with the same frames + plain dark glass - 2 columns per side, 2-3 on the back, same rows as the
-            // front. Ground level: one small framed dark window near the front corner of each side + two on the back.
+            // there with the same dark frames + plain p.Glass (never lit) - 2 columns per side, 2-3 on the back, same
+            // rows as the front. Ground level: one small framed window near the front corner of each side + two on the back.
             WrapBand(g, "PlinthWrap", w, d, y0 + 0.45f, 0.90f, p.Plinth);
             float sideSpan = Mathf.Max(1.2f, d - 1.2f);          // 0.6 m edge margin at each corner
             float sideStep = sideSpan / 2f;
