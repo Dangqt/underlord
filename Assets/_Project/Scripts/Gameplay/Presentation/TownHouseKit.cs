@@ -270,7 +270,7 @@ namespace Underlord.Gameplay
             float zPorch = bz1 + 0.06f;
             float yardEnd = frontHalf - 0.06f;
             float apronEnd = frontHalf + 1.35f;
-            float apronTop = SidewalkTopY + 0.015f;
+            float apronTop = SidewalkTopY + 0.035f;   // 35 mm proud of the sidewalk top (was 15 mm: z-fight shimmer at distance)
             float walkTop = GroundTopY + 0.065f;
 
             // ---------------------------------------------------------------- walkway (one clean concrete slab porch -> lot front + sidewalk apron)
@@ -578,6 +578,21 @@ namespace Underlord.Gameplay
             // listed in any level -> always visible. Renderers appear in exactly one level; proxies stay activeSelf.
             Renderer[] lod0Renderers = y.lod0 != null ? y.lod0.ToArray() : new Renderer[0];
             Renderer[] lod1Renderers = lod1.ToArray();
+            // Shadow budget: yard details (garage slats, shrubs, mailbox, bins, porch light, number) and the LOD1
+            // low-tree proxies do not cast sun shadows; the full-detail tree (Tree_1_Trunk / Tree_1_Crown*) and the
+            // always-visible house / fences keep casting.
+            for (int i = 0; i < lod0Renderers.Length; i++)
+            {
+                Renderer r = lod0Renderers[i];
+                if (r == null) continue;
+                string rn = r.gameObject.name;
+                if (rn.StartsWith("Tree_1_Trunk", System.StringComparison.Ordinal) || rn.StartsWith("Tree_1_Crown", System.StringComparison.Ordinal)) continue;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            for (int i = 0; i < lod1Renderers.Length; i++)
+            {
+                if (lod1Renderers[i] != null) lod1Renderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
             if (lod0Renderers.Length > 0 || lod1Renderers.Length > 0)
             {
                 LOD[] lods;

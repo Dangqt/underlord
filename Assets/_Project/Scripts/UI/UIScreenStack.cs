@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using Underlord.Gameplay;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 namespace Underlord.UI
@@ -24,12 +25,14 @@ namespace Underlord.UI
     /// Registration: Register(IScreen) / Unregister(IScreen) for new screens (any MonoBehaviour can
     /// implement IScreen — PauseMenuUI does and registers itself in OnEnable/OnDisable). Existing
     /// panels that do NOT implement IScreen are adapted automatically: the driver's Poll() scans
-    /// the scene once per frame (one FindObjectsByType<MonoBehaviour>), classifies each known
-    /// panel type by name (UIScreenRules.LayerFor / ScreenIdFor / InputMapForType), reads its
+    /// the scene (one FindObjectsByType<MonoBehaviour> every BuiltInsRefreshIntervalFrames frames,
+    /// forced on scene load and by RequestBuiltInsRefresh() when a panel is created at runtime),
+    /// classifies each known panel type by name through a cached Type -> bool map (no per-object
+    /// string allocation; UIScreenRules.LayerFor / ScreenIdFor / InputMapForType), reads its
     /// public bool open flag (IsVisible / IsOpen / IsShowing / IsPresenting / IsShown) through a
     /// cached PropertyInfo and registers a BuiltInScreenAdapter; adapters whose panel disappears
-    /// are unregistered. No panel script has to be edited for this. The static minigame probe
-    /// ("minigame", MinigameDirector.IsActive) is registered once alongside them.
+    /// are unregistered. Open states of all registered screens are still re-read every Poll.
+    /// The static minigame probe ("minigame", MinigameDirector.IsActive) is registered once alongside them.
     ///
     /// Push / Pop is auto-detected from IsOpen: SyncAll re-reads every screen each Poll. Top =
     /// highest (Layer, SortOrder, OpenSequence, RegisterOrder); OpenScreens is ordered bottom->top.
@@ -81,6 +84,22 @@ namespace Underlord.UI
         private static readonly Dictionary<MonoBehaviour, IScreen> BuiltIns = new Dictionary<MonoBehaviour, IScreen>();
         private static readonly HashSet<MonoBehaviour> Seen = new HashSet<MonoBehaviour>();
         private static readonly List<MonoBehaviour> Stale = new List<MonoBehaviour>();
+        // Type -> IsKnownScreenType result: classifying a type name allocates (ToLowerInvariant), so it is
+        // done once per component type instead of once per component per scan.
+        private static readonly Dictionary<Type, bool> KnownScreenTypeCache = new Dictionary<Type, bool>(64);
+        private static int _lastBuiltInsRefreshFrame = -1000000;
+        private static bool _builtInsRefreshRequested = true;
+
+        /// <summary>Frames between built-in panel discovery scans. Open states are polled every frame regardless;
+        /// this only bounds how often the scene is searched for panels that appeared / disappeared. Panels created
+        /// at runtime call RequestBuiltInsRefresh() so they are discovered on the very next Poll.</summary>
+        public const int BuiltInsRefreshIntervalFrames = 15;
+
+        /// <summary>Forces the next Poll() to re-scan the scene for built-in panels (call after creating a screen).</summary>
+        public static void RequestBuiltInsRefresh()
+        {
+            _builtInsRefreshRequested = true;
+        }
 
         // ------------------------------------------------------------------ read-only state
 
@@ -304,6 +323,10 @@ namespace Underlord.UI
             BuiltIns.Clear();
             Seen.Clear();
             Stale.Clear();
+            KnownScreenTypeCache.Clear();
+            _lastBuiltInsRefreshFrame = -1000000;
+            _builtInsRefreshRequested = true;
+            UIScreenStackDriver.InvalidateSceneCache();
             _minigameProbeRegistered = false;
             BuiltInsEnabled = true;
             ExternalTimeScaleOwner = false;
@@ -322,7 +345,17 @@ namespace Underlord.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void InstallDriverAfterSceneLoad()
         {
+            SceneManager.sceneLoaded -= OnSceneLoadedStatic;
+            SceneManager.sceneLoaded += OnSceneLoadedStatic;
+            UIScreenStackDriver.InvalidateSceneCache();
+            RequestBuiltInsRefresh();
             EnsureDriver();
+        }
+
+        private static void OnSceneLoadedStatic(Scene scene, LoadSceneMode mode)
+        {
+            UIScreenStackDriver.InvalidateSceneCache();
+            RequestBuiltInsRefresh();
         }
 
         internal static void OnDriverDestroyed()
@@ -345,6 +378,14 @@ namespace Underlord.UI
                 _minigameProbeRegistered = true;
             }
 
+            // Discovery is the only expensive part of Poll (FindObjectsByType over every MonoBehaviour + a type
+            // test per component); throttle it. Open/close changes of already discovered panels are read every
+            // Poll by Core.SyncAll() through the cached adapters.
+            int frame = Time.frameCount;
+            if (!_builtInsRefreshRequested && frame - _lastBuiltInsRefreshFrame < BuiltInsRefreshIntervalFrames) return;
+            _builtInsRefreshRequested = false;
+            _lastBuiltInsRefreshFrame = frame;
+
             MonoBehaviour[] all = null;
             try { all = UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include); }
             catch (Exception) { all = null; }
@@ -355,8 +396,14 @@ namespace Underlord.UI
             {
                 MonoBehaviour mb = all[i];
                 if (mb == null) continue;
-                string typeName = mb.GetType().Name;
-                if (!UIScreenRules.IsKnownScreenType(typeName)) continue;
+                Type type = mb.GetType();
+                bool known;
+                if (!KnownScreenTypeCache.TryGetValue(type, out known))
+                {
+                    known = UIScreenRules.IsKnownScreenType(type.Name);
+                    KnownScreenTypeCache[type] = known;
+                }
+                if (!known) continue;
                 Seen.Add(mb);
 
                 IScreen existing;
@@ -372,7 +419,7 @@ namespace Underlord.UI
                     continue;
                 }
 
-                BuiltInScreenAdapter adapter = new BuiltInScreenAdapter(mb, typeName);
+                BuiltInScreenAdapter adapter = new BuiltInScreenAdapter(mb, type.Name);
                 BuiltIns[mb] = adapter;
                 Core.Register(adapter);
             }
@@ -403,6 +450,27 @@ namespace Underlord.UI
     [DefaultExecutionOrder(-1000)]
     public sealed class UIScreenStackDriver : MonoBehaviour
     {
+        // The front-end panel lookups (title / character select / boot splash) are cached per scene: scanning three
+        // component types with FindObjectsByType every frame allocated three arrays per frame for nothing. The caches
+        // are invalidated on scene load and whenever a cached element was destroyed (null).
+        private static TitleScreenUI[] _titles;
+        private static CharacterSelectUI[] _selects;
+        private static BootSplashUI[] _boots;
+
+        internal static void InvalidateSceneCache()
+        {
+            _titles = null;
+            _selects = null;
+            _boots = null;
+        }
+
+        private static bool NeedsRescan<T>(T[] arr) where T : UnityEngine.Object
+        {
+            if (arr == null) return true;
+            for (int i = 0; i < arr.Length; i++) if (arr[i] == null) return true;
+            return false;
+        }
+
         private void Update()
         {
             UIScreenRules.FrontMenuActive = ComputeFrontMenuActive();
@@ -412,11 +480,14 @@ namespace Underlord.UI
         /// <summary>Title visible or boot/splash playing -> the front-end owns the screen this frame.</summary>
         private static bool ComputeFrontMenuActive()
         {
-            TitleScreenUI[] titles = FindObjectsByType<TitleScreenUI>(FindObjectsInactive.Include);
+            if (NeedsRescan(_titles)) _titles = FindObjectsByType<TitleScreenUI>(FindObjectsInactive.Include);
+            TitleScreenUI[] titles = _titles;
             for (int i = 0; i < titles.Length; i++) if (titles[i] != null && titles[i].IsVisible) return true;
-            CharacterSelectUI[] selects = FindObjectsByType<CharacterSelectUI>(FindObjectsInactive.Include);
+            if (NeedsRescan(_selects)) _selects = FindObjectsByType<CharacterSelectUI>(FindObjectsInactive.Include);
+            CharacterSelectUI[] selects = _selects;
             for (int i = 0; i < selects.Length; i++) if (selects[i] != null && selects[i].IsVisible) return true;
-            BootSplashUI[] boots = FindObjectsByType<BootSplashUI>(FindObjectsInactive.Include);
+            if (NeedsRescan(_boots)) _boots = FindObjectsByType<BootSplashUI>(FindObjectsInactive.Include);
+            BootSplashUI[] boots = _boots;
             for (int i = 0; i < boots.Length; i++) if (boots[i] != null && (boots[i].IsVisible || boots[i].IsPlaying)) return true;
             return false;
         }

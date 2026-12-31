@@ -211,9 +211,11 @@ namespace Underlord.EditorTools
         public const float VignetteIntensity = 0.22f, VignetteSmoothness = 0.40f, WhiteBalanceTemperature = -6f;
 
         // ---- URP shadow tweaks -----------------------------------------------------------------------------------
-        public const float ShadowDistance = 65f;
-        public const int ShadowCascades = 4;
-        public const int MainLightShadowmapResolution = 4096; // VT-01: was URP default 2048
+        // PERF (2026-12-31): shadow budget trimmed from 65 m / 4 cascades / 4096 to 45 m / 3 cascades / 2048 (the
+        // LOD detail renderers also no longer cast sun shadows; see docs/team/perf-2026-12-31.md).
+        public const float ShadowDistance = 45f;
+        public const int ShadowCascades = 3;
+        public const int MainLightShadowmapResolution = 2048; // 4096 -> 2048 (perf pass; VT-01 was 2048 originally)
         public const int SoftShadowQualityHigh = 3;           // URP SoftShadowQuality: 0 UsePipelineSettings, 1 Low, 2 Medium, 3 High (was 2)
         public const float ShadowDepthBias = 1f, ShadowNormalBias = 1f;
 
@@ -802,7 +804,7 @@ namespace Underlord.EditorTools
                 Debug.LogWarning("[LightingPass] URP asset not found: " + UrpAssetPath + " (run Underlord/Setup Project)");
                 return "URP asset missing";
             }
-            asset.shadowDistance = ShadowDistance;           // 55-70 m
+            asset.shadowDistance = ShadowDistance;           // 45 m (perf pass; was 65)
             asset.shadowCascadeCount = ShadowCascades;       // 2-4
             asset.shadowDepthBias = ShadowDepthBias;         // defaults
             asset.shadowNormalBias = ShadowNormalBias;

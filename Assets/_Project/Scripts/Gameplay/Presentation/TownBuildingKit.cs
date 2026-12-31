@@ -230,6 +230,12 @@ namespace Underlord.Gameplay
                 detailRenderers.Add(r);
             }
             if (detailRenderers.Count == 0) return;
+            // Detail parts (sills, window bars, roof units, awnings' trim, fins ...) do not cast sun shadows: the
+            // shadow cascades skip thousands of small sliver renderers (visually negligible, big shadow-pass win).
+            for (int i = 0; i < detailRenderers.Count; i++)
+            {
+                if (detailRenderers[i] != null) detailRenderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
             LODGroup lg = root.AddComponent<LODGroup>();
             lg.SetLODs(new LOD[] { new LOD(DetailLodTransition, detailRenderers.ToArray()) });
             lg.RecalculateBounds();

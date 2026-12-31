@@ -25,6 +25,32 @@ namespace Underlord.EditorTools
             "Assets/_Project/Scenes/City_B.unity",
         };
 
+        /// <summary>Development build for the -ulperf sampler (TownPerfSampler: ProfilerRecorder + frame stats).
+        /// Same scenes/settings, BuildOptions.Development, output under Builds/PerfDev (not committed).</summary>
+        public const string PerfDevDir = "Builds/PerfDev";
+        public const string PerfDevApp = "Builds/PerfDev/Underlord.app";
+
+        [MenuItem("Underlord/Build macOS Perf Dev Player", false, 46)]
+        public static void BuildPerfDev()
+        {
+            Directory.CreateDirectory(PerfDevDir);
+            BuildPlayerOptions options = new BuildPlayerOptions
+            {
+                scenes = Scenes,
+                locationPathName = PerfDevApp,
+                target = BuildTarget.StandaloneOSX,
+                options = BuildOptions.Development,
+            };
+            BuildReport report = BuildPipeline.BuildPlayer(options);
+            if (report == null) throw new Exception("[BuildScript] BuildPerfDev: BuildPlayer returned no report");
+            BuildSummary summary = report.summary;
+            string line = "[BuildScript] perfdev result=" + summary.result + " totalSize=" + summary.totalSize + " bytes totalTime=" + summary.totalTime
+                + " errors=" + summary.totalErrors + " warnings=" + summary.totalWarnings + " output=" + summary.outputPath;
+            if (summary.result == BuildResult.Succeeded) { Debug.Log(line); return; }
+            Debug.LogError(line);
+            throw new Exception("[BuildScript] perfdev build failed: " + line);
+        }
+
         [MenuItem("Underlord/Build macOS Player", false, 45)]
         public static void BuildMac()
         {

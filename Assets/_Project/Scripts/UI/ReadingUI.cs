@@ -209,6 +209,7 @@ namespace Underlord.UI
                 GameObject go = new GameObject("ReadingUI", typeof(ReadingUI));
                 ui = go.GetComponent<ReadingUI>();
                 if (ui == null) ui = go.AddComponent<ReadingUI>();
+                UIScreenStack.RequestBuiltInsRefresh();
             }
             if (!ui.Open()) return null;
             return ui;

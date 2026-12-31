@@ -175,28 +175,38 @@ namespace Underlord.Gameplay
 
         private void Build()
         {
+            System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
             _layout = GrandTownPlan.Build("ashford", TownSeed);
+            long tPlan = sw.ElapsedMilliseconds;
             _root = new GameObject("GrandTown_Geometry").transform;
             _root.SetParent(transform, false);
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             BuildMaterials();
             _textMat = TextDepthMat(_font, _owned);
+            long tMat = sw.ElapsedMilliseconds;
 
             OpenMainStreetBarriers();
             BuildGround();
             BuildStreets();
+            long tStreets = sw.ElapsedMilliseconds;
             BuildPlaces();
             BuildPockets();
             BuildBuildings();
             BuildBlockFill();
             BuildGates();
+            long tCore = sw.ElapsedMilliseconds;
             BuildClusterScreens();
+            long tScreens = sw.ElapsedMilliseconds;
             // Street life dressing: trees, traffic signals + crosswalks, benches, hydrants, trash cans, mailboxes,
             // street-name poles, parked cars, fence runs (all on sidewalks / kerb lanes, clear of buildings/gates).
             TownStreetFurniture.Build(_root, _layout, _owned, TownSeed);
+            long tFurn = sw.ElapsedMilliseconds;
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
                 "[GrandTownBuilder] built seed {0}: {1} streets, {2} buildings, {3} places, {4} pockets, {5} courts, {6} gates ({7} locked at player level {8})",
                 TownSeed, StreetCount, BuildingCount, _layout.places.Count, _pocketCount, _courtCount, GateCount, _gates.Count, PlayerLevel()));
+            Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                "[GrandTownBuilder] build ms: total={0} plan={1} materials={2} streets+ground={3} places+pockets+buildings+blockfill+gates={4} screens={5} furniture={6}",
+                tFurn, tPlan, tMat - tPlan, tStreets - tMat, tCore - tStreets, tScreens - tCore, tFurn - tScreens));
         }
 
         private void BuildMaterials()
@@ -364,11 +374,13 @@ namespace Underlord.Gameplay
             _streetsRoot = Group("Grand_Streets");
             _propsRoot = Group("Grand_StreetProps");
             List<StreetSpec> streets = _layout.streets;
-            // Asphalt (top exactly RoadTopY) + dashes + lamps + name signs.
+            // Asphalt (top exactly RoadTopY) + dashes + lamps + name signs. No two road slabs overlap:
+            // east-west slabs are cut at every crossing north-south slab's asphalt rect (the NS slab owns the
+            // intersection square), so junctions never z-fight two coplanar asphalt surfaces.
             for (int i = 0; i < streets.Count; i++)
             {
                 StreetSpec s = streets[i];
-                Slab(_streetsRoot, "Road_" + CleanName(s.name), s.rect.CenterX, s.rect.CenterZ, s.rect.Width, s.rect.Depth, RoadTopY, _asphalt, true);
+                BuildRoadSlabs(s, streets);
                 if (s.kind != StreetKind.Alley) BuildDashes(s);
                 BuildLamps(s);
                 BuildStreetSign(s);
@@ -376,6 +388,83 @@ namespace Underlord.Gameplay
             // Raised sidewalks (top exactly SidewalkTopY), cut at every crossing street's full zone
             // (that street's asphalt + both of its sidewalk bands) so no slab crosses a road or overlaps another slab.
             for (int i = 0; i < streets.Count; i++) BuildSidewalkStrips(streets[i], streets);
+            // The full-zone cuts leave the W x W square between the two sidewalk bands at each corner bare;
+            // one sidewalk pad per corner closes it (no overlap with any strip, see BuildCornerPaving).
+            BuildCornerPaving(streets);
+        }
+
+        /// <summary>Asphalt slab(s) for one street, top exactly RoadTopY, never overlapping another road slab:
+        /// east-west streets are cut at every crossing north-south street's asphalt rect (that street's full
+        /// slab owns the intersection square); north-south streets keep their full rect.</summary>
+        private void BuildRoadSlabs(StreetSpec s, List<StreetSpec> streets)
+        {
+            string roadName = "Road_" + CleanName(s.name);
+            if (!s.eastWest)
+            {
+                Slab(_streetsRoot, roadName, s.rect.CenterX, s.rect.CenterZ, s.rect.Width, s.rect.Depth, RoadTopY, _asphalt, true);
+                return;
+            }
+            List<float[]> spans = new List<float[]> { new float[] { s.rect.minX, s.rect.maxX } };
+            for (int j = 0; j < streets.Count; j++)
+            {
+                StreetSpec o = streets[j];
+                if (ReferenceEquals(o, s) || o.eastWest) continue;
+                if (o.rect.minZ >= s.rect.maxZ || o.rect.maxZ <= s.rect.minZ) continue; // does not cross this street
+                spans = Subtract(spans, o.rect.minX, o.rect.maxX);
+                if (spans.Count == 0) break;
+            }
+            int k = 0;
+            for (int i = 0; i < spans.Count; i++)
+            {
+                float p0 = spans[i][0], p1 = spans[i][1];
+                if (p1 - p0 < 0.05f) continue;
+                string nm = k == 0 ? roadName : roadName + "_" + k;
+                Slab(_streetsRoot, nm, (p0 + p1) * 0.5f, s.rect.CenterZ, p1 - p0, s.rect.Depth, RoadTopY, _asphalt, true);
+                k++;
+            }
+        }
+
+        /// <summary>One SidewalkWidth x SidewalkWidth sidewalk pad (top SidewalkTopY) in each of the four corners
+        /// of every intersection. The sidewalk strips are cut at the crossing street's full zone, so the square
+        /// between the two bands (crossing street's side band x this street's side band) is uncovered; the pad
+        /// fills exactly that square, so it overlaps none of the strips and no bare-ground hole is left at corners.</summary>
+        private void BuildCornerPaving(List<StreetSpec> streets)
+        {
+            int n = 0;
+            for (int i = 0; i < streets.Count; i++)
+            {
+                StreetSpec s = streets[i];
+                if (!s.eastWest) continue;
+                for (int j = 0; j < streets.Count; j++)
+                {
+                    StreetSpec o = streets[j];
+                    if (o.eastWest) continue;
+                    if (o.rect.minZ >= s.rect.maxZ || o.rect.maxZ <= s.rect.minZ) continue;
+                    if (o.rect.minX >= s.rect.maxX || o.rect.maxX <= s.rect.minX) continue;
+                    for (int sx = -1; sx <= 1; sx += 2)
+                    {
+                        float x0 = sx < 0 ? o.rect.minX - SidewalkWidth : o.rect.maxX;
+                        for (int sz = -1; sz <= 1; sz += 2)
+                        {
+                            float z0 = sz < 0 ? s.rect.minZ - SidewalkWidth : s.rect.maxZ;
+                            // Where two same-axis streets of different widths meet at a crossing (wider asphalt beside a
+                            // narrower street's band) the corner square would stick into the other road's asphalt: skip
+                            // that pad instead of overlapping a road slab.
+                            bool hitsRoad = false;
+                            for (int k = 0; k < streets.Count && !hitsRoad; k++)
+                            {
+                                TownRect sr = streets[k].rect;
+                                if (x0 < sr.maxX - 0.001f && x0 + SidewalkWidth > sr.minX + 0.001f
+                                    && z0 < sr.maxZ - 0.001f && z0 + SidewalkWidth > sr.minZ + 0.001f) hitsRoad = true;
+                            }
+                            if (hitsRoad) continue;
+                            Slab(_streetsRoot, "WalkCorner_" + n, x0 + SidewalkWidth * 0.5f, z0 + SidewalkWidth * 0.5f,
+                                SidewalkWidth, SidewalkWidth, SidewalkTopY, _sidewalk, true);
+                            n++;
+                        }
+                    }
+                }
+            }
         }
 
         /// <summary>Box resting on the grand ground top (GroundTopY) with its top surface at exactly topY.</summary>
@@ -473,7 +562,7 @@ namespace Underlord.Gameplay
             // Double-yellow centre line: two yellow strips either side of the centre line, dashed, skipping every
             // crossing street's full zone (asphalt + both sidewalk bands) so no line runs through an intersection.
             const float dashLen = 2.6f, gap = 4.6f, thick = 0.09f, offset = 0.11f;
-            float y = RoadTopY + 0.004f; // 2 cm tall strip: 8 mm proud of the asphalt, 12 mm embedded (never floats / z-fights)
+            float y = RoadTopY + 0.002f; // 4 cm tall strip: top exactly 22 mm proud of the asphalt, 18 mm embedded (never floats / never z-fights at distance)
             float a0 = s.eastWest ? s.rect.minX : s.rect.minZ;
             float a1 = s.eastWest ? s.rect.maxX : s.rect.maxZ;
             float c = s.centerCoord;
@@ -485,7 +574,7 @@ namespace Underlord.Gameplay
                 for (int side = -1; side <= 1; side += 2)
                 {
                     Vector3 pos = s.eastWest ? new Vector3(mid, y, c + side * offset) : new Vector3(c + side * offset, y, mid);
-                    Vector3 size = s.eastWest ? new Vector3(dashLen, 0.02f, thick) : new Vector3(thick, 0.02f, dashLen);
+                    Vector3 size = s.eastWest ? new Vector3(dashLen, 0.04f, thick) : new Vector3(thick, 0.04f, dashLen);
                     Box(_propsRoot, "Dash_" + CleanName(s.name) + "_" + n + (side < 0 ? "_L" : "_R"), pos, size, _lineYellow, false);
                 }
                 n++;
@@ -703,7 +792,7 @@ namespace Underlord.Gameplay
             float stallDepth = Mathf.Min(maxStallDepth, Mathf.Max(1.5f, (shortLen - aisle) * 0.5f));
             int count = Mathf.Clamp(Mathf.FloorToInt((longLen - 1.0f) / stall), 1, 7);
             float first = -count * stall * 0.5f;
-            float y = RoadTopY + 0.004f; // 8 mm proud of the asphalt (same as the centre dashes)
+            float y = RoadTopY + 0.002f; // 4 cm tall strip: 22 mm proud of the asphalt (same as the centre dashes)
             float off = shortLen * 0.5f - stallDepth * 0.5f - 0.25f;
             for (int side = -1; side <= 1; side += 2)
             {
@@ -711,7 +800,7 @@ namespace Underlord.Gameplay
                 {
                     float a = first + k * stall;
                     Vector3 pos = ew ? new Vector3(r.CenterX + a, y, r.CenterZ + side * off) : new Vector3(r.CenterX + side * off, y, r.CenterZ + a);
-                    Vector3 size = ew ? new Vector3(0.12f, 0.02f, stallDepth) : new Vector3(stallDepth, 0.02f, 0.12f);
+                    Vector3 size = ew ? new Vector3(0.12f, 0.04f, stallDepth) : new Vector3(stallDepth, 0.04f, 0.12f);
                     Box(_pocketRoot, "StallLine_" + id + "_" + side + "_" + k, pos, size, _lineWhite, false);
                 }
             }
@@ -987,7 +1076,7 @@ namespace Underlord.Gameplay
             float stallDepth = Mathf.Min(maxStallDepth, Mathf.Max(1.5f, (shortLen - aisle) * 0.5f));
             int count = Mathf.Clamp(Mathf.FloorToInt((longLen - 1.0f) / stall), 1, 6);
             float first = -count * stall * 0.5f;
-            float y = RoadTopY + 0.004f; // 8 mm proud of the asphalt (same as the centre line)
+            float y = RoadTopY + 0.002f; // 4 cm tall strip: 22 mm proud of the asphalt (same as the centre line)
             float off = shortLen * 0.5f - stallDepth * 0.5f - 0.25f;
             for (int side = -1; side <= 1; side += 2)
             {
@@ -995,7 +1084,7 @@ namespace Underlord.Gameplay
                 {
                     float a = first + k * stall;
                     Vector3 pos = ew ? new Vector3(r.CenterX + a, y, r.CenterZ + side * off) : new Vector3(r.CenterX + side * off, y, r.CenterZ + a);
-                    Vector3 size = ew ? new Vector3(0.12f, 0.02f, stallDepth) : new Vector3(stallDepth, 0.02f, 0.12f);
+                    Vector3 size = ew ? new Vector3(0.12f, 0.04f, stallDepth) : new Vector3(stallDepth, 0.04f, 0.12f);
                     Box(_courtRoot, "CourtStall_" + id + "_" + side + "_" + k, pos, size, _lineWhite, false);
                 }
             }

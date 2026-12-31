@@ -175,6 +175,7 @@ namespace Underlord.UI
             GameObject go = new GameObject(ObjectName);
             try { DontDestroyOnLoad(go); } catch (Exception) { }
             s_installed = go.AddComponent<MinigameTemplateHud>();
+            UIScreenStack.RequestBuiltInsRefresh();
         }
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)

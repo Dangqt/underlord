@@ -121,7 +121,7 @@ namespace Underlord.EditorTools
         public const float SsaoVolumeFalloffDistance = 12f; // URP 17.7 falloff is a distance in metres (default 100)
 
         // ---- shadows ----
-        public const int MainLightShadowmapResolution = 4096;
+        public const int MainLightShadowmapResolution = 2048; // perf pass: 4096 -> 2048 (LightingPassBuilder keeps the same)
         public const int SoftShadowQualityHigh = 3; // URP SoftShadowQuality: 0 UsePipelineSettings, 1 Low, 2 Medium, 3 High
 
         // ---- puddles (Rocco VT-02, Underlord/PuddleWet) ----
@@ -1291,6 +1291,11 @@ namespace Underlord.EditorTools
                     SetRelInt(s, "Mode", 0, ref miss);                     // SSAO
                 }
                 fso.ApplyModifiedPropertiesWithoutUndo();
+                // PERF (2026-12-31): the SSAO feature is kept installed but INACTIVE. Its DepthNormals source forced a full
+                // DepthNormals prepass every frame (opaque geometry drawn twice: 60.6k -> 31.5k draw calls, 25.4 -> 18.9 ms
+                // on the dev-build title view; docs/team/perf-2026-12-31.md). Flip m_Active back to true to re-enable AO.
+                SerializedProperty activeProp = fso.FindProperty("m_Active");
+                if (activeProp != null) { activeProp.boolValue = false; fso.ApplyModifiedPropertiesWithoutUndo(); }
                 EditorUtility.SetDirty(feature);
                 EditorUtility.SetDirty(renderer);
                 if (miss.Length > 0) { warnings++; Debug.LogWarning("[VisualTone] SSAO feature m_Settings fields not found: " + miss); }

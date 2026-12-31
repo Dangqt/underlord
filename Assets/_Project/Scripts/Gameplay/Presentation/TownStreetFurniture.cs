@@ -78,7 +78,8 @@ namespace Underlord.Gameplay
         // 7.0 m (Main St family) and 7.5 m (boulevards). All width-dependent math below reads s.width — no width
         // is hard-coded outside these tunables.
         private const float SidewalkWidth = 1.5f;
-        private const float StripeTopY = 0.045f;
+        private const float StripeTopY = 0.053f;              // 23 mm proud of RoadTopY 0.03 (was 0.045 = 15 mm: z-fight shimmer at distance)
+        private const float MarkingLift = 0.007f;             // stop bars / parking lines: centre = RoadTopY + lift, 0.03 tall -> top 22 mm proud
         private const float ReworkClearance = 3.0f;
 
         // Intersections (crosswalks, stop bars, signals, street-name poles, STOP signs) exist wherever two non-alley
@@ -1054,7 +1055,7 @@ namespace Underlord.Gameplay
             if (xc - w * 0.5f < hit.rect.minX + 0.15f || xc + w * 0.5f > hit.rect.maxX - 0.15f) return;
             if (zBar - 0.225f < hit.rect.minZ + 0.15f || zBar + 0.225f > hit.rect.maxZ - 0.15f) return;
             if (StripeBlocked(c, xc - w * 0.5f, zBar - 0.225f, xc + w * 0.5f, zBar + 0.225f)) return;
-            Flat(c, roadRoot, "StopBar", xc, RoadTopY, zBar, w, 0.03f, 0.45f, c.marking);
+            Flat(c, roadRoot, "StopBar", xc, RoadTopY + MarkingLift, zBar, w, 0.03f, 0.45f, c.marking);
             c.stopBars++;
         }
 
@@ -1069,7 +1070,7 @@ namespace Underlord.Gameplay
             if (zc - w * 0.5f < hit.rect.minZ + 0.15f || zc + w * 0.5f > hit.rect.maxZ - 0.15f) return;
             if (xBar - 0.225f < hit.rect.minX + 0.15f || xBar + 0.225f > hit.rect.maxX - 0.15f) return;
             if (StripeBlocked(c, xBar - 0.225f, zc - w * 0.5f, xBar + 0.225f, zc + w * 0.5f)) return;
-            Flat(c, roadRoot, "StopBar", xBar, RoadTopY, zc, 0.45f, 0.03f, w, c.marking);
+            Flat(c, roadRoot, "StopBar", xBar, RoadTopY + MarkingLift, zc, 0.45f, 0.03f, w, c.marking);
             c.stopBars++;
         }
 
@@ -1265,7 +1266,12 @@ namespace Underlord.Gameplay
             ln = CollectRenderer(lo, ln, Part(c, g, "TrunkLow", c.trunkLow, c.bark, 0f, h * 0.5f, 0f, 0.34f, h, 0.34f));
             ln = CollectRenderer(lo, ln, Part(c, g, "CrownLow", c.sphLow, leaf, 0f, lowY, 0f, lowSx, lowSy, lowSz));
             LOD[] levels = BuildTwoLevelLods(hi, hn, lo, ln, TreeLod0Transition, TreeLod1Transition);
-            if (levels != null) ApplyLods(AddLodGroup(c, g), levels);
+            if (levels != null)
+            {
+                // Low tree proxies never cast sun shadows; the full tree (LOD0 trunk + crown lobes) does.
+                for (int i = 0; i < ln; i++) if (lo[i] != null) lo[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                ApplyLods(AddLodGroup(c, g), levels);
+            }
         }
 
         // ------------------------------------------------------------------ sidewalk furniture
@@ -1689,7 +1695,12 @@ namespace Underlord.Gameplay
             dn = CollectRenderer(detail, dn, BoxR(c, g, "Mirror", -0.86f, 0.94f, 0.78f, 0.16f, 0.09f, 0.12f, body));
             dn = CollectRenderer(detail, dn, BoxR(c, g, "Mirror", 0.86f, 0.94f, 0.78f, 0.16f, 0.09f, 0.12f, body));
             Renderer[] lvl0 = TrimRenderers(detail, dn);
-            if (lvl0 != null) ApplyLods(AddLodGroup(c, g), new LOD[] { new LOD(CarDetailTransition, lvl0) });
+            if (lvl0 != null)
+            {
+                // Car trim (hubcaps, bumpers, grille, lights, mirrors) does not cast sun shadows; body + wheels do.
+                for (int i = 0; i < lvl0.Length; i++) if (lvl0[i] != null) lvl0[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                ApplyLods(AddLodGroup(c, g), new LOD[] { new LOD(CarDetailTransition, lvl0) });
+            }
         }
 
         // ------------------------------------------------------------------ simple parking lines (beside real parked cars)
@@ -1724,8 +1735,8 @@ namespace Underlord.Gameplay
                         else { x = s.centerCoord + across; z = along; }
                         float hx = s.eastWest ? 1.6f : 0.04f, hz = s.eastWest ? 0.04f : 1.6f;
                         if (StripeBlocked(c, x - hx, z - hz, x + hx, z + hz)) continue;
-                        if (s.eastWest) Flat(c, root, "ParkingLine", x, RoadTopY, z, 3.2f, 0.03f, 0.08f, c.markingFaint);
-                        else Flat(c, root, "ParkingLine", x, RoadTopY, z, 0.08f, 0.03f, 3.2f, c.markingFaint);
+                        if (s.eastWest) Flat(c, root, "ParkingLine", x, RoadTopY + MarkingLift, z, 3.2f, 0.03f, 0.08f, c.markingFaint);
+                        else Flat(c, root, "ParkingLine", x, RoadTopY + MarkingLift, z, 0.08f, 0.03f, 3.2f, c.markingFaint);
                         c.parkingLines++;
                         laid++;
                     }
@@ -1807,6 +1818,9 @@ namespace Underlord.Gameplay
             }
             Renderer[] lvl0 = TrimRenderers(all, k);
             if (lvl0 == null) return;
+            // Small props / greenery (benches, bins, hydrants, mailboxes, poles, signs, shelters, planters, hedges)
+            // do not cast sun shadows: the cascades skip hundreds of tiny renderers.
+            for (int i = 0; i < lvl0.Length; i++) if (lvl0[i] != null) lvl0[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             LODGroup lg = AddLodGroup(c, group);
             if (lg == null) return;
             ApplyLods(lg, new LOD[] { new LOD(PropLodTransition, lvl0) });

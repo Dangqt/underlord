@@ -963,6 +963,105 @@ namespace Underlord.Core.Tests
             Assert.IsFalse(OverlapDepth(119f, 120.5f, 35f, 75.5f, Site(L, "kiosks").rect.minX, Site(L, "kiosks").rect.maxX, Site(L, "kiosks").rect.minZ, Site(L, "kiosks").rect.maxZ) > 0f, "East Avenue east curb clears kiosks");
         }
 
+        // v5 tiling fix (2026-12-31): east-west road slabs are cut at every crossing north-south asphalt rect
+        // (the NS slab owns the intersection square) and the four sidewalk-band corner squares of each
+        // intersection get one sidewalk pad, so no two slabs/pads at the same top height overlap (no z-fighting)
+        // and no corner square is left as a bare-ground hole.
+        [Test]
+        public void RoadSlabs_AndCornerPads_TileWithoutOverlap()
+        {
+            GrandTownLayout L = Make();
+            List<StreetSpec> streets = L.streets;
+            List<Strip> roads = new List<Strip>();
+            for (int i = 0; i < streets.Count; i++)
+            {
+                StreetSpec s = streets[i];
+                if (!s.eastWest)
+                {
+                    roads.Add(new Strip { x0 = s.rect.minX, x1 = s.rect.maxX, z0 = s.rect.minZ, z1 = s.rect.maxZ, street = s.name });
+                    continue;
+                }
+                List<float[]> spans = new List<float[]> { new float[] { s.rect.minX, s.rect.maxX } };
+                for (int j = 0; j < streets.Count; j++)
+                {
+                    StreetSpec o = streets[j];
+                    if (ReferenceEquals(o, s) || o.eastWest) continue;
+                    if (o.rect.minZ >= s.rect.maxZ || o.rect.maxZ <= s.rect.minZ) continue;
+                    List<float[]> res = new List<float[]>();
+                    for (int k = 0; k < spans.Count; k++)
+                    {
+                        float a = spans[k][0], b = spans[k][1];
+                        if (o.rect.maxX <= a || o.rect.minX >= b) { res.Add(new float[] { a, b }); continue; }
+                        if (o.rect.minX > a + 0.01f) res.Add(new float[] { a, o.rect.minX });
+                        if (o.rect.maxX < b - 0.01f) res.Add(new float[] { o.rect.maxX, b });
+                    }
+                    spans = res;
+                    if (spans.Count == 0) break;
+                }
+                for (int k = 0; k < spans.Count; k++)
+                {
+                    if (spans[k][1] - spans[k][0] < 0.05f) continue;
+                    roads.Add(new Strip { x0 = spans[k][0], x1 = spans[k][1], z0 = s.rect.minZ, z1 = s.rect.maxZ, street = s.name });
+                }
+            }
+            for (int i = 0; i < roads.Count; i++)
+                for (int j = i + 1; j < roads.Count; j++)
+                    Assert.IsFalse(Overlap(roads[i].x0, roads[i].x1, roads[i].z0, roads[i].z1, roads[j].x0, roads[j].x1, roads[j].z0, roads[j].z1, 1e-3f),
+                        "road slabs never overlap: " + roads[i].street + " x " + roads[j].street);
+
+            List<Strip> slabs = BuildSlabs(L);
+            int pads = 0, corners = 0;
+            for (int i = 0; i < streets.Count; i++)
+            {
+                StreetSpec s = streets[i];
+                if (!s.eastWest) continue;
+                for (int j = 0; j < streets.Count; j++)
+                {
+                    StreetSpec o = streets[j];
+                    if (o.eastWest) continue;
+                    if (o.rect.minZ >= s.rect.maxZ || o.rect.maxZ <= s.rect.minZ) continue;
+                    if (o.rect.minX >= s.rect.maxX || o.rect.maxX <= s.rect.minX) continue;
+                    for (int sx = -1; sx <= 1; sx += 2)
+                    {
+                        float x0 = sx < 0 ? o.rect.minX - SidewalkWidth : o.rect.maxX;
+                        for (int sz = -1; sz <= 1; sz += 2)
+                        {
+                            float z0 = sz < 0 ? s.rect.minZ - SidewalkWidth : s.rect.maxZ;
+                            corners++;
+                            bool hitsRoad = false;
+                            for (int k = 0; k < streets.Count; k++)
+                            {
+                                TownRect sr = streets[k].rect;
+                                if (x0 < sr.maxX - 0.001f && x0 + SidewalkWidth > sr.minX + 0.001f && z0 < sr.maxZ - 0.001f && z0 + SidewalkWidth > sr.minZ + 0.001f) { hitsRoad = true; break; }
+                            }
+                            if (hitsRoad) continue;
+                            bool coveredByStrip = false;
+                            for (int k = 0; k < slabs.Count; k++)
+                            {
+                                Strip w = slabs[k];
+                                Assert.IsFalse(Overlap(x0, x0 + SidewalkWidth, z0, z0 + SidewalkWidth, w.x0, w.x1, w.z0, w.z1, 1e-3f), "corner pad must not overlap a sidewalk strip");
+                                if (Overlap(x0, x0 + SidewalkWidth, z0, z0 + SidewalkWidth, w.x0, w.x1, w.z0, w.z1, 0f)) coveredByStrip = true;
+                            }
+                            for (int k = 0; k < roads.Count; k++)
+                            {
+                                Strip r = roads[k];
+                                Assert.IsFalse(Overlap(x0, x0 + SidewalkWidth, z0, z0 + SidewalkWidth, r.x0, r.x1, r.z0, r.z1, 1e-3f), "corner pad must not overlap a road slab: " + r.street);
+                            }
+                            if (!coveredByStrip) pads++;
+                        }
+                    }
+                }
+            }
+            Assert.IsTrue(corners >= 200, "intersections found: " + corners + " corner squares");
+            Assert.AreEqual(corners - 4, pads, "one pad per uncovered corner square (4 corners skipped where a wider same-axis street reaches the band)");
+            string src = ReadSource(BuilderPath);
+            Assert.IsTrue(Has(src, "BuildRoadSlabs(s, streets);"), "EW roads cut at crossing NS asphalt rects");
+            Assert.IsTrue(Has(src, "private void BuildRoadSlabs(StreetSpec s, List<StreetSpec> streets)"), "road slab cut helper");
+            Assert.IsTrue(Has(src, "BuildCornerPaving(streets);"), "corner paving built after the sidewalk strips");
+            Assert.IsTrue(Has(src, "private void BuildCornerPaving(List<StreetSpec> streets)"), "corner paving helper");
+            Assert.IsTrue(Has(src, "\"WalkCorner_\" + n"), "corner pads named WalkCorner_<n>");
+        }
+
         [Test]
         public void ReworkSites_V5_Rects_And_MainStreetFrontage()
         {

@@ -434,6 +434,8 @@ namespace Underlord.Gameplay
                 details.Add(r);
             }
             if (details.Count == 0) return null;
+            // Landmark details (arches, doors, frames, rails, braces, props, labels) do not cast sun shadows.
+            for (int i = 0; i < details.Count; i++) if (details[i] != null) details[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             LODGroup lg = root.AddComponent<LODGroup>();
             if (lg == null) return null;
             lg.SetLODs(new LOD[] { new LOD(transition, details.ToArray()) });
@@ -507,6 +509,9 @@ namespace Underlord.Gameplay
                 if (crownLow != null) crownLow.SetActive(false);
                 return;
             }
+            // Low tree proxies never cast sun shadows; the full tree (LOD0) does.
+            trunkLowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            crownLowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             LODGroup lg = root.gameObject.AddComponent<LODGroup>();
             if (lg == null) return;
             lg.SetLODs(new LOD[] { new LOD(TreeLod0Transition, full), new LOD(TreeLod1Transition, new Renderer[] { trunkLowRenderer, crownLowRenderer }) });

@@ -641,6 +641,11 @@ namespace Underlord.Gameplay
                 detailRenderers.Add(rend);
             }
             if (detailRenderers.Count == 0) return;
+            // Detail parts (window bars/sills, furniture, railings, roof units, tools ...) do not cast sun shadows.
+            for (int i = 0; i < detailRenderers.Count; i++)
+            {
+                if (detailRenderers[i] != null) detailRenderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
             LODGroup lg = root.GetComponent<LODGroup>();
             if (lg == null) lg = root.gameObject.AddComponent<LODGroup>();
             LOD[] lods = { new LOD(DetailLodTransition, detailRenderers.ToArray()) };

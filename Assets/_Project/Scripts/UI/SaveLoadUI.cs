@@ -184,6 +184,7 @@ namespace Underlord.UI
                 ui = go.GetComponent<SaveLoadUI>();
                 if (ui == null) ui = go.AddComponent<SaveLoadUI>();
                 if (ui == null) return null;
+                UIScreenStack.RequestBuiltInsRefresh();
             }
             if (!ui.Open(mode)) return null;
             return ui;

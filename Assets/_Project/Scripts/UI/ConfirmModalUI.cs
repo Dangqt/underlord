@@ -197,6 +197,7 @@ namespace Underlord.UI
                 go.transform.SetParent(host, false);
                 ui = go.GetComponent<ConfirmModalUI>();
                 if (ui == null) ui = go.AddComponent<ConfirmModalUI>();
+                UIScreenStack.RequestBuiltInsRefresh();
             }
             return ui;
         }

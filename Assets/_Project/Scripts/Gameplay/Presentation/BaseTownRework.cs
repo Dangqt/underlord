@@ -101,6 +101,7 @@ namespace Underlord.Gameplay
             MoveClusterGroups();
             MoveChildLights();
             MoveNamedObjects();
+            TrimClusterFloorAprons();
 
             Debug.Log(string.Format(CultureInfo.InvariantCulture,
                 "[BaseTownRework] applied: {0} groups moved, {1} objects moved, {2} old-world groups hidden, {3} missing",
@@ -391,6 +392,31 @@ namespace Underlord.Gameplay
         private void MoveNamedObjects()
         {
             // (Reserved for future pinned objects; the explicit moves live in GroupRules().)
+        }
+
+        /// <summary>Trims the 0.2 m floor skirt of the four free-standing authored store floors (Spur, Hardware,
+        /// Car Wash, Motel). The authored floors (top 0.10 = SlabTop) extend 0.2 m past their walls; after the
+        /// relocation that skirt lies inside the new 1.5 m sidewalk slabs (top SidewalkTopY 0.10) at the exact same
+        /// height, so the two concrete surfaces z-fight along the whole storefront strip (and the skirt overlaps the
+        /// neighbouring floor). Trimming localScale by 0.4 in x and z ends each floor exactly at its wall lines.
+        /// The alley floor already fits between its two walls with its front flush to the sidewalk back edge, so
+        /// it is left alone.</summary>
+        private void TrimClusterFloorAprons()
+        {
+            string[] paths =
+            {
+                "Ashford_Geometry/Zone_RustySpur/Spur_Floor",
+                "Ashford_Geometry/Zone_HardwareStore/Hardware_Floor",
+                "Ashford_Geometry/Zone_CarWash/CarWash_Floor",
+                "Ashford_Geometry/Zone_Motel/Motel_Floor"
+            };
+            for (int i = 0; i < paths.Length; i++)
+            {
+                Transform t = FindPath(paths[i]);
+                if (t == null) { NoteMissing(paths[i]); continue; }
+                Vector3 s = t.localScale;
+                t.localScale = new Vector3(Mathf.Max(0.5f, s.x - 0.4f), s.y, Mathf.Max(0.5f, s.z - 0.4f));
+            }
         }
 
         // ------------------------------------------------------------------ helpers

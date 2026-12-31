@@ -584,6 +584,9 @@ namespace Underlord.Gameplay
                 int d = 0;
                 for (int i = 0; i < renderers.Length; i++)
                     if (renderers[i] != null && IsTrafficCarDetail(renderers[i].gameObject.name)) detailRenderers[d++] = renderers[i];
+                // Hubcaps, bumpers, grille, lights and mirrors do not cast sun shadows (body + wheels keep casting).
+                for (int i = 0; i < detailRenderers.Length; i++)
+                    if (detailRenderers[i] != null) detailRenderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 LODGroup lg = go.GetComponent<LODGroup>();
                 if (lg == null) lg = go.AddComponent<LODGroup>();
                 if (lg != null)

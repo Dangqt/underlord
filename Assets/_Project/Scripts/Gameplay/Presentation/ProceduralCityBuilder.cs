@@ -546,8 +546,9 @@ namespace Underlord.Gameplay
                     Box(root, "BlockSidewalk_" + idx,
                         new Vector3(cx, 0.06f, cz),
                         new Vector3(bw, 0.12f, bd), sidewalkMat, false);
+                    // curb top 0.125 = 5 mm proud of the sidewalk top 0.12 (both were 0.12 -> coplanar z-fighting rim)
                     Box(root, "BlockCurb_" + idx,
-                        new Vector3(cx, 0.075f, cz),
+                        new Vector3(cx, 0.08f, cz),
                         new Vector3(bw + 0.18f, 0.09f, bd + 0.18f), curbMat, false);
                     idx++;
                 }
@@ -697,7 +698,8 @@ namespace Underlord.Gameplay
 
             // Raised decorative Town Square stone apron
             Box(root, "TownSquare_Base", new Vector3(0f, 0.055f, 0f), new Vector3(size, 0.11f, size), m.plazaStone, false);
-            Box(root, "TownSquare_Trim", new Vector3(0f, 0.07f, 0f), new Vector3(size + 0.5f, 0.08f, size + 0.5f), m.curb, false);
+            // rim top 0.12 = 1 cm proud of the base top 0.11 (both were 0.11 -> coplanar z-fighting ring)
+            Box(root, "TownSquare_Trim", new Vector3(0f, 0.075f, 0f), new Vector3(size + 0.5f, 0.09f, size + 0.5f), m.curb, false);
 
             // Central smooth stone fountain / monument at (0, 0)
             GameObject fountain = new GameObject("TownSquare_Fountain");
@@ -1664,6 +1666,7 @@ namespace Underlord.Gameplay
             }
             if (carDetail.Count > 0)
             {
+                for (int i = 0; i < carDetail.Count; i++) if (carDetail[i] != null) carDetail[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 LODGroup carLg = car.AddComponent<LODGroup>();
                 carLg.SetLODs(new LOD[] { new LOD(CarDetailLodTransition, carDetail.ToArray()) });
                 carLg.RecalculateBounds();
@@ -1840,6 +1843,7 @@ namespace Underlord.Gameplay
             ln = CollectRenderer(lo, ln, Part(go.transform, "CrownLow", TownMeshKit.SmoothSphere(10, 6), crownAMat,
                 lowCenter, lowSize, Quaternion.identity));
 
+            for (int i = 0; i < ln; i++) if (lo[i] != null) lo[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             LODGroup lg = go.AddComponent<LODGroup>();
             lg.SetLODs(new LOD[] { new LOD(TreeLod0Transition, hi), new LOD(TreeLod1Transition, lo) });
             lg.RecalculateBounds();
@@ -2419,6 +2423,8 @@ namespace Underlord.Gameplay
                 detail.Add(r);
             }
             if (detail.Count == 0) return;
+            // Detail parts (facade grids, belts, decks, roof kit, trims, mullions, signs) do not cast sun shadows.
+            for (int i = 0; i < detail.Count; i++) if (detail[i] != null) detail[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             LODGroup lg = groupGo.AddComponent<LODGroup>();
             lg.SetLODs(new LOD[] { new LOD(BuildingDetailLodTransition, detail.ToArray()) });
             lg.RecalculateBounds();
@@ -2442,6 +2448,7 @@ namespace Underlord.Gameplay
                 detail.Add(r);
             }
             if (detail.Count == 0) return;
+            for (int i = 0; i < detail.Count; i++) if (detail[i] != null) detail[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             LODGroup lg = groupGo.AddComponent<LODGroup>();
             lg.SetLODs(new LOD[] { new LOD(transition, detail.ToArray()) });
             lg.RecalculateBounds();
@@ -2455,6 +2462,7 @@ namespace Underlord.Gameplay
             if (propRoot == null) return;
             Renderer[] all = propRoot.GetComponentsInChildren<Renderer>(true);
             if (all == null || all.Length == 0) return;
+            for (int i = 0; i < all.Length; i++) if (all[i] != null) all[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             LODGroup lg = propRoot.AddComponent<LODGroup>();
             lg.SetLODs(new LOD[] { new LOD(PropLodTransition, all) });
             lg.RecalculateBounds();
