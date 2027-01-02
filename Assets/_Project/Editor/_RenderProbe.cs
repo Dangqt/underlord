@@ -756,6 +756,32 @@ namespace Underlord.EditorTools
                     RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
                     File.WriteAllBytes(Path.Combine(outDir, "rework_" + names[i] + ".png"), tex.EncodeToPNG()); ok++;
                 }
+                // Visibility-culling pass: same street cameras with TownVisibilityCuller applied (occlusion + fog-vista),
+                // logged with hidden / occluded / distance-culled counts; images written as rework_culled_<view>.png.
+                try
+                {
+                    GameObject cullGo = new GameObject("Probe_TownVisibilityCuller");
+                    Underlord.Gameplay.TownVisibilityCuller culler = cullGo.AddComponent<Underlord.Gameplay.TownVisibilityCuller>();
+                    culler.BuildNow();
+                    int[] cullViews = { 4, 5, 7, 8, 9, 6 };
+                    for (int q = 0; q < cullViews.Length; q++)
+                    {
+                        int i = cullViews[q];
+                        cam.orthographic = false; cam.fieldOfView = fov[i];
+                        cam.transform.position = pos[i];
+                        cam.transform.rotation = Quaternion.LookRotation((look[i] - pos[i]).normalized, Vector3.up);
+                        culler.EvaluateNow(cam);
+                        Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                            "[RenderProbe] viscull {0}: entries={1} occluders={2} hidden={3} occluded={4} far={5} vista={6:F0}m ms={7:F2}",
+                            names[i], culler.EntryCount, culler.OccluderCount, culler.LastHidden, culler.LastOccluded, culler.LastDistanceCulled, culler.LastVistaDistance, culler.LastEvalMs));
+                        cam.Render();
+                        RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0, false); tex.Apply(false); RenderTexture.active = null;
+                        File.WriteAllBytes(Path.Combine(outDir, "rework_culled_" + names[i] + ".png"), tex.EncodeToPNG());
+                    }
+                    culler.SetAllVisible();
+                    UnityEngine.Object.DestroyImmediate(cullGo);
+                }
+                catch (Exception e) { Debug.LogWarning("[RenderProbe] viscull pass failed: " + e.Message); }
                 // Dusk sun/sky pass (phase 0.30 = the calibrated dusk look): the street-level views + one aerial.
                 Underlord.Gameplay.DayNightLightingRig.ApplyAll(0.30f);
                 if (RenderSettings.skybox != null) cam.clearFlags = CameraClearFlags.Skybox;
